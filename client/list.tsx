@@ -18,6 +18,7 @@ import {
   ProjectMark,
   StateDot,
   StatusPill,
+  Toggle,
   ToneIcon,
   useControlSizing,
   WordSlot,
@@ -64,6 +65,15 @@ export interface RowAction {
   onPress(): void;
 }
 
+/** A row's switch, in the place of its button. */
+export interface RowSwitch {
+  on: boolean;
+  /** Read aloud in full, what it switches and for which row: the word over the column (`over`) is not repeated beside it. */
+  label: string;
+  disabled?: boolean;
+  onChange(on: boolean): void;
+}
+
 /** What happened to a row's thing, under the row until it is dismissed. */
 export interface RowNote {
   key: string;
@@ -81,10 +91,20 @@ export type ListRow = {
   /** Its state in a pill at the right, before its button and its chevron: only where there is something to say. */
   pill?: { word: PillWord; tone: Tone } | null;
   action?: RowAction | null;
+  toggle?: RowSwitch | null;
   /** Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. */
   below?: ReactNode;
   notes?: readonly RowNote[];
 } & ({ more?: ReactNode; go?: undefined } | { more?: undefined; go(): void });
+
+/** An explanation behind the info sign after a section's title, shown between the head and the card while open. */
+export interface HeadInfo {
+  /** What the sign opens, in Title Case, read aloud. */
+  label: string;
+  open: boolean;
+  onToggle(): void;
+  children: ReactNode;
+}
 
 /** What stands at the right end of a section's head: one press for the whole section, such as reading it again. */
 export interface HeadAction {
@@ -100,7 +120,8 @@ export interface HeadAction {
 
 /**
  * A section of a page: its head, as quiet as Paseo's own, then its card. Where the section folds away (`fold`), a
- * chevron follows its title, as in Paseo's sidebar, and all of the head left of `action` is pressed. At the right end
+ * chevron follows its title, as in Paseo's sidebar, and all of the head left of `action` is pressed. What there is to
+ * explain stands behind an info sign after the title (`info`). At the right end
  * stands what a press does for the whole section (`action`), where the rows of the card end. While nothing it shows was
  * read yet (`reading`) grey rows stand in its card's place, as many and as high as the rows to come, so nothing moves
  * once they are there; what was read once stays shown while it is read again.
@@ -109,6 +130,7 @@ export function Section({
   title,
   action = null,
   fold = null,
+  info = null,
   reading = null,
   theme,
   children,
@@ -116,6 +138,7 @@ export function Section({
   title: string;
   action?: HeadAction | null;
   fold?: { open: boolean; onToggle(): void } | null;
+  info?: HeadInfo | null;
   /** While it is read for the first time: how many rows will most likely stand here, and the line of their card. */
   reading?: { rows: number; lines: CardLines } | null;
   theme: PluginTheme;
@@ -133,6 +156,26 @@ export function Section({
     minHeight: TARGET[sizing],
     marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
   } as const;
+  // Beside an info sign the title is as wide as its words, so the sign follows them.
+  const flexGrow = info === null ? 1 : 0;
+  const name =
+    fold === null ? (
+      <Text accessibilityRole="header" style={{ flexGrow, flexShrink: 1, ...words }}>
+        {title}
+      </Text>
+    ) : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded: fold.open }}
+        aria-expanded={fold.open}
+        onPress={fold.onToggle}
+        style={{ flexGrow, flexShrink: 1, ...target }}
+      >
+        <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
+        <Chevron down={fold.open} theme={theme} />
+      </Pressable>
+    );
   const body = reading === null ? children : <GreyRows {...reading} theme={theme} />;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
@@ -147,22 +190,28 @@ export function Section({
           marginBottom: SPACE.m,
         }}
       >
-        {fold === null ? (
-          <Text accessibilityRole="header" style={{ flexGrow: 1, flexShrink: 1, ...words }}>
-            {title}
-          </Text>
+        {info === null ? (
+          name
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={title}
-            accessibilityState={{ expanded: fold.open }}
-            aria-expanded={fold.open}
-            onPress={fold.onToggle}
-            style={{ flexGrow: 1, flexShrink: 1, ...target }}
-          >
-            <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
-            <Chevron down={fold.open} theme={theme} />
-          </Pressable>
+          // The sign stays beside the title where what `action` says goes under them.
+          <View style={{ flexDirection: "row", alignItems: "center", flexGrow: 1, flexShrink: 1 }}>
+            {name}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={info.label}
+              accessibilityState={{ expanded: info.open }}
+              aria-expanded={info.open}
+              onPress={info.onToggle}
+              style={({ pressed }) => ({
+                ...target,
+                minWidth: TARGET[sizing],
+                justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Icon name="Info" size={scale.px(ROW.chevron)} color={quiet} />
+            </Pressable>
+          </View>
         )}
         {action === null ? null : (
           <Pressable
@@ -189,6 +238,11 @@ export function Section({
           </Pressable>
         )}
       </View>
+      {info === null ? null : (
+        <SoftPart open={info.open}>
+          <View style={{ marginBottom: SPACE.m }}>{info.children}</View>
+        </SoftPart>
+      )}
       {fold === null ? body : <SoftPart open={fold.open}>{body}</SoftPart>}
     </View>
   );
@@ -271,30 +325,55 @@ function Chevron({ down, theme }: { down: boolean; theme: PluginTheme }) {
 /**
  * A list: one card with a row per thing. Its buttons are as wide as its widest, also as wide as those of `room` (the
  * other words a button of this list may have, so lists beside each other agree and a changed word moves nothing). At
- * most one button is the main one, the next thing to do: that of the row `next` names.
+ * most one button is the main one, the next thing to do: that of the row `next` names. Where its rows have switches, the
+ * word for all of them stands once over their column (`over`); each switch is read with its full name (`RowSwitch`).
  */
 export function List({
   rows,
   next = null,
   room = [],
+  over = null,
   lines,
   theme,
 }: {
   rows: readonly ListRow[];
   next?: string | null;
   room?: readonly ButtonWords[];
+  over?: string | null;
   lines: CardLines;
   theme: PluginTheme;
 }) {
   const widths = buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]);
   // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
-  const chevrons = rows.some((row) => (row.action || row.pill) && opens(row));
+  const chevrons = rows.some((row) => (row.action || row.pill || row.toggle) && opens(row));
   return (
     <AttentionCard theme={theme} lines={lines}>
+      {over === null ? null : <Over key="over" word={over} chevrons={chevrons} theme={theme} />}
       {rows.map((row) => (
         <Row key={row.key} row={row} main={row.key === next} widths={widths} chevrons={chevrons} theme={theme} />
       ))}
     </AttentionCard>
+  );
+}
+
+/** The word over a list's switches (`over`), ending where they do; not read aloud, as each switch says its full name. */
+function Over({ word, chevrons, theme }: { word: string; chevrons: boolean; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      aria-hidden
+      style={{
+        flexDirection: "row",
+        justifyContent: "flex-end",
+        paddingHorizontal: ROW_PADDING,
+        paddingVertical: SPACE.s,
+      }}
+    >
+      <Text style={{ color: quietTextColor(theme.colors), ...textOf("small", "small", scale) }}>{word}</Text>
+      {chevrons ? <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} /> : null}
+    </View>
   );
 }
 
@@ -415,7 +494,7 @@ function Row({
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
   const pressed = opens(row);
-  const { action, pill } = row;
+  const { action, pill, toggle } = row;
   return (
     <View>
       <View
@@ -508,12 +587,23 @@ function Row({
             />
           </View>
         ) : null}
+        {toggle ? (
+          <View style={{ marginLeft: ROW.apart[sizing] }}>
+            <Toggle
+              on={toggle.on}
+              label={toggle.label}
+              disabled={toggle.disabled}
+              onChange={toggle.onChange}
+              theme={theme}
+            />
+          </View>
+        ) : null}
         {pressed ? (
           // Its ink ends where a button would, not its box.
           <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
             <Chevron down={open} theme={theme} />
           </View>
-        ) : (action || pill) && chevrons ? (
+        ) : (action || pill || toggle) && chevrons ? (
           <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
         ) : null}
       </View>

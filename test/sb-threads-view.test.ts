@@ -10,12 +10,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { clock } from "../client/clock";
 import { PHASE_TEXTS, phaseView } from "../client/sb-phase";
 import type { Known } from "../client/known";
 import { messagesTile, type MessagesReads } from "../client/sb-messages-view";
 import {
-  THREAD_WORDS,
   threadGroups,
   threadLegend,
   threadLine,
@@ -50,13 +48,11 @@ const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agentbox", stage2Enabled: true };
 const DONE: JobRead = { state: "active" };
-const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): Known<readonly ThreadRow[]> => read(rows);
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({
   document: read(ON),
   status: read(DONE),
   read: listed([ROW]),
-  at: READ_AT,
   now: NOW,
   ...patch,
 });
@@ -125,50 +121,49 @@ test("a row: the title, both projects by name or ID, and the pill per state", ()
   const pills = {
     working: { tone: "active", word: "Busy" },
     waiting: { tone: "warning", word: "Needs a look" },
-    done: { tone: "success", word: "Done" },
-    error: { tone: "danger", word: "Failed" },
+    // Done is as it should be: no pill.
+    done: null,
+    error: { tone: "danger", word: "Not working" },
     archived: { tone: "muted", word: "Archived" },
   } as const;
   for (const [state, pill] of Object.entries(pills)) {
     assert.deepEqual(threadLine({ ...ROW, state: state as keyof typeof pills }, NOW).pill, pill, state);
   }
-  // The pill stands in one slot as wide as the widest word, so a changing state moves nothing beside it.
-  assert.deepEqual(
-    THREAD_WORDS,
-    THREAD_STATES.map((state) => pills[state].word),
-  );
-  // A screen reader reads the whole row and what pressing it does.
-  assert.equal(
-    threadLine(ROW, NOW).spoken,
-    "Open the chat of Alpha: Invoice check: Alpha to Beta, Needs a look, 3 h ago · 4 replies left",
-  );
 });
 
-test("the hint: age, replies left, done when the pill does not say it, and the origin agent unless it is open", () => {
+test("the hint: both projects, age, replies left, done, and the origin agent unless it is open", () => {
   const hint = (over: Partial<ThreadRow>) => threadLine({ ...ROW, ...over }, NOW).hint;
-  assert.equal(hint({}), "3 h ago · 4 replies left");
-  assert.equal(hint({ created: "2026-12-05T13:29:00.000Z", repliesLeft: 1 }), "1 min ago · 1 reply left");
-  assert.equal(hint({ created: "2026-12-04T13:00:00.000Z", repliesLeft: 0 }), "1 day ago · takes no more replies");
-  assert.equal(hint({ created: "2026-12-03T10:00:00.000Z" }), "2 days ago · 4 replies left");
+  assert.equal(hint({}), "Alpha to Beta · 3 h ago · 4 replies left");
+  assert.equal(
+    hint({ created: "2026-12-05T13:29:00.000Z", repliesLeft: 1 }),
+    "Alpha to Beta · 1 min ago · 1 reply left",
+  );
+  assert.equal(
+    hint({ created: "2026-12-04T13:00:00.000Z", repliesLeft: 0 }),
+    "Alpha to Beta · 1 day ago · takes no more replies",
+  );
+  assert.equal(hint({ created: "2026-12-03T10:00:00.000Z" }), "Alpha to Beta · 2 days ago · 4 replies left");
   assert.equal(
     hint({ state: "archived", done: true, origin: "archived" }),
-    "3 h ago · 4 replies left · marked done · sender archived",
+    "Alpha to Beta · 3 h ago · 4 replies left · marked done · sender archived",
   );
-  assert.equal(hint({ state: "done", done: true, origin: "gone" }), "3 h ago · 4 replies left · sender gone");
-  assert.equal(hint({ origin: "unknown" }), "3 h ago · 4 replies left · sender unknown");
+  assert.equal(
+    hint({ state: "done", done: true, origin: "gone" }),
+    "Alpha to Beta · 3 h ago · 4 replies left · marked done · sender gone",
+  );
+  assert.equal(hint({ origin: "unknown" }), "Alpha to Beta · 3 h ago · 4 replies left · sender unknown");
 });
 
 test("the legend: each state's word and what it means, in the order of a thread's life", () => {
   assert.deepEqual(threadLegend(), [
-    { tone: "active", word: "Busy", meaning: "The agent is working on the message or a reply." },
+    { word: "Busy", meaning: "The agent is working on the message or a reply." },
     {
-      tone: "warning",
       word: "Needs a look",
       meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
     },
-    { tone: "success", word: "Done", meaning: "The agent marked its last reply as done." },
-    { tone: "danger", word: "Failed", meaning: "The agent's last turn failed. Open it to see why." },
-    { tone: "muted", word: "Archived", meaning: "The agent is archived; it can still be opened." },
+    { word: "Done", meaning: "The agent marked its last reply as done." },
+    { word: "Not working", meaning: "The agent's last turn failed. Open it to see why." },
+    { word: "Archived", meaning: "The agent is archived; it can still be opened." },
   ]);
 });
 
@@ -193,23 +188,35 @@ test("TH1: a thread list read only in part shows the error, never a part of the 
     value: before.threads,
   });
   const view = threadsView(input({ read: failed }));
-  assert.deepEqual([view.open, view.finished, view.noneOpen, view.empty, view.updated], [[], [], null, null, null]);
+  assert.deepEqual([view.open, view.finished, view.noneOpen, view.empty], [[], [], null, null]);
   assert.equal(view.notice, "The agents could not be listed");
-  assert.equal(view.counts, "The threads can't be read");
+  assert.equal(view.title, "Last 7 days");
   // The Messages tab's card and the Overview's tile claim no count either.
   assert.equal(threadsCard(failed), "The threads can't be read right now.");
   assert.equal(messagesTile(SET_UP, { ...TILE_READS, threads: failed }).line, "1 route works");
 });
 
-test("the summary line: the open and finished threads, then when they were read; while read, that it is read", () => {
+test("TH1: why the threads can't be read is never folded away: the section that says it folds only while it says none", () => {
+  const screen = functionIn("client/sb-threads-screen.tsx", "Threads");
+  const says = jsxIn(screen, "Section").filter((section) =>
+    jsxIn(section.node, "Notice").some((notice) => notice.attributes.get("text") === "view.notice"),
+  );
+  assert.deepEqual(
+    says.map((section) => section.attributes.get("fold")),
+    ['view.notice === null ? foldOf("open") : null'],
+  );
+  // And nothing folds round it: the notice stands in that section alone.
+  assert.equal(jsxIn(screen, "Notice").length, 1);
+});
+
+test("the heads: the open and the finished threads, each with its count, none for zero; while read, that it is read", () => {
   const rows = [
     ROW,
     { ...ROW, agentId: "t2", state: "error" as const },
     { ...ROW, agentId: "t3", state: "archived" as const },
   ];
   const view = threadsView(input({ read: listed(rows) }));
-  assert.equal(view.counts, "2 open · 1 finished");
-  assert.equal(view.updated, `Updated ${clock(READ_AT, NOW.getTime())}`);
+  assert.deepEqual([view.title, view.finishedTitle], ["Open · 2", "Finished · 1"]);
   assert.deepEqual(
     view.open.map((l) => l.agentId),
     ["t2", "created-1"],
@@ -221,19 +228,19 @@ test("the summary line: the open and finished threads, then when they were read;
   assert.deepEqual([view.notice, view.empty, view.noneOpen], [null, null, null]);
   const reading = threadsView(input({ read: { state: "reading" } }));
   assert.deepEqual(
-    [reading.counts, reading.updated, reading.open, reading.finished, reading.empty],
-    ["Reading the threads…", null, [], [], null],
+    [reading.title, reading.open, reading.finished, reading.empty],
+    ["Last 7 days", [], [], "Reading the threads…"],
   );
   // None in the last 7 days: one sentence; only finished ones: the open section says there are none open.
   const none = threadsView(input({ read: listed([]) }));
   assert.deepEqual(
-    [none.counts, none.empty, none.noneOpen],
-    ["0 open · 0 finished", "No threads in the last 7 days. One appears when an agent messages another project.", null],
+    [none.title, none.empty, none.noneOpen],
+    ["Last 7 days", "No threads in the last 7 days. One appears when an agent messages another project.", null],
   );
   const finishedOnly = threadsView(input({ read: listed([{ ...ROW, state: "done", done: true }]) }));
   assert.deepEqual(
-    [finishedOnly.empty, finishedOnly.noneOpen, finishedOnly.open.length],
-    [null, "No open threads in the last 7 days.", 0],
+    [finishedOnly.title, finishedOnly.empty, finishedOnly.noneOpen, finishedOnly.open.length],
+    ["Open", null, "No open threads in the last 7 days.", 0],
   );
 });
 
@@ -388,18 +395,12 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
   assert.equal(THREADS_TEXTS.entry, THREADS_TEXTS.title);
   registrationCheck(readFileSync(join(ROOT, ENTRY), "utf8"));
   // A row opens its agent through Paseo's navigation, and is no button where the app has none.
-  const row = functionIn("client/sb-threads-screen.tsx", "ThreadItem");
-  const pressed = jsxIn(row, "Pressable");
-  assert.equal(pressed.length, 1);
-  assert.equal(pressed[0]!.attributes.get("onPress"), "() => navigation.openAgent({ agentId: line.agentId })");
-  // The Messages tab's card opens the screen.
-  const card = jsxIn(functionIn("client/sb-messages-screen.tsx", "Messages"), "Button").filter(
-    (b) => b.attributes.get("label") === "THREADS_TEXTS.card.open",
-  );
-  assert.deepEqual(
-    card.map((b) => b.attributes.get("onPress")),
-    ["nav.openThreads"],
-  );
+  const row = functionIn("client/sb-threads-screen.tsx", "threadRow");
+  assert.ok(printed(row).includes("if (!navigation) return row"));
+  assert.ok(printed(row).includes("go: () => navigation.openAgent({ agentId: line.agentId })"));
+  // The Messages tab's row opens the screen.
+  const messages = functionIn("client/sb-messages-screen.tsx", "Messages");
+  assert.ok(printed(messages).includes("go: nav.openThreads"));
 });
 
 /**
@@ -452,4 +453,13 @@ test("TH4: the screen and the Messages tab's card are made in linear time: 1000 
       threadsCard(read(list));
     },
   );
+});
+
+test("the page never says Threads again: Paseo writes the screen's title over it, and no head or title of the page is that word", () => {
+  const screen = readFileSync(join(ROOT, "client/sb-threads-screen.tsx"), "utf8");
+  assert.doesNotMatch(screen, /ScreenTitle|THREADS_TEXTS\.(?:title|entry)/);
+  for (const list of [[], [ROW], [ROW, { ...ROW, agentId: "t2", state: "archived" as const }]]) {
+    const view = threadsView(input({ read: listed(list) }));
+    assert.ok(![view.title, view.finishedTitle].some((title) => /^threads/i.test(title)));
+  }
 });

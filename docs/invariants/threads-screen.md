@@ -3,24 +3,26 @@
 Code: `client/sb-threads-view.ts`, `client/sb-threads-screen.tsx`, `index.client.tsx`
 
 Switchboard's threads screen, ported with its rows and its test (`thread-rows`) in `test/sb-threads-view.test.ts`, in
-the plugin's look (L1 to L10, the strong card line): the threads of the last 7 days, open ones first (those in error
-first, then newest first), finished ones (archived, or at rest and done) folded away; per thread its title, its two
-projects, its message agent's state in one pill and a hint (age, replies left, done when the pill does not say it,
-the sender unless it is open). The Messages tab's Threads card and the Overview's Messages tile count the threads
-with the same view model. The screen only reads, so it shows the same whoever does the job; while this plugin does
-not do it, it says so in the phase's one sentence (`phaseView`, as RT2), and once it does, that messages are
-off while they are.
+the plugin's look (L1 to L27, the strong card line): the threads of the last 7 days, open ones first (those in error
+first, then newest first), finished ones (archived, or at rest and done) folded away.
+A thread is one row of a list (L26): the mark of the project its agent works in, its title, a hint (its two projects,
+age, replies left, that it is marked done, the sender unless it is open) and its message agent's state in one pill, none
+once it is done.
+The Messages tab's row *Threads* and the Overview's Messages tile count the threads with the same view model.
+The screen only reads, so it shows the same whoever does the job; while this plugin does not do it, it says so in the
+phase's one sentence (`phaseView`, as RT2), and once it does, that messages are off while they are.
 
 ### TH1
 
 A list read only in part is never shown: the part refuses a list it could not read whole, and a read that failed wins
-over the list read before it (`threadsRead`), so the screen shows the error and no thread, and the Messages tab's card
-and the Overview's tile claim no count.
+over the list read before it (`threadsRead`), so the screen shows the error and no thread, and the Messages tab's row
+and the Overview's tile claim no count. The error is never folded away: its section folds only while there is none.
 
 **Test:**
 
 - "TH1: a thread list read only in part shows the error, never a part of the list: a failed read wins over the list read
   before it"
+- "TH1: why the threads can't be read is never folded away: the section that says it folds only while it says none"
 
 ### TH2
 
@@ -35,8 +37,9 @@ none.
 ### TH3
 
 The screen is registered once, with a sidebar footer row and a global command center entry that open it, both named as
-its title (*Threads*), and the Messages tab's card opens it too; a row opens its message agent through Paseo's navigation and is no button
-where the app has none.
+its title (*Threads*), and the Messages tab's row *Threads* opens it too; a row opens its message agent through Paseo's
+navigation and is no button where the app has none.
+Paseo writes the screen's title over it, so the page does not say it again.
 
 **Test:**
 
@@ -44,13 +47,15 @@ where the app has none.
   row opens its agent"
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes"
+- "the page never says Threads again: Paseo writes the screen's title over it, and no head or title of the page is that
+  word"
 
 Not covered by a test, seen only in a real Paseo: the sidebar row and the command center entry, the screen's
 scrolling, and a row opening its agent.
 
 ### TH4
 
-The screen and the Messages tab's card are linear in the threads Paseo lists, but for their one sort by time
+The screen and the Messages tab's row are linear in the threads Paseo lists, but for their one sort by time
 (`threadGroups`), so `threadsView` and `threadsCard` stand in a cost test with the threads far past any real host
 ([more-than-linear-work.md](../classes/more-than-linear-work.md)).
 

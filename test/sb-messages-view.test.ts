@@ -1,9 +1,10 @@
 // The Messages tab's view model (client/sb-messages-view.ts), its edits (client/sb-messages-edits.ts) and its writes
-// (shared/switchboard/settings.ts), with Switchboard's tests `overview`, `draft` (the save and lock parts) and `visuals`
-// (the pill colours) ported against it: the job card follows the status RPC in every state; the checklist says
-// what messages need, and waits while they are off or the job is turned off; the Overview tiles of Scheduled runs
-// and Messages; the service token shows only whether one is stored; the listener's typed fields save only what changed
-// and is valid, and nothing while the job is turned off.
+// (shared/switchboard/settings.ts), with Switchboard's tests `overview` and `draft` (the save and lock parts) ported
+// against it: the switch and the whole job follow the status RPC in every state; the checklist says what messages need,
+// and waits while they are off or the job is turned off; the tab shows its open points alone, or one row that everything
+// works; the Overview tiles of Scheduled runs and Messages; of the secret only whether one is stored; the form turns
+// messages on with all it needs or names the field; the listener's typed fields save only what changed and is valid, and
+// nothing while the job is turned off.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,51 +12,74 @@ import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import * as KEYS from "../client/keys";
-import { pillColors } from "../client/colors";
 import { SETTINGS_TABS } from "../client/nav";
 import {
-  advancedView,
   afterDiscard,
   afterSave,
   changedFields,
+  keepTyped,
   LISTENER_FIELDS,
+  listenProblems,
+  needsTurnOnForm,
   problemOf,
   saveDraft,
+  saveTyped,
+  SET_FIELDS,
+  setProblems,
   shownText,
+  switchJob,
+  switchMessages,
+  TURN_ON_FIELDS,
+  turnOnMessages,
+  turnOnProblems,
+  typedOn,
+  whyNotStored,
   withEdit,
   type Draft,
+  type TurnOnForm,
 } from "../client/sb-messages-edits";
 import {
-  CHECK_JUMPS,
-  CHECK_PILLS,
-  CHECK_WORDS,
+  besideForm,
   checklist,
+  jobPoint,
   listenerPollMs,
   MESSAGES_TEXTS,
+  messagesSwitchView,
   messagesTile,
+  needRows,
+  nextNeed,
+  noServices,
   routeStates,
   runsTile,
-  jobCardView,
-  messagesSwitchView,
+  serviceNames,
+  settingsLine,
   tokenView,
+  turnOnLine,
+  unreadTiles,
+  wholeJobView,
   type MessagesReads,
+  type NeedRow,
 } from "../client/sb-messages-view";
 import { jobKnown, type JobRead } from "../client/sb-job-reads";
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal } from "../client/sb-phase";
+import { sendDialogWrite } from "../client/dialog-write";
 import type { Known } from "../client/known";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { ROUTE_LOOKS, listenerFit, uncheckedBy, type ListenerStatus } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
+import { threadLine } from "../client/sb-threads-view";
 import {
   NOT_LISTENING_REASONS,
   PORT_RETRY_MS,
   JOB_STATES,
+  THREAD_STATES,
   type ScheduleListRow,
   type JobStatus,
   type ThreadRow,
 } from "../shared/switchboard/rpc";
+import type { CatalogResult, CatalogService } from "../shared/rpc";
 import {
   confirmSilent,
   LISTEN_PORT_MAX,
@@ -81,7 +105,17 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { CLIENT, clientProgram, declaredAt, resolved } from "./client-program";
-import { functionIn, holderOf, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import {
+  functionIn,
+  holderOf,
+  initializers,
+  jsxIn,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  returnedJsx,
+} from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
@@ -137,9 +171,14 @@ const READS: MessagesReads = {
   vault: read(vaultSchema.parse({ defaultServices: ["messages"] })),
 };
 const reads = (patch: Partial<MessagesReads> = {}): MessagesReads => ({ ...READS, ...patch });
-/** The job card with where the job is as `status`, and everything else read as READS but for `patch`. */
-const jobCard = (values: Settings, status: Known<JobRead>, patch: Partial<MessagesReads> = {}) =>
-  jobCardView(values, reads({ ...patch, status }));
+/** The rows under the switch, with everything read as READS but for `patch`. */
+const rowsOf = (values: Settings, patch: Partial<MessagesReads> = {}) => needRows(values, reads(patch));
+/** A row as someone reads it: its title, its line and its button. */
+const shown = ({ title, line, button }: NeedRow) => [
+  title,
+  line?.state?.word ?? line?.text ?? null,
+  button?.label ?? null,
+];
 const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
   Object.fromEntries(checklist(values, reads(patch)).map((item) => [item.step, [item.state, item.hint]]));
 
@@ -148,69 +187,71 @@ const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
 /** A status of every kind the RPC answers, and the document's `activeIn`. */
 const statusOf = (patch: Partial<JobRead>): JobRead => ({ ...STATUS, ...patch });
 
-test("the phases are those of a plugin on its own: the document as Paseo creates it with status active is done with Turn Off under More, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, card, tile, route pill or note names Switchboard", () => {
+test("the phases are those of a plugin on its own: the document as Paseo creates it with status active is done with Turn Off in Settings, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, switch, row, tile, route pill or note names Switchboard", () => {
   const paseos = settingsSchema.parse({});
   const turnedOff: Settings = { ...paseos, activeIn: "not-here" };
   const at = (state: JobStatus["state"]) => jobKnown({ state }, false);
-  const card = (values: Settings, state: JobStatus["state"]) => {
-    const view = jobCard(values, at(state));
-    return [view.phase, view.title, view.hint, view.actions, view.more?.action.action ?? null];
+  const tab = (values: Settings, state: JobStatus["state"]) => {
+    const { on, line, usable } = messagesSwitchView(values, at(state));
+    return [phaseView(values, at(state)).key, on, line, usable, wholeJobView(values, at(state))];
   };
-  assert.deepEqual(card(paseos, "active"), [
+  assert.deepEqual(tab(paseos, "active"), [
     "done",
-    "Agentbox does this job",
-    MESSAGES_TEXTS.job.done.off,
-    [],
-    "turn-off",
+    false,
+    "Agents can't message other projects; your settings stay",
+    true,
+    { line: "Turn Off stops all three; your settings stay", action: "turn-off" },
   ]);
-  assert.deepEqual(jobCard(paseos, at("active")).pill, { tone: "muted", word: "Off" });
   const done = phaseView(paseos, at("active"));
   assert.deepEqual(
     [done.settingsWritable, done.locked, done.note, done.tiles, done.routes],
     [true, null, null, null, null],
   );
-  assert.deepEqual(items(paseos, { status: at("active") }).on, ["todo", "Turn on Messages between projects above."]);
-  assert.deepEqual(card(turnedOff, "inactive"), [
+  // Off, the switch says so and nothing below it asks for anything.
+  assert.deepEqual(rowsOf(paseos, { status: at("active") }), []);
+  assert.deepEqual(tab(turnedOff, "inactive"), [
     "fresh",
-    "Agentbox can do this job",
-    "Turn it on to receive messages and schedules set by agents here.",
-    ["turn-on"],
-    null,
+    false,
+    "Scheduled runs and threads are off too; this turns all of it on",
+    true,
+    { line: "All three are off; your settings stay", action: "turn-on" },
   ]);
   for (const state of ["inactive", "starting"] as const)
     assert.equal(phaseView(paseos, at(state)).key, "starting", state);
   for (const values of [paseos, turnedOff, ON]) {
     for (const state of JOB_STATES) {
       const status = at(state);
-      const shown = [
-        jobCard(values, status),
+      const said = [
+        messagesSwitchView(values, status),
+        wholeJobView(values, status),
+        rowsOf(values, { status }),
         phaseView(values, status),
         checklist(values, reads({ status })),
         runsTile(values, listOf([ROW]), status, new Date(0)),
         messagesTile(values, { ...reads({ status }), threads: read([]) }),
         connectionsModel(connectionInputs({ messages: read(values), jobStatus: status })),
       ];
-      for (const text of stringsIn(shown)) assert.doesNotMatch(text, /Switchboard/, `${values.activeIn} ${state}`);
+      for (const text of stringsIn(said)) assert.doesNotMatch(text, /Switchboard/, `${values.activeIn} ${state}`);
     }
   }
 });
 
-test("the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set, each of them not read", () => {
+test("the whole job's button follows the status RPC: a table over every state and where the job is set, each of them not read; Turn Off in every one in which the job is here", () => {
   const rows: string[] = [];
   for (const activeIn of ["not-here", "agentbox", null] as const) {
     for (const state of JOB_STATES) {
-      const view = jobCard({ ...ON, activeIn }, jobKnown({ state }, false));
-      const shown = [...view.actions, ...(view.more === null ? [] : [`more:${view.more.action.action}`])];
-      rows.push(`${activeIn} ${state} => ${view.phase}: ${shown.join(",")}`);
+      const values = { ...ON, activeIn };
+      const status = jobKnown({ state }, false);
+      rows.push(`${activeIn} ${state} => ${phaseView(values, status).key}: ${wholeJobView(values, status).action}`);
     }
   }
   const expected = (activeIn: string, state: string): string => {
     // A document the part could not read: nothing is offered.
-    if (state === "unread") return "null: ";
+    if (state === "unread") return "failed: null";
     // Turned off: Turn On.
     if (activeIn === "not-here") return "fresh: turn-on";
-    // Here, also where the document does not set it yet (MT6): Turn Off, behind More once done.
-    if (state === "active") return "done: more:turn-off";
+    // Here, also where the document does not set it yet (MT6): Turn Off, whatever keeps the job from being done.
+    if (state === "active") return "done: turn-off";
     return state === "keys-refused" ? "keys-refused: turn-off" : "starting: turn-off";
   };
   for (const row of rows) {
@@ -234,14 +275,14 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
     [here.key, here.settingsWritable, here.locked, here.note, here.tiles],
     ["done", true, null, null, null],
   );
-  assert.equal(jobCard(FRESH, ALONE).more?.action?.action, "turn-off");
+  assert.equal(wholeJobView(FRESH, ALONE).action, "turn-off");
   // The document alone says where the job is, so its controls do not wait for the status.
   for (const status of [{ state: "reading" }, { state: "failed" }] as const)
     assert.equal(phaseView(FRESH, status).settingsWritable, true);
   const off: Settings = { ...FRESH, activeIn: "not-here" };
   const there = phaseView(off, read(statusOf({ state: "inactive" })));
   assert.deepEqual([there.key, there.settingsWritable, there.locked], ["fresh", false, PHASE_TEXTS.lockedOff]);
-  assert.deepEqual(jobCard(off, read(statusOf({ state: "inactive" }))).actions, ["turn-on"]);
+  assert.equal(wholeJobView(off, read(statusOf({ state: "inactive" }))).action, "turn-on");
   // Connections: the routes can be changed, not where the job is turned off.
   assert.equal(
     connectionsModel(connectionInputs({ messages: read(FRESH), jobStatus: ALONE })).job?.settingsWritable,
@@ -258,14 +299,14 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
   );
 });
 
-test("C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it is read again", () => {
+test("C-4: a status that says the part could not read the document is failed, not off: nothing offered for the job, and it is read again", () => {
   // A new host where one settings read of the part failed.
   // The one place the part's answer becomes a `Known` says it is not readable, as an answer that failed.
   const unread = jobKnown({ state: "unread" }, false);
   assert.deepEqual(unread, { state: "failed" });
   const view = phaseView(FRESH, unread);
   assert.deepEqual([view.key, view.note, view.tokenWritable], ["failed", PHASE_TEXTS.unread, false]);
-  assert.deepEqual(jobCard(FRESH, unread).actions, []);
+  assert.equal(wholeJobView(FRESH, unread).action, null);
   assert.equal(statusPollMs(read(FRESH), unread, 2000), 2000);
   // A-N7: the same with the job set here: not starting, but failed, and read again.
   const here = { ...FRESH, activeIn: "agentbox" as const };
@@ -331,59 +372,78 @@ test("MT6: on a new host a change is written as asked and where the job is stays
   assert.equal(saveDraft(off.values, draft, LISTENER_FIELDS).problem, NOT_HERE);
 });
 
-test("the job card while the status is read or can't be read: no button, one sentence", () => {
-  const reading = jobCard(ON, { state: "reading" });
-  assert.deepEqual(
-    [reading.phase, reading.title, reading.actions, reading.more],
-    [null, MESSAGES_TEXTS.job.reading, [], null],
-  );
-  const failed = jobCard(ON, { state: "failed" });
-  assert.deepEqual([failed.phase, failed.title, failed.actions], [null, MESSAGES_TEXTS.job.unread, []]);
+test("the whole job while the status is read or can't be read: no button, one sentence; what can't be read has a row that reads it again", () => {
+  assert.deepEqual(wholeJobView(ON, { state: "reading" }), { line: "Checking…", action: null });
+  assert.equal(jobPoint(ON, { state: "reading" }), null);
+  assert.deepEqual(wholeJobView(ON, { state: "failed" }), { line: "Where this job is can't be read", action: null });
+  const failed = jobPoint(ON, { state: "failed" })!;
+  assert.deepEqual(shown(failed), ["Where this job is can't be read", "The plugin log says why", "Try Again"]);
+  assert.deepEqual([failed.tone, failed.button?.does], ["muted", { kind: "again" }]);
 });
 
-test("the card's words in each phase: Title Case buttons and the starting spinner", () => {
-  const fresh = jobCard({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
+test("the words in each phase: Title Case buttons, the spinner while the port is not free, and what refused keys mean", () => {
+  const fresh = read(statusOf({ state: "inactive" }));
   assert.deepEqual(
-    [fresh.title, fresh.hint, fresh.actions],
-    ["Agentbox can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]],
+    [
+      messagesSwitchView({ ...ON, activeIn: "not-here" }, fresh),
+      rowsOf({ ...ON, activeIn: "not-here" }, { status: fresh }),
+    ],
+    [{ on: false, line: "Scheduled runs and threads are off too; this turns all of it on", usable: true }, []],
   );
   assert.deepEqual(Object.values(MESSAGES_TEXTS.job.actions), ["Turn On", "Turn Off"]);
-  const starting = jobCard(ON, read(statusOf({ state: "starting" })));
+  const starting = rowsOf(ON, { status: read(statusOf({ state: "starting" })) });
+  // Another program holds the port: the row says what to do then, and that the start goes on by itself.
+  assert.deepEqual(starting.map(shown), [
+    ["Free the listen port or set another", "Starts within 2 seconds once the port is free", "Set…"],
+  ]);
   assert.deepEqual(
-    [starting.title, starting.busy, starting.actions],
-    ["Agentbox is starting this job", true, ["turn-off"]],
+    [starting[0]!.line?.state?.dot, starting[0]!.button?.does],
+    ["busy", { kind: "set", what: "listen" }],
   );
-  // Another program holds the port: the hint says what to do then.
-  assert.match(starting.hint, /another program uses the port: choose another under Advanced/);
-  const refused = jobCard(ON, read(statusOf({ state: "keys-refused" })));
-  assert.deepEqual(
-    [refused.phase, refused.hint, refused.actions],
-    ["keys-refused", MESSAGES_TEXTS.job.keysRefused.hint, ["turn-off"]],
-  );
-  const done = jobCard(ON, read(STATUS));
-  assert.deepEqual(
-    [done.busy, done.title, done.hint, done.more?.action.action],
-    [false, "Agentbox does this job", MESSAGES_TEXTS.job.done.on, "turn-off"],
-  );
+  const refused = rowsOf(ON, { status: read(statusOf({ state: "keys-refused" })) });
+  assert.deepEqual(refused.map(shown), [
+    [
+      "Agentbox can't use its keys",
+      "A restart doesn't help: its keys must be made anew. The plugin log says why.",
+      "Turn Off",
+    ],
+  ]);
+  assert.deepEqual([refused[0]!.tone, refused[0]!.button?.does], ["danger", { kind: "turn-off" }]);
+  assert.deepEqual(rowsOf(ON).map(shown), [["Everything works", null, null]]);
+  assert.equal(wholeJobView(ON, read(STATUS)).action, "turn-off");
   // No sentence offers a way back to Switchboard.
-  assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.job, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
+  assert.doesNotMatch(
+    JSON.stringify([MESSAGES_TEXTS.job, MESSAGES_TEXTS.switch, MESSAGES_TEXTS.check, PHASE_TEXTS]),
+    /switch back|way back|again\. Turn it on/i,
+  );
 });
 
-test("while messages are off, the job pill is the muted Off; while on and nothing is left to do, Working", () => {
-  assert.deepEqual(jobCard(ON, read(STATUS)).pill, { tone: "success", word: "Working" });
-  assert.deepEqual(jobCard({ ...ON, stage2Enabled: false }, read(STATUS)).pill, { tone: "muted", word: "Off" });
-  assert.equal(jobCard({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))).pill, null);
+test("while messages are off, their tile says the muted Off; while on and nothing is left to do, Active", () => {
+  const tile = (values: Settings, status: Known<JobRead>) => {
+    const { tone, pill } = messagesTile(values, { ...reads({ status }), threads: read([]) });
+    return { tone, pill };
+  };
+  assert.deepEqual(tile(ON, read(STATUS)), { tone: "success", pill: "Active" });
+  assert.deepEqual(tile({ ...ON, stage2Enabled: false }, read(STATUS)), { tone: "muted", pill: "Off" });
+  assert.deepEqual(tile({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))), {
+    tone: "muted",
+    pill: "Off",
+  });
 });
 
-test("with Messages between projects off, the job card says Off as its pill does and never Turned on; on, it says on as the switch does", () => {
-  const off = jobCard({ ...ON, stage2Enabled: false }, read(STATUS));
-  assert.deepEqual([off.pill?.word, off.hint], ["Off", MESSAGES_TEXTS.job.done.off]);
-  assert.doesNotMatch(off.hint, /turned on/i);
-  const on = jobCard(ON, read(STATUS));
-  assert.deepEqual([on.pill?.word, on.hint], ["Working", MESSAGES_TEXTS.job.done.on]);
+test("with Messages between projects off, the switch says what that means and nothing is asked for; on, who may message whom", () => {
+  const off = messagesSwitchView({ ...ON, stage2Enabled: false }, read(STATUS));
+  assert.deepEqual([off.on, off.line], [false, "Agents can't message other projects; your settings stay"]);
+  assert.doesNotMatch(off.line, /turned on/i);
+  // Also with everything lacking that messages need: what needs them is asked for only while they are on.
+  const nothing = { ...settingsSchema.parse({}), activeIn: "agentbox" as const };
+  assert.deepEqual(rowsOf(nothing, { token: read({ set: false, usable: true }), notes: read([]) }), []);
+  const on = messagesSwitchView(ON, read(STATUS));
+  assert.deepEqual([on.on, on.line], [true, "Connections says which project may message which"]);
 });
 
-test("one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint say the same, for every document's switch and place of the job and every job status", () => {
+test("one state of Messages between projects on the tab: the switch with its line, the rows under it and the tile say the same, for every document's switch and place of the job and every job status", () => {
+  const S = MESSAGES_TEXTS.switch;
   for (const stage2Enabled of [false, true])
     for (const activeIn of ["not-here", "agentbox", null] as const)
       for (const status of [
@@ -392,18 +452,26 @@ test("one state of Messages between projects on the tab: the job card's pill and
         ...JOB_STATES.map((state) => jobKnown({ state }, false)),
       ]) {
         const values = { ...ON, stage2Enabled, activeIn };
-        const card = jobCard(values, status);
         const toggle = messagesSwitchView(values, status);
         const at = `${stage2Enabled} ${activeIn} ${status.state === "read" ? status.value.state : status.state}`;
-        assert.equal(toggle.on, stage2Enabled, at);
-        const { locked } = phaseView(values, status);
-        if (locked !== null) assert.equal(toggle.hint, locked, at);
-        if (!toggle.on) assert.doesNotMatch(card.hint, /turned on/i, at);
-        if (card.pill === null) continue;
-        assert.equal(card.pill.word === "Off", !toggle.on, at);
-        assert.equal(card.hint, toggle.on ? MESSAGES_TEXTS.job.done.on : MESSAGES_TEXTS.job.done.off, at);
-        if (locked === null)
-          assert.equal(toggle.hint, toggle.on ? MESSAGES_TEXTS.switch.on : MESSAGES_TEXTS.switch.off, at);
+        const { key, settingsWritable: here } = phaseView(values, status);
+        // On only where the part does it: turned off as a whole, messages are off whatever the document says of them.
+        assert.equal(toggle.on, here && stage2Enabled, at);
+        assert.equal(toggle.line, !here ? S.jobOff : stage2Enabled ? S.on : S.off, at);
+        if (!toggle.on) assert.doesNotMatch(toggle.line, /turned on/i, at);
+        // Not to be pressed only where the whole job is off and nothing says yet where it is, as its button.
+        assert.equal(toggle.usable, here || wholeJobView(values, status).action !== null, at);
+        const rows = rowsOf(values, { status });
+        const job = jobPoint(values, status);
+        if (!toggle.on) assert.deepEqual(rows, job === null ? [] : [job], at);
+        else assert.notEqual(rows.length, 0, at);
+        const tile = messagesTile(values, { ...reads({ status }), threads: read([]) });
+        if (key === "done" || key === "fresh") assert.equal(tile.pill === "Off", !toggle.on, at);
+        assert.equal(
+          tile.pill === "Active",
+          rows.some((row) => row.key === "works"),
+          at,
+        );
       }
 });
 
@@ -439,39 +507,184 @@ const LACKING: [label: string, values: Settings, patch: Partial<MessagesReads>][
   ["the Agent Vault document not readable", ON, { vault: { state: "failed" } }],
 ];
 
-test("MS1: the job card says Working only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is counted", () => {
+/** What the tab shows under the switch for each of `LACKING`: exactly the open points, each with its button. */
+const POINTS: Record<string, (string | null)[][]> = {
+  "nothing lacking": [["Everything works", null, null]],
+  "a new host, switched on": [
+    ["Set the listen address and port", "Agent Vault sends messages there", "Set…"],
+    ["Store the secret", "Give Agent Vault the same one for the messages service", "Set…"],
+    ["Allow one project to message another", "No project may message another yet", "Open in Connections"],
+    ["Choose the messages service", "The Agent Vault service through which agents send messages", "Choose…"],
+  ],
+  "no address and port": [["Set the listen address and port", "Agent Vault sends messages there", "Set…"]],
+  "the listener being read": [["What messages need", "Checking…", null]],
+  "the listener not readable": [
+    ["Messages can't be checked", "Whether they are received can't be read right now", "Try Again"],
+  ],
+  "the port taken": [
+    ["Set another listen address or port", "They can't be used now, for example because the port is taken", "Set…"],
+  ],
+  "no token": [["Store the secret", "Give Agent Vault the same one for the messages service", "Set…"]],
+  "the token being read": [["What messages need", "Checking…", null]],
+  "the token not readable": [
+    ["The secret can't be checked", "Whether one is stored can't be read right now", "Try Again"],
+  ],
+  "the token's folder not usable": [
+    ["The secret can't be checked", "The plugin's private folder can't be used; the plugin log says why", "Try Again"],
+  ],
+  "no route": [["Allow one project to message another", "No project may message another yet", "Open in Connections"]],
+  "a route that does not work": [["Check the routes that don't work", "0 of 1 routes work", "Open in Connections"]],
+  "the notes being read": [["What messages need", "Checking…", null]],
+  "the notes not readable": [
+    ["The routes can't be checked", "Paseo's projects and providers can't be read right now", "Try Again"],
+  ],
+  "no messages service": [
+    ["Choose the messages service", "The Agent Vault service through which agents send messages", "Choose…"],
+  ],
+  "the messages service gone": [
+    ["Choose another messages service", "messages isn't among Agent Vault's services anymore", "Choose…"],
+  ],
+  "the messages service gone, and a route that does not work": [
+    ["Check the routes that don't work", "0 of 1 routes work", "Open in Connections"],
+    ["Choose another messages service", "messages isn't among Agent Vault's services anymore", "Choose…"],
+  ],
+  "the services being read": [["What messages need", "Checking…", null]],
+  "the services not readable": [
+    [
+      "The messages service can't be checked",
+      "Agent Vault's service list can't be read right now",
+      "Open in Agent Vault",
+    ],
+  ],
+  "the Agent Vault document not readable": [
+    ["The routes can't be checked", "The Agent Vault settings can't be read right now", "Open in Agent Vault"],
+  ],
+};
+
+test("MS1: everything fine is exactly one row that opens, and an open point exactly that one with its button: Everything works stands only where the checklist is done and the Overview says Active, and a step left is counted there", () => {
+  assert.deepEqual(
+    LACKING.map(([label]) => label),
+    Object.keys(POINTS),
+  );
   for (const [label, values, patch] of LACKING) {
     const all = reads(patch);
-    const card = jobCard(values, all.status, patch);
+    const rows = needRows(values, all);
+    assert.deepEqual(rows.map(shown), POINTS[label], label);
     const tile = messagesTile(values, { ...all, threads: read([]) });
-    assert.deepEqual(card.pill, { tone: tile.tone, word: tile.pill }, label);
-    const done = checklist(values, all).every((item) => item.state === "done");
-    assert.equal(card.pill?.word === "Working", done, label);
-    // The steps it counts are the ones that say To do under it, no more and no fewer; the Overview counts the same.
-    const left = /(\d+) steps? left/.exec(card.hint);
-    const toDo = checklist(values, all).filter((item) => item.state === "todo").length;
-    if (left !== null) assert.equal(Number(left[1]), toDo, `${label}: ${card.hint}`);
+    const items = checklist(values, all);
+    const done = items.every((item) => item.state === "done");
+    assert.equal(tile.pill === "Active", done, label);
+    assert.equal(rows[0]!.key === "works", done, label);
+    // Every step that is to do has its row here, no more and no fewer; the Overview counts the same.
+    const toDo = items.filter((item) => item.state === "todo").map((item) => item.step);
+    assert.deepEqual(
+      rows.filter((row) => toDo.includes(row.key as (typeof toDo)[number])).map((row) => row.key),
+      toDo,
+      label,
+    );
     const more = /, then (\d+) more\./.exec(tile.line);
-    if (more !== null) assert.equal(1 + Number(more[1]), toDo, `${label}: ${tile.line}`);
-    // The card's sentence says messages are on, and more exactly while its pill is not Working.
-    assert.ok(card.hint.startsWith(MESSAGES_TEXTS.job.done.on), `${label}: ${card.hint}`);
-    assert.equal(card.hint === MESSAGES_TEXTS.job.done.on, done, `${label}: ${card.hint}`);
+    if (more !== null) assert.equal(1 + Number(more[1]), toDo.length, `${label}: ${tile.line}`);
   }
-  const hint = (label: string) => {
+  // What works stands in the one row, behind a press.
+  const [works] = rowsOf(ON);
+  assert.deepEqual(
+    [works!.tone, works!.facts?.map(({ label, value }) => `${label}: ${value}`)],
+    [
+      "success",
+      [
+        "Receives messages: Listening on 127.0.0.1:8787",
+        "Agents send to: http://127.0.0.1:8787",
+        "Secret: Stored; only its fingerprint is kept",
+        "Routes: 1 route works",
+        "Messages service: messages",
+      ],
+    ],
+  );
+  const line = (label: string) => {
     const [, values, patch] = LACKING.find(([l]) => l === label)!;
-    return jobCard(values, read(STATUS), patch).hint.slice(MESSAGES_TEXTS.job.done.on.length + 1);
+    return messagesTile(values, { ...reads(patch), threads: read([]) }).line;
   };
-  // As the audit met it: switched on on a new host, five steps to do, and the pill said Working.
-  assert.equal(hint("a new host, switched on"), "5 steps left, see below.");
-  assert.equal(hint("no token"), "1 step left, see below.");
+  // As the audit met it: switched on on a new host, with every step to do, and the pill said Working.
+  assert.match(line("a new host, switched on"), /^Not finished\. Next: set where messages are received, then 3 more\./);
+  assert.match(line("no token"), /^Not finished\. Last step: store the secret/);
   // While messages are not received, no route can work: that is the listener's step, so the routes only wait for it.
-  assert.equal(hint("no address and port"), "2 steps left, see below.");
   const [, apart, listener] = LACKING.find(([l]) => l === "no address and port")!;
-  assert.deepEqual(items(apart, listener).routes, ["waiting", "Checked once messages are received."]);
-  assert.equal(hint("the port taken"), "They aren't received, see below.");
-  assert.equal(hint("the notes being read"), "Checking the steps below…");
-  assert.equal(hint("the notes not readable"), "Not everything below could be checked.");
-  assert.equal(hint("a route that does not work"), "0 of 1 routes work.");
+  assert.deepEqual(items(apart, listener).routes, ["waiting", null]);
+  assert.equal(
+    line("no address and port"),
+    "Not finished. Next: set where messages are received. No Agent Vault? Turn it off.",
+  );
+  assert.equal(line("the port taken"), "Set up, but messages aren't received");
+  assert.equal(line("the notes being read"), "Checking…");
+  assert.equal(line("the notes not readable"), "Could not check everything");
+  assert.equal(line("a route that does not work"), "0 of 1 routes work");
+});
+
+test("whatever messages lack, are being read or can't be read at once, the tab says it: every step to do and every read that failed shows as its own row or behind the one it follows from, each with one button, and Checking only while something is read", () => {
+  const pick = (index: 0 | 1 | 2) => LACKING.map((entry) => entry[index]);
+  const patches = pick(2) as Partial<MessagesReads>[];
+  const from = <K extends keyof MessagesReads>(key: K) =>
+    fc.constantFrom<MessagesReads[K]>(READS[key], ...patches.flatMap((patch) => patch[key] ?? []));
+  const states: Known<JobRead>[] = [
+    { state: "reading" },
+    { state: "failed" },
+    ...(["active", "starting", "keys-refused", "inactive"] as const).map((state) => read({ state })),
+  ];
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...(pick(1) as Settings[]), { ...ON, agentAddress: "nowhere" }, { ...ON, listenAddress: "a b" }),
+      fc.constantFrom(...states),
+      from("listener"),
+      from("token"),
+      from("notes"),
+      from("services"),
+      from("vault"),
+      (values, status, listener, token, notes, services, vault) => {
+        const all: MessagesReads = { status, listener, token, notes, services, vault };
+        const rows = needRows(values, all);
+        const items = checklist(values, all);
+        const open = rows.filter((row) => row.key !== "works" && row.key !== "checking");
+        // One kind of row at a time, and at least one while messages are on.
+        assert.ok(rows.length > 0 && (open.length === rows.length || rows.length === 1), JSON.stringify(rows));
+        for (const row of open) assert.ok(row.button !== null && row.line !== null, row.title);
+        assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
+        // Beside the form stands every open point but those the form asks for, each of them named at its field.
+        const form = needsTurnOnForm(values, token);
+        const drawn = (form ? besideForm(rows) : rows).map((row) => row.key);
+        const saved = {
+          listenAddress: values.listenAddress ?? "",
+          listenPort: String(values.listenPort ?? ""),
+          secretTyped: false,
+          messagesService: values.messagesService,
+        };
+        const named = Object.keys(turnOnProblems(saved, all));
+        for (const { key } of open.filter((row) => !drawn.includes(row.key))) {
+          const fields = { listener: ["listenAddress", "listenPort"], token: ["secret"], service: ["messagesService"] };
+          assert.ok(form && fields[key as keyof typeof fields].some((field) => named.includes(field)), key);
+        }
+        if (rows[0]!.key === "works") {
+          assert.ok(items.every((item) => item.state === "done"));
+          assert.equal(messagesTile(values, { ...all, threads: read([]) }).pill, "Active");
+        }
+        // Checking only while something is still read: nothing to do and nothing unreadable hides behind it. Without a
+        // listen address agents can send to, that step waits for the listener's, which is the one still read then.
+        if (rows[0]!.key === "checking") {
+          assert.ok(items.some((item) => item.state === "checking") || status.state === "reading");
+          const listening = items.find((item) => item.step === "listener")!.state;
+          assert.deepEqual(
+            items.filter(
+              ({ step, state }) =>
+                state !== "done" &&
+                state !== "checking" &&
+                !(step === "address" && state === "waiting" && listening === "checking"),
+            ),
+            [],
+          );
+        }
+      },
+    ),
+    params,
+  );
 });
 
 test("the phase note in other tabs: Open in Messages wherever the job is not done", () => {
@@ -499,29 +712,44 @@ test("the phase note in other tabs: Open in Messages wherever the job is not don
 
 // ---- routes and the checklist ----------------------------------------------------------------------------
 
-test("the checklist: switched on, receives messages, agents know where to send, the secret, every route, the messages service", () => {
+test("the checklist: receives messages, agents know where to send, the secret, every route, the messages service", () => {
   assert.deepEqual(
-    checklist(ON, READS).map((item) => [item.step, item.label, item.state]),
+    checklist(ON, READS).map((item) => [item.step, item.state, item.open]),
     [
-      ["on", "Switched on", "done"],
-      ["listener", "Receives messages", "done"],
-      ["address", "Agents know where to send", "done"],
-      ["token", "Secret shared with Agent Vault", "done"],
-      ["routes", "Every route works", "done"],
-      ["service", "Messages service chosen", "done"],
+      ["listener", "done", null],
+      ["address", "done", null],
+      ["token", "done", null],
+      ["routes", "done", null],
+      ["service", "done", null],
     ],
   );
-  assert.deepEqual(items(ON).routes, ["done", "1 route works."]);
+  assert.deepEqual(items(ON).routes, ["done", "1 route works"]);
+  // Messages off: what needs messages waits for them.
   const off = items({ ...ON, stage2Enabled: false });
-  assert.deepEqual(off.on, ["todo", "Turn on Messages between projects above."]);
-  // Messages off: what needs messages waits for them with one sentence.
-  assert.deepEqual(off.listener, ["waiting", "Starts once Messages between projects is on."]);
-  assert.deepEqual(off.routes, ["waiting", "Starts once Messages between projects is on."]);
+  assert.deepEqual(
+    [off.listener, off.routes],
+    [
+      ["waiting", null],
+      ["waiting", null],
+    ],
+  );
   const turnedOff = items({ ...ON, activeIn: "not-here" }, { status: read(statusOf({ state: "inactive" })) });
-  assert.deepEqual(turnedOff.listener, ["waiting", "Starts once this job is turned on above."]);
-  assert.deepEqual(turnedOff.routes, ["waiting", "Checked once Agentbox does this job."]);
-  const starting = items(ON, { status: read(statusOf({ state: "starting" })) });
-  assert.deepEqual(starting.listener, ["waiting", "Starts once the listen port is free; see Advanced."]);
+  assert.deepEqual(
+    [turnedOff.listener, turnedOff.routes],
+    [
+      ["waiting", null],
+      ["waiting", null],
+    ],
+  );
+  // The job not done yet: the listener's row says what it waits for, and the routes wait with it.
+  const starting = checklist(ON, reads({ status: read(statusOf({ state: "starting" })) }));
+  assert.deepEqual(
+    starting.filter((item) => item.state === "waiting").map((item) => [item.step, item.open?.title ?? null]),
+    [
+      ["listener", "Free the listen port or set another"],
+      ["routes", null],
+    ],
+  );
 });
 
 test("one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections shows it Working, a project without the messages service included", () => {
@@ -529,8 +757,16 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
     defaultServices: [],
     assignments: { prj_web: ["github"], prj_docs: ["messages"] },
   });
-  const routes = checklist(ON, reads({ vault: read(lacking) })).find((item) => item.step === "routes")!;
-  assert.deepEqual([routes.state, routes.hint, routes.jump], ["todo", "0 of 1 routes work.", "connections"]);
+  /** The routes' item with its state, its line and what its button does. */
+  const routesWith = (patch: Partial<MessagesReads>) => {
+    const { state, hint, open } = checklist(ON, reads(patch)).find((item) => item.step === "routes")!;
+    return [state, hint, open?.button.does ?? null];
+  };
+  assert.deepEqual(routesWith({ vault: read(lacking) }), [
+    "todo",
+    "0 of 1 routes work",
+    { kind: "tab", tab: "connections" },
+  ]);
   assert.deepEqual(
     [messagesTile(ON, { ...reads({ vault: read(lacking) }), threads: read([]) }).pill],
     ["Needs a look"],
@@ -539,29 +775,27 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   // never says Working. Without a messages service chosen the document is not needed for the routes.
   assert.deepEqual(items(ON, { vault: { state: "reading" } }).routes, ["checking", null]);
   // Not readable: the routes item names the Agent Vault settings and leads to that tab, which says what is wrong; the
-  // routes not checkable for a read of the Messages tab keep its own words, without a jump.
-  const vaultFailed = checklist(ON, reads({ vault: { state: "failed" } })).find((item) => item.step === "routes")!;
-  assert.deepEqual(
-    [vaultFailed.state, vaultFailed.hint, vaultFailed.jump],
-    ["unknown", "The Agent Vault settings can't be read, so the routes can't be checked.", "vault"],
-  );
-  // The routes not checkable for a read of the Messages tab name that read, without a jump: this tab says the rest.
-  const listenerFailed = checklist(ON, reads({ listener: { state: "failed" } })).find(
-    (item) => item.step === "routes",
-  )!;
-  assert.deepEqual(
-    [listenerFailed.state, listenerFailed.hint, listenerFailed.jump],
-    ["unknown", "Whether messages are received can't be read right now, so the routes can't be checked.", null],
-  );
-  const notesFailed = checklist(ON, reads({ notes: { state: "failed" } })).find((item) => item.step === "routes")!;
-  assert.deepEqual(
-    [notesFailed.state, notesFailed.hint, notesFailed.jump],
-    ["unknown", "Paseo's projects and providers can't be read right now, so the routes can't be checked.", null],
-  );
-  const bothFailed = checklist(ON, reads({ listener: { state: "failed" }, vault: { state: "failed" } })).find(
-    (item) => item.step === "routes",
-  )!;
-  assert.deepEqual([bothFailed.state, bothFailed.hint, bothFailed.jump], ["unknown", listenerFailed.hint, null]);
+  // routes not checkable for a read of the Messages tab keep its own words, and are read again here.
+  assert.deepEqual(routesWith({ vault: { state: "failed" } }), [
+    "unknown",
+    "The Agent Vault settings can't be read right now",
+    { kind: "tab", tab: "vault" },
+  ]);
+  assert.deepEqual(routesWith({ notes: { state: "failed" } }), [
+    "unknown",
+    "Paseo's projects and providers can't be read right now",
+    { kind: "again" },
+  ]);
+  // Not checkable because the listener can't be read: the listener's own row says so, and the routes add none.
+  for (const patch of [
+    { listener: { state: "failed" } },
+    { listener: { state: "failed" }, vault: { state: "failed" } },
+  ] as const) {
+    assert.deepEqual(routesWith(patch), ["unknown", null, null]);
+    assert.deepEqual(rowsOf(ON, patch).map(shown), [
+      ["Messages can't be checked", "Whether they are received can't be read right now", "Try Again"],
+    ]);
+  }
   // Connections and the checklist go by one answer to which read keeps the routes from being checked (`uncheckedBy`).
   const stateWith = (patch: Partial<MessagesReads>) => routeStates(ON, reads(patch))[0]!;
   assert.equal(uncheckedBy([stateWith({})]), null);
@@ -574,11 +808,11 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   );
   assert.deepEqual(
     [messagesTile(ON, { ...reads({ vault: { state: "failed" } }), threads: read([]) }).pill],
-    ["Problem"],
+    ["Not checked"],
   );
   assert.deepEqual(items({ ...ON, messagesService: null }, { vault: { state: "failed" } }).routes, [
     "done",
-    "1 route works.",
+    "1 route works",
   ]);
   // For any Agent Vault document as each tab has it, messages service, listener and notes: the checklist's word for
   // the one route is the one Connections gives it.
@@ -652,59 +886,64 @@ test("one state per route in both tabs: the checklist and tile count the routes 
     const hint =
       working === shown.length
         ? working === 1
-          ? "1 route works."
-          : `${working} routes work.`
-        : `${working} of ${shown.length} routes work.`;
+          ? "1 route works"
+          : `${working} routes work`
+        : `${working} of ${shown.length} routes work`;
     assert.deepEqual(
       items(values, { notes }).routes,
       [working === shown.length ? "done" : "todo", hint],
       JSON.stringify(pairs),
     );
     const line = message(values, { notes }).line;
-    assert.ok(
-      line.startsWith(working === shown.length ? hint.slice(0, -1) : `${working} of ${shown.length} routes work`),
-      line,
-    );
+    assert.ok(line.startsWith(hint), line);
   }
 });
 
-test("the checklist names what to do, never an address or the token, and says what it could not read", () => {
+test("the checklist names what to do, never an address or the secret, and says what it could not read", () => {
   const missing = items(
     { ...ON, listenAddress: null, listenPort: null, agentAddress: null },
     { listener: read({ state: "not-listening", reason: "missing", code: null, text: "Not listening" }) },
   );
-  assert.deepEqual(missing.listener, ["todo", "Set the listen address and port under Advanced."]);
-  assert.deepEqual(missing.address, [
+  assert.deepEqual(missing.listener, ["todo", "Agent Vault sends messages there"]);
+  // Agents send to the listen address where no other one is set for them: that step comes first.
+  assert.deepEqual(missing.address, ["waiting", null]);
+  assert.deepEqual(items({ ...ON, agentAddress: "nowhere" }).address, [
     "todo",
-    "Set the listen address and port, or an address for agents, under Advanced.",
+    "The saved address isn't one agents can send to",
   ]);
   const taken = items(ON, {
     listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "Not listening" }),
   });
-  assert.deepEqual(taken.listener, [
-    "todo",
-    "The listen address and port can't be used, for example because the port is taken; see Advanced.",
-  ]);
+  assert.deepEqual(taken.listener, ["todo", "They can't be used now, for example because the port is taken"]);
   assert.deepEqual(items(ON, { listener: { state: "reading" } }).listener, ["checking", null]);
   assert.deepEqual(items(ON, { listener: { state: "failed" } }).listener, [
     "unknown",
-    "Whether messages are received can't be read right now.",
+    "Whether they are received can't be read right now",
+  ]);
+  for (const reason of ["address", "port"] as const)
+    assert.deepEqual(items(ON, { listener: read({ ...OFF_LISTENER, reason }) }).listener, [
+      "todo",
+      "The listen address or port isn't accepted",
+    ]);
+  assert.deepEqual(items(ON, { listener: read({ ...OFF_LISTENER, reason: "apply-failed" }) }).listener, [
+    "todo",
+    "The plugin log says why",
   ]);
   assert.deepEqual(items(ON, { token: read({ set: false, usable: true }) }).token, [
     "todo",
-    "Store it under Advanced, and give Agent Vault the same one.",
+    "Give Agent Vault the same one for the messages service",
   ]);
   assert.deepEqual(items(ON, { token: read({ set: false, usable: false }) }).token, [
     "unknown",
-    "The plugin's private folder can't be used; the plugin log says why.",
+    "The plugin's private folder can't be used; the plugin log says why",
   ]);
   assert.deepEqual(items(ON, { token: { state: "failed" } }).token, [
     "unknown",
-    "Whether a secret is stored can't be read right now.",
+    "Whether one is stored can't be read right now",
   ]);
   assert.deepEqual(items({ ...ON, pairs: [] }, { notes: read([]) }).routes, [
     "todo",
-    "Allow one project to message another in Connections.",
+    "No project may message another yet",
   ]);
   const two: Settings = { ...ON, pairs: [RULE, { ...RULE, toProject: "prj_mail" }] };
   const broken = read([
@@ -714,24 +953,24 @@ test("the checklist names what to do, never an address or the token, and says wh
       notes: [{ kind: "to-unlisted" as const, text: "Paseo no longer lists the receiving project." }],
     },
   ]);
-  assert.deepEqual(items(two, { notes: broken }).routes, ["todo", "1 of 2 routes work."]);
+  assert.deepEqual(items(two, { notes: broken }).routes, ["todo", "1 of 2 routes work"]);
   assert.deepEqual(items({ ...ON, messagesService: null }).service, [
     "todo",
-    "Choose it under Advanced: the Agent Vault service through which agents send messages.",
+    "The Agent Vault service through which agents send messages",
   ]);
   assert.deepEqual(items({ ...ON, messagesService: "mail" }).service, [
     "todo",
-    "mail isn't among Agent Vault's services anymore; choose another under Advanced.",
+    "mail isn't among Agent Vault's services anymore",
   ]);
   assert.deepEqual(items(ON, { services: { state: "failed" } }).service, [
     "unknown",
-    "Agent Vault's service list can't be read right now.",
+    "Agent Vault's service list can't be read right now",
   ]);
-  // A route row jumps to Connections, where routes are set; no other row jumps.
-  const jumps = checklist(two, reads({ notes: broken }))
-    .filter((item) => item.jump !== null)
-    .map((item) => [item.step, item.jump]);
-  assert.deepEqual(jumps, [["routes", "connections"]]);
+  // A route is set in Connections: that row leads there, and no other one leads to a tab.
+  const leads = rowsOf(two, { notes: broken })
+    .filter((row) => row.button?.does.kind === "tab")
+    .map((row) => [row.key, row.button?.does]);
+  assert.deepEqual(leads, [["routes", { kind: "tab", tab: "connections" }]]);
   // Nothing of the listener's own line (its address) or a document's addresses reaches the checklist.
   const all = JSON.stringify(
     checklist(
@@ -742,36 +981,37 @@ test("the checklist names what to do, never an address or the token, and says wh
   for (const secret of ["192.0.2.10", "127.0.0.1", "8787"]) assert.ok(!all.includes(secret), secret);
 });
 
-// ---- visuals: the pill colours of the new view models --------------------------------------------------------
-
-test("the checklist's pills: Done in the success colour, To do in the warning colour, Waiting, Checking and Unknown muted; one slot as wide as the widest", () => {
-  assert.deepEqual(CHECK_PILLS, {
-    done: { tone: "success", word: "Done" },
-    todo: { tone: "warning", word: "To do" },
-    waiting: { tone: "muted", word: "Waiting" },
-    checking: { tone: "muted", word: "Checking" },
-    unknown: { tone: "muted", word: "Unknown" },
-  });
-  assert.deepEqual(CHECK_WORDS, ["Done", "To do", "Waiting", "Checking", "Unknown"]);
-  const colors = {
-    surface0: "#ffffff",
-    surface1: "#f7f7f7",
-    surface2: "#eeeeee",
-    border: "#dddddd",
-    foreground: "#111111",
-    foregroundMuted: "#666666",
-    accent: "#2f6feb",
-    accentForeground: "#ffffff",
-    statusSuccess: "#3e704a",
-    statusWarning: "#7b5d39",
-    statusDanger: "#9d433b",
-  };
-  // A done item reads in the success colour, one to do in the warning colour, the others muted: the word carries it too.
-  assert.equal(pillColors(CHECK_PILLS.done.tone, colors).text, colors.statusSuccess);
-  assert.equal(pillColors(CHECK_PILLS.todo.tone, colors).text, colors.statusWarning);
-  // Muted is the quiet text a step darker (#4d4d4d beside it), so it reads at 7:1 on the pill's own tint (T2).
-  for (const state of ["waiting", "checking", "unknown"] as const)
-    assert.equal(pillColors(CHECK_PILLS[state].tone, colors).text, "#434343");
+test("every row under the switch is short enough to read at a glance: a title of at most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced or of a place on the page", () => {
+  const C = MESSAGES_TEXTS.check;
+  const rows = [
+    ...LACKING.flatMap(([, values, patch]) => rowsOf(values, patch)),
+    ...(["starting", "keys-refused"] as const).flatMap((state) => rowsOf(ON, { status: read(statusOf({ state })) })),
+    jobPoint(ON, { state: "failed" })!,
+    ...(["address", "apply-failed"] as const).flatMap((reason) =>
+      rowsOf(ON, { listener: read({ ...OFF_LISTENER, reason }) }),
+    ),
+    ...rowsOf({ ...ON, agentAddress: "nowhere" }),
+  ];
+  // Every title the texts hold is among them, so none is left out of the check.
+  const titles = new Set(rows.map((row) => row.title));
+  const held = Object.values(C)
+    .flatMap((group) => (typeof group === "object" ? Object.values(group) : [group]))
+    .map((entry) => (typeof entry === "object" && entry !== null && "title" in entry ? entry.title : null))
+    .filter((title) => title !== null);
+  assert.deepEqual(
+    held.filter((title) => !titles.has(title)),
+    [],
+  );
+  for (const row of rows) {
+    const line = row.line?.state?.word ?? row.line?.text ?? "";
+    assert.ok(row.title.length <= 40, row.title);
+    assert.ok(line.length <= 80, line);
+    assert.equal(line.endsWith("."), line.includes(". "), line);
+  }
+  const texts = stringsIn(MESSAGES_TEXTS);
+  assert.ok(texts.length > 80, "the check reads the texts");
+  for (const text of [...texts, ...stringsIn(PHASE_TEXTS)])
+    assert.doesNotMatch(text, /\bAdvanced\b|\bsee (above|below)\b/, text);
 });
 
 // ---- the Overview tiles (Switchboard's `overview`) ---------------------------------------------------------------
@@ -816,7 +1056,7 @@ test("the Overview tiles: Scheduled runs and Messages, titled as their tabs, bes
 });
 
 test("Scheduled runs tile: the schedules tidied up and those that need a look or wait for their first run", () => {
-  assert.deepEqual(runs(TIDIED), { tone: "success", pill: "Working", line: "Tidies up 2 schedules" });
+  assert.deepEqual(runs(TIDIED), { tone: "success", pill: "Active", line: "Tidies up 2 schedules" });
   assert.deepEqual(runs({ ...TIDIED, schedules: [] }), {
     tone: "muted",
     pill: "Off",
@@ -847,12 +1087,12 @@ test("Scheduled runs tile: the schedules tidied up and those that need a look or
   });
   assert.deepEqual(runs(TIDIED, { state: "failed" }), {
     tone: "danger",
-    pill: "Problem",
+    pill: "Not working",
     line: "Paseo's schedules can't be read",
   });
   assert.deepEqual(runs(TIDIED, read({ listed: false, runsRead: false, schedules: [] })), {
     tone: "danger",
-    pill: "Problem",
+    pill: "Not working",
     line: "Paseo's schedules can't be read",
   });
   assert.deepEqual(runs(TIDIED, { state: "reading" }), { tone: "muted", pill: "Checking", line: "Checking…" });
@@ -869,8 +1109,8 @@ test("Scheduled runs tile: agent schedules count without being picked; a schedul
   });
   const fresh = { ...ROW, lastRun: null, recent: [] };
   assert.deepEqual(runs(TIDIED, listOf([fresh, { ...ROW, id: "b" }])), {
-    tone: "muted",
-    pill: "Waits for first run",
+    tone: "success",
+    pill: "Active",
     line: 'Tidies up 2 schedules · "check" waits for first run',
   });
   assert.deepEqual(
@@ -878,10 +1118,11 @@ test("Scheduled runs tile: agent schedules count without being picked; a schedul
     "Tidies up 2 schedules · 2 wait for first run",
   );
   // Runs that could not be read show none: that is not waiting.
-  assert.deepEqual(
-    runs(TIDIED, read({ listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] })).pill,
-    "Working",
-  );
+  assert.deepEqual(runs(TIDIED, read({ listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] })), {
+    tone: "success",
+    pill: "Active",
+    line: "Tidies up 2 schedules",
+  });
 });
 
 test("Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill", () => {
@@ -928,7 +1169,7 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
   });
   assert.deepEqual(message(ON, { status: read(statusOf({ state: "keys-refused" })) }), {
     tone: "danger",
-    pill: "Problem",
+    pill: "Not working",
     line: "Agentbox can't use its keys. Turn it off in the Messages tab.",
   });
   // An unfinished setup is not broken and may just be unused: the calm state, with the next step in everyday words.
@@ -939,8 +1180,8 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
     ),
     {
       tone: "pending",
-      pill: "Not finished",
-      line: "Not finished. Next: set where messages are received, then 1 more. No Agent Vault? Turn it off.",
+      pill: "Not set up",
+      line: "Not finished. Next: set where messages are received. No Agent Vault? Turn it off.",
     },
   );
   assert.deepEqual(
@@ -962,8 +1203,8 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
     line: "Checking…",
   });
   assert.deepEqual(message(ON, { notes: { state: "failed" } }), {
-    tone: "danger",
-    pill: "Problem",
+    tone: "muted",
+    pill: "Not checked",
     line: "Could not check everything",
   });
   // A listener that was set up and stopped (its port taken, say) is broken, not an unfinished setup.
@@ -971,7 +1212,7 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
     message(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: "" }) }),
     {
       tone: "danger",
-      pill: "Problem",
+      pill: "Not working",
       line: "Set up, but messages aren't received",
     },
   );
@@ -983,57 +1224,85 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
   assert.deepEqual(message(two, { notes: broken }), {
     tone: "warning",
     pill: "Needs a look",
-    line: "1 of 2 routes work · 0 open threads",
+    line: "1 of 2 routes work",
   });
   assert.deepEqual(message(ON, { threads: read([THREAD, { ...THREAD, agentId: "t2", state: "archived" }]) }), {
     tone: "success",
-    pill: "Working",
+    pill: "Active",
     line: "1 route works · 1 open thread",
   });
+  // No count of nothing: neither without a thread nor with archived ones alone.
+  for (const threads of [[], [{ ...THREAD, state: "archived" as const }]])
+    assert.equal(message(ON, { threads: read(threads) }).line, "1 route works");
   assert.deepEqual(message(ON, { threads: { state: "failed" } }).line, "1 route works");
   // Schedules set by agents, by the projects that allow them.
   const rules = { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] };
   assert.deepEqual(
     message({ ...ON, agentSchedules: { p1: rules, p2: rules } }).line,
-    "1 route works · 0 open threads · schedules set by agents in 2 projects",
+    "1 route works · schedules set by agents in 2 projects",
   );
 });
 
-// ---- the service token: only whether one is stored -------------------------------------------------------------
+// ---- the secret: only whether one is stored ---------------------------------------------------------------------
 
-test("the token form shows only Stored or Not stored, never a token; Store Token or Replace Token", () => {
+test("a pill of the tiles and of the threads is one word of the calm lists; a thread that is as it should be has none, and nothing else on the three screens has one", () => {
+  const words: readonly string[] = [
+    ...["Active", "Needs a look", "Not set up", "At limit", "Not working", "Blocked", "Off"],
+    ...["Busy", "Archived", "Checking", "Not checked"],
+  ];
+  const said = [
+    ...phaseCases().flatMap(({ values, status }) => [
+      message(values, { status }).pill,
+      runs(values, undefined, status).pill,
+    ]),
+    ...LACKING.map(([, values, patch]) => message(values, patch).pill),
+    ...[ON, { ...ON, stage2Enabled: false }].map((values) => message(values).pill),
+    ...[TIDIED, { ...TIDIED, schedules: [] }].map((values) => runs(values).pill),
+    ...[listOf([]), { state: "failed" } as const, { state: "reading" } as const].map((list) => runs(TIDIED, list).pill),
+    ...(["reading", "failed"] as const).flatMap((document) => unreadTiles(document).map((tile) => tile.pill)),
+    ...THREAD_STATES.flatMap((state) => threadLine({ ...THREAD, state }, NOW).pill?.word ?? []),
+  ];
+  assert.deepEqual(
+    [...new Set(said)].filter((word) => !words.includes(word)),
+    [],
+  );
+  assert.deepEqual(
+    THREAD_STATES.filter((state) => threadLine({ ...THREAD, state }, NOW).pill === null),
+    ["done"],
+  );
+  const drawn = ["messages", "runs", "threads"].map((screen) => {
+    const file = `client/sb-${screen}-screen.tsx`;
+    const nodes = nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8")));
+    const pieces = nodes.filter((node) => ts.isIdentifier(node) && /^[A-Z]\w*Pill$/.test(node.text));
+    const given = nodes.filter((node) => ts.isPropertyAssignment(node) && printed(node.name) === "pill");
+    return [...pieces, ...given].map(printed);
+  });
+  assert.deepEqual(drawn, [[], [], ["pill: line.pill"]]);
+});
+
+test("of the secret Settings say only whether one is stored, never the secret; Set… or Replace… opens the dialog", () => {
   const done = phaseView(ON, read(STATUS));
   assert.deepEqual(tokenView(read({ set: true, usable: true }), done), {
-    pill: { tone: "success", word: "Stored" },
-    note: null,
-    action: "Replace Token",
+    line: "Stored; only its fingerprint is kept",
+    action: "Replace…",
     writable: true,
   });
   assert.deepEqual(tokenView(read({ set: false, usable: true }), done), {
-    pill: { tone: "warning", word: "Not stored" },
-    note: null,
-    action: "Store Token",
+    line: "Not stored",
+    action: "Set…",
     writable: true,
   });
   assert.deepEqual(tokenView(read({ set: false, usable: false }), done), {
-    pill: null,
-    note: "The plugin's private folder can't be used; the plugin log says why.",
+    line: "The plugin's private folder can't be used; the plugin log says why",
     action: null,
     writable: true,
   });
-  assert.deepEqual(tokenView({ state: "reading" }, done), {
-    pill: null,
-    note: "Checking…",
-    action: null,
-    writable: true,
-  });
+  assert.deepEqual(tokenView({ state: "reading" }, done), { line: "Checking…", action: null, writable: true });
   assert.deepEqual(tokenView({ state: "failed" }, done), {
-    pill: null,
-    note: "Whether a secret is stored can't be read right now.",
+    line: "Whether one is stored can't be read right now",
     action: null,
     writable: true,
   });
-  assert.deepEqual(MESSAGES_TEXTS.token.stored, "Token stored");
 });
 
 // ---- the listener's typed fields (Switchboard's `draft`, the save and lock parts) ---------------------------------
@@ -1123,30 +1392,40 @@ test("an empty address or port saves as not set; the address is trimmed and not 
   );
 });
 
-test("lock: while the job is turned off a save writes nothing and says so in one sentence; Advanced can't be hidden while something is unsaved", () => {
+test("a save drops from what is typed only what was written: a write that fails, one refused and one not run keep all of it, and a refused value stays typed", async () => {
+  const doc = settingsSchema.parse({ activeIn: "agentbox" });
+  const draft: Draft = { listenAddress: "127.0.0.1", listenPort: "99999", rateLimitPerHour: "30" };
+  const saves = async (answer: string | null | undefined, on: Settings = doc) => {
+    let written: Settings | null = null;
+    const kept = await saveTyped(draft, LISTENER_FIELDS, async (change) => {
+      const { values, problem } = change(on);
+      if (answer === null) written = values;
+      return problem === null ? answer : "refused";
+    });
+    return { kept, written };
+  };
+  const { kept, written } = await saves(null);
+  assert.deepEqual(kept, { listenPort: "99999" });
+  assert.deepEqual(written, { ...doc, listenAddress: "127.0.0.1", rateLimitPerHour: 30 });
+  assert.deepEqual((await saves("Could not save the settings")).kept, draft);
+  // Another write of the tab ran: this one was not.
+  assert.deepEqual((await saves(undefined)).kept, draft);
+  assert.deepEqual((await saves(null, { ...doc, activeIn: "not-here" })).kept, draft);
+  // Only the fields asked for are written: what the form asks for is not Settings' to save.
+  const rest = await saveTyped(draft, ["agentAddress", "rateLimitPerHour"], async (change) => {
+    assert.deepEqual(change(doc).values, { ...doc, rateLimitPerHour: 30 });
+    return null;
+  });
+  assert.deepEqual(rest, { listenAddress: "127.0.0.1", listenPort: "99999" });
+});
+
+test("lock: while the job is turned off a save writes nothing and says so in one sentence", () => {
   const draft = withEdit(NONE, SAVED, "listenPort", "9000");
   const inactive = { ...SAVED, activeIn: "not-here" as const };
   const result = saveDraft(inactive, draft, LISTENER_FIELDS);
   assert.equal(result.next, inactive);
   assert.deepEqual([result.saved, result.problem], [[], NOT_HERE]);
   assert.equal(wordedRefusal(result.problem, inactive, read(statusOf({ state: "inactive" }))), PHASE_TEXTS.lockedOff);
-  // The setup folds only with nothing unsaved: neither a typed field nor a typed token.
-  assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: false }), {
-    open: true,
-    canClose: true,
-    hint: null,
-  });
-  assert.deepEqual(advancedView({ open: true, changed: ["listenPort"], tokenTyped: false }), {
-    open: true,
-    canClose: false,
-    hint: "Save or discard your changes before you hide them.",
-  });
-  assert.deepEqual(advancedView({ open: true, changed: [], tokenTyped: true }).canClose, false);
-  assert.deepEqual(advancedView({ open: false, changed: [], tokenTyped: false }), {
-    open: false,
-    canClose: true,
-    hint: null,
-  });
 });
 
 test("every save is safe on any document: it reads back as written, changes only the listener's fields, and nothing while the job is turned off", () => {
@@ -1216,26 +1495,28 @@ test("the switch, the push language and the messages service: each a change of t
 
 test("nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and the locked sentence", () => {
   for (const state of ["starting", "inactive", "keys-refused"] as const) {
-    const view = jobCard(ON, read(statusOf({ state })));
-    const said = JSON.stringify([
-      view.title,
-      view.hint,
-      view.more,
-      view.actions.map((action) => MESSAGES_TEXTS.job.actions[action]),
+    const status = read(statusOf({ state }));
+    const said = stringsIn([
+      rowsOf(ON, { status }),
+      wholeJobView(ON, status),
+      messagesSwitchView(ON, status),
+      checklist(ON, reads({ status })),
+      message(ON, { status }),
     ]);
-    assert.ok(!said.includes("Switchboard"), `${state}: ${said}`);
-    const note = phaseView(ON, read(statusOf({ state }))).note;
+    assert.ok(said.length > 5, state);
+    for (const text of said) assert.ok(!text.includes("Switchboard"), `${state}: ${text}`);
+    const note = phaseView(ON, status).note;
     assert.ok(note !== null && !note.includes("Switchboard"), `${state}: ${JSON.stringify(note)}`);
-    const listener = items(ON, { status: read(statusOf({ state })) }).listener;
-    assert.ok(!String(listener?.[1]).includes("Switchboard"), `${state}: ${String(listener?.[1])}`);
-    const tile = message(ON, { status: read(statusOf({ state })) });
-    assert.ok(
-      !tile.pill.includes("Switchboard") && !tile.line.includes("Switchboard"),
-      `${state}: ${JSON.stringify(tile)}`,
-    );
   }
-  const starting = jobCard(ON, read(statusOf({ state: "starting" })));
-  assert.deepEqual([starting.phase, starting.busy, starting.actions], ["starting", true, ["turn-off"]]);
+  const starting = read(statusOf({ state: "starting" }));
+  assert.deepEqual(
+    [
+      phaseView(ON, starting).key,
+      rowsOf(ON, { status: starting })[0]!.line?.state?.dot,
+      wholeJobView(ON, starting).action,
+    ],
+    ["starting", "busy", "turn-off"],
+  );
   // The controls this plugin does not let be used: one sentence, naming no Switchboard.
   const off: Settings = { ...ON, activeIn: "not-here" };
   for (const status of [
@@ -1279,7 +1560,7 @@ test("MT2: a listener listening on another address or port than the saved docume
   assert.equal(listenerPollMs(ON, read(STATUS), before, 2), 2000);
 });
 
-test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with the reason Advanced shows", () => {
+test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with what to do in its row", () => {
   for (const code of ["EADDRNOTAVAIL", "EACCES"]) {
     const failed = {
       state: "not-listening" as const,
@@ -1289,9 +1570,8 @@ test("MT2: a lasting difference (a bind that failed for another reason than the 
     };
     assert.equal(listenerPollMs(ON, read(STATUS), failed, 1), 2000, code);
     assert.equal(listenerPollMs(ON, read(STATUS), failed, 2), false, code);
-    assert.deepEqual(items(ON, { listener: read(failed) }).listener, [
-      "todo",
-      "The listen address and port can't be used, for example because the port is taken; see Advanced.",
+    assert.deepEqual(rowsOf(ON, { listener: read(failed) }).map(shown), [
+      ["Set another listen address or port", "They can't be used now, for example because the port is taken", "Set…"],
     ]);
     assert.equal(routeStates(ON, reads({ listener: read(failed) }))[0]!.word, "Not working");
   }
@@ -1454,10 +1734,9 @@ test("the listener's state is read again every 2 s while it differs from what th
   // And the tab reads everything again on Check Again: every key below (`checkAgainCheck`).
   const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
   assert.deepEqual(initializers(screen, "again").map(printed), ["useReadAgain(MESSAGES_KEYS)"]);
-  const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "again.label");
   assert.deepEqual(
-    again.map((b) => b.attributes.get("onPress")),
-    ["again.press"],
+    jsxIn(screen, "Section").map((e) => e.attributes.get("action")),
+    ["readAgainHead(again)"],
   );
 });
 
@@ -1519,7 +1798,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
       assert.deepEqual([view.note, ...tiles.map((tile) => tile.line)], [sentence, sentence, sentence], label);
       assert.deepEqual(
         tiles.map((tile) => tile.pill),
-        view.key === "reading" ? ["Checking", "Checking"] : ["Unknown", "Unknown"],
+        view.key === "reading" ? ["Checking", "Checking"] : ["Not checked", "Not checked"],
         label,
       );
     }
@@ -1530,10 +1809,10 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
       assert.deepEqual({ tone: runs.tone, pill: runs.pill, line: runs.line }, view.tiles.runs, label);
       assert.deepEqual({ tone: messages.tone, pill: messages.pill, line: messages.line }, view.tiles.messages, label);
     }
-    const tab = runsView({ values, list: null, failed: null, updatedAt: null, now: NOW, zone: "UTC", status });
+    const tab = runsView({ values, list: null, failed: null, now: NOW, zone: "UTC", status });
     assert.deepEqual([tab.phase, tab.active], [view.note, view.settingsWritable], label);
     const token = tokenView(read({ set: false, usable: true }), view);
-    assert.deepEqual([token.writable, token.note], [view.tokenWritable, view.tokenLocked], label);
+    assert.deepEqual([token.writable, token.line], [view.tokenWritable, view.tokenLocked ?? "Not stored"], label);
   }
   // Every phase and the status still read or unread.
   assert.deepEqual([...seen].sort(), ["done", "failed", "fresh", "keys-refused", "reading", "starting"]);
@@ -1569,7 +1848,7 @@ function refusalsOn(values: Settings, status: Known<JobRead>): string[] {
     .filter((text): text is string => text !== null);
 }
 
-test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line and every refused write, in every phase", () => {
+test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the whole job and the rows under the switch, the listener's line and every refused write, in every phase", () => {
   /** What names Switchboard, by phase, surface and text, with one case where it shows. */
   const problems = new Map<string, string>();
   const listenerLines = [
@@ -1606,7 +1885,7 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       ["map", mapView(model, null)],
       ["pills", model.routes],
       ["sheet", sheet],
-      ["jobStatus", jobCard(values, status)],
+      ["jobStatus", [messagesSwitchView(values, status), rowsOf(values, { status }), wholeJobView(values, status)]],
       ["listener", listenerLines],
       ["refusals", refusalsOn(values, status)],
     ];
@@ -1622,26 +1901,27 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
   );
 });
 
-test("refused keys: the card says a restart does not help and the keys must be made anew, naming no Switchboard (docs/reference.md)", () => {
-  const { hint } = MESSAGES_TEXTS.job.keysRefused;
-  assert.doesNotMatch(hint, /then on again/);
-  assert.match(hint, /made anew/);
-  assert.doesNotMatch(hint, /Switchboard/);
+test("refused keys: their row says a restart does not help and the keys must be made anew, naming no Switchboard (docs/reference.md)", () => {
+  const { title, line } = MESSAGES_TEXTS.check.job.keysRefused;
+  assert.doesNotMatch(line, /then on again/);
+  assert.match(line, /made anew/);
+  assert.doesNotMatch(`${title} ${line}`, /Switchboard/);
 });
 
-test("the token form is writable only where the server takes the token, once Agentbox does the job; elsewhere locked with the phase's one sentence", () => {
+test("a secret can be stored only where the server takes one, once Agentbox does the job; elsewhere locked with the phase's one sentence", () => {
   const token = (status: Known<JobRead>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
-  assert.deepEqual([token(read(STATUS)).writable, token(read(STATUS)).note], [true, null]);
-  for (const status of [
-    read(statusOf({ state: "starting" })),
-    read(statusOf({ state: "inactive" })),
-    read(statusOf({ state: "keys-refused" })),
-    { state: "reading" as const },
-  ]) {
-    const view = token(status);
-    assert.equal(view.writable, false, JSON.stringify(status));
-    assert.ok(view.note !== null && !view.note.includes("Switchboard"), JSON.stringify(view));
-  }
+  assert.deepEqual(
+    [token(read(STATUS)).writable, token(read(STATUS)).line],
+    [true, "Stored; only its fingerprint is kept"],
+  );
+  for (const [status, line] of [
+    [read(statusOf({ state: "starting" })), "It can be stored once Agentbox does this job"],
+    [read(statusOf({ state: "inactive" })), "It can be stored once Agentbox does this job"],
+    [read(statusOf({ state: "keys-refused" })), "It can be stored once Agentbox does this job"],
+    [{ state: "reading" as const }, "It can be stored once it is known where this job is"],
+    [{ state: "failed" as const }, "It can be stored once it is known where this job is"],
+  ] as const)
+    assert.deepEqual([token(status).writable, token(status).line], [false, line], JSON.stringify(status));
 });
 
 // ---- the source check: one home decides where the job is --------------------------------------------------------
@@ -2122,67 +2402,338 @@ test("MT2: Check Again reads everything again: MESSAGES_KEYS holds the key of ev
   );
 });
 
-test("MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and no slot keeps room for a jump an item lacks (F11)", () => {
-  const line = functionIn("client/sb-messages-screen.tsx", "CheckLine");
-  const openIn = nodesIn(line)
-    .filter(
-      (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "CONNECTION_TEXTS.openIn",
-    )
-    .map((call) => call.arguments.map(printed).join(", "));
-  assert.deepEqual(openIn, ["target"]);
-  assert.deepEqual(initializers(line, "target").map(printed), ["item.jump"]);
+/** The Messages tab's screen, read as the compiler does: what the view models give it, and what it does with a press. */
+const SCREEN = "client/sb-messages-screen.tsx";
+const screenSource = () => parseSource(SCREEN, readFileSync(join(ROOT, SCREEN), "utf8"));
+/** Whether `node` is drawn in every state of `fn`: no condition, no loop and no early return stands around it. */
+const always = (node: ts.Node, fn: ts.Node): boolean => {
+  for (let at = node.parent; at !== fn; at = at.parent)
+    if (ts.isConditionalExpression(at) || ts.isIfStatement(at) || ts.isBinaryExpression(at) || ts.isCallExpression(at))
+      return false;
+  return true;
+};
+
+test("MT2: an open point's button does what the point says, by its own label: its dialog, its tab, turning off or reading again; one that leads to a tab leads there as a whole row (F11)", () => {
+  const tab = functionIn(SCREEN, "Messages");
+  const [press] = initializers(tab, "press");
+  const [row] = initializers(tab, "needRow");
+  assert.ok(press !== undefined && row !== undefined);
+  assert.deepEqual(nodesIn(press).filter(ts.isReturnStatement).map(printed), [
+    "return setDialog(does.what);",
+    "return nav.openTab(does.tab);",
+    'return turnJob("job", "turn-off");',
+    "return again.press();",
+  ]);
+  const code = printed(row);
+  for (const said of ["label: button.label", "onPress: () => press(button.does)", "go: () => nav.openTab(does.tab)"])
+    assert.ok(code.includes(said), said);
+  // No tab is named there: the point says where.
+  for (const part of [press, row])
+    assert.deepEqual(
+      nodesIn(part)
+        .filter((n) => ts.isStringLiteral(n) && SETTINGS_TABS.some((t) => t.id === n.text))
+        .map(printed),
+      [],
+    );
+  // Whatever a point sets has its dialog.
+  const opened = nodesIn(tab).flatMap((n) =>
+    ts.isBinaryExpression(n) && printed(n.left) === "dialog" && ts.isStringLiteral(n.right) ? [n.right.text] : [],
+  );
+  const sets: Extract<NonNullable<NeedRow["button"]>["does"], { kind: "set" }>["what"][] = [
+    "listen",
+    "agents",
+    "secret",
+    "service",
+  ];
+  assert.deepEqual(opened, sets);
+});
+
+test("every dialog of the tab is left at any time: its Cancel closes it also while its write runs, and what that write answers then does nothing", async () => {
+  const drawing = nodesIn(screenSource())
+    .filter(ts.isFunctionDeclaration)
+    .filter((fn) => jsxIn(fn, "Dialog").length > 0);
+  const tab = functionIn(SCREEN, "Messages");
+  assert.ok(drawing.length > 0);
+  for (const fn of drawing) {
+    const name = fn.name!.text;
+    assert.deepEqual(
+      ["Dialog", "DialogButtons"].map((tag) => jsxIn(fn, tag).map((e) => e.attributes.get("close"))),
+      [["close"], ["close"]],
+      name,
+    );
+    assert.ok(printed(fn).includes("useDialogWrite(close)"), name);
+    assert.deepEqual(
+      jsxIn(tab, name).map((e) => e.attributes.get("close")),
+      ["() => setDialog(null)"],
+      name,
+    );
+  }
+  let answer: (ok: boolean) => void = () => assert.fail("nothing is written");
+  const state = { busy: false, mounted: true };
+  let closed = 0;
+  const cancel = () => {
+    closed++;
+    state.mounted = false;
+  };
+  const sent = sendDialogWrite(
+    state,
+    () => {},
+    cancel,
+    () => new Promise((resolve) => (answer = resolve)),
+    { then: () => assert.fail("the dialog is gone") },
+  );
+  cancel();
+  answer(true);
+  await sent;
+  assert.equal(closed, 1);
+});
+
+test("the whole job's button is the last line of Settings, and Settings stands on the tab in every state of it, beside the form too", () => {
+  const tab = functionIn(SCREEN, "Messages");
+  const drawn = jsxIn(tab, "SettingsLines");
+  assert.equal(drawn.length, 1);
+  assert.ok(always(drawn[0]!.node, tab), "drawn under a condition");
+  const [lines] = returnedJsx(functionIn(SCREEN, "SettingsLines"));
+  const last = lines!.elements.at(-1)!;
+  assert.equal(lines!.children.at(-1), "<SettingsRow>");
+  assert.equal(last.attributes.get("label"), "T.job.label");
+  assert.deepEqual(
+    last.elements.map((e) => [e.tag, e.attributes.get("action"), e.attributes.get("disabled")]),
+    [["WholeJobButton", "whole.action", "writing !== null"]],
+  );
+  // Only what the view model says keeps the button away, and it is no main one (grey).
+  const button = functionIn(SCREEN, "WholeJobButton");
+  assert.deepEqual(nodesIn(button).filter(ts.isIfStatement).map(printed), ["if (action === null) return null;"]);
+  assert.deepEqual(
+    jsxIn(button, "Button").map((e) => e.attributes.get("kind")),
+    [undefined],
+  );
+});
+
+test("while messages are on, the switch and what is open stand over the form but for what it asks for itself: a port another program holds is said there, and routes; while they are off, the form stands alone", () => {
+  const unfinished: Settings = { ...ON, messagesService: null };
+  const beside = (values: Settings, patch: Partial<MessagesReads> = {}) => besideForm(rowsOf(values, patch)).map(shown);
+  assert.deepEqual(beside(unfinished), []);
+  assert.deepEqual(beside(unfinished, { token: read({ set: false, usable: true }) }), []);
+  assert.deepEqual(beside({ ...unfinished, listenPort: null }, { listener: read(OFF_LISTENER) }), []);
+  assert.deepEqual(beside(unfinished, { status: read(statusOf({ state: "starting" })) }), [
+    [
+      "Free the listen port or set another",
+      `Starts within ${PORT_RETRY_MS / 1000} seconds once the port is free`,
+      "Set…",
+    ],
+  ]);
+  const taken = read({ ...OFF_LISTENER, reason: "bind-failed" as const, code: "EADDRINUSE" });
+  assert.deepEqual(beside(unfinished, { listener: taken }), POINTS["the port taken"]);
+  assert.deepEqual(beside({ ...unfinished, pairs: [] }, { notes: read([]) }), POINTS["no route"]);
+  // Where the job is stands there in every state, also while messages are off.
+  for (const values of [unfinished, { ...unfinished, stage2Enabled: false }])
+    assert.deepEqual(beside(values, { status: { state: "failed" } }), [
+      ["Where this job is can't be read", "The plugin log says why", "Try Again"],
+    ]);
+  assert.deepEqual(beside({ ...unfinished, stage2Enabled: false, pairs: [] }, { listener: taken }), []);
+  // The tab: one list over the form, whose own button is the only main one.
+  const tab = functionIn(SCREEN, "Messages");
+  assert.deepEqual(initializers(tab, "above").map(printed), [
+    "[...(toggle.on ? [switchRow] : []), ...besideForm(needs).map(needRow)]",
+  ]);
+  const [form] = nodesIn(tab).filter(
+    (n): n is ts.ConditionalExpression =>
+      ts.isConditionalExpression(n) && printed(n.condition) === "missing" && jsxIn(n.whenTrue, "SetUpForm").length > 0,
+  );
+  assert.deepEqual(
+    [form!.whenTrue, form!.whenFalse].map((side) =>
+      jsxIn(side, "List").map((list) => [list.attributes.get("rows"), list.attributes.get("next")]),
+    ),
+    [[["above", undefined]], [["[switchRow, ...needs.map(needRow)]", "nextNeed(needs)"]]],
+  );
+});
+
+test("Turn On says beforehand what it turns on, scheduled runs and threads too where the whole job is off; there Settings says that it turns on those alone", () => {
+  const at = (values: Settings, status: Known<JobRead> = read(STATUS)) => turnOnLine(values, status);
+  const off: Settings = { ...ON, stage2Enabled: false };
+  assert.equal(at(off), "Checks all four, then turns messages on");
+  assert.equal(at(ON), "Checks all four, then saves them; messages stay on");
+  // Whatever the document keeps of the switch meanwhile.
+  for (const values of [ON, off])
+    assert.equal(
+      at({ ...values, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))),
+      "Checks all four, then turns on messages, scheduled runs and threads",
+    );
+  const line = (values: Settings, given: { unsaved: boolean; form: boolean }, status = read(STATUS)) =>
+    settingsLine(values, status, given);
+  const all = "Address, port, secret, service and push language";
+  const rest = "Address for agents, requests per hour and push language";
+  assert.deepEqual(line(ON, { unsaved: false, form: false }), { text: all });
+  assert.deepEqual(line(off, { unsaved: false, form: true }), { text: rest });
+  assert.deepEqual(line(off, { unsaved: true, form: true }), { look: "Not saved yet", text: rest });
+  const away: Settings = { ...ON, activeIn: "not-here" };
+  for (const form of [true, false])
+    assert.deepEqual(line(away, { unsaved: false, form }, read(statusOf({ state: "inactive" }))), {
+      look: "Scheduled runs and threads are off; turn them on here",
+    });
+  // The tab takes both from there, as they are.
+  assert.deepEqual(
+    jsxIn(functionIn(SCREEN, "SetUpForm"), "SettingsRow")
+      .filter((row) => row.attributes.get("key") === '"turn-on"')
+      .map((row) => row.attributes.get("label")),
+    ["turnOnLine(values, reads.status)"],
+  );
   assert.ok(
-    nodesIn(line).some((n) => ts.isCallExpression(n) && printed(n) === "onJump(target)"),
-    "the press goes to the item's tab",
+    printed(functionIn(SCREEN, "Messages")).includes(
+      "line: settingsLine(values, reads.status, { unsaved: unsaved.length > 0, form: missing })",
+    ),
   );
-  // The jump is the row's end as it is: the pill stands at the right edge when an item has no jump.
-  assert.deepEqual(jsxIn(line, "WordSlot"), []);
+});
+
+test("the form asks for exactly what messages can't do without, each with what is wrong with it at its own field, and has one main button", () => {
+  assert.deepEqual(TURN_ON_FIELDS, [...SET_FIELDS.listen, "secret", "messagesService"]);
+  const form = functionIn(SCREEN, "SetUpForm");
+  const card = returnedJsx(form)[0]!;
   assert.deepEqual(
-    jsxIn(line, "LineRow").map((e) => e.attributes.get("end")),
-    ["jump"],
+    jsxIn(card.node).flatMap((e) => (e.attributes.has("key") ? [e.attributes.get("key")] : [])),
+    ['"lead"', '"secret"', '"service"', '"service"', '"turn-on"'],
   );
-  // No tab is named in the line or where the screen hands it its press: the item says where.
+  assert.ok(card.children.includes("{SET_FIELDS.listen.map(typed)}"));
+  const errorOf = (tag: string, key: string) =>
+    jsxIn(form, tag)
+      .filter((e) => e.attributes.get("key") === key)
+      .map((e) => e.attributes.get("problem") ?? e.attributes.get("error"));
+  assert.deepEqual(errorOf("ValueRow", "field"), ["said(field)"]);
+  assert.deepEqual(errorOf("ValueRow", '"secret"'), ['said("secret")']);
+  assert.deepEqual(errorOf("SettingsSelect", '"service"'), ['said("messagesService")']);
+  assert.deepEqual(errorOf("SettingsRow", '"service"'), ['said("messagesService")']);
+  assert.deepEqual(errorOf("SettingsRow", '"turn-on"'), ["refused?.field === null ? refused.said : null"]);
   assert.deepEqual(
-    nodesIn(line)
-      .filter((n) => ts.isStringLiteral(n) && SETTINGS_TABS.some((tab) => tab.id === n.text))
+    jsxIn(form, "Button").flatMap((e) => (e.attributes.has("kind") ? [e.attributes.get("label")] : [])),
+    ["F.button"],
+  );
+  // The press hands over what the form holds and the one call that sends the secret; the check and the order of the
+  // writes are not the screen's (`turnOnMessages`).
+  const [submit] = initializers(form, "submit");
+  assert.deepEqual(
+    nodesIn(submit!)
+      .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "turnOn")
       .map(printed),
+    ["turnOn(form, secret.send)"],
+  );
+  // The form or the switch's list, by what is missing; the switch over the form: the test of what stands beside it.
+  const tab = functionIn(SCREEN, "Messages");
+  const [drawn] = jsxIn(tab, "SetUpForm");
+  const branches = nodesIn(tab).filter(
+    (n): n is ts.ConditionalExpression =>
+      ts.isConditionalExpression(n) && printed(n.condition) === "missing" && jsxIn(n.whenTrue, "SetUpForm").length > 0,
+  );
+  assert.equal(branches.length, 1);
+  assert.ok(nodesIn(branches[0]!.whenTrue).includes(drawn!.node));
+  assert.ok(printed(branches[0]!.whenFalse).includes("switchRow"));
+});
+
+test("what is typed in Settings stays while its row is closed, and the row says that it is not saved; the save line stands there only then, and why a save failed goes with the next edit or the discard", () => {
+  // What a row opens is gone while it is closed: nothing typed may be kept there.
+  const lines = functionIn(SCREEN, "SettingsLines");
+  const calls = nodesIn(lines).flatMap((n) => (ts.isCallExpression(n) ? [printed(n.expression)] : []));
+  assert.deepEqual(
+    calls.filter((name) => /^use[A-Z]/.test(name)),
     [],
   );
-  const screen = parseSource(
-    "client/sb-messages-screen.tsx",
-    readFileSync(join(ROOT, "client/sb-messages-screen.tsx"), "utf8"),
+  const tab = functionIn(SCREEN, "Messages");
+  assert.deepEqual(
+    jsxIn(tab, "SettingsLines").map((e) => e.attributes.get("draft")),
+    ["draft"],
   );
-  const handed = jsxIn(screen, "CheckLine").map((e) => e.attributes.get("onJump"));
-  assert.deepEqual(handed, ["nav.openTab"]);
-  // Every jump an item can have is in CHECK_JUMPS.
-  const jumps = new Set<string | null>();
-  for (const patch of [{}, { vault: { state: "failed" as const } }, { listener: { state: "failed" as const } }])
-    for (const item of checklist(ON, reads(patch))) jumps.add(item.jump);
-  jumps.add(
-    checklist(ON, reads({ vault: read(vaultSchema.parse({ defaultServices: [] })) })).find((i) => i.step === "routes")!
-      .jump,
+  const [save, ...others] = jsxIn(lines, "SaveLine");
+  const drawnWhen = nodesIn(lines).filter(
+    (n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && nodesIn(n.whenFalse).includes(save!.node),
   );
-  for (const jump of jumps) if (jump !== null) assert.ok((CHECK_JUMPS as readonly string[]).includes(jump), jump);
+  assert.deepEqual(
+    [others, drawnWhen.map((n) => [printed(n.condition), printed(n.whenTrue)])],
+    [[], [["unsaved.length === 0", "null"]]],
+  );
+  const [typed] = initializers(tab, "typeIn");
+  assert.ok(typed !== undefined && printed(typed).includes('setFailed((now) => (now?.at === "fields" ? null : now))'));
+  const [given] = jsxIn(tab, "SettingsLines");
+  assert.deepEqual(
+    ["onType", "onDiscard"].map((name) => given!.attributes.get(name)),
+    [
+      "(field, text) => typeIn((now) => withEdit(now, values, field, text))",
+      "() => typeIn((now) => afterDiscard(now, fields))",
+    ],
+  );
+});
+
+test("what became of a write stands where it was asked for, never in a toast; the secret's text leaves its field only in its own call", () => {
+  const source = screenSource();
+  const named = nodesIn(source).flatMap((n) => (ts.isIdentifier(n) ? [n.text] : []));
+  assert.ok(!named.includes("useToast"));
+  // Each place a write can be asked for shows why it failed; the form and a dialog hold their own sentence.
+  const place = nodesIn(source).find(
+    (n): n is ts.TypeAliasDeclaration => ts.isTypeAliasDeclaration(n) && n.name.text === "Place",
+  );
+  const places = nodesIn(place!).flatMap((n) => (ts.isStringLiteral(n) ? [n.text] : []));
+  const shown = nodesIn(source).flatMap((n) =>
+    ts.isCallExpression(n) &&
+    ["failedAt", "notesAt"].includes(printed(n.expression)) &&
+    ts.isStringLiteral(n.arguments[0]!)
+      ? [n.arguments[0].text]
+      : [],
+  );
+  assert.deepEqual(
+    places.filter((at) => !shown.includes(at)),
+    ["form", "dialog"],
+  );
+  // The secret: one call, made in one function, and a form that knows only whether one is typed.
+  const rpcs = nodesIn(source).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useRpc");
+  assert.deepEqual(
+    rpcs.map((n) => [printed(n), holderOf(n)]),
+    [["useRpc(setTokenRpc)", "useSecretField"]],
+  );
+  const [form] = initializers(functionIn(SCREEN, "SetUpForm"), "form");
+  assert.deepEqual(
+    [...objectOf(form)],
+    [
+      ["listenAddress", 'shownText(entered.draft, values, "listenAddress")'],
+      ["listenPort", 'shownText(entered.draft, values, "listenPort")'],
+      ["secretTyped", "secret.filled"],
+      ["messagesService", "entered.service ?? values.messagesService"],
+    ],
+  );
+});
+
+test("no text of Messages, Scheduled runs and Threads sends anyone to Advanced, which is gone", () => {
+  const files = sourcesIn(["client"]).filter(([file]) => /^client\/sb-(messages|runs|threads|phase|job)/.test(file));
+  assert.ok(files.length >= 9);
+  const says = files.flatMap(([file, code]) =>
+    nodesIn(parseSource(file, code)).flatMap((n) =>
+      (ts.isStringLiteralLike(n) || ts.isTemplateLiteralToken(n) || ts.isJsxText(n)) && /\badvanced\b/i.test(n.text)
+        ? [`${file}: ${n.text}`]
+        : [],
+    ),
+  );
+  assert.deepEqual(says, []);
+  assert.doesNotMatch(readFileSync(join(ROOT, "docs/messages.md"), "utf8"), /\*Advanced\*/);
 });
 
 test("the numbers in the tab's and the listener's texts come from their constants: the port bounds, the rate limit and its default, the port retry", () => {
   const retry = `within ${PORT_RETRY_MS / 1000} seconds`;
-  assert.ok(MESSAGES_TEXTS.job.starting.hint.includes(retry), MESSAGES_TEXTS.job.starting.hint);
+  const { line } = MESSAGES_TEXTS.check.listener.starting;
+  assert.ok(line.includes(retry), line);
   assert.equal(settingsSchema.parse({}).rateLimitPerHour, RATE_LIMIT_DEFAULT);
   assert.equal(
     MESSAGES_TEXTS.fields.rateLimitPerHour.hint,
-    `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
+    `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default`,
   );
   assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.placeholder, `e.g. ${RATE_LIMIT_DEFAULT}`);
   assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX)), null);
-  assert.equal(
-    problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)),
-    `A whole number from 1 to ${RATE_LIMIT_MAX}.`,
-  );
+  assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)), `A whole number from 1 to ${RATE_LIMIT_MAX}`);
   assert.equal(problemOf("listenPort", String(LISTEN_PORT_MAX)), null);
   assert.equal(
     problemOf("listenPort", String(LISTEN_PORT_MAX + 1)),
-    `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`,
+    `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty`,
+  );
+  assert.equal(
+    listenProblems({ listenAddress: "127.0.0.1", listenPort: String(LISTEN_PORT_MAX + 1) }).listenPort,
+    `A whole number from 1 to ${LISTEN_PORT_MAX}`,
   );
   assert.deepEqual(listenTarget("127.0.0.1", LISTEN_PORT_MAX), { address: "127.0.0.1", port: LISTEN_PORT_MAX });
   assert.equal(listenTarget("127.0.0.1", LISTEN_PORT_MAX + 1), "port");
@@ -2223,4 +2774,433 @@ test("MT8: the reading again of the listener takes only the document's single fi
             listenerPollMs(doc, status, listener, answers),
           );
   }
+});
+
+const FORM: TurnOnForm = {
+  listenAddress: "127.0.0.1",
+  listenPort: "8787",
+  secretTyped: true,
+  messagesService: "messages",
+};
+
+/** A messages document written as the tab writes it, with every state it was saved in. */
+function savedDocs(start: Settings) {
+  const docs = [start];
+  return {
+    docs,
+    write: (change: (doc: Settings) => MessagesChange): Promise<string | null> => {
+      const { values, problem } = change(docs.at(-1)!);
+      if (problem !== null) return Promise.resolve(typeof problem === "string" ? problem : "not here");
+      docs.push(values);
+      return Promise.resolve(null);
+    },
+  };
+}
+
+test("the form to turn messages on shows while the address, the port, the secret or the service is missing, and a secret not read yet is not called missing", () => {
+  const full = { listenAddress: "127.0.0.1", listenPort: 8787, messagesService: "messages" };
+  const token = (set: boolean) => read({ set, usable: true });
+  assert.equal(needsTurnOnForm(full, token(true)), false);
+  assert.equal(needsTurnOnForm(full, token(false)), true);
+  for (const missing of ["listenAddress", "listenPort", "messagesService"])
+    assert.equal(needsTurnOnForm({ ...full, [missing]: null }, token(true)), true, missing);
+  for (const unknown of [{ state: "reading" }, { state: "failed" }, read({ set: false, usable: false })] as const)
+    assert.equal(needsTurnOnForm(full, unknown), false);
+});
+
+test("the form names each field that keeps messages off, and a stored secret need not be typed again", () => {
+  const stored = { token: read({ set: true, usable: true }), services: READS.services };
+  const none = { ...stored, token: read({ set: false, usable: true }) };
+  assert.deepEqual(turnOnProblems(FORM, none), {});
+  assert.deepEqual(turnOnProblems({ ...FORM, secretTyped: false }, stored), {});
+  const empty = { listenAddress: " ", listenPort: "", secretTyped: false, messagesService: null };
+  assert.deepEqual(turnOnProblems(empty, none), {
+    listenAddress: "One IP address of this computer, never 0.0.0.0",
+    listenPort: "A whole number from 1 to 65535",
+    secret: "Type the secret Agent Vault adds to every request",
+    messagesService: "Choose the service through which agents send messages",
+  });
+  assert.deepEqual(Object.keys(turnOnProblems(empty, none)), TURN_ON_FIELDS, "exactly the four fields, in their order");
+  for (const listenPort of ["0", "65536", "80.5", "x"])
+    assert.deepEqual(Object.keys(turnOnProblems({ ...FORM, listenPort }, none)), ["listenPort"], listenPort);
+  // A secret that can't be told to be stored has to be typed.
+  for (const token of [{ state: "reading" }, { state: "failed" }, read({ set: true, usable: false })] as const)
+    assert.deepEqual(Object.keys(turnOnProblems({ ...FORM, secretTyped: false }, { ...stored, token })), ["secret"]);
+});
+
+test("the service comes from Agent Vault's list: one that is gone, or no list at all, keeps messages off, and the field says why", () => {
+  const said = "Agent Vault isn't connected yet; its services show here once it is";
+  const problems = (services: Known<readonly string[]>, messagesService: string | null = "messages") =>
+    turnOnProblems({ ...FORM, messagesService }, { token: READS.token, services });
+  assert.deepEqual(problems(read(["messages"])), {});
+  assert.deepEqual(problems(read(["github"])), {
+    messagesService: "messages isn't among Agent Vault's services anymore",
+  });
+  const answer = { services: [], fetchedAt: null, error: null, failure: null, configProblems: [], hostId: "srv" };
+  const catalog = (patch: Partial<CatalogResult>) => serviceNames(read({ ...answer, ...patch }));
+  // Not connected: the field says so, with a service saved before as without one, and the row for one saved before too.
+  const apart = catalog({ configProblems: ["Set the proxy URL"] });
+  assert.deepEqual(apart, { state: "failed", error: said });
+  for (const name of ["messages", null]) assert.deepEqual(problems(apart, name), { messagesService: said });
+  assert.deepEqual(rowsOf(ON, { services: apart }).map(shown), [
+    ["The messages service can't be checked", said, "Open in Agent Vault"],
+  ]);
+  const unread = catalog({ error: "Infisical did not answer" });
+  assert.deepEqual(problems(unread), { messagesService: "Agent Vault's service list can't be read right now" });
+  const nothing = catalog({ fetchedAt: "2026-12-05T10:00:00.000Z" });
+  assert.deepEqual(problems(nothing, null), { messagesService: "Agent Vault has no services yet" });
+  // With nothing to choose from the row leads to Agent Vault, not to an empty dialog.
+  assert.deepEqual(rowsOf(ON, { services: nothing })[0]!.button?.label, "Open in Agent Vault");
+  const listed: CatalogService = {
+    name: "messages",
+    type: "http",
+    description: null,
+    hostPattern: null,
+    allowedMethods: null,
+    allowedPathPrefixes: null,
+    bundles: [],
+  };
+  assert.deepEqual(
+    [catalog({}), noServices(catalog({})), serviceNames(read({ ...answer, fetchedAt: "x", services: [listed] }))],
+    [{ state: "reading" }, null, read(["messages"])],
+  );
+});
+
+test("the form takes a listen address exactly where the listener does: one IP address, no name, none that stands for every interface", () => {
+  const takes = (listenAddress: string) =>
+    listenProblems({ listenAddress, listenPort: "8787" }).listenAddress === undefined;
+  for (const address of ["127.0.0.1", "192.0.2.10", "::1", "2001:db8::1", "::ffff:127.0.0.1", " 192.0.2.10 "])
+    assert.ok(takes(address), address);
+  for (const address of [
+    ...["", " ", "0.0.0.0", "::", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "localhost", "example.com", "300.1.1.1"],
+    ...["127.1", "127.0.0.01", "1:2:3", ":::1", "1::2::3", "http://127.0.0.1", "[::1]", "::1]/x[", "192.0.2.10:80"],
+  ])
+    assert.ok(!takes(address), address);
+  // As the server says it, for anything typed; an address with a zone aside, which no agent could send to.
+  const typed = fc.oneof(
+    fc.ipV4(),
+    fc.ipV6(),
+    fc.string({ maxLength: 20 }),
+    fc.string({ unit: fc.constantFrom("0", "1", "f", ":", "::", ".", "255", "0.0.0.0"), maxLength: 12 }),
+  );
+  fc.assert(
+    fc.property(typed, (address) => {
+      if (address.includes("%")) return;
+      assert.equal(takes(address), typeof listenTarget(address.trim(), 8787) === "object", address);
+    }),
+    params,
+  );
+});
+
+test("the dialogs of an open point name what keeps them from saving at its field: listening takes both an address and a port, the address for agents may be empty", () => {
+  const doc = settingsSchema.parse({ activeIn: "agentbox", listenAddress: "127.0.0.1", listenPort: 8787 });
+  const { listenAddress, listenPort } = MESSAGES_TEXTS.turnOn.missing;
+  assert.deepEqual(setProblems("listen", {}, doc), {});
+  assert.deepEqual(setProblems("listen", { listenAddress: "0.0.0.0", listenPort: "" }, doc), {
+    listenAddress,
+    listenPort,
+  });
+  assert.deepEqual(setProblems("listen", { agentAddress: "nowhere" }, doc), {}, "not a field of this dialog");
+  assert.deepEqual(setProblems("agents", { agentAddress: "" }, doc), {});
+  assert.deepEqual(Object.keys(setProblems("agents", { agentAddress: "nowhere", listenPort: "" }, doc)), [
+    "agentAddress",
+  ]);
+  // Every field that is wrong is one the dialog shows.
+  for (const what of ["listen", "agents"] as const)
+    for (const field of Object.keys(setProblems(what, { listenAddress: "x", listenPort: "x", agentAddress: "x" }, doc)))
+      assert.ok(
+        SET_FIELDS[what].some((shown) => shown === field),
+        `${what}: ${field}`,
+      );
+});
+
+test("the main button is the first row's that asks for something to be set, never one that reads again or turns off", () => {
+  const row = (key: string, does: NonNullable<NeedRow["button"]>["does"] | null): NeedRow => ({
+    key,
+    tone: null,
+    title: key,
+    line: null,
+    button: does === null ? null : { label: key, does },
+    inForm: false,
+    facts: null,
+  });
+  const again = row("again", { kind: "again" });
+  const off = row("off", { kind: "turn-off" });
+  const set = row("set", { kind: "set", what: "listen" });
+  const tab = row("tab", { kind: "tab", tab: "connections" });
+  assert.equal(nextNeed([again, off, row("works", null)]), null);
+  assert.equal(nextNeed([again, tab, set]), "tab");
+  assert.equal(nextNeed([off, set, tab]), "set");
+});
+
+/** The job's status under which the part is known to take no secret yet: another program holds the listen port. */
+const PORT_HELD = { ...READS, status: read(statusOf({ state: "starting" })) };
+/** Every other one: only the part itself knows whether it takes a secret then, but for the first, under which it does. */
+const NOT_HELD: readonly MessagesReads[] = [
+  READS,
+  { ...READS, status: read(statusOf({ state: "keys-refused" })) },
+  { ...READS, status: { state: "reading" } },
+  { ...READS, status: { state: "failed" } },
+];
+
+test("Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document", async () => {
+  // One write; two only where the part takes a secret after the first, which takes the job again where it was off.
+  for (const [activeIn, reads, writes] of [
+    ...NOT_HELD.flatMap((under) => [[null, under, 1] as const, ["agentbox", under, 1] as const]),
+    ["not-here", READS, 2],
+    ["agentbox", PORT_HELD, 2],
+  ] as const) {
+    const start = settingsSchema.parse({ activeIn });
+    const doc = savedDocs(start);
+    const secret = "typed-secret-value";
+    const sent: { secret: string; on: boolean }[] = [];
+    const answer = await turnOnMessages(start, FORM, reads, doc.write, () => {
+      sent.push({ secret, on: doc.docs.at(-1)!.stage2Enabled });
+      return Promise.resolve(null);
+    });
+    assert.equal(answer, null);
+    assert.deepEqual(sent, [{ secret, on: false }]);
+    assert.equal(doc.docs.length, 1 + writes, `${activeIn}`);
+    assert.deepEqual(doc.docs.at(-1), {
+      ...start,
+      // Turned on where it was turned off; where the job is stays unset on a new host (MT6).
+      activeIn: activeIn === null ? null : "agentbox",
+      listenAddress: "127.0.0.1",
+      listenPort: 8787,
+      messagesService: "messages",
+      stage2Enabled: true,
+    });
+    assert.ok(!JSON.stringify(doc.docs).includes(secret));
+  }
+});
+
+test("a secret that can't be stored changes nothing and says so at its field, whatever the job's status, also while it is read or can't be read; where the part takes one only after a write, that write leaves the switch as it is, off where the whole job was", async () => {
+  for (const [activeIn, stage2Enabled, reads, switches] of [
+    ...NOT_HELD.flatMap((under) => [[null, false, under, []] as const, ["agentbox", true, under, []] as const]),
+    ["agentbox", true, PORT_HELD, [true]],
+    ["agentbox", false, PORT_HELD, [false]],
+    // Whatever the document keeps of the switch meanwhile.
+    ["not-here", true, READS, [false]],
+  ] as const) {
+    const start = settingsSchema.parse({ activeIn, stage2Enabled });
+    const doc = savedDocs(start);
+    const answer = await turnOnMessages(start, FORM, reads, doc.write, () => Promise.resolve("not stored"));
+    assert.deepEqual(answer, { field: "secret", said: "not stored" });
+    assert.deepEqual(
+      doc.docs.slice(1).map((saved) => saved.stage2Enabled),
+      switches,
+      `${activeIn}, ${JSON.stringify(reads.status)}`,
+    );
+  }
+});
+
+test("a write that fails is said at the button and turns nothing on; the one before the secret sends none, and a stored secret needs one write alone", async () => {
+  for (const [reads, secrets] of [
+    [READS, 1],
+    [PORT_HELD, 0],
+  ] as const) {
+    let sent = 0;
+    const failed = await turnOnMessages(
+      settingsSchema.parse({}),
+      FORM,
+      reads,
+      () => Promise.resolve("not saved"),
+      () => {
+        sent += 1;
+        return Promise.resolve(null);
+      },
+    );
+    assert.deepEqual([failed, sent], [{ field: null, said: "not saved" }, secrets]);
+  }
+  const none = () => assert.fail("no secret is typed, so none is sent");
+  for (const activeIn of [null, "not-here"] as const) {
+    const start = settingsSchema.parse({ activeIn });
+    const doc = savedDocs(start);
+    assert.equal(await turnOnMessages(start, { ...FORM, secretTyped: false }, READS, doc.write, none), null);
+    assert.deepEqual([doc.docs.length, doc.docs[1]!.stage2Enabled], [2, true]);
+  }
+});
+
+test("where the part takes a secret Turn On ends also when the tab is left while it runs: its one write needs no document the tab would have to read again", async () => {
+  const start = settingsSchema.parse({ activeIn: "agentbox" });
+  // A tab that is gone keeps the document it was last drawn with; Paseo refuses a write of one that has changed since.
+  let saved = start;
+  const write = (change: (doc: Settings) => MessagesChange): Promise<string | null> => {
+    if (saved !== start) return Promise.resolve("not saved");
+    saved = change(start).values;
+    return Promise.resolve(null);
+  };
+  for (const reads of NOT_HELD) {
+    saved = start;
+    assert.equal(await turnOnMessages(start, FORM, reads, write, () => Promise.resolve(null)), null);
+    assert.deepEqual([saved.stage2Enabled, saved.listenPort, saved.messagesService], [true, 8787, "messages"]);
+  }
+});
+
+test("the write that turns messages on holds all the form asks for, so what another app cleared while the secret was stored is not missing; a job turned off meanwhile stays off", async () => {
+  for (const reads of [READS, PORT_HELD])
+    for (const [meanwhile, end, on] of [
+      [{ messagesService: null, listenPort: null }, null, true],
+      [{ activeIn: "not-here" }, { field: null, said: "not here" }, false],
+    ] as const) {
+      const start = settingsSchema.parse({ activeIn: "agentbox" });
+      const doc = savedDocs(start);
+      const answer = await turnOnMessages(start, FORM, reads, doc.write, () => {
+        doc.docs.push({ ...doc.docs.at(-1)!, ...meanwhile });
+        return Promise.resolve(null);
+      });
+      assert.deepEqual(answer, end);
+      const last = doc.docs.at(-1)!;
+      assert.deepEqual([last.stage2Enabled, last.activeIn], [on, on ? "agentbox" : "not-here"]);
+      if (on) assert.deepEqual([last.listenPort, last.messagesService], [8787, "messages"]);
+    }
+  // Also where it was turned off between what the press saw and its first write.
+  for (const [form, reads] of [
+    [{ ...FORM, secretTyped: false }, READS],
+    [FORM, PORT_HELD],
+  ] as const) {
+    const start = settingsSchema.parse({ activeIn: "agentbox" });
+    const doc = savedDocs({ ...start, activeIn: "not-here" });
+    const none = () => assert.fail("the write before it was refused");
+    assert.deepEqual(await turnOnMessages(start, form, reads, doc.write, none), { field: null, said: "not here" });
+    assert.equal(doc.docs.length, 1);
+  }
+});
+
+test("either all of it is written and messages are on, or what keeps them off is named and nothing is switched on: for any typed form, saved document, job status and answer of the secret's call", async () => {
+  const word = fc.constantFrom("", "127.0.0.1", "192.0.2.10", "0.0.0.0", "nowhere", "::1");
+  const port = fc.constantFrom("", "0", "1", "8787", "65535", "70000", "x");
+  await fc.assert(
+    fc.asyncProperty(
+      fc.record({
+        listenAddress: word,
+        listenPort: port,
+        secretTyped: fc.boolean(),
+        messagesService: fc.constantFrom(null, "messages", "gone"),
+      }),
+      fc.constantFrom<Settings["activeIn"]>(null, "not-here", "agentbox"),
+      fc.boolean(),
+      fc.boolean(),
+      fc.boolean(),
+      fc.constantFrom(...NOT_HELD, PORT_HELD),
+      async (form, activeIn, stage2Enabled, set, stores, under) => {
+        const reads = { ...under, token: read({ set, usable: true }) };
+        const start = settingsSchema.parse({ activeIn, stage2Enabled });
+        const doc = savedDocs(start);
+        let sent = 0;
+        const end = await turnOnMessages(start, form, reads, doc.write, () => {
+          sent += 1;
+          return Promise.resolve(stores ? null : "not stored");
+        });
+        const last = doc.docs.at(-1)!;
+        const [wrong] = Object.entries(turnOnProblems(form, reads));
+        // Something is wrong: it is named at its field, nothing is written and no secret is sent.
+        if (wrong !== undefined) {
+          assert.deepEqual([end, doc.docs.length, sent], [{ field: wrong[0], said: wrong[1] }, 1, 0]);
+          return;
+        }
+        assert.equal(sent, form.secretTyped ? 1 : 0);
+        const refused = form.secretTyped && !stores;
+        assert.deepEqual(end, refused ? { field: "secret", said: "not stored" } : null);
+        assert.equal(last.stage2Enabled, !refused || (stage2Enabled && activeIn !== "not-here"));
+        // Refused, but where the fields had to go first: the document is as it was. Else all the form holds is in it.
+        if (refused && under !== PORT_HELD && activeIn !== "not-here") {
+          assert.deepEqual(doc.docs, [start]);
+          return;
+        }
+        assert.deepEqual(
+          [last.listenAddress, last.listenPort, last.messagesService],
+          [form.listenAddress, Number(form.listenPort), form.messagesService],
+        );
+        assert.notEqual(last.activeIn, "not-here");
+      },
+    ),
+    // One typed form in fourteen is right: enough runs to refuse the secret of a right one under every status.
+    { ...params, numRuns: params.numRuns * 10 },
+  );
+});
+
+test("the call that stores the secret is made once, and only one that answers counts as stored: one that fails is said in the server's words, else in the plugin's", async () => {
+  let calls = 0;
+  const asked = (answer: () => Promise<{ set: true }>) => whyNotStored(() => ((calls += 1), answer()));
+  assert.equal(await asked(() => Promise.resolve({ set: true })), null);
+  assert.equal(await asked(() => Promise.reject(new Error("The server says why."))), "The server says why.");
+  // Whatever else is thrown never reaches a text: it may hold anything.
+  for (const thrown of ["typed-secret-value", { token: "typed-secret-value" }, undefined] as unknown[])
+    assert.equal(await asked(() => Promise.reject(thrown as Error)), MESSAGES_TEXTS.token.notStored);
+  assert.equal(calls, 5);
+  // The form and the dialog send it the one way, and neither takes a failed call as stored.
+  const [send, ...others] = nodesIn(functionIn(SCREEN, "useSecretField")).filter(
+    (n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "send",
+  );
+  assert.deepEqual(
+    [printed(send!.initializer).replace(/\s+/g, " "), others],
+    ["() => { const token = typed.current; return whyNotStored(() => setToken({ token })); }", []],
+  );
+  const [storing] = initializers(functionIn(SCREEN, "Messages"), "storeSecret");
+  assert.deepEqual(
+    nodesIn(storing!).flatMap((n) => (ts.isVariableDeclaration(n) || ts.isReturnStatement(n) ? [printed(n)] : [])),
+    ["said = await send()", "return said;"],
+  );
+  const [press] = initializers(functionIn(SCREEN, "SecretDialog"), "press");
+  assert.deepEqual(
+    nodesIn(press!).flatMap((n) => (ts.isVariableDeclaration(n) || ts.isReturnStatement(n) ? [printed(n)] : [])),
+    [
+      "return setError(MESSAGES_TEXTS.turnOn.missing.secret);",
+      "said = await store(secret.send)",
+      "return said === null;",
+    ],
+  );
+});
+
+test("what is typed and chosen in the form stays while the tab is closed, as the form itself leads to Agent Vault: per host, until messages are on, and never the secret", () => {
+  const entered = { draft: { listenAddress: "127.0.0.1", listenPort: "87" }, service: "messages" };
+  assert.deepEqual(typedOn("host-a"), { draft: {}, service: null });
+  keepTyped("host-a", entered);
+  assert.deepEqual([typedOn("host-a"), typedOn("host-b")], [entered, { draft: {}, service: null }]);
+  keepTyped("host-a", null);
+  assert.deepEqual(typedOn("host-a"), { draft: {}, service: null });
+  // The form starts from it, keeps every edit, and forgets all of it only once messages are on.
+  const form = functionIn(SCREEN, "SetUpForm");
+  assert.deepEqual(
+    nodesIn(form).flatMap((n) =>
+      ts.isVariableDeclaration(n) && printed(n.name) === "[entered, setEntered]" ? [printed(n.initializer!)] : [],
+    ),
+    ["useState(() => typedOn(hostId))"],
+  );
+  const kept = nodesIn(form).filter(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "keepTyped",
+  );
+  assert.deepEqual(kept.map(printed), ["keepTyped(hostId, entered)", "keepTyped(hostId, null)"]);
+  const [effect] = nodesIn(form).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useEffect");
+  assert.equal(printed(effect!).replace(/\s+/g, " "), "useEffect(() => keepTyped(hostId, entered), [hostId, entered])");
+  const over = nodesIn(form).filter(
+    (n): n is ts.IfStatement => ts.isIfStatement(n) && nodesIn(n.thenStatement).includes(kept[1]!),
+  );
+  assert.deepEqual(
+    over.map((n) => printed(n.expression)),
+    ["refusal === null"],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn(SCREEN, "Messages"), "SetUpForm").map((e) => e.attributes.get("hostId")),
+    ["host.id"],
+  );
+});
+
+test("the switch turns messages on and off, and where the whole job is off it turns that on too; where the job is stays unset on a new host", () => {
+  const off: Settings = { ...ON, stage2Enabled: false };
+  assert.deepEqual(switchMessages(off, true), { values: ON, problem: null });
+  assert.deepEqual(switchMessages(ON, false), { values: off, problem: null });
+  assert.deepEqual(switchMessages({ ...off, activeIn: "not-here" }, true), { values: ON, problem: null });
+  assert.deepEqual(switchMessages({ ...off, activeIn: null }, true), {
+    values: { ...ON, activeIn: null },
+    problem: null,
+  });
+  // Switching off never turns the job on: it is refused where that is off already.
+  const away: Settings = { ...ON, activeIn: "not-here" };
+  assert.deepEqual(switchMessages(away, false), { values: away, problem: NOT_HERE });
+  // The whole job's button leaves the switch, and everything else, as it was.
+  assert.deepEqual(switchJob(ON, "turn-off"), { values: away, problem: null });
+  assert.deepEqual(switchJob(away, "turn-on"), { values: ON, problem: null });
+  assert.deepEqual(switchJob({ ...away, stage2Enabled: false }, "turn-on"), { values: off, problem: null });
 });

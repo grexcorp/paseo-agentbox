@@ -8,7 +8,10 @@ import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
 import { clock, clockFormat, timeOfDay } from "../client/clock";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -26,6 +29,7 @@ import { openPushTab, SCHEDULE_PUSH_TAB, SETTINGS_TABS } from "../client/nav";
 import { runsTile } from "../client/sb-messages-view";
 import {
   cadenceInWords,
+  dotsHeld,
   doubtsFirst,
   pushOn,
   RUNS_TEXTS,
@@ -40,6 +44,8 @@ import {
 } from "../client/sb-runs-view";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
+import { functionIn, nodesIn, parseSource, printed } from "./source-code";
+import { ROOT } from "./sources";
 
 const ZONE = "Etc/GMT-1";
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
@@ -83,7 +89,6 @@ const input = (patch: Partial<RunsInput> = {}): RunsInput => ({
   values: VALUES,
   list: { listed: true, runsRead: true, schedules: [ROW] },
   failed: null,
-  updatedAt: NOW.getTime(),
   now: NOW,
   zone: ZONE,
   status: { state: "read", value: ACTIVE },
@@ -171,11 +176,15 @@ test("the time zone in brackets unless it is the device's, UTC without one; not 
 
 // ---- schedule-rows: a row ------------------------------------------------------------------------------
 
-test("a row: the name, the project apart (its mark is drawn before it), the rhythm and the last run with its result; the next run under More", () => {
+test("a row: the name, the project (its mark is drawn before the row), the rhythm and the last run with its result; the next run under More", () => {
   const row = rowOf(runsView(input()));
   assert.deepEqual(
     [row.name, row.project, row.hint],
-    ["status report", { id: ROW.project!.id, name: "Alpha" }, `daily at ${NINE_NOON_FIVE} · last run 2 h ago: report`],
+    [
+      "status report",
+      { id: ROW.project!.id, name: "Alpha" },
+      `Alpha · Daily at ${NINE_NOON_FIVE} · last run 2 h ago: report`,
+    ],
   );
   assert.equal(row.more.nextRun, "in 3 h");
   assert.deepEqual(row.more.project, { id: ROW.project!.id, name: "Alpha" });
@@ -203,7 +212,7 @@ test("a row's last run: each result, none known, not run yet", () => {
   const last = (lastRun: ScheduleListRow["lastRun"]) =>
     rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, lastRun }] } }))).hint.split(
       " · ",
-    )[1];
+    )[2];
   const at = "2026-12-05T12:55:00.000Z";
   assert.equal(last({ at, result: "report" }), "last run 5 min ago: report");
   assert.equal(last({ at, result: "nothing" }), "last run 5 min ago: nothing new");
@@ -211,14 +220,14 @@ test("a row's last run: each result, none known, not run yet", () => {
   assert.equal(last({ at, result: "error" }), "last run 5 min ago: failed");
   assert.equal(last({ at, result: "unchecked" }), "last run 5 min ago: archived before it was read");
   assert.equal(last({ at: "2026-12-03T12:00:00.000Z", result: null }), "last run 2 days ago");
-  assert.equal(last(null), "not run yet");
+  assert.equal(last(null), "no run yet");
 });
 
 test("a row's last run at a time Paseo gives with an offset reads as the same instant; one that cannot be read is not known, never a number", () => {
   const last = (lastRun: ScheduleListRow["lastRun"]) =>
     rowOf(runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, lastRun }] } }))).hint.split(
       " · ",
-    )[1];
+    )[2];
   assert.equal(last({ at: "2026-12-05T13:55:00+01:00", result: "report" }), "last run 5 min ago: report");
   assert.equal(last({ at: "tomorrow-ish", result: "report" }), "last run not known: report");
   assert.equal(last({ at: "", result: null }), "last run not known");
@@ -236,7 +245,7 @@ test("a row's next run: in minutes, hours or days, due, paused or finished as Pa
   assert.equal(view({ nextRunAt: null }).more.nextRun, "not known");
   assert.equal(
     view({ agent: "yes" as const }).hint,
-    `daily at ${NINE_NOON_FIVE} · last run 2 h ago: report · set up by an agent`,
+    `Alpha · Daily at ${NINE_NOON_FIVE} · last run 2 h ago: report · set up by an agent`,
   );
 });
 
@@ -244,7 +253,7 @@ test("a row without a rhythm the tab can tell leaves it out", () => {
   const row = rowOf(
     runsView(input({ list: { listed: true, runsRead: true, schedules: [{ ...ROW, cron: null, everyMs: null }] } })),
   );
-  assert.equal(row.hint, "last run 2 h ago: report");
+  assert.equal(row.hint, "Alpha · Last run 2 h ago: report");
 });
 
 test("the enabled IDs Paseo's list does not show, each once, in the settings' order; blank IDs left out", () => {
@@ -389,7 +398,7 @@ test("a schedule's push: as its entry says, else on (an agent schedule without o
 
 // ---- the tab's view: rows, Needs a look, the summary ------------------------------------------------------
 
-test("Needs a look: the questions of enabled schedules and the schedules that are gone, each with its pill; the summary counts them", () => {
+test("Needs a look: the questions of enabled schedules and the schedules that are gone, each with its advice; the head counts them", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -407,14 +416,14 @@ test("Needs a look: the questions of enabled schedules and the schedules that ar
   ];
   const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
   assert.deepEqual(
-    view.looks.map((l) => [l.key, l.kind, l.pill.tone, l.pill.word]),
+    view.looks.map((l) => [l.key, l.kind, l.advice]),
     [
-      ["a", "archive", "warning", "Needs a look"],
-      ["d", "silent", "warning", "Needs a look"],
-      ["gone:gone1", "gone", "warning", "Gone"],
+      ["a", "archive", 'Archived before it was read: turn off "Archive on finish" in Paseo'],
+      ["d", "silent", "Always had news: does its prompt have the sentence for silent runs?"],
+      ["gone:gone1", "gone", "Set to tidy up here, but Paseo no longer has it"],
     ],
   );
-  assert.equal(view.counts, "3 tidied up · 0 waits for first run · 3 need a look");
+  assert.equal(view.counts, "3 tidied up · 3 need a look");
   const gone = view.looks[2]!;
   assert.deepEqual(
     [gone.title, gone.text],
@@ -437,13 +446,13 @@ test("Needs a look: the questions of enabled schedules and the schedules that ar
     }),
   );
   assert.deepEqual(
-    failed.looks.map((l) => [l.kind, l.pill.tone, l.pill.word]),
-    [["error", "danger", "Failed"]],
+    failed.looks.map((l) => [l.kind, l.advice]),
+    [["error", "The last run failed; open it in Paseo to see why"]],
   );
-  assert.equal(failed.counts, "1 tidied up · 0 waits for first run · 1 needs a look");
+  assert.equal(failed.counts, "1 tidied up · 1 needs a look");
 });
 
-test("RT5: a run row: the wait slot holds the pill while it waits, stays empty but kept while it never ran, and is gone once it ran", () => {
+test("RT5: a schedule that never ran says so as text in its row, tidied up or not; the head counts those that wait", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -459,16 +468,15 @@ test("RT5: a run row: the wait slot holds the pill while it waits, stays empty b
   ];
   const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
   assert.deepEqual(
-    view.runs.map((r) => [r.id, r.wait]),
+    view.runs.map((r) => [r.id, r.hint.endsWith(" · no run yet")]),
     [
-      ["w", "pill"],
-      ["n", "empty"],
-      ["r", "none"],
-      ["t", "none"],
+      ["w", true],
+      ["n", true],
+      ["r", false],
+      ["t", false],
     ],
   );
-  assert.equal(RUNS_TEXTS.waitsFirstRun, "Waits for first run");
-  assert.equal(view.counts, "2 tidied up · 1 waits for first run · 0 need a look");
+  assert.equal(view.counts, "2 tidied up · 1 waits for first run");
   const waiting = rowOf(view, "w");
   assert.deepEqual(
     [waiting.more.firstRun, waiting.more.remind !== null],
@@ -513,42 +521,23 @@ const anyValues = (id: string) =>
         : [],
     }));
 
-test("RT5: a run row's wait slot neither comes nor goes when Tidy up is switched on or off; a schedule that has run never waits and has no slot", () => {
-  const slot = (values: Settings, row: ScheduleListRow, runsRead: boolean) =>
-    rowOf(runsView(input({ values, list: { listed: true, runsRead, schedules: [row] } })), row.id).wait;
+test("RT5: a run row says the same of its runs when Tidy up is switched on or off; a schedule that has run never waits", () => {
+  const hint = (values: Settings, row: ScheduleListRow, runsRead: boolean) =>
+    rowOf(runsView(input({ values, list: { listed: true, runsRead, schedules: [row] } })), row.id).hint;
   fc.assert(
     fc.property(anyRow("p"), anyValues("p"), fc.boolean(), (row, values, runsRead) => {
-      const now = slot(values, row, runsRead);
-      for (const on of [true, false]) {
-        const switched = slot(setSchedule(values, row.id, on, NOW).values, row, runsRead);
-        assert.equal(now === "none", switched === "none", `${now} -> ${switched} (switched ${on ? "on" : "off"})`);
-      }
-      if (row.lastRun !== null) {
-        assert.equal(scheduleWaiting(row, runsDoc(values), runsRead), false);
-        assert.equal(now, "none");
-      }
+      const now = hint(values, row, runsRead);
+      for (const on of [true, false])
+        assert.equal(hint(setSchedule(values, row.id, on, NOW).values, row, runsRead), now);
+      if (row.lastRun !== null) assert.equal(scheduleWaiting(row, runsDoc(values), runsRead), false);
+      // With the runs unread none is told as never run.
+      assert.equal(now.includes("no run yet"), runsRead && row.lastRun === null);
     }),
     params,
   );
 });
 
-test("RT5: while the job is turned off a schedule that is not tidied up keeps no wait slot: no switch can fill it", () => {
-  const values: Settings = { ...VALUES, activeIn: "not-here", schedules: [{ scheduleId: "w", push: true }] };
-  const rows: ScheduleListRow[] = [
-    { ...ROW, id: "w", lastRun: null, recent: [] },
-    { ...ROW, id: "n", lastRun: null, recent: [] },
-  ];
-  const view = runsView(input({ values, list: { listed: true, runsRead: true, schedules: rows } }));
-  assert.deepEqual(
-    view.runs.map((r) => [r.id, r.wait]),
-    [
-      ["w", "pill"],
-      ["n", "none"],
-    ],
-  );
-});
-
-test("with only the runs unread, the summary line says so and claims no count that needs them", () => {
+test("with only the runs unread, a notice says so and the head claims no count that needs them", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -561,22 +550,24 @@ test("with only the runs unread, the summary line says so and claims no count th
     list: { listed: true, runsRead: false, schedules: [{ ...ROW, id: "a", lastRun: null, recent: [] }] },
   });
   const view = runsView(read);
-  assert.equal(view.counts, "1 tidied up · the runs can't be read");
-  assert.doesNotMatch(view.counts, /waits for first run|need/);
-  assert.equal(view.updated, `Updated ${clock(read.updatedAt!, read.now.getTime())}`);
+  assert.equal(view.counts, "1 tidied up");
+  assert.deepEqual(
+    view.notices.map((n) => n.text),
+    ["The runs can't be read right now, so projects and results are missing; the plugin log says why."],
+  );
 });
 
 test("A-N6: a schedule whose mark could not be checked is neither an agent's nor the owner's: not You, in Paseo, its Tidy up locked, tidied up only as the document says", () => {
   const unchecked = { ...ROW, id: "marked1", agent: "unchecked" as const };
   const view = runsView(input({ list: { listed: true, runsRead: true, schedules: [unchecked] } }));
   const row = rowOf(view, "marked1");
-  assert.deepEqual(row.tidy, { on: false, word: "Tidy up", locked: true });
+  assert.deepEqual(row.tidy, { on: false, label: "Tidy up status report", locked: true });
   assert.deepEqual(row.more.setUpBy, { text: RUNS_TEXTS.unchecked, jump: false });
   assert.ok(!row.hint.includes(RUNS_TEXTS.byAgent), row.hint);
   assert.equal(scheduleEnabled(runsDoc(VALUES), unchecked), false);
 });
 
-test("with Paseo's schedule list unread, the summary line says so and claims no counts or time", () => {
+test("with Paseo's schedule list unread, a notice says so and the head claims no counts", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -585,7 +576,10 @@ test("with Paseo's schedule list unread, the summary line says so and claims no 
     ],
   };
   const view = runsView(input({ values, list: { listed: false, runsRead: false, schedules: [] } }));
-  assert.deepEqual([view.counts, view.updated], ["Paseo's schedules can't be read", null]);
+  assert.deepEqual(
+    [view.counts, view.entries, view.notices.map((n) => n.text)],
+    [null, [], ["Paseo's schedule list can't be read right now; the plugin log says why."]],
+  );
 });
 
 test("Tidy up: an owner's schedule switches, an agent's is always tidied up and locked; Push for reports only while it is tidied up", () => {
@@ -593,9 +587,13 @@ test("Tidy up: an owner's schedule switches, an agent's is always tidied up and 
   const view = runsView(
     input({ list: { listed: true, runsRead: true, schedules: [ROW, { ...ROW, id: "own2" }, agent] } }),
   );
-  assert.deepEqual(rowOf(view).tidy, { on: true, word: "Tidy up", locked: false });
-  assert.deepEqual(rowOf(view, "own2").tidy, { on: false, word: "Tidy up", locked: false });
-  assert.deepEqual(rowOf(view, "agent1").tidy, { on: true, word: "Always tidied up", locked: true });
+  assert.deepEqual(rowOf(view).tidy, { on: true, label: "Tidy up status report", locked: false });
+  assert.deepEqual(rowOf(view, "own2").tidy, { on: false, label: "Tidy up status report", locked: false });
+  assert.deepEqual(rowOf(view, "agent1").tidy, {
+    on: true,
+    label: "Tidy up status report, always on for a schedule set up by an agent",
+    locked: true,
+  });
   assert.deepEqual(rowOf(view).more.push, {
     on: true,
     text: "On: a push for each run with news. It never shows what the run wrote.",
@@ -659,15 +657,15 @@ test("RT2: the tab's one sentence is the phase's, as in every tab: off where it 
 });
 
 test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {
-  const reading = runsView(input({ list: null, updatedAt: null }));
+  const reading = runsView(input({ list: null }));
   assert.deepEqual(
-    [reading.counts, reading.updated, reading.notices, reading.runs, reading.empty],
+    [reading.reading, reading.counts, reading.notices, reading.runs, reading.empty],
     ["Reading Paseo's schedules…", null, [], [], null],
   );
-  const failed = runsView(input({ list: null, failed: "The schedules could not be read", updatedAt: null }));
+  const failed = runsView(input({ list: null, failed: "The schedules could not be read" }));
   assert.deepEqual(
-    [failed.counts, failed.notices.map((n) => n.text)],
-    ["Paseo's schedules can't be read", ["The schedules could not be read"]],
+    [failed.reading, failed.counts, failed.notices.map((n) => n.text)],
+    [null, null, ["The schedules could not be read"]],
   );
   const unlisted = runsView(input({ list: { listed: false, runsRead: false, schedules: [] } }));
   assert.deepEqual(
@@ -682,20 +680,15 @@ test("the list: still reading, unread, Paseo's list unread, runs unread, empty; 
     noRuns.notices.map((n) => n.text),
     ["The runs can't be read right now, so projects and results are missing; the plugin log says why."],
   );
-  // Without the runs no schedule counts as waiting, and none keeps a slot: whether it ran is not known.
-  assert.equal(noRuns.runs[0]!.wait, "none");
+  // Without the runs no schedule counts as waiting, and none says it had no run: whether it ran is not known.
+  assert.equal(noRuns.counts, "1 tidied up");
+  assert.ok(!noRuns.runs[0]!.hint.includes("no run yet"));
   assert.equal(
     runsView(input({ list: { listed: true, runsRead: true, schedules: [] } })).empty,
     "Paseo lists no schedules.",
   );
   const again = runsView(input({ failed: "The schedules could not be read" }));
-  assert.deepEqual([again.runs.length, again.notices.length], [1, 1]);
-});
-
-test("the summary line says when the list was read, as a clock time of the reader's", () => {
-  // In the device's language (clock.ts): 12 or 24 hours as the device writes them.
-  const read = input();
-  assert.equal(runsView(read).updated, `Updated ${clock(read.updatedAt!, read.now.getTime())}`);
+  assert.deepEqual([again.reading, again.runs.length, again.notices.length], [null, 1, 1]);
 });
 
 // ---- stage-rows and guide: the stage and its setup, as the tab explains them -----------------------------------
@@ -992,9 +985,78 @@ test("RT7: the document's schedules looked up through the map made once are exac
   );
 });
 
-test("F22: without schedules the tab has no count line and no time, only the empty card's sentence; with one it counts", () => {
+test("F22: without schedules the tab has no count, only the empty card's sentence; with one it counts", () => {
   const empty = runsView(input({ list: { listed: true, runsRead: true, schedules: [] } }));
-  assert.deepEqual([empty.counts, empty.updated, empty.empty], [null, null, "Paseo lists no schedules."]);
+  assert.deepEqual([empty.counts, empty.empty], [null, "Paseo lists no schedules."]);
   const one = runsView(input());
   assert.deepEqual([one.counts !== null, one.empty], [true, null]);
+});
+
+test("each schedule stands once in the list: those that need a look first, then the gone, then the others, each group in Paseo's order, the same when read again", () => {
+  const values: Settings = {
+    ...VALUES,
+    schedules: ["a", "b", "c", "gone1"].map((scheduleId) => ({ scheduleId, push: true })),
+  };
+  const schedules = [
+    { ...ROW, id: "fine1" },
+    { ...ROW, id: "a", recent: ["error" as const] },
+    { ...ROW, id: "b" },
+    { ...ROW, id: "c", recent: ["unchecked" as const] },
+  ];
+  const read = () => runsView(input({ values, list: { listed: true, runsRead: true, schedules } }));
+  const keys = read().entries.map(({ run, look }) => [run?.id ?? look?.key, look?.kind ?? null]);
+  assert.deepEqual(keys, [
+    ["a", "error"],
+    ["c", "archive"],
+    ["gone:gone1", "gone"],
+    ["fine1", null],
+    ["b", null],
+  ]);
+  assert.deepEqual(read().entries, read().entries);
+  // The advice is short enough for a row's second line (L27).
+  for (const advice of Object.values(RUNS_TEXTS.look.advice)) assert.ok(advice.length <= 80, advice);
+});
+
+test("the head counts only what there is: no count of zero, and nothing at all where there is nothing to count", () => {
+  assert.equal(runsView(input({ values: OFF })).counts, null);
+  assert.equal(runsView(input()).counts, "1 tidied up");
+  const unread = input({ values: OFF, list: { listed: true, runsRead: false, schedules: [ROW] } });
+  assert.equal(runsView(unread).counts, null);
+});
+
+test("what became of a write stands in the row it was asked for in: each write names its row, every row says that its write runs and why it failed, and a toast says only what was copied", () => {
+  const file = "client/sb-runs-screen.tsx";
+  const nodes = nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8")));
+  const calls = nodes.filter(ts.isCallExpression);
+  const first = (name: string) =>
+    calls.filter((call) => printed(call.expression) === name).map((call) => printed(call.arguments[0]!));
+  const keyOf = (fn: string) =>
+    nodesIn(functionIn(file, fn)).flatMap((n) =>
+      ts.isPropertyAssignment(n) && printed(n.name) === "key" ? [printed(n.initializer)] : [],
+    );
+  // Tidy up, clearing one Paseo no longer has, Hide Question and Push for reports.
+  assert.deepEqual(first("write"), ["key", "run.id", "look.key", "run.id", "row.id"]);
+  assert.deepEqual([keyOf("runRow"), keyOf("goneRow")], [["run.id"], ["look.key"]]);
+  assert.deepEqual(first("answered"), ["entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)"]);
+  assert.deepEqual([first("toast.show"), first("toast.error")], [["RUNS_TEXTS.copied"], ["RUNS_TEXTS.notCopied"]]);
+});
+
+test("no line starts with a middle dot where it breaks: each dot is held to the words before it, in the heads, the rows and the facts of Scheduled runs and in the heads and rows of the threads", () => {
+  assert.equal(dotsHeld("web · Daily at 7:00 AM · no run yet"), "web\u00a0· Daily at 7:00 AM\u00a0· no run yet");
+  assert.equal(dotsHeld("Daily at 7:00 AM"), "Daily at 7:00 AM");
+  const drawn = ["client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"].flatMap((file) =>
+    nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8"))).flatMap((node) => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === "hint") return [printed(node.parent)];
+      const title = ts.isJsxAttribute(node) && printed(node.name) === "title" ? node : null;
+      return title !== null && printed(title.parent.parent.tagName) === "Section" ? [printed(title.initializer!)] : [];
+    }),
+  );
+  assert.deepEqual(drawn, [
+    "{dotsHeld(title)}",
+    "dotsHeld(run.hint)",
+    "dotsHeld(row.hint)",
+    "{dotsHeld(view.title)}",
+    "{dotsHeld(view.finishedTitle)}",
+    "dotsHeld(line.hint)",
+  ]);
 });

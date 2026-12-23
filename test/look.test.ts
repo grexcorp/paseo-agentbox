@@ -110,13 +110,11 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   ];
   assert.deepEqual(drawn("client/boxes-screen.tsx", "Opened"), panelOf("row.facts", "shared.theme"));
   assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), panelOf("all"));
-  // Scheduled runs: a run's More and the More of a Needs a look row are the same panel; Messages: the job card's too.
-  assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunLine"), panelOf("facts"));
-  assert.deepEqual(
-    drawn("client/sb-runs-screen.tsx", "LookLine").map((l) => l.get("theme")),
-    ["theme"],
-  );
-  assert.deepEqual(drawn("client/sb-messages-screen.tsx", "JobCard"), panelOf("facts"));
+  // Scheduled runs: what a schedule's row opens, with something to look at or without; Messages: what works, and the
+  // faint line over each line of Settings, a panel without a fact.
+  assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunFacts"), panelOf("facts"));
+  assert.deepEqual(drawn("client/sb-messages-screen.tsx", "Messages"), panelOf("facts"));
+  assert.deepEqual(drawn("client/sb-messages-screen.tsx", "Lines"), panelOf("[]"));
   for (const [file, code] of sourcesIn(["client"])) {
     const named = nodesIn(parseSource(file, code)).filter(
       (n) =>
@@ -516,10 +514,10 @@ const styleKeys = (node: ts.Node, key: string) =>
   );
 
 /**
- * L2's check, on the code of the visuals and the screens that draw a summary line (Scheduled runs, the threads
- * screen), or other code (the mutations), read as the compiler parses it (docs/classes/pattern-source-checks.md): a
- * comment or a string is no code to it, an attribute or a style key counts by its name and a value as the compiler
- * prints it.
+ * L2's check, on the code of the visuals and of the screens that say in a section's head how old they are (Messages,
+ * Scheduled runs, the threads screen), or other code (the mutations), read as the compiler parses it
+ * (docs/classes/pattern-source-checks.md): a comment or a string is no code to it, an attribute or a style key counts by
+ * its name and a value as the compiler prints it.
  */
 function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): void {
   const piece = functionIn("client/visuals.tsx", "SummaryLine", visuals);
@@ -564,13 +562,33 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
     nodesIn(piece).filter((n) => ts.isPropertyAccessExpression(n) && printed(n) === "SUMMARY_TEXTS.refresh").length,
     1,
   );
-  // Each tab with a summary line draws it with the one piece, once, and says Refresh nowhere else.
+  // No screen draws it: each says how old it is and reads again in the head of its first section, once, and says
+  // neither anywhere else.
   for (const [file, code] of screens) {
     const source = parseSource(file, code);
-    assert.equal(jsxIn(source, "SummaryLine").length, 1, file);
+    assert.equal(jsxIn(source, "SummaryLine").length, 0, file);
+    assert.deepEqual(
+      jsxIn(source, "Section").map((section) => section.attributes.get("action")),
+      [
+        "readAgainHead(again)",
+        ...jsxIn(source, "Section")
+          .slice(1)
+          .map(() => undefined),
+      ],
+      file,
+    );
+    assert.deepEqual(
+      initializers(source, "again")
+        .map(printed)
+        .join()
+        .replace(/\w+_KEYS/, "KEYS"),
+      "useReadAgain(KEYS)",
+    );
     assert.deepEqual(
       nodesIn(source)
-        .filter((n) => ts.isPropertyAccessExpression(n) && /\.(refresh|refreshing)$/.test(printed(n)))
+        .filter(
+          (n) => ts.isPropertyAccessExpression(n) && /\.(refresh|refreshing|updated|notAllRead)$/.test(printed(n)),
+        )
         .map(printed),
       [],
       file,
@@ -605,14 +623,14 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
   assert.deepEqual(styleKeys(button, "textDecorationLine").map(printed), []);
 }
 
-/** The screens that draw a summary line. */
-const SUMMARY_SCREENS = ["client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"];
+/** The screens whose first section says how old they are, but Boxes, whose first section changes (below). */
+const HEAD_SCREENS = ["client/sb-messages-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"];
 const L2_FILES = (): [string, Map<string, string>] => [
   readFileSync(join(ROOT, "client/visuals.tsx"), "utf8"),
-  new Map(SUMMARY_SCREENS.map((file) => [file, readFileSync(join(ROOT, file), "utf8")])),
+  new Map(HEAD_SCREENS.map((file) => [file, readFileSync(join(ROOT, file), "utf8")])),
 ];
 
-test("L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", () => {
+test("L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does reading again by hand beside a head that does not", () => {
   const [visuals, screens] = L2_FILES();
   summaryCheck(visuals, screens);
   assert.throws(
@@ -620,19 +638,20 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
     assert.AssertionError,
   );
   const runs = screens.get("client/sb-runs-screen.tsx")!;
-  const drawn = /<SummaryLine\s+counts=\{view\.counts\}/;
-  assert.match(runs, drawn);
-  const byHand = new Map(screens).set(
-    "client/sb-runs-screen.tsx",
-    runs.replace(
-      drawn,
-      "<Button label={SUMMARY_TEXTS.refresh} onPress={() => undefined} theme={theme} />\n      <View counts={view.counts}",
-    ),
-  );
-  assert.throws(() => summaryCheck(visuals, byHand), assert.AssertionError);
+  const inHead = "action={readAgainHead(again)}";
+  assert.ok(runs.includes(inHead));
+  const without = (code: string) => new Map(screens).set("client/sb-runs-screen.tsx", code);
+  for (const code of [
+    commentedOut(runs, inHead, "action={null}"),
+    runs.replace("<Section\n", "<Text>{SUMMARY_TEXTS.updated(again.hint)}</Text>\n      <Section\n"),
+    runs.replace("<Section\n", "<SummaryLine counts={null} />\n      <Section\n"),
+  ]) {
+    assert.notEqual(code, runs);
+    assert.throws(() => summaryCheck(visuals, without(code)), assert.AssertionError);
+  }
 });
 
-test("L2: the summary line of Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side button, never a text link; the tab's own buttons at the end", () => {
+test("L2: Messages, Scheduled runs and the threads screen say how old they are and read again once, in the head of their first section, and nowhere else; the summary line, which no screen draws, keeps the counts, Updated, then Refresh as a side button", () => {
   summaryCheck(...L2_FILES());
 });
 
@@ -1050,7 +1069,6 @@ test("L14: no pressable of the client is filled by hand with the theme's text co
  */
 const PRESS_ROWS = new Map([
   ["connections-picks.tsx:Line", "a line of the Connections page's list, putting its thing in the middle"],
-  ["sb-threads-screen.tsx:ThreadItem", "a thread's row, opening its agent"],
 ]);
 const PRESS_ROLES = /^(?:button|switch)$/;
 
@@ -1682,9 +1700,16 @@ test("L10: every text size and line height in client/ comes from the type scale 
       file,
     );
   }
-  for (const file of ["connections-page.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx", "sb-threads-screen.tsx"])
+  for (const file of ["connections-page.tsx", "sb-runs-screen.tsx"])
     assert.ok(
       jsxIn(clientFile(program, file), "Words").some((text) => text.attributes.get("theme") === "theme"),
+      file,
+    );
+  // Messages and the threads screen draw no text of their own: the list, the shared pieces and Paseo's rows do.
+  for (const file of ["sb-messages-screen.tsx", "sb-threads-screen.tsx"])
+    assert.deepEqual(
+      ["Words", "Text"].flatMap((tag) => jsxIn(clientFile(program, file), tag).map((text) => printed(text.node))),
+      [],
       file,
     );
 });
@@ -1996,11 +2021,12 @@ test("L11: what a list's row opens, and a section that folds away, open and clos
   assert.deepEqual(softParts(row), ["open"]);
   assert.deepEqual(shownOnlyWhen(row, "open"), []);
   const section = functionIn("client/list.tsx", "Section");
-  assert.deepEqual(softParts(section), ["fold.open"]);
+  assert.deepEqual(softParts(section), ["info.open", "fold.open"]);
+  assert.deepEqual(shownOnlyWhen(section, "info.open"), []);
   assert.deepEqual(shownOnlyWhen(section, "fold.open"), []);
 });
 
-test("L11: what needs a look opens and closes softly under the Connections page's head, the folding sections of Scheduled runs and the threads screen at once", () => {
+test("L11: what needs a look opens and closes softly under the Connections page's head; no tab has a folding section of its own, Scheduled runs, Messages and the threads screen take the list's", () => {
   const head = functionIn("client/connections-page.tsx", "Head");
   assert.deepEqual(softParts(head), ["fold?.open === true"]);
   assert.deepEqual(shownOnlyWhen(head, "fold"), []);
@@ -2010,10 +2036,13 @@ test("L11: what needs a look opens and closes softly under the Connections page'
     [["!collapsed", "!soft"]],
   );
   assert.deepEqual(shownOnlyWhen(folding, "collapsed"), []);
-  const softOf = (file: string) =>
-    jsxIn(parseSource(file, readClient(file)), "FoldingSection").map((s) => s.attributes.get("soft") ?? "none");
-  assert.deepEqual(softOf("client/sb-runs-screen.tsx"), ["none"]);
-  assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
+  const drawn = sourcesIn(["client"]).filter(
+    ([file, code]) => jsxIn(parseSource(file, code), "FoldingSection").length > 0,
+  );
+  assert.deepEqual(
+    drawn.map(([file]) => file),
+    [],
+  );
 });
 
 test("L11: the Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", () => {
@@ -2143,8 +2172,8 @@ test("L11: no SoftPart stands in a container with a gap, so closing ends without
 /**
  * Where a client file outside `client/visuals.tsx` draws text at the title size (L18): a string "title" handed where a
  * size or line of the type scale goes (`size="title"`, `textOf("title")`), or the scale's `title` or `titleLine` read,
- * found by the type the place takes, however it is written. A tab has no page title; the threads screen takes its
- * title from `ScreenTitle`, the only text at that size.
+ * found by the type the place takes, however it is written. No tab and no screen has a page title of its own: Paseo
+ * names both. `ScreenTitle` is the only text at that size.
  */
 const OWN_TITLE_SIZE = new Set(["visuals.tsx", "type-scale.ts"]);
 
@@ -2205,12 +2234,12 @@ test("L18: the title check finds text at the title size outside visuals.tsx, how
   );
 });
 
-test("L18: no tab draws a page title: no text of the client outside visuals.tsx is at the title size, and only the threads screen takes ScreenTitle", () => {
+test("L18: no tab or screen draws a page title: no text of the client outside visuals.tsx is at the title size, and none takes ScreenTitle", () => {
   assert.deepEqual(titleSizes(clientProgram()), []);
   const users = sourcesIn(["client"])
     .filter(([file, code]) => !file.endsWith("visuals.tsx") && /<ScreenTitle\b/.test(code))
     .map(([file]) => file);
-  assert.deepEqual(users, ["client/sb-threads-screen.tsx"]);
+  assert.deepEqual(users, []);
 });
 
 /**
@@ -2579,13 +2608,43 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
     places,
     [...places].sort((a, b) => a - b),
   );
-  // Rows without a chevron keep its room beside a pill as beside a button, so all of them end at one edge.
-  assert.match(functionIn("client/list.tsx", "List").getText(), /\(row\.action \|\| row\.pill\) && opens\(row\)/);
-  assert.match(row, /\(action \|\| pill\) && chevrons/);
+  // Rows without a chevron keep its room beside a pill or a switch as beside a button, so all of them end at one edge.
+  assert.match(
+    functionIn("client/list.tsx", "List").getText(),
+    /\(row\.action \|\| row\.pill \|\| row\.toggle\) && opens\(row\)/,
+  );
+  assert.match(row, /\(action \|\| pill \|\| toggle\) && chevrons/);
   // The chevron points right while closed and where a press leads elsewhere, down while open.
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "Chevron"), "Icon").map((i) => i.attributes.get("name")),
     ['down ? "ChevronDown" : "ChevronRight"'],
+  );
+});
+
+test("L26: a list's switch stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation stands behind the info sign after a section's title", () => {
+  const row = functionIn("client/list.tsx", "Row");
+  assert.deepEqual(
+    jsxIn(row, "Toggle").map((t) => [t.attributes.get("label"), t.attributes.get("disabled")]),
+    [["toggle.label", "toggle.disabled"]],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn("client/list.tsx", "List"), "Over").map((o) => o.attributes.get("word")),
+    ["over"],
+  );
+  const [over] = jsxIn(functionIn("client/list.tsx", "Over"), "View");
+  assert.ok(over!.attributes.has("aria-hidden") && over!.attributes.has("accessibilityElementsHidden"));
+  const head = functionIn("client/list.tsx", "Section");
+  const sign = (within: ReturnType<typeof jsxIn>) =>
+    within.filter((p) => p.tag === "Pressable" && p.attributes.get("accessibilityLabel") === "info.label");
+  assert.deepEqual(
+    sign(jsxIn(head)).map((p) => [p.attributes.get("aria-expanded"), p.attributes.get("onPress")]),
+    [["info.open", "info.onToggle"]],
+  );
+  // The sign and the title share a row that never breaks: on a phone the head's own row does.
+  const beside = jsxIn(head, "View").filter((v) => sign(childrenOf(v.node).elements).length > 0);
+  assert.deepEqual(
+    beside.map((v) => [childrenOf(v.node).children[0], v.attributes.get("style")?.includes("flexWrap")]),
+    [["{name}", false]],
   );
 });
 
@@ -2774,9 +2833,6 @@ const OWN_SHAPES = new Set(
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/connections-sheet.tsx": 12,
   "client/project-services.tsx": 5,
-  "client/sb-messages-screen.tsx": 20,
-  "client/sb-runs-screen.tsx": 29,
-  "client/sb-threads-screen.tsx": 15,
 };
 
 test("L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did", () => {

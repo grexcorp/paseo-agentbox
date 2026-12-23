@@ -70,10 +70,10 @@ the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a ju
 is read as `spokenLine` words it, worked out once for the wide and the stacked line (`test/look.test.ts`); N8's check
 that the Connections page is divided by one call, N12's checks of the frame behind its cards and the check of what its
 two dialogs write (`test/connections-page.test.ts`); the check that the tabs and the
-overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's check of the summary line and the side button,
-and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
-and L11's checks of its five places and that no part
+overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's checks of the heads and
+of the summary line, and L10's field height check, with the type checker through a style's spreads, both sides of a
+choice, a const and the function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and
+the view that holds one, and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
 Also parsed: L13's count of main buttons per card (the card an action stands in found as L22 finds it) and
 its check of a button or switch built by hand; L15's time check, also over the shared code the client reaches; L18's
@@ -98,12 +98,12 @@ Still by pattern, each to move to the parser when it is next changed, except whe
 links and settings documents (`test/connections-page.test.ts`), "one home
 per text: Add an account, the Claude accounts title and Services are each written once"
 (`test/client.tree.test.ts`) and the checks of the search field and of the switch, which read the piece's code
-(`component` in `test/connections.fixtures.ts`; `test/look.test.ts`); the ban on SVG outside its one file in `client/` (`test/client.tree.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
+(`component` in `test/connections.fixtures.ts`; `test/look.test.ts`); the ban on SVG outside its one file in `client/`
+(`test/client.tree.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
 names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
 and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
-B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's
-two named pieces, L5's checks of a More line and a tile, and a folding section's count pill of
-L8 (`test/look.test.ts`); the
+B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's two named
+pieces, L5's checks of a More line and a tile, and a folding section's count pill of L8 (`test/look.test.ts`); the
 one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
 `podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
 Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another
@@ -135,14 +135,15 @@ all run by `npm run lint`.
 - "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written", "L10: the
   type size check finds a text size or line height written by hand, however it is written", "L10: the field height
   check finds a text field whose height does not grow with its text, however its style is written", "L2's check reads
-  code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
-  the More check finds a More's lines drawn by hand or handed elsewhere",
+  code, not text: a rule kept only in a comment and replaced fails it, and so does reading again by hand beside a head
+  that does not", "L1: the More check finds a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
   focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
   (`test/look.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and
-  the threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' More names its project through
+  ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with its project's"
+  (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

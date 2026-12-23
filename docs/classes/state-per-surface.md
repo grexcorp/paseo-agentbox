@@ -7,8 +7,8 @@ that no message reaches, a button offered that its write refuses)
 **How it is handled:**
 
 One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`) plus `reading` and `failed`, read through `phaseView` in
-`client/sb-phase.ts`: other tabs' sentence and jump, the Overview's rows, the Messages tab's switch hint, Advanced's
-notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
+`client/sb-phase.ts`: other tabs' sentence and jump, the Overview's rows, the Messages tab's switch, the notice in its
+Settings and its secret, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its picture, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
 A route's state has one module, the route module (`routes` in `client/sb-routes.ts`): it takes every input of a route
 itself (the messages document, where the job is, the listener, the notes on the rules, the Agent Vault document) and
@@ -24,7 +24,7 @@ caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
 listener's line say only that Agent Vault does not do the job now, since the part cannot tell another program holding
 the port from a port not bound yet or refused keys.
-A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
+A test over every phase collects every string of Connections, the whole job, the listener's line and the refused
 writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
 list of tables.
 The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where the
@@ -37,11 +37,11 @@ last connection test in `client/connection-state.ts`, the setup lines in `client
 anywhere else, however it is written.
 Five more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
 the row's line (*Update available*) and the opened row both take; the switch Messages between projects is the phase's
-`messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
-the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
-card never says on beside the pill Off; whether messages work while on is one verdict, `messagesVerdict` in
-`client/sb-messages-view.ts`, which the Messages tab's card and the Overview's tile both word (the card said Working for
-the switch alone, above steps to do that the tile counted); the Agent Vault connection's state is one verdict in
+`messagesOn` (`phaseView`), which the switch and its line, the checklist, the tile, the threads' note, the Connections
+sheet and the route module (a route's Off, the listener's comparison) take, so no two of them disagree; whether messages
+work while on is decided by one checklist, `checklist` in `client/sb-messages-view.ts`, which the Messages tab's rows
+(`needRows`) and the Overview's tile (`messagesVerdict`) both word (the tab once said Working for the switch alone,
+above steps to do that the tile counted); the Agent Vault connection's state is one verdict in
 `client/connection-state.ts`, from the saved settings, the service list and the last connection test, which the tab's
 status row (`statusRow`) and the Overview's row (`connectionState`) both word, so a failed test shows in both with the
 same reason until the services read since show that what failed works again, and what is missing follows the settings as
@@ -72,9 +72,10 @@ whose pill says At limit or Not working, or one that needs a look while another 
 
 - MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no surface speaks
-  of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line and every refused write, in
-  every phase", "MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the
-  part's texts; a server refusal or a Connections file never does" (`test/sb-messages-view.test.ts`)
+  of Switchboard: Connections (list, map, pills, sheet), the whole job and the rows under the switch, the listener's
+  line and every refused write, in every phase", "MT1: a text names Switchboard only in the listed tables of the app,
+  the shared messages code and the part's texts; a server refusal or a Connections file never does"
+  (`test/sb-messages-view.test.ts`)
 - L12: "L12: the raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test,
   the setup lines and the Messages switch is read only in the thing's state module", "L12: a client file that reads the
   raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside
@@ -85,10 +86,10 @@ whose pill says At limit or Not working, or one that needs a look while another 
   why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the daemon
   judged it"
   (`test/boxes.view.test.ts`)
-- "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
-  say the same, for every document's switch and place of the job and every job status", "MS1: the job card says Working
-  only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is
-  counted" (`test/sb-messages-view.test.ts`)
+- "one state of Messages between projects on the tab: the switch with its line, the rows under it and the tile say the
+  same, for every document's switch and place of the job and every job status", "MS1: everything fine is exactly one row
+  that opens, and an open point exactly that one with its button: Everything works stands only where the checklist is
+  done and the Overview says Active, and a step left is counted there" (`test/sb-messages-view.test.ts`)
 - "one state of the Agent Vault connection: for any settings, service list and last test, the Overview's pill and the
   tab's status row agree, and neither says it works after a failed test", "a failed test is over once the services were
   read after it, as far as that read proves it: an outage, the project, the identity's services; never the client ID and

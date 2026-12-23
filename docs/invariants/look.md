@@ -23,8 +23,9 @@ What such a line reads is worked out once per line by `spokenLine` (`client/ui-t
 the tab named by `openIn`.
 A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
 no line is read as the tab alone.
-What a row of Boxes opens, Scheduled runs' More (a run's, and a Needs a look row's) and Messages'
-More (the job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
+What a row of Boxes opens, what a schedule's row opens in Scheduled runs and what *Everything works* opens in Messages
+draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
+a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
 `MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Connections, Scheduled runs,
 Messages and threads screens a More's lines, found by type, go only to `Facts` or `ProjectFacts`, which draws one
 `Facts`.
@@ -57,22 +58,23 @@ oldest of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
+In Messages, Scheduled runs and the threads screen it is the head of their first section, the same way; what there is to
+count stands in that section's title.
 In Agent Vault it is the head of *Status*: a press reads all the tab asks the plugin for (the services, where the client
 ID and secret are, and the proxy's CA) and runs a connection test that failed again, since what it found may have been
 put right outside Paseo. A test that passed reads the services anew from Infisical too (`useConnectionTest` in
 `client/connection-test.tsx`): the plugin's answer of the last minute can still name a failure that is over.
-Scheduled runs and the threads screen have a summary line above their cards, one piece (`SummaryLine`,
-`client/visuals.tsx`), drawn once by each, which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh*
-right after it as a side button (L13: 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link; the
-tab's own buttons at the line's end.
-Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
+The summary line (`SummaryLine`, `client/visuals.tsx`), which stood above a tab's cards and which no screen draws now,
+keeps its shape: the counts, *Updated …*, then *Refresh* right after it as a side button (L13), never a text link.
+The words of both live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 **Test:**
 
-- "L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line
-  drawn by hand"
-- "L2: the summary line of Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side button,
-  never a text link; the tab's own buttons at the end"
+- "L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does reading again by
+  hand beside a head that does not"
+- "L2: Messages, Scheduled runs and the threads screen say how old they are and read again once, in the head of their
+  first section, and nowhere else; the summary line, which no screen draws, keeps the counts, Updated, then Refresh as
+  a side button"
 - "L2: Boxes says how old it is and reads it again once, in the head of its first section, whichever that is, and
   nowhere else"
 - "L2: Agent Vault says how old its services are and reads them again once, in the head of Status"
@@ -162,7 +164,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
   word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one and one on another state", "L6: every disclosure toggle says Less while open, checked in
-  each screen: Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and its text too"
+  each screen: the Connections sheet's Details and its text too"
 - in `test/boxes.view.test.ts`: "B19: while a job runs its row's line says so with a spinner, its button keeps its word,
   and nothing can be started there"
 
@@ -228,7 +230,9 @@ the title after a dot (*Clients · 4*), in the title's own quiet text.
 A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
 and the threads screen that names a project: Connections' list and the lists of its picture, Boxes' rows, the Claude
 accounts tab's projects (also those its one row for all the others opens) and Agent Vault's projects (rows of the one
-list, L26), and Scheduled runs' rows and More and the threads screen's routes (`ProjectName`, `client/visuals.tsx`).
+list, L26), and what a row of Scheduled runs opens (`ProjectName`, `client/visuals.tsx`).
+A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
+project its agent works in; the project's name follows in the row's quiet line.
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
 `PROJECT_MARK.size` (`client/shapes.ts`) at the type scale, found by the project's ID among the references
 `useTabProjects` keeps beside the plain projects (`client/tab-projects.ts`), hidden from screen readers
@@ -246,10 +250,10 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
   list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects, Agent Vault's
-  projects and ProjectName", "L9: Scheduled runs' rows and More and the threads screen's routes name each project
-  through ProjectName, so with its mark", "L9: useTabProjects keeps each project's reference by its ID, outside the
-  plain projects the view models read", "L9: the mark cuts no name: a row of the one list and a line of Connections'
-  list break a long one into lines beside it"
+  projects and ProjectName", "L9: Scheduled runs' More names its project through ProjectName, so with its mark; a row of
+  Scheduled runs and of the threads screen starts with its project's", "L9: useTabProjects keeps each project's
+  reference by its ID, outside the plain projects the view models read", "L9: the mark cuts no name: a row of the one
+  list and a line of Connections' list break a long one into lines beside it"
 
 ### L10
 
@@ -309,10 +313,10 @@ Where touch leads a text field and the search field are at least as high as what
 
 ### L11
 
-These move softly, nothing else: what a row of a list opens and a section of lists that folds away (`client/list.tsx`:
-a box's row, the setup's last one, an own group of the Boxes tab), what needs a look under the head of the Connections
-page, and what a row of the Agent Vault tab's settings opens and More settings under its form. Dialogs, the sheet, the
-folding sections of Scheduled runs and the threads screen change at once.
+These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
+away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
+in Messages, the threads screen's sections), what needs a look under the head of the Connections page, and what a row of
+the Agent Vault tab's settings opens and More settings under its form. Dialogs and the sheet change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
 0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
@@ -333,11 +337,11 @@ closing ends without a jump and nothing above the part moves.
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
 - in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
   and curve, and Reduce Motion turns it off", "L11: what a list's row opens, and a section that folds away, open and
-  close as a SoftPart, not at once", "L11: what needs a look opens and closes softly under the Connections page's head,
-  the folding sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's settings, and More
-  settings under its form while not connected, open and close as a SoftPart, not at once", "L11: the gap check finds a
-  SoftPart in a container that spaces its children with a gap", "L11: no SoftPart stands in a container with a gap, so
-  closing ends without a jump: the spacing is inside the part"
+  close as a SoftPart, not at once", "L11: what needs a look opens and closes softly under the Connections page's head;
+  no tab has a folding section of its own, Scheduled runs, Messages and the threads screen take the list's", "L11: the
+  Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at
+  once", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap", "L11: no SoftPart
+  stands in a container with a gap, so closing ends without a jump: the spacing is inside the part"
 
 ### L12
 
@@ -417,10 +421,9 @@ the role *button* or *switch* (or a role the check cannot read): a button is `Bu
 opens something a row or a section's head of the list (L26). Where a whole settings row fits (a label, a hint
 and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
 accounts); `Button` stands where none fits (a list's row, a card's head, a More line, a summary line, a dialog), since
-Paseo hands plugins no bare button. Two whole rows that
-open what they name are named and keep the button role for a screen reader: a line of Connections' list
-(`Line` in `client/connections-picks.tsx`, its least height from `usePressHeight`) and a thread's row
-(`ThreadItem`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
+Paseo hands plugins no bare button. One whole row that opens what it names is named and keeps the button role for a
+screen reader: a line of Connections' list (`Line` in `client/connections-picks.tsx`, its least height from
+`usePressHeight`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
 *normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
 controls (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
@@ -493,8 +496,9 @@ shows is never written by shared code (the daemon writes the token's day, `serve
 
 ### L16
 
-A switch is Paseo's `SettingsSwitch` where a whole settings row fits (Messages); in a line of the plugin's own
-(Scheduled runs) it is `Toggle` (`client/visuals.tsx`), the plugin's one switch, drawn as Paseo's: its sizes `SWITCH`
+A switch is Paseo's `SettingsSwitch` where a whole settings row fits (Claude accounts); at the right end of a list's row
+(Messages, Scheduled runs) and in a line of the plugin's own it is `Toggle` (`client/visuals.tsx`), the plugin's one
+switch, drawn as Paseo's: its sizes `SWITCH`
 (`client/shapes.ts`, Paseo's touch and pointer switch), its colours `switchColors` (on, the accent track with the
 thumb reading on it at 4.5:1; off, a white thumb on a grey track that shows on a card). Paseo hands plugins no bare
 switch (its `Toggle` is for the composer only). React Native's `Switch` is listed for no group (L12).
@@ -531,17 +535,17 @@ Every text of the client writes "…", never three dots, and its plurals out ("3
 
 ### L18
 
-No settings tab draws a page title: Paseo names the tab, and a sentence that says what the tab is for is the first
-sentence of its first card (Messages, Scheduled runs). No text of the client outside `client/visuals.tsx` is at the
-title size (`"title"` where a text size or line goes, or `TypeScale.title`/`titleLine` read). The threads screen, a
-screen of its own in Paseo's main window, keeps its title through `ScreenTitle`, the only text at the title size, and
-is the only screen that takes it.
+No settings tab and no screen draws a page title: Paseo names the tab and writes a screen's title over it (the threads
+screen's, in its main window). A sentence that says what the tab or the screen is for is the first sentence of its first
+card (Messages while it is a form), or of the card behind the info sign of its first section (Messages, Scheduled runs,
+the threads screen). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
+size or line goes, or `TypeScale.title`/`titleLine` read), and no screen takes `ScreenTitle`, the one text at that size.
 
 **Test:**
 
 - In `test/look.test.ts`: "L18: the title check finds text at the title size outside visuals.tsx, however it is
-  written, and lets a title prop pass", "L18: no tab draws a page title: no text of the client outside visuals.tsx is
-  at the title size, and only the threads screen takes ScreenTitle"
+  written, and lets a title prop pass", "L18: no tab or screen draws a page title: no text of the client outside
+  visuals.tsx is at the title size, and none takes ScreenTitle"
 
 ### L19
 
@@ -563,7 +567,7 @@ not saved: Paseo's settings row saying *Not saved yet* and which fields, with *D
 the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, which
 says that it is done, and the plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in
 `SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (the last row of its settings), Claude accounts (an opened account and
-the gateway) and the Messages listener card take it.
+the gateway) and the typed values among Messages' *Settings* take it.
 
 **Test:**
 
@@ -593,9 +597,9 @@ Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a 
 Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
-draws it. A notice above a list is a card too (`NoticeCard`), and a toggle such as Messages' *Advanced* is a line of a
-card. What a press does for a whole section of lists stands in that section's head, which is no `Button` (L26).
-One head is Paseo's own (`Part` in `client/claude-screen.tsx`), for its info sign, which the list's `Section` has not:
+draws it. A notice above a list is a card too (`NoticeCard`). What a press does for a whole section of lists stands in
+that section's head, which is no `Button` (L26).
+One head is Paseo's own (`Part` in `client/claude-screen.tsx`), drawn before the list's `Section` had an info sign:
 there it is a small `Button` at the head's right end (`trailing`), and the check lets it through in that head alone.
 
 **Test:**
@@ -678,10 +682,10 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
-for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel and Agent Vault are drawn by
-it; a tab's rows drawn before it are moved to it when the tab is. One list is none of these: what the Connections page
-chooses from (`client/connections-picks.tsx`), lines without a card, each a mark and a name with its signs, pressed as a
-whole (L13).
+for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
+Scheduled runs and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
+each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
@@ -704,6 +708,10 @@ with a spinner in the dot's place, so nothing jumps. What became of it stands un
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
 again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
 chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
+What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first, but
+open where there is nothing else to show yet (the steps to a first schedule).
+A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
+(`over`), and a screen reader reads each with its full name.
 A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
@@ -713,7 +721,9 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 **Test:**
 
 - In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
-  pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: the distance check
+  pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
+  stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
+  stands behind the info sign after a section's title", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
@@ -736,8 +746,8 @@ what stays, what goes) stands under them as facts (`DialogFacts`), each a label 
 above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
-the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab; a tab drawn before
-them is moved to them when it is changed.
+the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
+what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
 
 **Test:**
 
@@ -749,6 +759,9 @@ them is moved to them when it is changed.
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"
+- In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
+  most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
+  or of a place on the page"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
   step of at most 40; one thought stands without its full stop, two sentences each with it"
 - In `test/look.test.ts`: "L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet

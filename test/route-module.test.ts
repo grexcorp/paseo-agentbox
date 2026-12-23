@@ -336,15 +336,14 @@ test("one state per route on every surface: for any document, job status, listen
       if (item.state !== "waiting" && given.length > 0) {
         const states = given.map((r) => r.state);
         assert.equal(item.state, checkedAs(states), "the checklist");
-        if (item.state === "done")
-          assert.equal(item.hint, working === 1 ? "1 route works." : `${working} routes work.`);
-        if (item.state === "todo") assert.equal(item.hint, `${working} of ${given.length} routes work.`);
+        if (item.state === "done") assert.equal(item.hint, working === 1 ? "1 route works" : `${working} routes work`);
+        if (item.state === "todo") assert.equal(item.hint, `${working} of ${given.length} routes work`);
       }
       const tile = messagesTile(host.messages, { ...reads, threads: read([]) });
-      if (tile.pill === "Working" || tile.pill === "Needs a look") {
+      if (tile.pill === "Active" || tile.pill === "Needs a look") {
         const said = working === given.length ? `${given.length} route` : `${working} of ${given.length} routes work`;
         assert.ok(tile.line.startsWith(said), `the tile: ${tile.line}`);
-        assert.equal(tile.pill === "Working", working === given.length, "the tile's pill");
+        assert.equal(tile.pill === "Active", working === given.length, "the tile's pill");
       }
     }),
     params,
