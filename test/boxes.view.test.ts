@@ -11,9 +11,6 @@ import {
   dialogShown,
   claudeProjectView,
   deleteDialog,
-  imageBuildDialog,
-  imageLine,
-  newBoxCheck,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
   openPreview,
@@ -24,17 +21,20 @@ import {
   type BoxRow,
   type BoxesView,
   type GroupsState,
+  type RowButton,
   type TabState,
 } from "../client/boxes-view";
 import {
-  addCheck,
   clearGroupsDialog,
-  doneCheck,
+  draftsOver,
   editGroupsDialog,
+  groupDrafts,
   moveCheck,
   moveDialog,
+  saveCheck,
   writeGroups,
 } from "../client/box-groups-dialogs";
+import { boxCounts } from "../client/box-state";
 import {
   boxGroupsSchema,
   EMPTY_GROUPS,
@@ -65,21 +65,34 @@ import {
   SHARED_HISTORY_NAME,
   type BoxJob,
 } from "../shared/box-actions";
-import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
+import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { BOX_MODE_BACK_URL, boxModeDialog, SETUP_GUIDE_URL, setupView } from "../client/setup-view";
+import {
+  BOX_MODE_BACK_URL,
+  boxModeDialog,
+  imageBuildDialog,
+  openDocs,
+  SETUP_GUIDE_URL,
+  setupLeads,
+  setupView,
+} from "../client/setup-view";
+import type { RowLine } from "../client/list";
+import { buttonRoom } from "../client/list-room";
+import { tabTitle } from "../client/nav";
 import { boxesPart } from "../client/overview-view";
 import {
   BOX_MODE_OFFERED,
+  HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
+  PROGRAM_CHECK_ANCHOR,
   SETUP_ANCHORS,
-  SETUP_LIGHT_WORDS,
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupReport,
+  setupStep,
   SETUP_CLOSES_WORD,
   type SetupCheck,
   type SetupLine,
@@ -144,96 +157,81 @@ const row = (view: BoxesView, title: string): BoxRow => {
 };
 const tab = (patch: Partial<TabState>): TabState => ({ ...NO_TAB_STATE, ...patch });
 
-test("LW4: the tab's starter line: the Stage 1 boundary calm while agents start in boxes, none without a starter", () => {
-  for (const available of [true, false]) {
-    const line = (starter: BoxesResult["starter"]) =>
-      boxesView(PROJECTS, answer([box("web-shop")], { available, starter }), NOW).starter;
-    assert.deepEqual(line(true), BOX_TEXTS.starter);
-    assert.equal(line(false), null);
-  }
-  assert.equal(boxesView(PROJECTS, READING, NOW).starter, null);
-  assert.equal(boxesView(PROJECTS, FAILED, NOW).starter, null);
-});
+/** What a press on a row's button sends; null for one that sends nothing or can't be pressed. */
+const sent = (button: RowButton | null) => (button?.act?.kind === "send" ? button.act.request : null);
+/** The preview a row's button opens; null for none. */
+const previewLink = (r: BoxRow) => (r.button?.act?.kind === "preview" ? r.button.act.link : null);
+/** The opened row's buttons: each word, and whether it can be pressed. */
+const offers = (r: BoxRow) => r.buttons.map((b) => [b.label, b.act !== null]);
+/** What the opened row says under a label. */
+const fact = (r: BoxRow, label: string) => r.facts.filter((f) => f.label === label).map((f) => f.value);
 
-test("LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every open", () => {
-  const line = boxesView(PROJECTS, answer([box("web-shop")], { starter: true }), NOW).starter;
-  assert.ok(line?.hint.endsWith(BOX_TEXTS.otherWrapper));
-  assert.match(BOX_TEXTS.otherWrapper, /another plugin .* its own wrapper/);
-});
-
-test("B10: without a box overview on the host: one calm note, no box data at any project", () => {
+test("B10: without a box overview on the host: every project says that its box's state is not known, no box data at any project", () => {
   for (const result of [answer([box("web-shop")], { available: false }), FAILED]) {
-    const view = boxesView(PROJECTS, result, NOW);
-    assert.equal(view.note, BOX_TEXTS.noOverview);
+    const view = boxesView(PROJECTS, result);
     assert.deepEqual(
-      view.projects.map((r) => [r.key, r.title, r.name, r.state, r.hint, r.preview, r.main, r.notices]),
+      view.projects.map((r) => [r.key, r.title, r.name, r.line, r.button, r.notices]),
       [
-        ["p-shop", "Web shop", null, null, null, null, null, []],
-        ["p-notes", "Research notes", null, null, null, null, null, []],
+        ["p-shop", "Web shop", null, { text: "Box state unknown" }, null, []],
+        ["p-notes", "Research notes", null, { text: "Box state unknown" }, null, []],
       ],
     );
-    // More keeps the project's own facts; nothing about a box, and nothing to do to one.
-    assert.deepEqual(view.projects[0]!.more, {
-      facts: [{ label: "Project folder", value: "/home/user/projects/web-shop" }],
-      setUp: null,
-      remove: null,
-      sharedNote: null,
-      setUpLine: null,
-    });
+    // The opened row keeps the project's own facts; nothing about a box, and nothing to do to one.
+    assert.deepEqual(view.projects[0]!.facts, [{ label: "Project folder", value: "/home/user/projects/web-shop" }]);
+    assert.deepEqual(view.projects[0]!.buttons, []);
     assert.deepEqual(view.others, []);
-    assert.deepEqual([view.counts, view.updated, view.skipped, view.canCreate], [null, null, null, false]);
   }
-  const loading = boxesView(PROJECTS, READING, NOW);
-  assert.equal(loading.note, null);
-  assert.equal(loading.canCreate, false);
+  // While the list is read, each project has its row and the row says so, without a spinner: the section's head has one.
+  const checking = { text: "Checking…" };
+  assert.deepEqual(
+    boxesView(PROJECTS, READING).projects.map((r) => [r.title, r.line, r.button]),
+    [
+      ["Web shop", checking, null],
+      ["Research notes", checking, null],
+    ],
+  );
 });
 
-test("the top line counts running and stopped boxes and says when the list was read, in the reader's clock", () => {
-  const view = boxesView(
-    PROJECTS,
-    answer([
-      box("a"),
-      box("b", { state: "exited" }),
-      box("c"),
-      box("d", { state: "created" }),
-      box("e", { state: "paused" }),
-      box("f"),
-    ]),
-    NOW,
-  );
-  assert.equal(view.counts, "3 running · 3 stopped");
-  assert.equal(view.updated, `Updated ${time(CHECKED)}`);
-  assert.equal(
-    boxesView(PROJECTS, answer([box("a", { state: "dead" }), box("b")]), NOW).counts,
-    "1 running · 0 stopped · 1 not working",
-  );
-  assert.equal(boxesView(PROJECTS, answer([]), NOW).counts, "No boxes yet");
-  assert.equal(boxesView(PROJECTS, answer([], { checkedAt: "not a time" }), NOW).updated, null);
-  assert.equal(boxesView(PROJECTS, answer([]), NOW).canCreate, true);
+test("the Overview's counts: running and stopped boxes, those not working only when there are any; without a box, that there is none", () => {
+  const counts = (...states: string[]) => boxCounts(states.map((state, i) => box(`box-${i}`, { state })));
+  assert.equal(counts("running", "exited", "running", "created", "paused", "running"), "3 running · 3 stopped");
+  assert.equal(counts("dead", "running"), "1 running · 0 stopped · 1 not working");
+  assert.equal(counts(), "No boxes yet");
 });
 
-test("entries of the list left out are counted in a quiet note; none, no note", () => {
-  const note = (skipped: number) => boxesView(PROJECTS, answer([], { skipped }), NOW).skipped;
-  assert.equal(note(0), null);
-  assert.equal(note(1), "1 entry of the box list was not readable");
-  assert.equal(note(3), "3 entries of the box list were not readable");
+test("entries of the list left out have a row of their own after the projects, with how many they are; none, no row", () => {
+  const apart = (skipped: number) =>
+    boxesView(PROJECTS, answer([], { skipped }))
+      .sections.slice(1)
+      .map((s) => [s.title, s.said.map((r) => [r.tone, r.title, r.button]), s.rows]);
+  assert.deepEqual(apart(0), []);
+  assert.deepEqual(apart(1), [["Other boxes", [["warning", "1 box couldn't be read", null]], []]]);
+  assert.deepEqual(apart(3), [["Other boxes", [["warning", "3 boxes couldn't be read", null]], []]]);
 });
 
 test("B154: a box without a network has a row notice that says to stop and start it, and Stop as its button", () => {
-  const row = (noNetwork: boolean) =>
-    boxesView(PROJECTS, answer([box("worker", noNetwork ? { noNetwork: true } : {})]), NOW).others[0]!;
-  assert.deepEqual(row(true).state, { word: "No network", dot: "bad" });
+  const row = (noNetwork: boolean, patch: Partial<BoxesResult> = {}) =>
+    boxesView(PROJECTS, answer([box("worker", noNetwork ? { noNetwork: true } : {})], patch)).others[0]!;
+  assert.deepEqual(row(true).line.state, { word: "No network", dot: "bad" });
   assert.deepEqual(
     row(true).notices.map(({ tone, text }) => [tone, text]),
     [["danger", BOX_TEXTS.noNetworkNotice("worker")]],
   );
-  assert.equal(row(true).main?.label, BOX_TEXTS.stop);
-  assert.deepEqual(row(false).state, { word: "Running", dot: "on" });
+  assert.equal(row(true).button?.label, BOX_TEXTS.stop);
+  assert.deepEqual(sent(row(true).button), { action: "stop", name: "worker" });
+  // Stop stands once: in the row, so not in the opened row too.
+  assert.deepEqual(
+    row(true).buttons.map((b) => b.label),
+    ["Set Up Again…", "Delete Box…"],
+  );
+  const stopping = row(true, { jobs: [job("worker", { state: "running", endedAt: null })] });
+  assert.deepEqual([stopping.line.state?.word, stopping.button], ["Stopping…", { label: "Stop", act: null }]);
+  assert.deepEqual(row(false).line.state, { word: "Running", dot: "on" });
   assert.deepEqual(row(false).notices, []);
 });
 
 test("a row's state in plain words with a dot: Running, Stopped for every state but running and dead, Not working", () => {
-  const state = (s: string) => boxesView(PROJECTS, answer([box("worker", { state: s })]), NOW).others[0]!.state;
+  const state = (s: string) => boxesView(PROJECTS, answer([box("worker", { state: s })])).others[0]!.line.state;
   assert.deepEqual(state("running"), { word: "Running", dot: "on" });
   assert.deepEqual(state("dead"), { word: "Not working", dot: "bad" });
   for (const s of ["exited", "stopped", "created", "paused", "starting", "unknown", "constructor"]) {
@@ -241,23 +239,41 @@ test("a row's state in plain words with a dot: Running, Stopped for every state 
   }
 });
 
-test("one main button: Start when stopped, Stop when running, Create Box for a project whose box is missing", () => {
+test("a row has at most one button, for what comes next: Create Box where the box is missing, Start when stopped, its preview while it runs", () => {
   const view = boxesView(
-    [...PROJECTS, { id: "p-docs", rootPath: "/home/user/projects/docs-site", title: "Docs site" }],
-    answer([box("web-shop"), box("research-notes", { state: "exited" }), box("old-prototype", { state: "dead" })]),
-    NOW,
+    [
+      ...PROJECTS,
+      { id: "p-docs", rootPath: "/home/user/projects/docs-site", title: "Docs site" },
+      { id: "p-blog", rootPath: "/home/user/projects/blog", title: "Blog" },
+    ],
+    answer([
+      box("web-shop", { preview: "http://127.0.0.1:47100/" }),
+      box("research-notes", { state: "exited" }),
+      box("blog"),
+      box("old-prototype", { state: "dead" }),
+    ]),
   );
-  const main = (title: string) => {
-    const m = row(view, title).main;
-    return m && [m.label, m.request];
+  const button = (title: string) => {
+    const { button: b } = row(view, title);
+    return b && [b.label, sent(b)];
   };
-  assert.deepEqual(main("Web shop"), ["Stop", { action: "stop", name: "web-shop" }]);
-  assert.deepEqual(main("Research notes"), ["Start", { action: "start", name: "research-notes" }]);
+  assert.deepEqual(button("Web shop"), ["Preview", null]);
+  assert.deepEqual(button("Research notes"), ["Start", { action: "start", name: "research-notes" }]);
   // The project by its id: the built-in way makes the box for exactly this project's folder (B29).
-  assert.deepEqual(main("Docs site"), ["Create Box", { action: "new", name: "docs-site", project: "p-docs" }]);
-  assert.deepEqual(main("old-prototype"), ["Start", { action: "start", name: "old-prototype" }]);
+  assert.deepEqual(button("Docs site"), ["Create Box", { action: "new", name: "docs-site", project: "p-docs" }]);
+  assert.deepEqual(button("old-prototype"), ["Start", { action: "start", name: "old-prototype" }]);
+  // A running box without a preview has nothing that comes next; Stop is in the opened row of every running box.
+  assert.equal(button("Blog"), null);
+  for (const title of ["Web shop", "Blog"]) {
+    const stop = row(view, title).buttons[0]!;
+    assert.deepEqual([stop.label, sent(stop)], ["Stop", { action: "stop", name: row(view, title).name }]);
+  }
+  assert.ok(!row(view, "Research notes").buttons.some((b) => b.label === "Stop"));
   const docs = row(view, "Docs site");
-  assert.deepEqual([docs.name, docs.state, docs.hint], ["docs-site", null, "No box yet"]);
+  assert.deepEqual(
+    [docs.name, docs.line, docs.buttons],
+    ["docs-site", { state: null, look: null, text: "No box yet" }, []],
+  );
 });
 
 test("B10: a project whose folder name is no box name, or is shared by two projects: no button, a plain hint", () => {
@@ -266,17 +282,17 @@ test("B10: a project whose folder name is no box name, or is shared by two proje
     { id: "p-two", rootPath: "/srv/b/web-shop/", title: "Shop B" },
     { id: "p-odd", rootPath: "/srv/projects/My_Project", title: "Odd" },
   ];
-  const view = boxesView(projects, answer([box("web-shop")]), NOW);
+  const view = boxesView(projects, answer([box("web-shop")]));
   assert.deepEqual(
-    view.projects.map((r) => [r.title, r.name, r.state, r.hint, r.main]),
+    view.projects.map((r) => [r.title, r.name, r.line, r.button]),
     [
-      ["Shop A", null, null, "Two projects have this folder name, so no box is shown", null],
-      ["Shop B", null, null, "Two projects have this folder name, so no box is shown", null],
-      ["Odd", null, null, "Its folder name can't be a box name", null],
+      ["Shop A", null, { text: "Two projects have this folder name, so no box is shown" }, null],
+      ["Shop B", null, { text: "Two projects have this folder name, so no box is shown" }, null],
+      ["Odd", null, { text: "Its folder name can't be a box name" }, null],
     ],
   );
-  // Their More still has the project's facts; the shared name's box is listed apart.
-  assert.deepEqual(view.projects[2]!.more.facts, [{ label: "Project folder", value: "/srv/projects/My_Project" }]);
+  // Their opened row still has the project's facts; the shared name's box is listed apart.
+  assert.deepEqual(view.projects[2]!.facts, [{ label: "Project folder", value: "/srv/projects/My_Project" }]);
   assert.deepEqual(
     view.others.map((r) => r.name),
     ["web-shop"],
@@ -292,10 +308,9 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
       box(NO_BOX),
       box("docs", { preview: "https://docs.example.com/" }),
     ]),
-    NOW,
   );
   assert.deepEqual(
-    view.others.map((r) => [r.key, r.title, r.hint, r.state?.word, r.preview]),
+    view.others.map((r) => [r.key, r.title, r.line.text, r.line.state?.word, previewLink(r)]),
     [
       ["box:worker", "worker", "Not used by a project", "Stopped", null],
       ["box:none", "Shared box", "Used by projects that have no box of their own", "Running", null],
@@ -308,7 +323,7 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
       ],
     ],
   );
-  assert.deepEqual(row(view, "Web shop").hint, null);
+  assert.equal(row(view, "Web shop").line.text, null);
 });
 
 test("B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema", () => {
@@ -322,46 +337,35 @@ test("B9: a preview shows only as an address safePreview keeps, also when the an
     "data:text/html,x",
     "shop.example.com",
   ];
+  const shop = (preview: string) => boxesView(PROJECTS, answer([box("web-shop", { preview })])).projects[0]!;
   for (const preview of unsafe) {
-    const view = boxesView(PROJECTS, answer([box("web-shop", { preview })]), NOW);
-    assert.equal(view.projects[0]!.preview, null, preview);
-    assert.deepEqual(
-      view.projects[0]!.more.facts.filter((f) => f.label === "Preview address"),
-      [],
-      preview,
-    );
+    assert.equal(shop(preview).button, null, preview);
+    assert.deepEqual(fact(shop(preview), "Preview address"), [], preview);
   }
-  const view = boxesView(PROJECTS, answer([box("web-shop", { preview: "HTTPS://Shop.Example.com/a" })]), NOW);
-  assert.equal(view.projects[0]!.preview?.address, "https://shop.example.com/a");
+  assert.equal(previewLink(shop("HTTPS://Shop.Example.com/a"))?.address, "https://shop.example.com/a");
   // A built-in box's preview: http on 127.0.0.1 at a preview port, shown and offered like any other.
-  const local = boxesView(PROJECTS, answer([box("web-shop", { preview: "http://127.0.0.1:47100" })]), NOW);
-  assert.deepEqual(local.projects[0]!.preview, { address: "http://127.0.0.1:47100/", base: DEFAULT_PREVIEW_BASE });
-  assert.deepEqual(
-    local.projects[0]!.more.facts.filter((f) => f.label === "Preview address").map((f) => f.value),
-    ["http://127.0.0.1:47100/"],
-  );
+  const local = shop("http://127.0.0.1:47100");
+  assert.deepEqual(previewLink(local), { address: "http://127.0.0.1:47100/", base: DEFAULT_PREVIEW_BASE });
+  assert.deepEqual(fact(local, "Preview address"), ["http://127.0.0.1:47100/"]);
 });
 
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
   const base = previewBase("http://server-a.example.com");
   assert.ok(base);
   const at = (preview: string) =>
-    boxesView(PROJECTS, answer([box("web-shop", { preview })], { previewBase: base }), NOW).projects[0]!;
+    boxesView(PROJECTS, answer([box("web-shop", { preview })], { previewBase: base })).projects[0]!;
   const row = at("http://server-a.example.com:47100");
-  assert.deepEqual(row.preview, { address: "http://server-a.example.com:47100/", base });
-  assert.deepEqual(
-    row.more.facts.filter((f) => f.label === "Preview address").map((f) => f.value),
-    ["http://server-a.example.com:47100/"],
-  );
+  assert.deepEqual(previewLink(row), { address: "http://server-a.example.com:47100/", base });
+  assert.deepEqual(fact(row, "Preview address"), ["http://server-a.example.com:47100/"]);
   const opened: string[] = [];
   assert.equal(
-    openPreview(row.preview, (url) => opened.push(url)),
+    openPreview(previewLink(row), (url) => opened.push(url)),
     1,
   );
   assert.deepEqual(opened, ["http://server-a.example.com:47100/"]);
   // The loopback preview is no preview at another base, and another host none either.
   for (const other of ["http://127.0.0.1:47100/", "http://server-b.example.com:47100/"]) {
-    assert.equal(at(other).preview, null, other);
+    assert.equal(at(other).button, null, other);
     assert.equal(
       openPreview({ address: other, base }, (url) => opened.push(url)),
       null,
@@ -373,87 +377,96 @@ test("B9 B91: with a preview base the answer names, a built-in box's preview sho
 
 test("Preview only while the box reads as running", () => {
   const preview = "https://web-shop.example.com/";
-  const stopped = boxesView(PROJECTS, answer([box("web-shop", { state: "exited", preview })]), NOW);
-  assert.equal(stopped.projects[0]!.preview, null);
+  const stopped = boxesView(PROJECTS, answer([box("web-shop", { state: "exited", preview })])).projects[0]!;
+  assert.deepEqual([stopped.button?.label, previewLink(stopped)], ["Start", null]);
   const stopping = boxesView(
     PROJECTS,
     answer([box("web-shop", { preview })], { jobs: [job("web-shop", { state: "running", endedAt: null })] }),
-    NOW,
   );
-  assert.equal(stopping.projects[0]!.preview, null);
+  assert.equal(stopping.projects[0]!.button, null);
 });
 
-test("More: the facts a pro may want, then Set Up Again and Delete Box with the line that explains Set Up Again", () => {
+test("an opened row says only what its row does not, then what else can be done: Stop, Set Up Again, Delete Box", () => {
   const view = boxesView(
-    PROJECTS,
+    [...PROJECTS, { id: "p-blog", rootPath: "/srv/blog", title: "blog" }],
     answer([
       box("web-shop", { preview: "https://web-shop.example.com/" }),
-      box("research-notes", { state: "exited", imageCurrent: false }),
+      box("research-notes", { state: "paused", imageCurrent: false }),
+      box("blog", { state: "exited" }),
     ]),
-    NOW,
   );
-  assert.deepEqual(row(view, "Web shop").more, {
-    facts: [
-      { label: "Project folder", value: "/home/user/projects/web-shop" },
-      { label: "Box name", value: "web-shop" },
-      { label: "Version", value: "Up to date" },
-      { label: "Preview address", value: "https://web-shop.example.com/" },
-      { label: "Reported state", value: "running" },
-    ],
-    setUp: { label: "Set Up Again…", disabled: false },
-    remove: { label: "Delete Box…", disabled: false },
-    sharedNote: null,
-    setUpLine: `Set Up Again: ${BOX_TEXTS.setUpWhat}`,
-  });
-  assert.deepEqual(
-    row(view, "Research notes").more.facts.map((f) => f.value),
-    [
-      "/home/user/projects/research-notes",
-      "research-notes",
-      "Update available: set the box up again to get it",
-      "exited",
-    ],
-  );
+  assert.deepEqual(row(view, "Web shop").facts, [
+    { label: "Project folder", value: "/home/user/projects/web-shop" },
+    { label: "Box name", value: "web-shop" },
+    { label: "Preview address", value: "https://web-shop.example.com/" },
+  ]);
+  assert.deepEqual(offers(row(view, "Web shop")), [
+    ["Stop", true],
+    ["Set Up Again…", true],
+    ["Delete Box…", true],
+  ]);
+  // Paused is a state the row's word, Stopped, does not say.
+  assert.deepEqual(row(view, "Research notes").facts, [
+    { label: "Project folder", value: "/home/user/projects/research-notes" },
+    { label: "Box name", value: "research-notes" },
+    { label: "Update", value: "Choose Set Up Again… to get it" },
+    { label: "Reported state", value: "paused" },
+  ]);
+  // A project named as its box, stopped: its folder is all there is to add.
+  assert.deepEqual(row(view, "blog").facts, [{ label: "Project folder", value: "/srv/blog" }]);
+  assert.deepEqual(offers(row(view, "blog")), [
+    ["Set Up Again…", true],
+    ["Delete Box…", true],
+  ]);
 });
 
-test("B17: the shared box's More never offers Delete, but says why", () => {
-  const view = boxesView(PROJECTS, answer([box(NO_BOX)]), NOW);
-  const shared = row(view, "Shared box");
-  assert.equal(shared.more.remove, null);
-  assert.equal(shared.more.sharedNote, "The shared box can't be deleted: other projects need it.");
-  assert.deepEqual(shared.more.setUp, { label: "Set Up Again…", disabled: false });
+test("B17: the shared box's row never offers Delete", () => {
+  const shared = row(boxesView(PROJECTS, answer([box(NO_BOX)])), "Shared box");
+  assert.deepEqual(offers(shared), [
+    ["Stop", true],
+    ["Set Up Again…", true],
+  ]);
   assert.equal(deleteDialog(NO_BOX, false, ""), null);
   assert.equal(deleteDialog(NO_BOX, true, NO_BOX), null);
 });
 
-test("B19: while a job runs its row shows the job's word with a spinner, and nothing else can be started there", () => {
-  // The row's state word stays in sentence case (it is not a label); the disabled button says the same in Title Case.
-  const words: Array<[BoxJob["action"], string, string]> = [
-    ["start", "Starting…", "Starting…"],
-    ["stop", "Stopping…", "Stopping…"],
-    ["renew", "Setting up…", "Setting Up…"],
-    ["rm", "Deleting…", "Deleting…"],
-    ["new", "Creating…", "Creating…"],
+test("B19: while a job runs its row's line says so with a spinner, its button keeps its word, and nothing can be started there", () => {
+  const words: Array<[BoxJob["action"], string, string | null]> = [
+    ["start", "Starting…", "Start"],
+    ["stop", "Stopping…", null],
+    ["renew", "Setting up…", null],
+    ["rm", "Deleting…", null],
+    ["new", "Creating…", "Create Box"],
   ];
-  for (const [action, word, label] of words) {
-    const list = answer([box("web-shop")], {
+  for (const [action, word, button] of words) {
+    const list = answer([box("web-shop", { preview: "https://web-shop.example.com/" })], {
       jobs: [job("web-shop", { action, state: "running", endedAt: null })],
     });
-    const shop = row(boxesView(PROJECTS, list, NOW), "Web shop");
-    assert.deepEqual(shop.state, { word, dot: "busy" }, action);
-    assert.deepEqual(shop.main, { label, request: null }, action);
-    assert.deepEqual([shop.more.setUp?.disabled, shop.more.remove?.disabled], [true, true], action);
+    const shop = row(boxesView(PROJECTS, list), "Web shop");
+    assert.deepEqual(shop.line.state, { word, dot: "busy" }, action);
+    assert.deepEqual(shop.button, button === null ? null : { label: button, act: null }, action);
+    assert.deepEqual(
+      offers(shop),
+      [
+        ["Stop", false],
+        ["Set Up Again…", false],
+        ["Delete Box…", false],
+      ],
+      action,
+    );
     assert.deepEqual(shop.notices, [], action);
   }
   // Creating a project's missing box.
-  const creating = boxesView(
-    PROJECTS,
-    answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] }),
-    NOW,
+  const creating = row(
+    boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] })),
+    "Web shop",
   );
   assert.deepEqual(
-    [row(creating, "Web shop").state, row(creating, "Web shop").hint],
-    [{ word: "Creating…", dot: "busy" }, null],
+    [creating.line, creating.button],
+    [
+      { state: { word: "Creating…", dot: "busy" }, look: null, text: null },
+      { label: "Create Box", act: null },
+    ],
   );
 });
 
@@ -463,18 +476,18 @@ test("B19: a job still reads as under way until a list read that began after it 
     checkedAt: iso(ended - 1),
     jobs: [job("web-shop", { state: "done", endedAt: iso(ended) })],
   });
-  assert.deepEqual(row(boxesView(PROJECTS, stale, NOW), "Web shop").state, { word: "Stopping…", dot: "busy" });
+  assert.deepEqual(row(boxesView(PROJECTS, stale), "Web shop").line.state, { word: "Stopping…", dot: "busy" });
   const failedStale = answer([box("web-shop")], {
     checkedAt: iso(ended),
     jobs: [job("web-shop", { state: "failed", reason: "timed out", endedAt: iso(ended) })],
   });
-  assert.deepEqual(row(boxesView(PROJECTS, failedStale, NOW), "Web shop").notices, []);
+  assert.deepEqual(row(boxesView(PROJECTS, failedStale), "Web shop").notices, []);
   const fresh = answer([box("web-shop", { state: "exited" })], {
     checkedAt: iso(ended + 1),
     jobs: [job("web-shop", { endedAt: iso(ended) })],
   });
-  const shop = row(boxesView(PROJECTS, fresh, NOW), "Web shop");
-  assert.deepEqual([shop.state, shop.main?.label, shop.notices], [{ word: "Stopped", dot: "off" }, "Start", []]);
+  const shop = row(boxesView(PROJECTS, fresh), "Web shop");
+  assert.deepEqual([shop.line.state, shop.button?.label, shop.notices], [{ word: "Stopped", dot: "off" }, "Start", []]);
 });
 
 test("B19: the list is read every 2 seconds while a job runs, has ended after the list was read, or was sent; else every minute", () => {
@@ -488,143 +501,102 @@ test("B19: the list is read every 2 seconds while a job runs, has ended after th
   assert.equal(pollMs(answer([], { jobs: [job("web-shop", { endedAt: iso(CHECKED) })] }), NO_TAB_STATE), 2_000);
   assert.equal(pollMs(answer([]), tab({ pending: new Map([["web-shop", "stop"]]) })), 2_000);
   assert.equal(
-    boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { state: "running", endedAt: null })] }), NOW).pollMs,
+    boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { state: "running", endedAt: null })] })).pollMs,
     2_000,
   );
 });
 
 test("an action sent but not in the answer yet reads as under way at once", () => {
-  const view = boxesView(PROJECTS, answer([box("web-shop")]), NOW, tab({ pending: new Map([["web-shop", "stop"]]) }));
-  const shop = row(view, "Web shop");
-  assert.deepEqual([shop.state, shop.main?.request], [{ word: "Stopping…", dot: "busy" }, null]);
+  const stopped = answer([box("research-notes", { state: "exited" })]);
+  const notes = row(
+    boxesView(PROJECTS, stopped, tab({ pending: new Map([["research-notes", "start"]]) })),
+    "Research notes",
+  );
+  assert.deepEqual(
+    [notes.line.state, notes.button],
+    [
+      { word: "Starting…", dot: "busy" },
+      { label: "Start", act: null },
+    ],
+  );
 });
 
-test("B19: a finished job's outcome as one sentence under its row; Details only for a failure, with the fixed reason", () => {
-  const outcome = (patch: Partial<BoxJob>) =>
-    row(
-      boxesView(
-        PROJECTS,
-        answer([box("web-shop"), box("research-notes")], { jobs: [job("research-notes", patch)] }),
-        NOW,
-      ),
+test("B19: a finished job's outcome as one sentence under its row; the fixed reason of a failure stands in the opened row", () => {
+  /** The notices under the row, then the reason in the opened row. */
+  const outcome = (patch: Partial<BoxJob>) => {
+    const notes = row(
+      boxesView(PROJECTS, answer([box("web-shop"), box("research-notes")], { jobs: [job("research-notes", patch)] })),
       "Research notes",
-    ).notices;
-  assert.deepEqual(
-    outcome({ action: "stop", state: "inUse" }).map((n) => [n.tone, n.text, n.details]),
-    [
-      [
-        "warning",
-        "“research-notes” is still in use: a chat or terminal is open in it. Close it, then try again.",
-        null,
-      ],
-    ],
-  );
-  assert.deepEqual(
-    outcome({ action: "renew", state: "refused" }).map((n) => [n.tone, n.text, n.details]),
-    [
-      [
-        "danger",
-        "Couldn't set up “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
-        null,
-      ],
-    ],
-  );
+    );
+    return [...notes.notices.map((n) => [n.tone, n.text]), ...fact(notes, "Last error")];
+  };
+  // With a reason the notice says where it stands: the opened row's last error.
+  const failed = (verb: string) => `Couldn't ${verb} “research-notes”. Try again, or open its row to see why.`;
+  assert.deepEqual(outcome({ action: "stop", state: "inUse" }), [
+    ["warning", "“research-notes” is still in use: a chat or terminal is open in it. Close it, then try again."],
+  ]);
+  assert.deepEqual(outcome({ action: "renew", state: "refused" }), [
+    ["danger", "Couldn't set up “research-notes”. Try again."],
+  ]);
   // B150: a refused job names the step of Podman, as a failed one names its reason.
-  assert.deepEqual(
-    outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }).map((n) => [
-      n.tone,
-      n.text,
-      n.details,
-    ]),
+  assert.deepEqual(outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }), [
+    ["danger", failed("create")],
+    PODMAN_STEP_REFUSED.run,
+  ]);
+  assert.deepEqual(outcome({ action: "rm", data: true, state: "failed", reason: "timed out" }), [
+    ["danger", failed("delete")],
+    "timed out",
+  ]);
+  // A kept home of another project's box: the sentence says why and what to do, so there is no reason apart.
+  assert.deepEqual(outcome({ action: "new", state: "failed", reason: OTHER_PROJECTS_DATA }), [
     [
-      [
-        "danger",
-        "Couldn't create “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
-        PODMAN_STEP_REFUSED.run,
-      ],
+      "danger",
+      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
     ],
-  );
-  assert.deepEqual(
-    outcome({ action: "rm", data: true, state: "failed", reason: "timed out" }).map((n) => [n.tone, n.text, n.details]),
+  ]);
+  // A project folder Claude names as another box's: the same.
+  assert.deepEqual(outcome({ action: "new", state: "failed", reason: SHARED_HISTORY_NAME }), [
     [
-      [
-        "danger",
-        "Couldn't delete “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
-        "timed out",
-      ],
+      "danger",
+      "Couldn't create “research-notes”: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.",
     ],
-  );
-  // A kept home of another project's box: says why and what to do, no Details.
-  assert.deepEqual(
-    outcome({ action: "new", state: "failed", reason: OTHER_PROJECTS_DATA }).map((n) => [n.tone, n.text, n.details]),
-    [
-      [
-        "danger",
-        "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
-        null,
-      ],
-    ],
-  );
+  ]);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
-  // to do, no Details.
-  const said = (patch: Partial<BoxJob>) =>
-    outcome({ state: "failed", ...patch }).map((n) => [n.tone, n.text, n.details]);
-  assert.deepEqual(said({ action: "new", reason: KEPT_WITHOUT_RECORD }), [
+  // to do, so there is no reason apart either.
+  assert.deepEqual(outcome({ action: "new", state: "failed", reason: KEPT_WITHOUT_RECORD }), [
     [
       "danger",
       "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder “research-notes” among the box homes to “research-notes.old”, then choose Create Box. The old chats stay in the renamed folder.",
-      null,
     ],
   ]);
-  assert.deepEqual(said({ action: "new", reason: BOX_NAME_TAKEN }), [
+  assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a box of this name is there already. Delete it (under More) without its chats, then choose Create Box.",
-      null,
+      "Couldn't create “research-notes”: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.",
     ],
   ]);
-  assert.deepEqual(said({ action: "renew", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
+  assert.deepEqual(outcome({ action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
     [
       "danger",
       "Couldn't set up “research-notes”: another program or box uses its preview port 47102. Stop that one, then try again.",
-      null,
     ],
   ]);
-  // A project folder Claude names as another box's: says why and what to do, no Details.
-  assert.deepEqual(
-    outcome({ action: "new", state: "failed", reason: SHARED_HISTORY_NAME }).map((n) => [n.tone, n.text, n.details]),
-    [
-      [
-        "danger",
-        "Couldn't create “research-notes”: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.",
-        null,
-      ],
-    ],
-  );
   for (const action of BOX_ACTIONS) assert.deepEqual(outcome({ action, state: "done" }), [], action);
 });
 
-test("after a new box is made: what to do next, only when no project uses it yet", () => {
-  const made = (name: string) =>
-    boxesView(PROJECTS, answer([box(name)], { jobs: [job(name, { action: "new" })] }), NOW);
+test("a box the answer names as mounting old attachment folders says on its row to set it up again; none while a job runs", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-tools")], { attachmentsOld: ["web-shop"] }));
   assert.deepEqual(
-    row(made("web-tools"), "web-tools").notices.map((n) => [n.tone, n.text]),
+    row(view, "Web shop").notices.map((n) => [n.tone, n.text]),
     [
       [
-        "success",
-        "“web-tools” is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.",
+        "warning",
+        "Files attached in the app don't reach “web-shop”. Open its row and choose Set Up Again… to fix this.",
       ],
     ],
   );
-  assert.deepEqual(row(made("web-shop"), "Web shop").notices, []);
-});
-
-test("a box the answer names as mounting old attachment folders says on its row to set it up again; none while a job runs", () => {
-  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-tools")], { attachmentsOld: ["web-shop"] }), NOW);
-  assert.deepEqual(
-    row(view, "Web shop").notices.map((n) => [n.tone, n.text, n.details]),
-    [["warning", "Files attached in the app don't reach “web-shop”. Set it up again (under More) to fix this.", null]],
-  );
+  // The button the notice names is there.
+  assert.ok(offers(row(view, "Web shop")).some(([label, can]) => label === "Set Up Again…" && can));
   assert.deepEqual(row(view, "web-tools").notices, []);
   const busy = boxesView(
     PROJECTS,
@@ -632,85 +604,89 @@ test("a box the answer names as mounting old attachment folders says on its row 
       attachmentsOld: ["web-shop"],
       jobs: [job("web-shop", { state: "running", endedAt: null })],
     }),
-    NOW,
   );
   assert.deepEqual(row(busy, "Web shop").notices, []);
 });
 
-test("a notice closed with ✕ stays closed; the box's next job brings its own", () => {
-  const first = job("web-shop", { state: "inUse" });
-  const view = boxesView(PROJECTS, answer([box("web-shop")], { jobs: [first] }), NOW);
-  const [notice] = row(view, "Web shop").notices;
+test("a notice closed with ✕ stays closed, its reason still in the opened row; the box's next job brings its own", () => {
+  const first = job("web-shop", { state: "failed", reason: "timed out" });
+  const shop = (latest: BoxJob, state = NO_TAB_STATE) =>
+    row(boxesView(PROJECTS, answer([box("web-shop")], { jobs: [latest] }), state), "Web shop");
+  const [notice] = shop(first).notices;
   assert.ok(notice);
   const closed = tab({ dismissed: new Set([notice.key]) });
-  assert.deepEqual(
-    row(boxesView(PROJECTS, answer([box("web-shop")], { jobs: [first] }), NOW, closed), "Web shop").notices,
-    [],
-  );
+  assert.deepEqual([shop(first, closed).notices, fact(shop(first, closed), "Last error")], [[], ["timed out"]]);
   const next = job("web-shop", { state: "inUse", startedAt: iso(CHECKED - 5_000), endedAt: iso(CHECKED - 2_000) });
-  assert.equal(
-    row(boxesView(PROJECTS, answer([box("web-shop")], { jobs: [next] }), NOW, closed), "Web shop").notices.length,
-    1,
-  );
+  assert.equal(shop(next, closed).notices.length, 1);
 });
 
-test("a refused call says in one sentence why, on its row, until closed", () => {
-  const cases: Array<[Parameters<typeof refusalOf>[0], string, string | null]> = [
-    [{ ok: false, reason: "busy" }, "“web-shop” is busy with something else. Wait a moment, then try again.", null],
-    [{ ok: false, reason: "full" }, "Too many boxes are changing right now. Wait a moment, then try again.", null],
+test("a refused call says in one sentence why, on its row, until closed; its error stands in the opened row", () => {
+  const again = "That didn't work. Try again.";
+  // Only an error comes with a reason, and only then the notice says where it stands.
+  const orLook = "That didn't work. Try again, or open its row to see why.";
+  const cases: Array<[Parameters<typeof refusalOf>[0], string, string[]]> = [
+    [{ ok: false, reason: "busy" }, "“web-shop” is busy with something else. Wait a moment, then try again.", []],
+    [{ ok: false, reason: "full" }, "Too many boxes are changing right now. Wait a moment, then try again.", []],
     // Not seen through the call: once the stop has begun the call is rejected before the handler runs.
-    [{ ok: false, reason: "stopping" }, "That didn't work. Refresh and try again.", null],
-    [new Error("The plugin stopped"), "That didn't work. Refresh and try again.", "The plugin stopped"],
-    [{ ok: false, reason: "invalid" }, "That didn't work. Refresh and try again.", null],
-    [
-      { ok: false, reason: "noProject" },
-      "Here a box is made only for a project: add its folder as a project in Paseo, then choose Create Box in the project's row.",
-      null,
-    ],
-    [new Error("socket closed"), "That didn't work. Refresh and try again.", "socket closed"],
+    [{ ok: false, reason: "stopping" }, again, []],
+    [new Error("The plugin stopped"), orLook, ["The plugin stopped"]],
+    [{ ok: false, reason: "invalid" }, again, []],
+    // Only for a request without its project, which this tab never makes.
+    [{ ok: false, reason: "noProject" }, again, []],
+    [new Error("socket closed"), orLook, ["socket closed"]],
   ];
-  for (const [result, text, details] of cases) {
+  for (const [result, text, error] of cases) {
     const refusal = refusalOf(result, 7);
     assert.ok(refusal);
-    const view = boxesView(
-      PROJECTS,
-      answer([box("web-shop")]),
-      NOW,
-      tab({ refusals: new Map([["web-shop", refusal]]) }),
-    );
-    const notices = row(view, "Web shop").notices;
+    const refusals = new Map([["web-shop", refusal]]);
+    const shop = row(boxesView(PROJECTS, answer([box("web-shop")]), tab({ refusals })), "Web shop");
     assert.deepEqual(
-      notices.map((n) => [n.tone, n.text, n.details]),
-      [["danger", text, details]],
+      [shop.notices.map((n) => [n.tone, n.text]), fact(shop, "Last error")],
+      [[["danger", text]], error],
     );
-    const closed = tab({ refusals: new Map([["web-shop", refusal]]), dismissed: new Set([notices[0]!.key]) });
-    assert.deepEqual(row(boxesView(PROJECTS, answer([box("web-shop")]), NOW, closed), "Web shop").notices, []);
+    const closed = tab({ refusals, dismissed: new Set([shop.notices[0]!.key]) });
+    assert.deepEqual(row(boxesView(PROJECTS, answer([box("web-shop")]), closed), "Web shop").notices, []);
   }
   assert.equal(refusalOf({ ok: true }, 8), null);
+});
+
+test("a preview that did not open says so under its box's row, until closed; the press knows its box", () => {
+  const boxes = answer([box("web-shop", { preview: "http://127.0.0.1:47100/" }), box("worker")]);
+  const shop = (patch: Partial<TabState>) => row(boxesView(PROJECTS, boxes, tab(patch)), "Web shop");
+  const act = shop({}).button?.act;
+  assert.deepEqual([act?.kind, act?.kind === "preview" && act.name], ["preview", "web-shop"]);
+  const failed = shop({ unopened: new Map([["web-shop", 3]]) });
+  const key = "preview:web-shop:3";
+  assert.deepEqual(failed.notices, [{ key, tone: "danger", text: "The preview didn't open. Try again." }]);
+  // Closed, it stays closed; the next one that does not open says so again.
+  const dismissed = new Set([key]);
+  assert.deepEqual(shop({ unopened: new Map([["web-shop", 3]]), dismissed }).notices, []);
+  assert.equal(shop({ unopened: new Map([["web-shop", 4]]), dismissed }).notices.length, 1);
+  assert.deepEqual(shop({ unopened: new Map([["worker", 5]]) }).notices, []);
 });
 
 test("a job or a refusal for a name no row shows gets a row of its own among the other boxes, until its notice is closed", () => {
   const creating = boxesView(
     PROJECTS,
     answer([], { jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })] }),
-    NOW,
   );
+  const line = { state: { word: "Creating…", dot: "busy" }, look: null, text: null };
   assert.deepEqual(
-    creating.others.map((r) => [r.key, r.title, r.state, r.main?.label, r.more.setUp, r.more.remove]),
-    [["box:web-tools", "web-tools", { word: "Creating…", dot: "busy" }, "Creating…", null, null]],
+    creating.others.map((r) => [r.key, r.title, r.line, r.button, r.buttons]),
+    [["box:web-tools", "web-tools", line, null, []]],
   );
   const failedJob = answer([], { jobs: [job("web-tools", { action: "new", state: "failed", reason: "timed out" })] });
-  const [only] = boxesView(PROJECTS, failedJob, NOW).others;
+  const [only] = boxesView(PROJECTS, failedJob).others;
+  assert.ok(only);
   assert.deepEqual(
-    [only?.title, only?.state, only?.main, only?.notices.map((n) => n.details)],
-    ["web-tools", null, null, ["timed out"]],
+    [only.title, only.line.state, only.button, only.notices.length, fact(only, "Last error")],
+    ["web-tools", null, null, 1, ["timed out"]],
   );
-  const closed = tab({ dismissed: new Set(only!.notices.map((n) => n.key)) });
-  assert.deepEqual(boxesView(PROJECTS, failedJob, NOW, closed).others, []);
+  const closed = tab({ dismissed: new Set(only.notices.map((n) => n.key)) });
+  assert.deepEqual(boxesView(PROJECTS, failedJob, closed).others, []);
   const refused = boxesView(
     PROJECTS,
     answer([]),
-    NOW,
     tab({ refusals: new Map([["web-tools", refusalOf({ ok: false, reason: "busy" }, 1)!]]) }),
   );
   assert.deepEqual(
@@ -718,30 +694,35 @@ test("a job or a refusal for a name no row shows gets a row of its own among the
     [["web-tools", 1]],
   );
   // A deleted box whose job is done leaves no row behind.
-  assert.deepEqual(boxesView(PROJECTS, answer([], { jobs: [job("old-prototype", { action: "rm" })] }), NOW).others, []);
+  assert.deepEqual(boxesView(PROJECTS, answer([], { jobs: [job("old-prototype", { action: "rm" })] })).others, []);
 });
 
-test("the dialogs: Set Up Again and Delete, with the option as the only way to data", () => {
+test("the dialogs: Set Up Again and Delete, with the option as the only way to data; what goes is said for the option as it is", () => {
   assert.deepEqual(setUpDialog("web-shop"), {
-    title: "Set Up “web-shop” Again?",
+    title: "Set Up “web-shop” Again",
     text: BOX_TEXTS.setUpWhat,
+    facts: BOX_TEXTS.setUpFacts,
     confirm: "Set Up Again",
     request: { action: "renew", name: "web-shop" },
   });
-  assert.equal(setUpDialog(NO_BOX)?.title, "Set Up “Shared box” Again?");
+  assert.equal(setUpDialog(NO_BOX)?.title, "Set Up “Shared box” Again");
   assert.deepEqual(deleteDialog("web-shop", false, ""), {
     title: "Delete “web-shop”?",
-    text: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
+    text: "The box is removed. Your files and chats stay.",
     option: "Also delete the box's chats and settings",
-    optionHint: "This can't be undone. The project folder and its files stay as they are.",
+    optionHint: "This can't be undone",
     typeName: null,
     confirm: "Delete Box",
     request: { action: "rm", name: "web-shop" },
   });
   const all = deleteDialog("web-shop", true, "web-shop");
   assert.deepEqual(
-    [all?.confirm, all?.request],
-    ["Delete Box and Chats", { action: "rm", name: "web-shop", data: true }],
+    [all?.text, all?.confirm, all?.request],
+    [
+      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "Delete Box and Chats",
+      { action: "rm", name: "web-shop", data: true },
+    ],
   );
 });
 
@@ -791,56 +772,6 @@ test("B25: for any typed text, Delete gives a request with data exactly when the
   );
 });
 
-const MEMORY_OPTIONS = [
-  { label: "4 GB", value: "4g" },
-  { label: "6 GB (Standard)", value: "6g" },
-  { label: "8 GB", value: "8g" },
-  { label: "10 GB", value: "10g" },
-];
-
-test("New Box: the name is checked while typing with the daemon's rule; not none, not taken; says which project will use it", () => {
-  const list = answer([box("web-shop"), box(NO_BOX)], {
-    jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })],
-  });
-  const projects = [
-    ...PROJECTS,
-    { id: "p-a", rootPath: "/srv/a/docs-site", title: "Docs A" },
-    { id: "p-b", rootPath: "/srv/b/docs-site", title: "Docs B" },
-  ];
-  const check = (value: string) => {
-    const c = newBoxCheck(value, projects, list, NO_TAB_STATE);
-    return [c.message, c.error, c.request];
-  };
-  const rule = BOX_TEXTS.nameRule;
-  assert.deepEqual(check(""), [rule, false, null]);
-  for (const bad of ["Web-Shop", "-shop", "web shop", "web_shop", "a".repeat(64), "web-shop/x", " web-shop"]) {
-    assert.deepEqual(check(bad), [rule, true, null], bad);
-  }
-  assert.deepEqual(check("none"), ["“none” is the name of the shared box. Choose another name.", true, null]);
-  assert.deepEqual(check("web-shop"), ["There is already a box named “web-shop”.", true, null]);
-  assert.deepEqual(check("web-tools"), ["There is already a box named “web-tools”.", true, null]);
-  assert.deepEqual(check("research-notes"), [
-    "“Research notes” will use this box.",
-    false,
-    { action: "new", name: "research-notes" },
-  ]);
-  assert.deepEqual(check("docs-site"), [
-    "Two projects have this folder name, so neither will use this box.",
-    false,
-    { action: "new", name: "docs-site" },
-  ]);
-  assert.deepEqual(check("a".repeat(63)), [
-    "No project uses this name yet.",
-    false,
-    { action: "new", name: "a".repeat(63) },
-  ]);
-  // The rule says the pattern's longest name, the one the daemon takes.
-  assert.ok(rule.includes(`up to ${BOX_NAME_MAX} characters`), rule);
-  assert.ok(BOX_NAME_PATTERN.test("a".repeat(BOX_NAME_MAX)) && !BOX_NAME_PATTERN.test("a".repeat(BOX_NAME_MAX + 1)));
-  // A name sent a moment ago counts as taken too.
-  assert.equal(newBoxCheck("blog", projects, list, tab({ pending: new Map([["blog", "new"]]) })).error, true);
-});
-
 test("the delete dialog is drawn anew for each box, so its option never carries over to another box", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
   const uses = screen.match(/<DeleteModal\b[^]*?\/>/g) ?? [];
@@ -849,45 +780,43 @@ test("the delete dialog is drawn anew for each box, so its option never carries 
   assert.match(uses[0]!, /\bname=\{dialog\.name\}/);
 });
 
-/** Everything the tab can send from a view: main buttons, the dialogs behind More, New Box. */
-function requestsOf(
-  view: BoxesView,
-  names: readonly string[],
-  projects: typeof PROJECTS,
-  result: Known<BoxesResult>,
-  state: TabState,
-) {
+/** Everything the tab can send from a view: what each button of each row sends, or the dialog it opens. */
+function requestsOf(view: BoxesView) {
   const out: Array<{ request: object; from: string }> = [];
   for (const r of [...view.projects, ...view.others]) {
-    if (r.main?.request) out.push({ request: r.main.request, from: "main" });
-    if (r.more.setUp && r.name !== null) {
-      const d = setUpDialog(r.name);
-      assert.ok(d, `Set Up Again offered for ${r.name} without a dialog`);
-      out.push({ request: d.request, from: "setUp" });
-    }
-    if (r.more.remove && r.name !== null) {
-      for (const data of [false, true]) {
-        const d = deleteDialog(r.name, data, data ? r.name : "");
-        assert.ok(d?.request, `Delete offered for ${r.name} without a dialog or its request`);
-        out.push({ request: d.request, from: data ? "delete with data" : "delete" });
+    for (const button of [r.button, ...r.buttons]) {
+      const act = button?.act;
+      if (act?.kind === "send") out.push({ request: act.request, from: act.request.action });
+      if (act?.kind === "setUp") {
+        const d = setUpDialog(act.name);
+        assert.ok(d, `Set Up Again offered for ${act.name} without a dialog`);
+        out.push({ request: d.request, from: "setUp" });
+      }
+      if (act?.kind === "delete") {
+        for (const data of [false, true]) {
+          const d = deleteDialog(act.name, data, data ? act.name : "");
+          assert.ok(d?.request, `Delete offered for ${act.name} without a dialog or its request`);
+          out.push({ request: d.request, from: data ? "delete with data" : "delete" });
+        }
       }
     }
-  }
-  for (const name of names) {
-    const c = newBoxCheck(name, projects, result, state);
-    if (c.request) out.push({ request: c.request, from: "new" });
   }
   return out;
 }
 
 const NAMES = ["web-shop", "research-notes", "billing-api", NO_BOX, "docs", "a-b-1"];
 const anyName = fc.oneof(fc.constantFrom(...NAMES), fc.string({ maxLength: 8 }));
-const anyBox = fc.record({
-  name: anyName,
-  state: fc.constantFrom("running", "exited", "dead", "created", "paused"),
-  imageCurrent: fc.boolean(),
-  preview: fc.constantFrom(null, "https://x.example.com/", "javascript:alert(1)"),
-});
+const anyBox = fc.record(
+  {
+    name: anyName,
+    state: fc.constantFrom("running", "exited", "dead", "created", "paused"),
+    imageCurrent: fc.boolean(),
+    preview: fc.constantFrom(null, "https://x.example.com/", "javascript:alert(1)"),
+    noNetwork: fc.constant(true),
+  },
+  { requiredKeys: ["name", "state", "imageCurrent", "preview"] },
+);
+
 const anyJob = fc.record({
   action: fc.constantFrom(...BOX_ACTIONS),
   name: fc.constantFrom(...NAMES),
@@ -918,29 +847,28 @@ const anyTab = fc.record({
       { maxLength: 3 },
     )
     .map((e) => new Map(e.map(([n, reason], i) => [n, refusalOf({ ok: false, reason }, i)!]))),
+  unopened: fc.array(fc.tuple(fc.constantFrom(...NAMES), fc.nat(9)), { maxLength: 2 }).map((e) => new Map(e)),
   dismissed: fc.constant(new Set<string>()),
 });
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
-test("a box on an old image shows the Update pill in its row, not only under More, which offers Set Up Again; a box up to date shows none", () => {
+test("a box on an old image says Update available in its row's line, and its opened row how to get it; a box up to date says neither", () => {
+  const says = (r: BoxRow) => [r.line.look, fact(r, BOX_TEXTS.facts.update)];
+  const old = [BOX_TEXTS.updateAvailable, [BOX_TEXTS.updateHow]];
   const view = boxesView(
     PROJECTS,
     answer([box("web-shop"), box("research-notes", { state: "exited", imageCurrent: false })]),
-    NOW,
   );
-  assert.equal(row(view, "Research notes").update, BOX_TEXTS.updatePill);
-  assert.equal(row(view, "Research notes").more.setUp?.label, BOX_TEXTS.setUp);
-  assert.equal(row(view, "Web shop").update, null);
-  const other = boxesView([], answer([box("spare", { imageCurrent: false })]), NOW).others[0]!;
-  assert.equal(other.update, BOX_TEXTS.updatePill);
+  assert.deepEqual(says(row(view, "Research notes")), old);
+  // The button the opened row names is there.
+  assert.ok(offers(row(view, "Research notes")).some(([label]) => label === BOX_TEXTS.setUp));
+  assert.deepEqual(says(row(view, "Web shop")), [null, []]);
+  assert.deepEqual(says(boxesView([], answer([box("spare", { imageCurrent: false })])).others[0]!), old);
   for (const unread of [READING, FAILED])
-    assert.deepEqual(
-      boxesView(PROJECTS, unread, NOW).projects.map((r) => r.update),
-      [null, null],
-    );
+    for (const r of boxesView(PROJECTS, unread).projects) assert.deepEqual(says(r), [undefined, []]);
 });
 
-test("one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job and action sent", () => {
+test("one image state per box: its row's line and its opened row say the same, for every box, job and action sent", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -948,11 +876,27 @@ test("one image state per box: its row's Update pill and the Version fact under 
       fc.array(anyJob, { maxLength: 4 }),
       anyTab,
       (projects, boxes, jobs, state) => {
-        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), NOW, state);
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), state);
+        for (const r of [...view.projects, ...view.others])
+          assert.equal(r.line.look === BOX_TEXTS.updateAvailable, fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
+      },
+    ),
+    params,
+  );
+});
+
+test("no row offers the same twice: the word of its button is not in the opened row too, for every box, job and action sent", () => {
+  fc.assert(
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      (projects, boxes, jobs, state) => {
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), state);
         for (const r of [...view.projects, ...view.others]) {
-          const version = r.more.facts.find((f) => f.label === BOX_TEXTS.facts.version)?.value ?? null;
-          if (version === null) assert.equal(r.update, null, r.key);
-          else assert.equal(r.update !== null, version === BOX_TEXTS.updateAvailable, r.key);
+          const words = [...(r.button === null ? [] : [r.button]), ...r.buttons].map((b) => b.label);
+          assert.equal(new Set(words).size, words.length, `${r.key}: ${words.join(", ")}`);
         }
       },
     ),
@@ -967,17 +911,15 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
       fc.array(anyBox, { maxLength: 8 }),
       fc.array(anyJob, { maxLength: 4 }),
       anyTab,
-      fc.array(anyName, { maxLength: 4 }),
-      (projects, boxes, jobs, state, typed) => {
-        const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
-        const view = boxesView(projects, result, NOW, state);
-        for (const { request, from } of requestsOf(view, [...NAMES, ...typed], projects, result, state)) {
+      (projects, boxes, jobs, state) => {
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), state);
+        for (const { request, from } of requestsOf(view)) {
           const plan = boxActionPlan(request);
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
           assert.ok(Object.isFrozen(request), from);
           const keys = Object.keys(request).sort().join(",");
-          // Create Box in a project's row also names that project, by its id (B29); New Box names none.
-          const create = from === "main" && plan.action === "new";
+          // Create Box also names the row's project, by its id (B29); a box is made for no other.
+          const create = plan.action === "new";
           const expected = create
             ? "action,name,project"
             : from === "delete with data"
@@ -991,7 +933,7 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
           assert.ok(!(plan.action === "rm" && plan.name === NO_BOX), from);
         }
         for (const r of [...view.projects, ...view.others]) {
-          if (r.name === NO_BOX) assert.equal(r.more.remove, null);
+          if (r.name === NO_BOX) assert.ok(!r.buttons.some((b) => b.label === BOX_TEXTS.remove));
         }
       },
     ),
@@ -1016,7 +958,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
 test("a project's Agent Vault services: what is assigned, how many a new session gets, what is no longer granted", () => {
   assert.deepEqual(vaultView(undefined, null), { line: "Checking…", dropped: null });
   assert.deepEqual(vaultView(undefined, "offline"), {
-    line: "Cannot ask the plugin for the services: offline",
+    line: "Can't ask the plugin for the services: offline",
     dropped: null,
   });
   assert.deepEqual(vaultView(projectStatus(), null), { line: "No services", dropped: null });
@@ -1126,6 +1068,33 @@ test("B9: a preview opens only as the address safePreview gives, checked again r
   assert.deepEqual(opened, ["https://shop.example.com/a", "http://127.0.0.1:47199/"]);
 });
 
+test("B9: a button of the setup opens only a page of the plugin's docs, whatever address it is given", () => {
+  const opened: string[] = [];
+  const open = (url: string) => opened.push(url);
+  const docs = `${REPO_URL}/blob/main/docs/`;
+  for (const link of [
+    null,
+    "",
+    "javascript:alert(1)",
+    "https://example.com/docs/setup.md",
+    `https://example.com/?${SETUP_GUIDE_URL}`,
+    REPO_URL,
+    docs,
+    `${docs}../../../../../other/repository/blob/main/docs/setup.md`,
+    `${docs}%2e%2e/setup.md`,
+    `${docs}setup.md?plain=1`,
+    `${docs}setup.md\n`,
+  ]) {
+    assert.equal(openDocs(link, open), null, String(link));
+  }
+  assert.deepEqual(opened, []);
+  // Every page the setup leads to opens as it is written.
+  const topics = [...Object.values(SETUP_ANCHORS), PROGRAM_CHECK_ANCHOR].map((t) => `${HARDENING_PAGE_URL}#${t}`);
+  const pages = [SETUP_GUIDE_URL, BOX_MODE_BACK_URL, HARDENING_PAGE_URL, HARDENING_NEXT_URL, ...topics];
+  for (const link of pages) assert.notEqual(openDocs(link, open), null, link);
+  assert.deepEqual(opened, pages);
+});
+
 // ---- Own groups --------------------------------------------------------------------------------
 
 /** The groups as the tab has them: read, still being read, or not readable (invalid when `clear` is given). */
@@ -1135,6 +1104,7 @@ const groups = (
   clear: ResetOffer | null = null,
 ): GroupsState => ({
   saved: typeof saved === "string" ? { state: saved } : { state: "read", value: saved },
+  again: false,
   clear,
   collapsed: new Set(collapsed),
 });
@@ -1146,15 +1116,10 @@ const CLEAR_OFFER: ResetOffer = (() => {
 })();
 const groupDoc = (list: Array<[string, string]>, memberOf: Record<string, string> = {}): BoxGroups =>
   boxGroupsSchema.parse({ groups: list.map(([id, name]) => ({ id, name })), memberOf });
-/** Each section: title, count, collapsed, row titles, and what it says when it has no rows. */
-const sectionsOf = (view: BoxesView) =>
-  view.sections.map((s) => [
-    s.title,
-    s.count,
-    s.collapsed,
-    s.rows.map((r) => r.title),
-    s.rows.length === 0 ? (s.empty?.label ?? null) : null,
-  ]);
+/** Each section: title, whether it is folded away, row titles. */
+const sectionsOf = (view: BoxesView) => view.sections.map((s) => [s.title, s.collapsed, s.rows.map((r) => r.title)]);
+/** The word of the opened row's button that moves the row to a group; null for none. */
+const moveOf = (r: BoxRow) => r.buttons.find((b) => b.act?.kind === "move")?.label ?? null;
 const GROUPED_PROJECTS = [
   ...PROJECTS,
   { id: "p-one", rootPath: "/srv/a/billing", title: "Billing A" },
@@ -1162,36 +1127,38 @@ const GROUPED_PROJECTS = [
   { id: "p-odd", rootPath: "/srv/projects/My_Project", title: "Odd" },
 ];
 
-test("without groups the tab has its two sections as before, and offers New Group and Move to Group", () => {
-  const view = boxesView(PROJECTS, answer([box("web-shop"), box("worker")]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+test("without groups the tab has two sections, the projects and the other boxes, and every opened row offers Move to Group", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("worker")]), NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.deepEqual(sectionsOf(view), [
-    ["Projects", null, false, ["Web shop", "Research notes"], null],
-    ["Other boxes", null, false, ["worker"], null],
+    ["Projects", false, ["Web shop", "Research notes"]],
+    ["Other boxes", false, ["worker"]],
   ]);
   assert.deepEqual(
-    view.sections.map((s) => s.id),
-    [null, null],
+    view.sections.map((s) => [s.id, s.said]),
+    [
+      [null, []],
+      [null, []],
+    ],
   );
-  assert.equal(view.groupsButton, "New Group…");
-  assert.equal(view.groupsNotice, null);
-  assert.deepEqual(sectionsOf(boxesView([], answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS))), [
-    ["Projects", null, false, [], "No projects on this host yet"],
+  assert.deepEqual([...view.projects, ...view.others].map(moveOf), [
+    "Move to Group…",
+    "Move to Group…",
+    "Move to Group…",
   ]);
+  // Without a project the section is there all the same and says where projects come from.
+  const none = boxesView([], answer([]), NO_TAB_STATE, groups(EMPTY_GROUPS));
+  assert.deepEqual(sectionsOf(none), [["Projects", false, []]]);
   assert.deepEqual(
-    [...view.projects, ...view.others].map((r) => r.move),
-    ["Move to Group…", "Move to Group…", "Move to Group…"],
+    none.sections[0]!.said.map((r) => [r.tone, r.title, r.line.text, r.button]),
+    [[null, "No projects on this host yet", "Open a folder as a project in Paseo; it shows up here", null]],
   );
-  // No other boxes: no section for them. While the groups load: no group button, no Move.
-  const loading = boxesView(PROJECTS, answer([box("web-shop")]), NOW);
+  // No other boxes: no section for them. While the groups load: no Move.
+  const loading = boxesView(PROJECTS, answer([box("web-shop")]));
   assert.deepEqual(
     sectionsOf(loading).map((s) => s[0]),
     ["Projects"],
   );
-  assert.equal(loading.groupsButton, null);
-  assert.deepEqual(
-    loading.projects.map((r) => r.move),
-    [null, null],
-  );
+  assert.deepEqual(loading.projects.map(moveOf), [null, null]);
 });
 
 test("G5: a row's group key: box:NAME for a row with a box name, project:ID for a project without one", () => {
@@ -1200,7 +1167,6 @@ test("G5: a row's group key: box:NAME for a row with a box name, project:ID for 
     answer([box("web-shop"), box(NO_BOX), box("worker")], {
       jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })],
     }),
-    NOW,
     NO_TAB_STATE,
     groups(EMPTY_GROUPS),
   );
@@ -1219,7 +1185,7 @@ test("G5: a row's group key: box:NAME for a row with a box name, project:ID for 
     ],
   );
   // Without a box overview, projects keep the same keys, so their groups stay.
-  const off = boxesView(GROUPED_PROJECTS, FAILED, NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  const off = boxesView(GROUPED_PROJECTS, FAILED, NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.deepEqual(
     off.projects.map((r) => r.group),
     ["box:web-shop", "box:research-notes", "project:p-one", "project:p-two", "project:p-odd"],
@@ -1228,82 +1194,90 @@ test("G5: a row's group key: box:NAME for a row with a box name, project:ID for 
   const odd = boxesView(
     [{ id: "a b", rootPath: "/srv/My_Project", title: "Odd" }],
     answer([]),
-    NOW,
     NO_TAB_STATE,
     groups(EMPTY_GROUPS),
   );
-  assert.deepEqual([odd.projects[0]!.group, odd.projects[0]!.move], [null, null]);
+  assert.deepEqual([odd.projects[0]!.group, moveOf(odd.projects[0]!)], [null, null]);
 });
 
-test("with groups: a section per group in the order made, with its count, then Other; an empty group says how to fill it", () => {
+test("with groups: a section per group that holds a row, in the order made, with how many it holds, then Other; a group without a row has none", () => {
   const saved = groupDoc(
     [
       ["g1", "Clients"],
       ["g2", "Personal"],
       ["g3", "Archive"],
     ],
-    { "box:research-notes": "g1", "box:worker": "g1", "project:p-odd": "g2", "box:gone": "g2", "box:web-shop": "g9" },
+    { "box:research-notes": "g1", "box:worker": "g1", "project:p-odd": "g2", "box:gone": "g3", "box:web-shop": "g9" },
   );
   const view = boxesView(
     GROUPED_PROJECTS,
-    answer([box("web-shop"), box("worker")]),
-    NOW,
+    answer([box("web-shop"), box("worker")], { skipped: 1 }),
     NO_TAB_STATE,
     groups(saved, ["g2"]),
   );
   assert.deepEqual(sectionsOf(view), [
-    ["Clients", 2, false, ["Research notes", "worker"], null],
-    // A membership whose row is gone is kept but not shown.
-    ["Personal", 1, true, ["Odd"], null],
-    ["Archive", 0, false, [], "Empty. Pick this group for a box to put it here."],
+    ["Clients · 2", false, ["Research notes", "worker"]],
+    ["Personal · 1", true, ["Odd"]],
+    // Archive holds only a row that is gone: its membership is kept, but there is nothing to show.
     // A membership to a group that is gone is ignored.
-    ["Other", 3, false, ["Web shop", "Billing A", "Billing B"], null],
+    ["Other · 3", false, ["Web shop", "Billing A", "Billing B"]],
   ]);
   assert.deepEqual(
-    view.sections.map((s) => s.id),
-    ["g1", "g2", "g3", "other"],
+    view.sections.map((s) => [s.id, s.said.length]),
+    [
+      ["g1", 0],
+      ["g2", 0],
+      // What the box list left out is said where the boxes in no group are.
+      ["other", 1],
+    ],
   );
-  assert.equal(view.groupsButton, "Edit Groups…");
-  assert.deepEqual([row(view, "worker").move, row(view, "Web shop").move], ["Group: Clients…", "Move to Group…"]);
+  assert.deepEqual([moveOf(row(view, "worker")), moveOf(row(view, "Web shop"))], ["Move to Group…", "Move to Group…"]);
   // Nothing in no group: no Other.
   const all = groupDoc([["g1", "Clients"]], { "box:web-shop": "g1", "box:research-notes": "g1" });
   assert.deepEqual(
-    sectionsOf(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(all))).map((s) => s[0]),
-    ["Clients"],
+    sectionsOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, groups(all))).map((s) => s[0]),
+    ["Clients · 2"],
+  );
+  // No group holds a row: the two sections as without groups.
+  const empty = groupDoc([["g3", "Archive"]], { "box:gone": "g3" });
+  assert.deepEqual(
+    sectionsOf(boxesView(PROJECTS, answer([box("worker")]), NO_TAB_STATE, groups(empty))).map((s) => s[0]),
+    ["Projects", "Other boxes"],
   );
 });
 
-test("G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them", () => {
+/** What the tab says above its rows about the groups: tone, title, line and button. */
+const saidOf = (view: BoxesView) => view.sections[0]!.said.map((r) => [r.tone, r.title, r.line.text, r.button]);
+
+test("G6: saved groups that cannot be read show as no groups with one plain row; the one way out is to clear them", () => {
   // Invalid groups: the screen has no groups and an offer to clear them.
-  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("failed", ["g1"], CLEAR_OFFER));
+  const view = boxesView(PROJECTS, answer([box("worker")]), NO_TAB_STATE, groups("failed", ["g1"], CLEAR_OFFER));
   assert.deepEqual(
     sectionsOf(view).map((s) => s[0]),
     ["Projects", "Other boxes"],
   );
-  assert.deepEqual(view.groupsNotice, {
-    text: "The saved groups can't be read, so the list shows no groups.",
-    clear: "Clear Groups…",
-  });
-  assert.equal(view.groupsButton, null);
-  assert.deepEqual(
-    [...view.projects, ...view.others].map((r) => r.move),
-    [null, null, null],
-  );
+  assert.deepEqual(saidOf(view), [
+    [
+      "warning",
+      "The saved groups can't be read",
+      "The list shows no groups",
+      { label: "Clear Groups…", act: { kind: "clearGroups" } },
+    ],
+  ]);
+  assert.deepEqual([...view.projects, ...view.others].map(moveOf), [null, null, null]);
   // Also without a box overview.
-  assert.deepEqual(
-    boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups("failed", [], CLEAR_OFFER)).groupsNotice,
-    view.groupsNotice,
-  );
+  assert.deepEqual(saidOf(boxesView(PROJECTS, FAILED, NO_TAB_STATE, groups("failed", [], CLEAR_OFFER))), saidOf(view));
   // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
   assert.deepEqual(clearGroupsDialog(), {
-    title: "Clear Groups",
-    text: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
+    title: "Clear Groups?",
+    text: "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
     confirm: "Clear Groups",
+    working: "Clearing…",
   });
   assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
-  // Readable groups: no notice; groups that load: none either. Clear Groups comes from the offer alone.
-  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS)).groupsNotice, null);
-  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups("reading")).groupsNotice, null);
+  // Readable groups: no such row; groups that load: none either. Clear Groups comes from the offer alone.
+  assert.deepEqual(saidOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, groups(EMPTY_GROUPS))), []);
+  assert.deepEqual(saidOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, groups("reading"))), []);
 });
 
 test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked; other dialogs stay", () => {
@@ -1316,22 +1290,36 @@ test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, re
   assert.equal(dialogShown(null, CLEAR_OFFER), null);
 });
 
-test("G6: saved groups whose read failed (not invalid) show as no groups with one notice that offers to read them again, never to clear them", () => {
-  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("failed", ["g1"]));
+test("G6: saved groups whose read failed (not invalid) show as no groups with one row that offers to read them again, never to clear them", () => {
+  const view = boxesView(PROJECTS, answer([box("worker")]), NO_TAB_STATE, groups("failed", ["g1"]));
   assert.deepEqual(
     sectionsOf(view).map((s) => s[0]),
     ["Projects", "Other boxes"],
   );
-  assert.deepEqual(view.groupsNotice, {
-    text: "The saved groups couldn't be read just now, so the list shows no groups.",
-    reload: "Reload",
-  });
-  assert.equal(view.groupsButton, null);
-  assert.deepEqual(
-    [...view.projects, ...view.others].map((r) => r.move),
-    [null, null, null],
-  );
-  assert.deepEqual(boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups("failed")).groupsNotice, view.groupsNotice);
+  assert.deepEqual(saidOf(view), [
+    [
+      "warning",
+      "The groups couldn't be read just now",
+      "The list shows no groups",
+      { label: "Try Again", act: { kind: "readGroups" } },
+    ],
+  ]);
+  assert.deepEqual([...view.projects, ...view.others].map(moveOf), [null, null, null]);
+  assert.deepEqual(saidOf(boxesView(PROJECTS, FAILED, NO_TAB_STATE, groups("failed"))), saidOf(view));
+  // While they are read again the row stays and says so, whatever Paseo's document says of itself meanwhile.
+  for (const meanwhile of ["failed", "reading"] as const) {
+    const again = { ...groups(meanwhile), again: true };
+    const [row] = boxesView(PROJECTS, answer([]), NO_TAB_STATE, again).sections[0]!.said;
+    assert.deepEqual(
+      [row?.title, row?.line, row?.button],
+      [
+        "The groups couldn't be read just now",
+        { state: { word: "Checking…", dot: "busy" } },
+        { label: "Try Again", act: null },
+      ],
+    );
+  }
+  assert.deepEqual(saidOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, { ...groups(EMPTY_GROUPS), again: true })), []);
 });
 
 const anyGroups: fc.Arbitrary<GroupsState> = fc
@@ -1362,7 +1350,7 @@ const anyGroups: fc.Arbitrary<GroupsState> = fc
     );
   });
 
-test("G5: with or without groups, every row the tab has is shown in exactly one section", () => {
+test("G5: with or without groups, every row the tab has is shown in exactly one section, and no group without a row has one", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -1372,25 +1360,26 @@ test("G5: with or without groups, every row the tab has is shown in exactly one 
       anyGroups,
       (projects, boxes, jobs, state, g) => {
         for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
-          const view = boxesView(projects, result, NOW, state, g);
+          const view = boxesView(projects, result, state, g);
+          const all = [...view.projects, ...view.others];
           const inSections = view.sections.flatMap((s) => s.rows);
-          assert.deepEqual(new Set(inSections), new Set([...view.projects, ...view.others]));
-          assert.equal(inSections.length, view.projects.length + view.others.length);
+          assert.deepEqual(new Set(inSections), new Set(all));
+          assert.equal(inSections.length, all.length);
           const saved = g.saved.state === "read" ? g.saved.value : null;
-          if (saved === null || saved.groups.length === 0) {
+          /** The saved group a row is in; null for none, or for one that is gone. */
+          const groupIn = (r: BoxRow) => {
+            const id = r.group === null ? undefined : saved?.memberOf[r.group];
+            return id !== undefined && saved!.groups.some((x) => x.id === id) ? id : null;
+          };
+          if (all.every((r) => groupIn(r) === null)) {
             assert.deepEqual(
               view.sections.map((s) => s.id),
               view.others.length > 0 ? [null, null] : [null],
             );
           } else {
             for (const s of view.sections) {
-              for (const r of s.rows) {
-                const member: string | undefined = r.group === null ? undefined : saved.memberOf[r.group];
-                assert.equal(
-                  s.id,
-                  member !== undefined && saved.groups.some((x) => x.id === member) ? member : "other",
-                );
-              }
+              assert.ok(s.rows.length > 0, s.title);
+              for (const r of s.rows) assert.equal(s.id, groupIn(r) ?? "other");
               assert.equal(s.collapsed, g.collapsed.has(s.id!));
             }
           }
@@ -1411,8 +1400,8 @@ test("G7: groups are display only: every request the tab can send is the same wi
       anyGroups,
       (projects, boxes, jobs, state, g) => {
         const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
-        const plain = requestsOf(boxesView(projects, result, NOW, state), NAMES, projects, result, state);
-        const grouped = requestsOf(boxesView(projects, result, NOW, state, g), NAMES, projects, result, state);
+        const plain = requestsOf(boxesView(projects, result, state));
+        const grouped = requestsOf(boxesView(projects, result, state, g));
         const sorted = (list: typeof plain) => list.map((x) => JSON.stringify(x)).sort();
         assert.deepEqual(sorted(grouped), sorted(plain));
       },
@@ -1430,7 +1419,7 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
     { "box:web-shop": "g2" },
   );
   const dialog = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
-  assert.equal(dialog.title, "Group of “Web shop”");
+  assert.equal(dialog.title, "Move “Web shop”");
   assert.deepEqual(dialog.choices, [
     { id: "g1", label: "Clients" },
     { id: "g2", label: "Personal" },
@@ -1440,6 +1429,14 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   assert.equal(dialog.newChoice, "New group:");
   assert.equal(dialog.hint, "Groups only sort this list. The box itself doesn't change.");
   assert.equal(dialog.confirm, "Move");
+  // The groups themselves are edited from here, once there are any.
+  assert.equal(dialog.edit, "Edit Groups…");
+  assert.equal(moveDialog(EMPTY_GROUPS, { title: "Web shop", group: "box:web-shop" }).edit, null);
+  // A group picked here and deleted in another app before Move is pressed: said, never closed as if moved.
+  assert.deepEqual(moveCheck(saved, "box:web-shop", { kind: "group", id: "g9" }), {
+    error: "The groups changed meanwhile. Check and try again.",
+    change: null,
+  });
   const moved = moveCheck(saved, "box:web-shop", { kind: "group", id: "g1" });
   assert.equal(moved.error, null);
   assert.deepEqual(moved.change!(saved).memberOf, { "box:web-shop": "g1" });
@@ -1480,116 +1477,188 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   assert.equal(moveCheck(full, "box:b1", { kind: "group", id: "g1" }).error, null);
 });
 
-test("F24: no hint or intro of a groups dialog or the New Box dialog repeats its placeholder's example", () => {
+/** The drafts of the Edit Groups dialog once groups were renamed (by ID), deleted and added there. */
+const drafted = (
+  saved: BoxGroups,
+  { names = {}, gone = [], add = [] }: { names?: Record<string, string>; gone?: string[]; add?: string[] },
+) => [
+  ...groupDrafts(saved)
+    .filter((d) => !gone.includes(d.key))
+    .map((d) => ({ ...d, name: names[d.key] ?? d.name })),
+  ...add.map((name, i) => ({ key: `added-${i}`, id: null, name })),
+];
+/** What Save does with them. */
+const saves = (saved: BoxGroups, edits: Parameters<typeof drafted>[1]) => saveCheck(saved, drafted(saved, edits));
+
+test("F24: no hint or intro of a groups dialog repeats the example its name field shows", () => {
   const saved = groupDoc([["g1", "Clients"]]);
-  const example = (placeholder: string) => placeholder.replace(/^e\.g\. /, "");
   const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
-  const dialogs: Array<[string, string[]]> = [
-    [move.newPlaceholder, [move.hint, move.newChoice]],
-    ...[EMPTY_GROUPS, saved].map((doc): [string, string[]] => {
-      const edit = editGroupsDialog(doc);
-      return [edit.addPlaceholder, [edit.intro, edit.deleteHint ?? ""]];
-    }),
-    [BOX_TEXTS.namePlaceholder, [BOX_TEXTS.newWhat, newBoxCheck("", PROJECTS, answer([]), NO_TAB_STATE).message]],
-  ];
-  for (const [placeholder, texts] of dialogs) {
-    assert.match(placeholder, /^e\.g\. /);
-    for (const text of texts) assert.ok(!text.includes(example(placeholder)), `${text} repeats ${placeholder}`);
-  }
+  const edit = editGroupsDialog(saved, groupDrafts(saved));
+  assert.match(move.newPlaceholder, /^e\.g\. /);
+  const example = move.newPlaceholder.replace(/^e\.g\. /, "");
+  for (const text of [move.hint, move.newChoice, edit.intro])
+    assert.ok(!text.includes(example), `${text} repeats ${move.newPlaceholder}`);
 });
 
-test("Edit Groups: names to change, Delete per group, a field to add one, Done checks every name", () => {
-  const none = editGroupsDialog(EMPTY_GROUPS);
-  assert.deepEqual(
-    [none.title, none.groups, none.deleteHint, none.addPlaceholder],
-    ["New Group", [], null, "e.g. Clients"],
-  );
-  // F24: New Group has one field and one main action, Add, beside Cancel; Edit Groups adds beside the field and has Done.
-  assert.deepEqual([none.addBeside, none.cancel, none.confirm], [false, "Cancel", "Add"]);
-  assert.deepEqual(
+test("Edit Groups: groups to rename, delete and add, all of it only in the dialog until Save; what Save takes away is said by name before", () => {
+  const saved = groupDoc(
     [
-      editGroupsDialog(groupDoc([["g1", "Clients"]])).addBeside,
-      editGroupsDialog(groupDoc([["g1", "Clients"]])).confirm,
+      ["g1", "Clients"],
+      ["g2", "Personal"],
     ],
-    [true, "Done"],
+    { "box:worker": "g2" },
   );
-  assert.equal(
-    none.intro,
-    "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.",
-  );
+  assert.deepEqual(editGroupsDialog(saved, groupDrafts(saved)), {
+    title: "Edit Groups",
+    intro: "Groups sort this list, like folders. The boxes themselves don't change.",
+    add: "Add Group",
+    canAdd: true,
+    goes: null,
+    confirm: "Save",
+    working: "Saving…",
+  });
+  const goes = (...gone: string[]) => editGroupsDialog(saved, drafted(saved, { gone, add: ["Lab"] })).goes;
+  assert.equal(goes(), null);
+  assert.equal(goes("g1"), "Save deletes “Clients”. Its boxes stay.");
+  assert.equal(goes("g1", "g2"), "Save deletes “Clients” and “Personal”. Their boxes stay.");
+  const after = (edits: Parameters<typeof drafted>[1]) => {
+    const { error, change } = saves(saved, edits);
+    assert.equal(error, null);
+    return change!(saved);
+  };
+  const names = (edits: Parameters<typeof drafted>[1]) => after(edits).groups.map((g) => g.name);
+  assert.deepEqual(names({ names: { g1: " Customers " }, add: ["Lab"] }), ["Customers", "Personal", "Lab"]);
+  // A deleted group takes its memberships along: its boxes are in no group.
+  assert.deepEqual(after({ gone: ["g2"] }), groupDoc([["g1", "Clients"]]));
+  // An added group without a name is left out.
+  assert.deepEqual(names({ add: [" ", "Lab"] }), ["Clients", "Personal", "Lab"]);
+  // Nothing changed: Save just closes.
+  assert.equal(after({ names: { g1: "Clients " }, add: [""] }), saved);
+});
+
+test("Edit Groups: Save checks every name against those the groups end with, and marks the first it can't take", () => {
   const saved = groupDoc([
     ["g1", "Clients"],
     ["g2", "Personal"],
   ]);
-  const some = editGroupsDialog(saved);
-  assert.deepEqual(
-    [some.title, some.groups, some.deleteHint, some.addPlaceholder],
-    [
-      "Groups",
-      [
-        { id: "g1", name: "Clients" },
-        { id: "g2", name: "Personal" },
-      ],
-      "Deleting a group moves its boxes to “Other”.",
-      "e.g. Suppliers",
-    ],
-  );
-  assert.equal(addCheck(saved, "").error, "Give the group a name.");
-  assert.equal(addCheck(saved, "PERSONAL").error, "A group with this name already exists.");
-  assert.deepEqual(
-    addCheck(saved, " Lab ").change!(saved).groups.map((g) => g.name),
-    ["Clients", "Personal", "Lab"],
-  );
-  // Done: renames, and what is typed in the add field, each checked first.
-  const done = doneCheck(saved, new Map([["g1", "Customers"]]), "Lab");
-  assert.equal(done.error, null);
-  assert.deepEqual(
-    done.change!(saved).groups.map((g) => g.name),
-    ["Customers", "Personal", "Lab"],
-  );
-  assert.deepEqual(doneCheck(saved, new Map([["g1", ""]]), ""), {
-    error: "Give the group a name.",
-    field: "g1",
-    change: null,
+  const wrong = (edits: Parameters<typeof drafted>[1]) => {
+    const { error, field, change } = saves(saved, edits);
+    assert.equal(change, null);
+    return [field, error];
+  };
+  const taken = "A group with this name already exists.";
+  assert.deepEqual(wrong({ names: { g1: "" } }), ["g1", "Give the group a name."]);
+  assert.deepEqual(wrong({ names: { g1: "personal" } }), ["g1", taken]);
+  assert.deepEqual(wrong({ names: { g2: "Clients" } }), ["g2", taken], "a name another group keeps");
+  assert.deepEqual(wrong({ add: ["PERSONAL"] }), ["added-0", taken]);
+  // Of two that clash, the later one is marked.
+  assert.deepEqual(wrong({ names: { g1: "Lab", g2: "lab" } }), ["g2", taken]);
+  assert.deepEqual(wrong({ names: { g1: "Lab" }, add: ["lab"] }), ["added-0", taken]);
+  assert.deepEqual(wrong({ add: ["Lab", "lab"] }), ["added-1", taken]);
+  // Two groups can swap names; a name a rename or a deletion gives up can be added.
+  const names = (edits: Parameters<typeof drafted>[1]) => saves(saved, edits).change!(saved).groups.map((g) => g.name);
+  assert.deepEqual(names({ names: { g1: "Personal", g2: "clients" } }), ["Personal", "clients"]);
+  assert.deepEqual(names({ names: { g1: "Lab" }, add: ["clients"] }), ["Lab", "Personal", "clients"]);
+  assert.deepEqual(names({ gone: ["g1"], add: ["clients"] }), ["Personal", "clients"]);
+  // At the limit no other group fits, in the button and in Save; a deleted one makes room.
+  const full = groupDoc(Array.from({ length: MAX_GROUPS }, (_, i) => [`g${i}`, `Group ${i}`]));
+  const fits = (edits: Parameters<typeof drafted>[1]) => editGroupsDialog(full, drafted(full, edits)).canAdd;
+  assert.deepEqual([fits({}), fits({ gone: ["g3"] }), fits({ gone: ["g3"], add: [""] })], [false, true, false]);
+  assert.equal(saves(full, { add: ["One more"] }).error, "At most 50 groups.");
+  assert.equal(saves(full, { gone: ["g3"], add: ["One more"] }).error, null);
+});
+
+test("Edit Groups: when another app changes the groups meanwhile, its list follows and keeps what was changed here, so Save writes exactly what is shown", () => {
+  const before = groupDoc([
+    ["g1", "Work"],
+    ["g2", "Home"],
+    ["g3", "Old"],
+  ]);
+  // Here: Work renamed, Old deleted, Lab added.
+  const drafts = drafted(before, { names: { g1: "Office" }, gone: ["g3"], add: ["Lab"] });
+  const over = (...groups: Array<[string, string]>) => draftsOver(groupDoc(groups), before, drafts);
+  const names = (followed: ReturnType<typeof over>) => followed?.drafts.map((d) => [d.id, d.name]);
+  assert.equal(draftsOver(structuredClone(before), before, drafts), null, "nothing changed");
+  // There: Home renamed, Garden made. The name not changed here follows, the group made there comes in.
+  const there = over(["g1", "Work"], ["g2", "House"], ["g3", "Old"], ["g4", "Garden"]);
+  assert.deepEqual(names(there), [
+    ["g1", "Office"],
+    ["g2", "House"],
+    ["g4", "Garden"],
+    [null, "Lab"],
+  ]);
+  assert.equal(there?.said, "Another app changed the groups. Check the list, then save.");
+  // Renamed there too: the name typed here stays. Deleted there: it goes, also when it was renamed here.
+  assert.deepEqual(names(over(["g1", "Job"], ["g2", "Home"], ["g3", "Old"]))?.[0], ["g1", "Office"]);
+  assert.deepEqual(names(over(["g2", "Home"], ["g3", "Old"])), [
+    ["g2", "Home"],
+    [null, "Lab"],
+  ]);
+  // A group both made is that one group, as in Move. A name a group was given here and another made there: Save names
+  // the clash at the field that has it, and writes nothing.
+  assert.deepEqual(names(over(["g1", "Work"], ["g2", "Home"], ["g7", "lab"])), [
+    ["g1", "Office"],
+    ["g2", "Home"],
+    ["g7", "lab"],
+  ]);
+  const made = groupDoc([
+    ["g1", "Work"],
+    ["g7", "Lab"],
+  ]);
+  const clash = saveCheck(made, draftsOver(made, before, drafted(before, { names: { g1: "Lab" } }))!.drafts);
+  assert.deepEqual([clash.error, clash.field, clash.change], ["A group with this name already exists.", "g1", null]);
+  // For any change here and there: saved over the list that followed, the groups are those shown, and none made there
+  // is deleted.
+  const name = fc.constantFrom("Work", "Home", "Old", "Lab", "Garden");
+  const edits = fc.record({
+    names: fc.dictionary(fc.constantFrom("g1", "g2", "g3"), name, { maxKeys: 3 }),
+    gone: fc.uniqueArray(fc.constantFrom("g1", "g2", "g3")),
+    add: fc.uniqueArray(fc.constantFrom("Shop", "Attic", "Garden"), { maxLength: 2 }),
   });
-  assert.deepEqual(doneCheck(saved, new Map([["g1", "personal"]]), "").field, "g1");
-  // Two drafts with one name, and a draft against the add field.
-  assert.equal(
-    doneCheck(
-      saved,
-      new Map([
-        ["g1", "Lab"],
-        ["g2", "lab"],
-      ]),
-      "",
-    ).field,
-    "g2",
+  const changed = fc
+    .uniqueArray(fc.tuple(fc.constantFrom("g1", "g2", "g3", "g4", "g5"), name), { selector: ([id]) => id })
+    .filter((list) => new Set(list.map(([, n]) => n)).size === list.length);
+  fc.assert(
+    fc.property(edits, changed, (here, list) => {
+      const now = groupDoc(list);
+      const followed = draftsOver(now, before, drafted(before, here));
+      if (followed === null) return;
+      const { change } = saveCheck(now, followed.drafts);
+      if (change === null) return;
+      const after = change(now).groups;
+      assert.deepEqual(after.map((g) => g.name).sort(), followed.drafts.map((d) => d.name).sort());
+      assert.equal(followed.said === null, change(now) === now, "said only while something is left to save");
+      for (const g of now.groups)
+        if (g.id > "g3")
+          assert.ok(
+            after.some((a) => a.id === g.id),
+            g.name,
+          );
+    }),
+    params,
   );
-  assert.equal(doneCheck(saved, new Map([["g1", "Lab"]]), "lab").field, "add");
-  // Nothing changed: Done just closes.
-  assert.equal(doneCheck(saved, new Map([["g1", "Clients"]]), " ").change!(saved), saved);
-  // The renames are checked as a whole, against the names they end with: two groups can swap names.
-  const swap = doneCheck(
-    saved,
-    new Map([
-      ["g1", "Personal"],
-      ["g2", "clients"],
-    ]),
-    "",
-  );
-  assert.equal(swap.error, null);
-  assert.deepEqual(
-    swap.change!(saved).groups.map((g) => g.name),
-    ["Personal", "clients"],
-  );
-  assert.equal(doneCheck(saved, new Map([["g2", "Clients"]]), "").field, "g2", "a name another group keeps");
-  assert.equal(
-    doneCheck(saved, new Map([["g1", "Lab"]]), "clients").error,
-    null,
-    "a name a rename gives up can be added",
-  );
-  // Cancel closes and drops the names typed; Done saves them.
-  assert.deepEqual([some.cancel, some.confirm], ["Cancel", "Done"]);
+});
+
+test("Edit Groups: its own save that arrived although its answer was lost is not said to be another app's: the list shows it once, and nothing is left to save", () => {
+  const before = groupDoc([
+    ["g1", "Work"],
+    ["g2", "Home"],
+    ["g3", "Old"],
+  ]);
+  const edits: Parameters<typeof drafted>[1][] = [
+    { add: ["Lab"] },
+    { names: { g1: " Office " }, gone: ["g3"], add: ["Lab", ""] },
+    // A deleted group made again: another group, without the boxes of the old one.
+    { gone: ["g3"], add: ["old"] },
+  ];
+  for (const here of edits) {
+    const drafts = drafted(before, here);
+    const saved = saveCheck(before, drafts).change!(before);
+    const followed = draftsOver(saved, before, drafts)!;
+    const shown = followed.drafts.map((d) => d.name.trim()).filter((name) => name !== "");
+    assert.deepEqual([shown, followed.said], [saved.groups.map((g) => g.name), null]);
+    assert.equal(saveCheck(saved, followed.drafts).change!(saved), saved);
+  }
 });
 
 test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async (t) => {
@@ -1619,11 +1688,8 @@ test("a group change the groups saved by then make pointless says so in one sent
       ["g2", "Lab"],
     ]),
   );
-  assert.equal(await writeGroups(shown, addCheck(shown, "lab").change!, taken.update), meanwhile);
-  assert.equal(
-    await writeGroups(shown, doneCheck(shown, new Map([["g1", "LAB"]]), "").change!, taken.update),
-    meanwhile,
-  );
+  assert.equal(await writeGroups(shown, saves(shown, { add: ["lab"] }).change!, taken.update), meanwhile);
+  assert.equal(await writeGroups(shown, saves(shown, { names: { g1: "LAB" } }).change!, taken.update), meanwhile);
   // Moving to a new group whose name was made meanwhile moves the row into that group.
   const made = store(groupDoc([["g2", "Lab"]]));
   assert.equal(
@@ -1640,7 +1706,7 @@ test("a group change the groups saved by then make pointless says so in one sent
   assert.equal(same.state.writes, 0);
   // A write that fails says so.
   assert.equal(
-    await writeGroups(shown, addCheck(shown, "Lab").change!, store(shown, false).update),
+    await writeGroups(shown, saves(shown, { add: ["Lab"] }).change!, store(shown, false).update),
     "The groups weren't saved. Try again.",
   );
   // So does one whose save rejects or whose change throws: the updater answers false then (D4), never rejects.
@@ -1653,16 +1719,16 @@ test("a group change the groups saved by then make pointless says so in one sent
     save,
     reload: async () => {},
   });
-  const add = addCheck(shown, "Lab").change!;
+  const add = saves(shown, { add: ["Lab"] }).change!;
   const rejects = (change: GroupsChange) =>
     updateDocument(() => document(async () => Promise.reject(new Error("save failed"))), change);
   assert.equal(await writeGroups(shown, add, rejects), "The groups weren't saved. Try again.");
-  const saves = (change: GroupsChange) => updateDocument(() => document(async () => true), change);
+  const writes = (change: GroupsChange) => updateDocument(() => document(async () => true), change);
   const throwsOnSaved: GroupsChange = (groups) => {
     if (groups !== shown) throw new TypeError("change failed");
     return add(groups);
   };
-  assert.equal(await writeGroups(shown, throwsOnSaved, saves), "The groups weren't saved. Try again.");
+  assert.equal(await writeGroups(shown, throwsOnSaved, writes), "The groups weren't saved. Try again.");
 });
 
 test("a group change of several steps is made all or none: a step the groups saved by then refuse leaves them as they are, and says so", async () => {
@@ -1673,12 +1739,12 @@ test("a group change of several steps is made all or none: a step the groups sav
     const message = await writeGroups(shown, change, async (c) => ((saved = c(saved)), true));
     return { saved, message };
   };
-  // Done with a rename and an add; another app made a group of the rename's name meanwhile: nothing is added.
+  // Save with a rename and an added group; another app made a group of the rename's name meanwhile: nothing is added.
   const taken = groupDoc([
     ["ga", "Alpha"],
     ["gb", "Work"],
   ]);
-  const done = await write(doneCheck(shown, new Map([["ga", "Work"]]), "Home").change!, taken);
+  const done = await write(saves(shown, { names: { ga: "Work" }, add: ["Home"] }).change!, taken);
   assert.deepEqual(done, { saved: taken, message: meanwhile });
   assert.equal(done.saved, taken, "the same object");
   // Move into a new group; the memberships were filled to the cap meanwhile: no group is made.
@@ -1699,38 +1765,29 @@ test("a group change of several steps is made all or none: a step the groups sav
   );
   const into = await write(moveCheck(shown, "box:web", { kind: "new", name: "home" }).change!, fullWithHome);
   assert.deepEqual(into, { saved: fullWithHome, message: meanwhile });
-  // Done with renames; a renamed group was deleted meanwhile: no other rename and no add is made.
+  // Save with renames; a renamed group was deleted meanwhile: nothing else of it is made.
   const two = groupDoc([
     ["ga", "Alpha"],
     ["gb", "Beta"],
   ]);
   const gaGone = groupDoc([["gb", "Beta"]]);
-  for (const [drafts, addText] of [
-    [
-      [
-        ["ga", "Work"],
-        ["gb", "Home"],
-      ],
-      "Lab",
-    ],
-    [
-      [
-        ["ga", "Work"],
-        ["gb", "Home"],
-      ],
-      "",
-    ],
-    [[["ga", "Work"]], "Lab"],
-  ] as const) {
+  const refused: Array<Parameters<typeof drafted>[1]> = [
+    { names: { ga: "Work", gb: "Home" }, add: ["Lab"] },
+    { names: { ga: "Work", gb: "Home" } },
+    { names: { ga: "Work" }, add: ["Lab"] },
+    { names: { ga: "Work" }, gone: ["gb"] },
+  ];
+  for (const edits of refused) {
     let saved = gaGone;
-    const message = await writeGroups(
-      two,
-      doneCheck(two, new Map(drafts), addText).change!,
-      async (c) => ((saved = c(saved)), true),
-    );
-    assert.equal(saved, gaGone, `the same object: ${JSON.stringify([drafts, addText])}`);
+    const message = await writeGroups(two, saves(two, edits).change!, async (c) => ((saved = c(saved)), true));
+    assert.equal(saved, gaGone, `the same object: ${JSON.stringify(edits)}`);
     assert.equal(message, meanwhile);
   }
+  // A group deleted here that is gone meanwhile is as it should be: the rest is saved.
+  let rest = groupDoc([["gb", "Beta"]]);
+  const both = saves(two, { gone: ["ga"], names: { gb: "Home" } }).change!;
+  assert.equal(await writeGroups(two, both, async (c) => ((rest = c(rest)), true)), null);
+  assert.deepEqual(rest, groupDoc([["gb", "Home"]]));
 });
 
 test("G5: no two rows share a group key, for any box list, jobs, projects and groups", () => {
@@ -1743,7 +1800,7 @@ test("G5: no two rows share a group key, for any box list, jobs, projects and gr
       anyGroups,
       (projects, boxes, jobs, state, g) => {
         for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
-          const view = boxesView(projects, result, NOW, state, g);
+          const view = boxesView(projects, result, state, g);
           const keys = [...view.projects, ...view.others].map((r) => r.group).filter((k) => k !== null);
           assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
         }
@@ -1776,7 +1833,7 @@ test("no two rows share a row key, also when the box list names a box twice", ()
       anyGroups,
       (projects, boxes, jobs, state, g) => {
         for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED, READING]) {
-          const view = boxesView(projects, result, NOW, state, g);
+          const view = boxesView(projects, result, state, g);
           const keys = [...view.projects, ...view.others].map((r) => r.key);
           assert.ok(
             keys.every((k) => typeof k === "string"),
@@ -1794,7 +1851,6 @@ test("no two rows share a row key, also when the box list names a box twice", ()
   const view = boxesView(
     PROJECTS,
     answer([box("web-shop"), box("web-shop", { state: "exited" })]),
-    NOW,
     NO_TAB_STATE,
     groups(EMPTY_GROUPS),
   );
@@ -1807,12 +1863,11 @@ test("G5: a box name the list has twice: the project is ambiguous and keyed by i
   const view = boxesView(
     PROJECTS,
     answer([box("web-shop"), box("web-shop", { state: "exited" })]),
-    NOW,
     NO_TAB_STATE,
     groups(EMPTY_GROUPS),
   );
   assert.deepEqual(
-    [...view.projects, ...view.others].map((r) => [r.title, r.group, r.move]),
+    [...view.projects, ...view.others].map((r) => [r.title, r.group, moveOf(r)]),
     [
       ["Web shop", "project:p-shop", "Move to Group…"],
       ["Research notes", "box:research-notes", "Move to Group…"],
@@ -1822,20 +1877,13 @@ test("G5: a box name the list has twice: the project is ambiguous and keyed by i
   );
 });
 
-test("without a box overview the groups button stays in the top line, as Move stays at the rows", () => {
-  const view = boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
-  assert.notEqual(view.note, null);
-  assert.equal(view.groupsButton, "New Group…");
-  assert.deepEqual(
-    view.projects.map((r) => r.move),
-    ["Move to Group…", "Move to Group…"],
-  );
-  // The screen draws the top line in one piece: the note does not replace the buttons.
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
-  const topLine = screen.match(/function TopLine\([^]*?\n\}\n/)?.[0] ?? "";
-  assert.ok(topLine.length > 0);
-  assert.equal(topLine.match(/\breturn\b/g)?.length, 1, "one return in TopLine");
-  assert.equal(topLine.match(/view\.groupsButton/g)?.length, 2, "the groups button drawn once");
+test("without a box overview the opened rows keep Move to Group, and a row's group its section: groups need no box", () => {
+  const view = (saved: BoxGroups) => boxesView(PROJECTS, FAILED, NO_TAB_STATE, groups(saved));
+  assert.deepEqual(view(EMPTY_GROUPS).projects.map(moveOf), ["Move to Group…", "Move to Group…"]);
+  assert.deepEqual(sectionsOf(view(groupDoc([["g1", "Clients"]], { "box:web-shop": "g1" }))), [
+    ["Clients · 1", false, ["Web shop"]],
+    ["Other · 1", false, ["Research notes"]],
+  ]);
 });
 
 // ---- Cost at the schema's limits ---------------------------------------------------------------
@@ -1894,7 +1942,7 @@ test("B10: the view of the projects at the schema's limits is made within a budg
   });
   // The shapes are there: boxes no project maps to, one of them listed twice.
   const sample = lists(100);
-  const others = boxesView(sample.projects, sample.full, NOW, NO_TAB_STATE, g).others;
+  const others = boxesView(sample.projects, sample.full, NO_TAB_STATE, g).others;
   assert.ok(others.length >= 50, `${others.length} other boxes`);
   assert.ok(
     others.some((r) => r.key.endsWith("/2")),
@@ -1906,8 +1954,8 @@ test("B10: the view of the projects at the schema's limits is made within a budg
     VIEW_BUDGETS,
     lists,
     (l) => {
-      boxesView(l.projects, l.full, NOW, NO_TAB_STATE, g);
-      boxesView(l.projects, READING, NOW, NO_TAB_STATE, g);
+      boxesView(l.projects, l.full, NO_TAB_STATE, g);
+      boxesView(l.projects, READING, NO_TAB_STATE, g);
     },
   );
 });
@@ -1921,25 +1969,19 @@ test("B10: the view of the projects at the schema's limits is made within a budg
  */
 const CLAUDE_SIZES = [100, 3000, 10_000];
 
-/** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
-const SERVICES_SIZES = [1000, 10_000, 100_000];
-
 /**
- * Five New Box checks (one per keystroke): about 4 and 30 ms. Tenfold in one step: a walk per name over the names
- * taken was 1.7 times its bound at 3000 and is stopped at its deadline at 10000.
+ * A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms.
  *
  * Input shapes of the B24 test (docs/classes/more-than-linear-work.md). The Claude card: every list grows with `n`
  * (checks, models, the checks of one model, agents); the accounts and projects stand at their caps, which the
  * settings' schema holds; the hit at the end, the model with n checks finds its limit in its last; shared keys, each
  * account the account of many agents and projects; duplicates and chains do not apply (records hold a key once, no
  * entry refers to another). The services line: every list grows; it has no lookup, so the hit's place, shared keys,
- * duplicates and chains do not apply. The New Box check: every list grows (projects, boxes, jobs, names sent); the
- * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
- * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
+ * duplicates and chains do not apply.
  */
-const NEW_BOX_SIZES = [1000, 10_000];
+const SERVICES_SIZES = [1000, 10_000, 100_000];
 
-test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent", () => {
+test("B24: the Boxes tab's Claude card and services line at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services", () => {
   const pad = (i: number) => String(i).padStart(6, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   // The accounts do not grow with the other lists: they stay at `MAX_ACCOUNTS`, the schema's bound for the class
@@ -2018,35 +2060,37 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
     (n) => projectStatus({ assigned: entries(n), usable: entries(n), dropped: entries(n) }),
     (s) => vaultView(s, null),
   );
+});
 
-  // The client's schema caps neither the boxes nor the jobs (the server keeps the first 1000 boxes), nor the names sent.
-  const lists = (n: number) => ({
-    projects: range(n).map((i) => ({
-      id: `p${i}`,
-      rootPath: `/srv/projects/new-${pad(i % 2 === 0 ? i : 0)}`,
-      title: `Project ${i}`,
-    })),
-    answer: answer(
-      range(n).map((i) => box(`box-${pad(i)}`)),
-      { jobs: range(n).map((i) => job(`job-${pad(i)}`, { state: "running", endedAt: null })) },
-    ),
-    tab: tab({ pending: new Map(range(n).map((i) => [`sent-${pad(i)}`, "new" as const])) }),
-  });
+test("L26: buttons that are equally wide make room for each of their words once, one that opens outside Paseo apart from one that doesn't", () => {
+  const words = [
+    { label: "Start" },
+    { label: "Preview", outside: true },
+    { label: "Start", outside: false },
+    { label: "Preview" },
+    { label: "Preview", outside: true },
+  ];
+  assert.deepEqual(buttonRoom(words), [words[0], words[1], words[3]]);
+  assert.deepEqual(buttonRoom([]), []);
+});
+
+/**
+ * Input shapes (docs/classes/more-than-linear-work.md): a list has one button per row at most, and no cap, as Paseo's
+ * projects have none. The hit is at the end: the second half of the rows says a word the first half does not (*Create
+ * Box* behind *Start*), as a walk that stops at a word's first place walks the first half for each of them. Shared keys
+ * and duplicates: a handful of words stand for all rows. Chains do not apply: no button refers to another.
+ */
+test("L26: the words a list's buttons make room for are found in linear time: 1000 and 30000 rows, half of them with a word that comes first in the middle", () => {
   linearOnLongList(
-    "newBoxCheck",
-    "projects, boxes, jobs and names sent",
-    { at: NEW_BOX_SIZES, ceilingMs: 300 },
-    lists,
-    (l) => {
-      // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
-      const last = pad(l.projects.length - 1);
-      for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
-        newBoxCheck(value, l.projects, l.answer, l.tab);
-    },
+    "buttonRoom",
+    "rows",
+    { at: [1000, 30_000], ceilingMs: 60 },
+    (n) => Array.from({ length: n }, (_, i) => ({ label: i < n / 2 ? "Start" : "Create Box" })),
+    (buttons) => void buttonRoom(buttons),
   );
 });
 
-test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {
+test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and every row that can have a group can be moved", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -2055,10 +2099,10 @@ test("G5: every section holds exactly the rows a walk over all rows finds for it
       anyTab,
       anyGroups,
       (projects, boxes, jobs, state, g) => {
-        if (g.saved.state !== "read" || g.saved.value.groups.length === 0) return;
+        if (g.saved.state !== "read") return;
         const saved = g.saved.value;
         for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
-          const view = boxesView(projects, result, NOW, state, g);
+          const view = boxesView(projects, result, state, g);
           const all = [...view.projects, ...view.others];
           const groupOfRow = (r: BoxRow): BoxGroups["groups"][number] | undefined => {
             const member =
@@ -2069,14 +2113,16 @@ test("G5: every section holds exactly the rows a walk over all rows finds for it
             x.id,
             all.filter((r) => groupOfRow(r)?.id === x.id),
           ]);
+          const held = walked.filter(([, of]) => of.length > 0);
           const rest = all.filter((r) => groupOfRow(r) === undefined);
-          if (rest.length > 0) walked.push(["other", rest]);
-          assert.deepEqual(
-            view.sections.map((s) => [s.id, s.rows]),
-            walked,
-          );
-          for (const r of all)
-            assert.equal(r.move, r.group === null ? null : BOX_TEXTS.inGroupOr(groupOfRow(r)?.name ?? null));
+          // Without a row in any group: the projects and the other boxes, as without groups.
+          if (held.length > 0)
+            assert.deepEqual(
+              view.sections.map((s) => [s.id, s.rows]),
+              [...held, ...(rest.length > 0 ? [["other", rest]] : [])],
+            );
+          else assert.deepEqual(view.sections[0]!.rows, view.projects);
+          for (const r of all) assert.equal(moveOf(r), r.group === null ? null : BOX_TEXTS.moveToGroup);
         }
       },
     ),
@@ -2095,7 +2141,7 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
         const firsts = (jobs as BoxJob[]).filter((j, i, all) => all.findIndex((k) => k.name === j.name) === i);
         // The poll interval reads every job (any one under way polls fast), the rows only the first of a name.
         const rows = (list: BoxJob[]) => ({
-          ...boxesView(projects, answer(boxes as Box[], { jobs: list }), NOW, state),
+          ...boxesView(projects, answer(boxes as Box[], { jobs: list }), state),
           pollMs: null,
         });
         assert.deepEqual(rows(jobs as BoxJob[]), rows(firsts));
@@ -2105,65 +2151,107 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
   );
 });
 
-test("B28, F13: the image line's part from the box list shows only in built-in mode with a list, and offers the build with one word, built or not", () => {
-  const T = BOX_TEXTS.image;
-  const withImage = (image: BoxesResult["image"], patch: Partial<BoxesResult> = {}) =>
-    answer([box("web-shop")], { image, ...patch });
-  // No image line (no Podman), no list, or still reading: no line.
-  assert.equal(imageLine(withImage(null), false), null);
-  assert.equal(imageLine(withImage({ present: true, own: false, job: null }, { available: false }), false), null);
-  assert.equal(imageLine(READING, false), null);
-  assert.equal(imageLine(FAILED, false), null);
-  // Whether the image is built is the setup line's sentence; the button says the same word either way.
-  for (const present of [true, false, null])
-    assert.deepEqual(imageLine(withImage({ present, own: false, job: null }), false), {
-      note: null,
-      button: { label: T.build, disabled: false },
-    });
+/** An image in the box list's answer: there or not, with its latest build. */
+const listed = (present: boolean | null, job: NonNullable<BoxesResult["image"]>["job"] = null, own = false) =>
+  answer([], { image: { present, own, job } });
+const imageLine = (light: SetupLine["light"], reason: SetupReason) => setupRead([setupLine("image", light, reason)]);
+const RUNNING = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
+/** The one button that builds the image, wherever it stands. */
+const BUILD = { label: "Build Image…", does: { kind: "build" }, disabled: false };
+/** The button that reads the checks and the boxes again. */
+const AGAIN = { label: "Try Again", does: { kind: "again" }, disabled: false };
+
+test("B28, F13: the image is built from the tab while it is missing, as a step, and anew once it is there, in the opened last row; one word for both", () => {
+  const missing = setupView(imageLine("yellow", "imageMissing"), listed(false));
+  assert.deepEqual(
+    missing.steps.map((s) => [s.tone, s.title, s.line, s.button]),
+    [["warning", "Build the box image", { text: "Takes 10 to 20 minutes. Otherwise the first box builds it." }, BUILD]],
+  );
+  assert.deepEqual(missing.rest?.buttons, []);
+  const built = setupView(imageLine("green", "imageReady"), listed(true));
+  assert.deepEqual([built.steps, built.rest?.buttons], [[], [BUILD]]);
+  assert.deepEqual(built.rest?.facts, [{ label: SETUP_TITLES.image, value: SETUP_SENTENCES.imageReady, pill: null }]);
+  // It can't be built: only the docs are left to open.
+  const stuck = setupView(imageLine("red", "imageNotBuildable"), listed(false));
+  assert.deepEqual([stuck.steps.map((s) => s.button?.does.kind), stuck.rest?.buttons], [["docs"], []]);
+  // No other line has the button, also while a build is under way.
+  const other = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, SENT.build);
+  assert.deepEqual([other.steps.map((s) => s.button?.does.kind), other.rest?.buttons], [["docs"], []]);
 });
 
-test("B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast meanwhile", () => {
-  const T = BOX_TEXTS.image;
-  const running = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
-  const building = { note: T.building, button: { label: T.buildingButton, disabled: true } };
-  assert.deepEqual(imageLine(answer([], { image: { present: false, own: false, job: running } }), false), building);
-  assert.deepEqual(imageLine(answer([], { image: { present: true, own: false, job: null } }), true), building);
-  assert.equal(pollMs(answer([], { image: { present: false, own: false, job: running } }), NO_TAB_STATE), 2_000);
-  const done = { ...running, state: "done" as const, endedAt: iso(CHECKED) };
-  assert.equal(pollMs(answer([], { image: { present: true, own: false, job: done } }), NO_TAB_STATE), 60_000);
+test("B28: while a build runs or its call is under way the step says so with a spinner and its button keeps its word but can't be pressed; the list is read fast meanwhile", () => {
+  const building = [
+    {
+      key: "image",
+      tone: "warning",
+      title: "Build the box image",
+      line: { state: { word: "Building…", dot: "busy" }, text: "Boxes and agents keep running" },
+      button: { ...BUILD, disabled: true },
+      opens: null,
+    },
+  ];
+  // The daemon's line says so, or the box list before it does, or only this tab knows of its call yet.
+  const views = [
+    setupView(imageLine("yellow", "imageBuilding"), LISTED),
+    setupView(imageLine("yellow", "imageMissing"), listed(false, RUNNING)),
+    setupView(imageLine("yellow", "imageMissing"), listed(false), SENT.build),
+  ];
+  for (const view of views) {
+    assert.deepEqual(view.steps, building);
+    // Nothing is left to do meanwhile.
+    assert.deepEqual([view.title, view.next, view.summary], ["Setup", null, "Setup is under way"]);
+  }
+  // Built anew while the image is there: the opened last row says so.
+  for (const anew of [
+    setupView(imageLine("green", "imageReady"), listed(true, RUNNING)).rest,
+    setupView(imageLine("green", "imageReady"), listed(true), SENT.build).rest,
+  ]) {
+    assert.equal(anew?.facts[0]?.value, `${SETUP_SENTENCES.imageReady} ${BOX_TEXTS.image.building}`);
+    assert.deepEqual(anew?.buttons, [{ ...BUILD, disabled: true }]);
+  }
+  assert.equal(pollMs(listed(false, RUNNING), NO_TAB_STATE), 2_000);
+  const done = { ...RUNNING, state: "done" as const, endedAt: iso(CHECKED) };
+  assert.equal(pollMs(listed(true, done), NO_TAB_STATE), 60_000);
 });
 
-test("B28: a failed build says why in plain words by its fixed reason and offers the build again", () => {
+test("B28 B150: a failed build says why in plain words by its fixed reason and offers the build again", () => {
   const T = BOX_TEXTS.image;
   for (const reason of IMAGE_JOB_FAILURES) {
     const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
-    for (const present of [true, false, null]) {
-      const line = imageLine(answer([], { image: { present, own: false, job } }), false);
-      assert.equal(line?.note, T.failed[reason]);
-      assert.deepEqual(line?.button, { label: T.build, disabled: false });
+    for (const present of [false, null]) {
+      const [step] = setupView(imageLine("yellow", "imageMissing"), listed(present, job)).steps;
+      assert.deepEqual([step?.line.text, step?.button], [T.failed[reason], BUILD]);
     }
+    // The image is there and only the build anew failed: the opened last row says so.
+    const { rest } = setupView(imageLine("green", "imageReady"), listed(true, job));
+    assert.equal(rest?.facts[0]?.value, `${SETUP_SENTENCES.imageReady} ${T.failed[reason]}`);
+    assert.deepEqual(rest?.buttons, [BUILD]);
   }
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
 });
 
-test("B28: the image line with an own Containerfile adds that this computer's additions are in it, and the build dialog says so", () => {
+/** All a dialog says: its sentences, then its facts. */
+const saidBy = (dialog: { text: string; facts: ReadonlyArray<{ label: string; value: string }> }) =>
+  [dialog.text, ...dialog.facts.map((fact) => `${fact.label}: ${fact.value}`)].join(" ");
+
+test("B28: with an own Containerfile the image's line says that this computer's additions are in it, and the build dialog that it builds them", () => {
   const T = BOX_TEXTS.image;
-  for (const present of [true, false])
-    assert.equal(imageLine(answer([], { image: { present, own: true, job: null } }), false)?.note, T.own);
-  assert.equal(imageLine(answer([], { image: { present: true, own: false, job: null } }), false)?.note, null);
+  const value = (own: boolean) =>
+    setupView(imageLine("green", "imageReady"), listed(true, null, own)).rest?.facts[0]?.value;
+  assert.equal(value(true), `${SETUP_SENTENCES.imageReady} ${T.own}`);
+  assert.equal(value(false), SETUP_SENTENCES.imageReady);
   // The details stand behind the build button's click: the dialog names the daemon's variable.
-  assert.equal(imageBuildDialog(false).text, T.what);
-  assert.equal(imageBuildDialog(true).text, `${T.what} ${T.ownWhat}`);
-  assert.ok(T.ownWhat.includes("AGENTBOX_BOX_CONTAINERFILE"));
+  assert.match(saidBy(imageBuildDialog(true)), /This computer's own additions on top \(AGENTBOX_BOX_CONTAINERFILE\)/);
+  assert.doesNotMatch(saidBy(imageBuildDialog(false)), /additions/);
 });
 
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
   const dialog = imageBuildDialog();
-  assert.equal(dialog.title, "Build the Box Image?");
+  assert.equal(dialog.title, "Build the Box Image");
   assert.equal(dialog.confirm, "Build Image");
   const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
   for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
-    assert.ok(dialog.text.includes(part), part);
+    assert.ok(saidBy(dialog).includes(part), part);
   }
   // The limit the tab names is the build's own, from its constant.
   assert.ok(BOX_TEXTS.image.building.includes(`up to ${minutes} minutes`));
@@ -2175,14 +2263,15 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
   const own = setUpDialog("web-shop");
   assert.deepEqual(
     [own?.title, own?.confirm, own?.request],
-    ["Set Up “web-shop” Again?", "Set Up Again", { action: "renew", name: "web-shop" }],
+    ["Set Up “web-shop” Again", "Set Up Again", { action: "renew", name: "web-shop" }],
   );
-  for (const part of ["image", "10 to 20 minutes", `at most ${minutes}.`, "keeps running", "same preview address"]) {
-    assert.ok(own?.text.includes(part), part);
+  for (const part of ["The box image is built anew first", "10 to 20 minutes", `at most ${minutes}`, "keeps running"]) {
+    assert.ok(saidBy(own!).includes(part), part);
   }
-  assert.ok(
-    own?.text.endsWith("Your files and chats stay. Programs you installed yourself inside the box are removed."),
-  );
+  assert.deepEqual(own?.facts.slice(1), [
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Goes", value: "Programs you installed in the box" },
+  ]);
 
   const failed = row(
     boxesView(
@@ -2191,37 +2280,36 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
         image: { present: true, own: false, job: null },
         jobs: [job("web-shop", { action: "renew", state: "failed", reason: "build failed" })],
       }),
-      NOW,
     ),
     "Web shop",
-  ).notices;
+  );
   assert.deepEqual(
-    failed.map((n) => [n.tone, n.text, n.details]),
-    [
-      [
-        "danger",
-        "Couldn't set up “web-shop”. Try again; if it keeps failing, ask whoever set up this computer.",
-        "build failed",
-      ],
-    ],
+    [failed.notices.map((n) => [n.tone, n.text]), fact(failed, "Last error")],
+    [[["danger", "Couldn't set up “web-shop”. Try again, or open its row to see why."]], ["build failed"]],
   );
 });
 
-test("B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays", () => {
+test("B29: in built-in mode, Delete's option names the box's chats and settings, and with it on the dialog says the project folder stays", () => {
   const plain = deleteDialog("web-shop", false, "");
   assert.deepEqual(
-    [plain?.option, plain?.optionHint, plain?.confirm, plain?.request],
+    [plain?.text, plain?.option, plain?.optionHint, plain?.confirm, plain?.request],
     [
+      "The box is removed. Your files and chats stay.",
       "Also delete the box's chats and settings",
-      "This can't be undone. The project folder and its files stay as they are.",
+      "This can't be undone",
       "Delete Box",
       { action: "rm", name: "web-shop" },
     ],
   );
   const asked = deleteDialog("web-shop", true, "");
   assert.deepEqual(
-    [asked?.typeName?.hint, asked?.confirm, asked?.request],
-    ["Type “web-shop” to delete its chats and settings.", "Delete Box and Chats", null],
+    [asked?.text, asked?.typeName?.hint, asked?.confirm, asked?.request],
+    [
+      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "Type “web-shop” to delete its chats and settings.",
+      "Delete Box and Chats",
+      null,
+    ],
   );
   assert.deepEqual(deleteDialog("web-shop", true, "web-shop")?.request, {
     action: "rm",
@@ -2239,84 +2327,185 @@ const setupLine = (check: SetupCheck, light: SetupLine["light"], reason: SetupRe
 const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", value: { lines } });
 /** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
 const LISTED = answer([]);
+/** What this tab sent whose job no answer shows yet. */
+const SENT = { build: { build: true, boxMode: false }, boxMode: { build: false, boxMode: true } };
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
 test("F23: the overview's Boxes row says Not ready while the setup does, else the boxes' counts with the setup's word, or Not working while a box is", () => {
   const ready = [setupLine("wrap", "green", "wrapReady"), setupLine("podman", "green", "podmanReady")];
   const notReady = [setupLine("wrap", "red", "wrapMissing", true), setupLine("podman", "green", "podmanReady")];
   const list = answer([box("web-shop")]);
-  const part = (lines: SetupLine[], boxes = list) =>
-    boxesPart(setupView(setupRead(lines), boxes, false), "read", boxes);
+  const part = (lines: SetupLine[], boxes = list) => boxesPart(setupView(setupRead(lines), boxes), "read", boxes);
   assert.deepEqual(part(notReady), {
-    line: BOX_TEXTS.setup.closed,
+    line: "1 setup step left, agents can't start yet",
     tone: "danger",
     pill: "Not ready",
   });
   assert.deepEqual(part(ready), {
-    line: `1 running · 0 stopped. ${BOX_TEXTS.setup.ready}`,
+    line: "1 running · 0 stopped. Everything is set up.",
     tone: "success",
     pill: "Ready",
   });
   // A box that is not working: never a green Ready; the box's own word, as its line on the Boxes tab says it.
   const dead = answer([box("web-shop"), box("old-prototype", { state: "dead" })]);
   assert.deepEqual(part(ready, dead), {
-    line: `1 running · 0 stopped · 1 not working. ${BOX_TEXTS.setup.ready}`,
+    line: "1 running · 0 stopped · 1 not working. Everything is set up.",
     tone: "danger",
     pill: BOX_TEXTS.broken,
   });
-  const look = [...ready, setupLine("adminGroup", "yellow", "adminGroupMember")];
+  // It outweighs a step that is only worth doing.
+  const look = [...ready, setupLine("gitIdentity", "yellow", "gitIdentityMissing")];
+  assert.deepEqual([part(look).tone, part(look).pill], ["warning", "Check"]);
   assert.deepEqual([part(look, dead).tone, part(look, dead).pill], ["danger", BOX_TEXTS.broken]);
-  const unread = setupView({ state: "reading" }, list, false);
+  // What only hardens this computer further asks for nothing, here as on the Boxes tab, and neither says it is done.
+  const admin = [...ready, setupLine("adminGroup", "yellow", "adminGroupMember")];
+  assert.deepEqual(part(admin), { ...part(ready), line: "1 running · 0 stopped. Everything needed is set up." });
+  const unread = setupView({ state: "reading" }, list);
   assert.equal(boxesPart(unread, "reading", list).pill, "Checking");
-  const failed = setupView({ state: "failed" }, list, false);
+  const failed = setupView({ state: "failed" }, list);
   assert.deepEqual(boxesPart(failed, "failed", list).pill, "Problem");
 });
 
-test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image turn red with the card's sentence, never OK beside No box overview", () => {
-  const lines = [
-    setupLine("wrap", "green", "wrapReady"),
-    setupLine("podman", "green", "podmanReady"),
-    setupLine("image", "green", "imageReady"),
-  ];
-  for (const list of [answer([], { available: false }), FAILED]) {
-    const card = boxesView(PROJECTS, list, NOW);
-    assert.equal(card.note, BOX_TEXTS.noOverview);
-    const view = setupView(setupRead(lines), list, false);
-    assert.deepEqual(
-      view.rows.map((r) => [r.key, r.pill.label, r.sentence]),
-      [
-        ["wrap", "OK", SETUP_SENTENCES.wrapReady],
-        ["podman", "Problem", BOX_TEXTS.noOverviewHint],
-        ["image", "Problem", BOX_TEXTS.noOverviewHint],
-      ],
-    );
-    // Two red Problem lines: open (F14, the owner's decision), the head's pill says Problem without a count (L17).
-    assert.deepEqual([view.folded, view.pill], [false, { tone: "danger", label: "Problem" }]);
-    assert.ok(view.report?.includes(BOX_TEXTS.noOverviewHint), view.report ?? "");
-  }
-  // Read with an overview, or still being read: the lines as the daemon judged them.
-  for (const list of [LISTED, READING])
-    assert.deepEqual(
-      setupView(setupRead(lines), list, false).rows.map((r) => r.pill.label),
-      ["OK", "OK", "OK"],
-    );
+test("LW4: the setup's last row says the Stage 1 boundary while agents start in boxes, also in box mode, and opened what it means; no word of it without the starter or a box list", () => {
+  const { stage } = BOX_TEXTS;
+  const rest = (list: Known<BoxesResult>, boxMode = setupLine("boxMode", "yellow", "boxModeOff")) =>
+    setupView(setupRead([setupLine("wrap", "green", "wrapReady"), boxMode]), list).rest;
+  const starts = answer([box("web-shop")], { starter: true });
+  assert.deepEqual(
+    [rest(starts)?.title, rest(starts)?.stage, rest(starts)?.means, rest(starts)?.link],
+    ["Everything needed is set up", stage.plain, [stage.means, stage.otherWrapper], HARDENING_NEXT_URL],
+  );
+  assert.equal(rest(starts, setupLine("boxMode", "green", "boxModeOn"))?.stage, stage.boxMode);
+  for (const text of [stage.plain, stage.boxMode]) assert.match(text, /^Stage 1\b/);
+  const without = [answer([box("web-shop")]), answer([], { starter: true, available: false }), READING, FAILED];
+  for (const list of without) assert.deepEqual([rest(list)?.stage, rest(list)?.means], [null, []]);
 });
 
-test("B149: while the box list has no overview, a Podman or image line that says the program check refused Podman keeps that sentence, and the image line has no build button", () => {
+test("LW5: while agents start through the box starter, the opened last row says that a plugin with its own wrapper stops every open", () => {
+  const lines = setupRead([setupLine("wrap", "green", "wrapReady")]);
+  const means = setupView(lines, answer([box("web-shop")], { starter: true })).rest?.means ?? [];
+  assert.ok(means.includes(BOX_TEXTS.stage.otherWrapper));
+  assert.match(BOX_TEXTS.stage.otherWrapper, /another plugin .* its own wrapper/);
+});
+
+/** Podman did not answer the box list; else, `FAILED`, the app could not read the list at all. */
+const NO_PODMAN = answer([], { available: false });
+const ALL_GREEN = [
+  setupLine("wrap", "green", "wrapReady"),
+  setupLine("podman", "green", "podmanReady"),
+  setupLine("image", "green", "imageReady"),
+];
+
+test("while the box list has no overview (Podman did not answer), Podman and the box image are one red step above the projects, and neither counts as fine", () => {
+  assert.deepEqual(
+    boxesView(PROJECTS, NO_PODMAN).projects.map((r) => r.line),
+    [{ text: BOX_TEXTS.unread }, { text: BOX_TEXTS.unread }],
+  );
+  const view = setupView(setupRead(ALL_GREEN), NO_PODMAN);
+  assert.deepEqual(
+    view.steps.map((s) => [s.tone, s.title, s.line.text, s.button]),
+    [["danger", "Podman doesn't answer", "The daemon log says why", AGAIN]],
+  );
+  // What can be behind it, one press away, with the docs on Podman.
+  assert.deepEqual(view.steps[0]?.opens, {
+    more: SETUP_SENTENCES.noBoxOverview,
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.podman}`,
+  });
+  assert.deepEqual(
+    [view.title, setupLeads(setupRead(ALL_GREEN), NO_PODMAN), view.next, view.pill],
+    ["Setup · 1 step left", true, "podman", { tone: "danger", label: "Problem" }],
+  );
+  assert.deepEqual(
+    [view.rest?.title, view.rest?.facts.map((f) => f.label), view.rest?.buttons],
+    ["Everything else is set up", [SETUP_TITLES.wrap], []],
+  );
+  // The report says it of both checks, with why.
+  for (const check of ["podman", "image"] as const)
+    assert.ok(view.report?.includes(`- ${SETUP_TITLES[check]}: Problem. ${BOX_TEXTS.noOverviewHint}`), view.report!);
+  // Read with an overview, or still being read: as the daemon judged them.
+  for (const list of [LISTED, READING]) {
+    const fine = setupView(setupRead(ALL_GREEN), list);
+    assert.deepEqual([fine.steps, fine.rest?.title], [[], "Everything is set up"]);
+    assert.equal(setupLeads(setupRead(ALL_GREEN), list), false);
+  }
+});
+
+test("a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the daemon judged stays", () => {
+  assert.deepEqual(
+    boxesView(PROJECTS, FAILED).projects.map((r) => r.line),
+    [{ text: BOX_TEXTS.unread }, { text: BOX_TEXTS.unread }],
+  );
+  const view = setupView(setupRead(ALL_GREEN), FAILED);
+  assert.deepEqual(
+    view.steps.map((s) => [s.tone, s.title, s.line, s.button]),
+    [["danger", "The boxes couldn't be read", {}, AGAIN]],
+  );
+  assert.deepEqual(
+    [view.title, view.next, view.summary, view.pill],
+    ["Setup · 1 step left", "boxes", "1 setup step left", { tone: "danger", label: "Problem" }],
+  );
+  // The checks are the daemon's, here and in the report.
+  assert.deepEqual(
+    [view.rest?.title, view.rest?.facts.map((f) => f.label)],
+    ["Everything else is set up", [SETUP_TITLES.wrap, SETUP_TITLES.podman, SETUP_TITLES.image]],
+  );
+  assert.equal(view.report, setupReport(ALL_GREEN, PLUGIN_VERSION));
+  // After what closes every start, before what does not work or is only worth doing.
+  const more = [
+    setupLine("proxy", "red", "proxyNotSetUp"),
+    setupLine("gitIdentity", "yellow", "gitIdentityMissing"),
+    setupLine("agentTools", "red", "agentToolsOn", true),
+  ];
+  assert.deepEqual(
+    setupView(setupRead(more), FAILED).steps.map((s) => s.key),
+    ["agentTools", "boxes", "proxy", "gitIdentity"],
+  );
+});
+
+test("while the box list has no overview, what the daemon itself found wrong with Podman stays the one step: Install Podman on a host without it, never that it doesn't answer", () => {
+  const found: [SetupReason, string][] = [
+    ["podmanMissing", "Install Podman"],
+    ["podmanNotRootless", "Run Podman without root"],
+    ["podmanOld", "Update Podman"],
+  ];
+  for (const [reason, title] of found)
+    for (const image of [
+      setupLine("image", "red", "imageNotBuildable", true),
+      setupLine("image", "yellow", "imageMissing"),
+      setupLine("image", "green", "imageReady"),
+    ]) {
+      const view = setupView(setupRead([setupLine("podman", "red", reason, true), image]), NO_PODMAN);
+      assert.deepEqual(
+        view.steps.map((s) => [s.tone, s.title, s.button?.does.kind]),
+        [["danger", title, "docs"]],
+        `${reason}, ${image.reason}`,
+      );
+      assert.deepEqual([view.title, view.rest?.facts], ["Setup · 1 step left", []]);
+      assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), view.report!);
+    }
+});
+
+test("B149: a Podman or image line that says the program check refused Podman keeps that reason while the box list has no overview: one step, its docs at the program check, no build", () => {
   const lines = [setupLine("podman", "red", "programRefused", true), setupLine("image", "red", "programRefused", true)];
-  for (const list of [answer([], { available: false }), FAILED, LISTED]) {
-    const view = setupView(setupRead(lines), list, false);
+  for (const list of [NO_PODMAN, FAILED, LISTED, listed(false)]) {
+    const view = setupView(setupRead(lines), list);
     assert.deepEqual(
-      view.rows.map((r) => [r.key, r.pill.label, r.sentence, r.build]),
+      view.steps.filter((s) => s.key !== "boxes").map((s) => [s.title, s.line.text, s.button]),
       [
-        ["podman", "Not ready", SETUP_SENTENCES.programRefused, null],
-        ["image", "Not ready", SETUP_SENTENCES.programRefused, null],
+        [
+          "A program isn't safe to start",
+          "The daemon log says which and why. Agents can't start until then.",
+          {
+            label: "Show How",
+            does: { kind: "docs", link: `${HARDENING_PAGE_URL}#${PROGRAM_CHECK_ANCHOR}` },
+            disabled: false,
+          },
+        ],
       ],
     );
+    assert.deepEqual(view.rest?.buttons, []);
+    assert.equal(view.report?.split(`: Not ready (closes starts). ${SETUP_SENTENCES.programRefused}`).length, 3);
   }
-  const built = answer([], { image: { present: false, own: false, job: null } });
-  const row = setupView(setupRead(lines), built, false, false, imageLine(built, false)).rows[1];
-  assert.deepEqual([row?.sentence, row?.build], [SETUP_SENTENCES.programRefused, null]);
 });
 
 const anySetupLine = fc
@@ -2340,179 +2529,285 @@ const anyBoxList = fc.oneof(
   fc.boolean().map((available) => answer([box("web-shop")], { available })),
 );
 
-test("one state of Podman and the box image on the Boxes tab: wherever the card says No box overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged it", () => {
+test("one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the daemon judged it", () => {
   fc.assert(
-    fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, building) => {
-      const none = boxesView(PROJECTS, list, NOW).note !== null;
-      const plain = setupView(setupRead(lines), LISTED, building).rows;
-      setupView(setupRead(lines), list, building).rows.forEach((row, i) => {
-        if (none && (row.key === "podman" || row.key === "image")) {
-          assert.notEqual(row.pill.label, SETUP_LIGHT_WORDS.green);
-          assert.equal(row.pill.tone, "danger");
-          assert.equal(row.sentence, BOX_TEXTS.noOverviewHint);
-        } else assert.deepEqual(row, plain[i]);
-      });
+    fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, build) => {
+      const unknown = boxesView(PROJECTS, list).projects.every((r) => r.line.text === BOX_TEXTS.unread);
+      const sent = { build, boxMode: false };
+      const view = setupView(setupRead(lines), list, sent);
+      const both = lines.filter((line) => line.check === "podman" || line.check === "image");
+      const judged = setupView(setupRead(lines), LISTED, sent);
+      const says = (titles: string[], shown: ReturnType<typeof setupView>) =>
+        assert.ok(shown.steps.some((s) => s.tone === "danger" && titles.includes(s.title)));
+      if (!unknown) return assert.deepEqual(view, judged);
+      // Also while the checks are still read, or can't be.
+      const own = ["The boxes couldn't be read"];
+      if (list.state === "failed") {
+        says(own, view);
+        says(own, setupView({ state: "reading" }, list, sent));
+        return assert.deepEqual(view.rest?.facts, judged.rest?.facts);
+      }
+      const podman = ["Podman doesn't answer", "Install Podman"];
+      for (const unread of ["reading", "failed"] as const) says(podman, setupView({ state: unread }, list, sent));
+      if (both.length === 0) return assert.deepEqual(view, judged);
+      const fine = view.rest!.facts.map((f) => f.label);
+      for (const line of both) assert.ok(!fine.includes(SETUP_TITLES[line.check]), SETUP_TITLES[line.check]);
+      says(podman, view);
     }),
     params,
   );
 });
 
-test("the setup checklist: still read or not readable says so with no lines and no report", () => {
+test("the setup while its checks are read: one row that says so, as a project's row does; not readable: one red row with Try Again; no report in either", () => {
   const T = BOX_TEXTS.setup;
-  assert.deepEqual(setupView({ state: "reading" }, LISTED, false), {
+  const unread = { title: "Setup", rest: null, report: null, boxModeUnit: null, notes: [] };
+  const reading = boxesView(PROJECTS, READING).projects[0]!.line;
+  assert.deepEqual(reading, { text: "Checking…" });
+  assert.deepEqual(setupView({ state: "reading" }, LISTED), {
+    ...unread,
+    steps: [{ key: "reading", tone: null, title: "Setup checks", line: reading, button: null, opens: null }],
+    next: null,
     summary: T.reading,
     pill: null,
-    folded: false,
-    rows: [],
-    report: null,
-    boxModeUnit: null,
   });
-  assert.equal(setupView({ state: "failed" }, LISTED, false).summary, T.failed);
-  assert.equal(setupView({ state: "failed" }, LISTED, false).report, null);
+  // Its text starts where that of the row it most often becomes does: "Everything is set up" has no mark. Beside a step
+  // the box list knows already it has one, as that step does.
+  assert.equal(setupView(setupRead(ALL_GREEN), LISTED).rest?.done, true);
+  assert.deepEqual(
+    setupView({ state: "reading" }, NO_PODMAN).steps.map(({ key, tone }) => [key, tone]),
+    [
+      ["podman", "danger"],
+      ["reading", "muted"],
+    ],
+  );
+  const failed = {
+    key: "failed",
+    tone: "danger",
+    title: "The setup couldn't be checked",
+    line: {},
+    button: AGAIN,
+    opens: null,
+  };
+  assert.deepEqual(setupView({ state: "failed" }, LISTED), {
+    ...unread,
+    steps: [failed],
+    next: "failed",
+    summary: T.failed,
+    pill: { tone: "danger", label: "Problem" },
+  });
+  // Neither could be read: one row says both, with one button.
+  assert.deepEqual(setupView({ state: "failed" }, FAILED).steps, [
+    { ...failed, line: { text: "The boxes couldn't be read either" } },
+  ]);
 });
 
-test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; the worst word as a pill in the head, folded while no line is red (F14)", () => {
-  const T = BOX_TEXTS.setup;
-  const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
-  const view = setupView(setupRead(green), LISTED, false);
-  assert.equal(view.summary, T.ready);
-  assert.equal(view.pill, null);
-  assert.equal(view.folded, true);
-  assert.deepEqual(view.rows[0], {
-    key: "wrap",
-    title: SETUP_TITLES.wrap,
-    sentence: SETUP_SENTENCES.wrapReady,
-    pill: { tone: "success", label: "OK" },
-    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.wrap}`,
-    build: null,
-    setUpBoxMode: null,
-  });
-  assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
-
-  const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), LISTED, false);
-  assert.deepEqual([yellow.summary, yellow.pill, yellow.folded], [T.check, { tone: "warning", label: "Check" }, true]);
-  const problem = setupView(
-    setupRead([
-      ...green,
-      setupLine("adminGroup", "yellow", "adminGroupMember"),
-      setupLine("proxy", "red", "proxyFailed"),
-    ]),
-    LISTED,
-    false,
-  );
-  // A red Problem line keeps the card open (F14); only Not ready counts its lines, so no head says "2 Problem" (L17).
-  assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem" }, false]);
-  // B151: the summary names the word the red line carries.
-  assert.match(problem.summary ?? "", /marked .*Problem/);
-  assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
-
-  const closed = setupView(
-    setupRead([setupLine("wrap", "red", "wrapMissing", true), setupLine("proxy", "red", "proxyFailed")]),
-    LISTED,
-    false,
-  );
+test("the setup stays where the last answers that could be read put it, before any below the projects: a read that fails moves nothing, also while it is made again", () => {
+  const good = setupRead(ALL_GREEN);
+  const red = setupRead([...ALL_GREEN, setupLine("proxy", "red", "proxyNotSetUp")]);
+  const none = { state: "reading" } as const;
+  const failed = { state: "failed" } as const;
+  assert.deepEqual([setupLeads(good, LISTED), setupLeads(red, LISTED)], [false, true]);
   assert.deepEqual(
-    [closed.summary, closed.pill, closed.folded],
-    [T.closed, { tone: "danger", label: SETUP_CLOSES_WORD, count: 1 }, false],
+    [setupLeads(none, READING), setupLeads(none, LISTED), setupLeads(good, READING)],
+    [false, false, false],
   );
-  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: SETUP_CLOSES_WORD });
-  // A red line that does not close starts says another word, so "the lines marked Not ready" are only those that do.
-  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Problem" }, "red without block on failure");
-  assert.notEqual(closed.rows[1]?.pill.label, SETUP_CLOSES_WORD);
-  // The copyable report says each line's pill word: Not ready where it closes starts, else Problem.
-  const reported = closed.report?.split("\n").filter((l) => l.startsWith("- ")) ?? [];
-  assert.deepEqual(
-    reported.map((l, i) => l.startsWith(`- ${closed.rows[i]?.title}: ${closed.rows[i]?.pill.label}`)),
-    [true, true],
-    reported.join("\n"),
-  );
+  assert.deepEqual([setupLeads(good, NO_PODMAN), setupLeads(failed, NO_PODMAN)], [true, true]);
+  // Read for the first time and failed, then read again, which drops the failure: one place for both.
+  for (const never of [none, failed])
+    assert.deepEqual(
+      [setupLeads(never, LISTED), setupLeads(good, never), setupLeads(never, never), setupLeads(red, never)],
+      [false, false, false, true],
+      never.state,
+    );
+  // The screen asks it of the last readable answers, never of the latest read, which a failed poll takes away.
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  assert.match(screen, /setupLeads\(checks\.last, last\)/);
+  for (const hook of ["setup-read.ts", "box-list.ts"])
+    assert.match(readFileSync(join(import.meta.dirname, "..", "client", hook), "utf8"), /last: known\(query\)/, hook);
 });
 
-test("the setup checklist: the image line has the build button while the image is missing or the box list has the image, disabled while it is built; no other line has one", () => {
-  const I = BOX_TEXTS.image;
-  const imageRow = (reason: SetupReason, light: SetupLine["light"], building = false) =>
-    setupView(setupRead([setupLine("image", light, reason)]), LISTED, building).rows[0]?.build;
-  assert.deepEqual(imageRow("imageMissing", "yellow"), { label: I.build, disabled: false });
-  assert.deepEqual(imageRow("imageMissing", "yellow", true), { label: I.buildingButton, disabled: true });
-  assert.deepEqual(imageRow("imageBuilding", "yellow"), { label: I.buildingButton, disabled: true });
-  assert.equal(imageRow("imageReady", "green"), null);
-  assert.equal(imageRow("imageNotBuildable", "red"), null);
-  // With the box list's image line (F13) the line offers the build also once built, one word for both, and says the
-  // list's part (a failed build's reason, a build under way, own additions) after its own sentence.
-  const listed = (image: BoxesResult["image"]) => answer([], { image });
-  const row = (reason: SetupReason, light: SetupLine["light"], list: Known<BoxesResult>, building = false) =>
-    setupView(setupRead([setupLine("image", light, reason)]), list, building, false, imageLine(list, building)).rows[0];
-  const built = listed({ present: true, own: false, job: null });
-  assert.deepEqual(row("imageReady", "green", built)?.build, { label: I.build, disabled: false });
-  assert.equal(row("imageReady", "green", built)?.sentence, SETUP_SENTENCES.imageReady);
-  assert.deepEqual(row("imageReady", "green", built, true)?.build, { label: I.buildingButton, disabled: true });
-  assert.equal(row("imageReady", "green", built, true)?.sentence, `${SETUP_SENTENCES.imageReady} ${I.building}`);
-  // B150: whatever failed the build, the line says so with its reason and has the button that builds it.
-  for (const reason of IMAGE_JOB_FAILURES) {
-    const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
-    const failed = row("imageMissing", "yellow", listed({ present: false, own: false, job }));
-    assert.equal(failed?.sentence, `${SETUP_SENTENCES.imageMissing} ${I.failed[reason]}`);
-    assert.deepEqual(failed?.build, { label: I.build, disabled: false });
+test("the setup says what is left to do, a row per step: first what keeps agents from starting, then what does not work, then what is worth doing; the rest is one row", () => {
+  const lines = [
+    setupLine("wrap", "green", "wrapReady"),
+    setupLine("podman", "green", "podmanReady"),
+    setupLine("image", "yellow", "imageMissing"),
+    setupLine("infisical", "red", "infisicalNotSetUp"),
+    setupLine("proxy", "red", "proxyNotSetUp"),
+    setupLine("agentTools", "red", "agentToolsOn", true),
+    setupLine("adminGroup", "yellow", "adminGroupMember"),
+    setupLine("gitIdentity", "yellow", "gitIdentityMissing"),
+    setupLine("boxMode", "yellow", "boxModeOff"),
+  ];
+  const view = setupView(setupRead(lines), LISTED);
+  assert.deepEqual(
+    view.steps.map((s) => [s.tone, s.title, s.line.text, s.button?.label]),
+    [
+      ["danger", "Turn off Paseo's agent tools", "Agents can't start until then", "Show How"],
+      // Infisical and the proxy ask for the same: one step.
+      ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
+      ["warning", "Build the box image", "Takes 10 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
+      ["warning", "Set a Git name and e-mail", "Commits have no author yet", "Show How"],
+    ],
+  );
+  // The first step is the one to do next.
+  assert.deepEqual([view.title, view.next], ["Setup · 4 steps left", "agentTools"]);
+  assert.deepEqual(
+    [view.summary, view.pill],
+    ["4 setup steps left, agents can't start yet", { tone: "danger", label: SETUP_CLOSES_WORD }],
+  );
+  // What is fine, and what only hardens this computer further, asks for nothing: opened, each with its sentence, and
+  // what is not fine with the word it has in the report.
+  assert.deepEqual([view.rest?.done, view.rest?.title], [false, "Everything else needed is set up"]);
+  const check = { tone: "warning", label: "Check" };
+  assert.deepEqual(view.rest?.facts, [
+    { label: SETUP_TITLES.wrap, value: SETUP_SENTENCES.wrapReady, pill: null },
+    { label: SETUP_TITLES.podman, value: SETUP_SENTENCES.podmanReady, pill: null },
+    { label: SETUP_TITLES.adminGroup, value: SETUP_SENTENCES.adminGroupMember, pill: check },
+    { label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeOff, pill: check },
+  ]);
+  // The report has every line, whether it asks for something or not.
+  assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
+  // Show How opens the docs at the step's topic.
+  assert.deepEqual(view.steps[0]?.button?.does, {
+    kind: "docs",
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`,
+  });
+});
+
+test("the setup leads to the Agent Vault tab where Agent Vault is connected: Connect… opens it, and a connection that does not answer is a row that leads there as a whole; one not answered yet is read again", () => {
+  assert.equal(tabTitle("vault"), "Agent Vault");
+  const step = (check: SetupCheck, light: SetupLine["light"], reason: SetupReason) =>
+    setupView(setupRead([setupLine(check, light, reason)]), LISTED);
+  for (const view of [step("infisical", "red", "infisicalNotSetUp"), step("proxy", "red", "proxyNotSetUp")]) {
+    const connect = { label: "Connect…", does: { kind: "tab", tab: "vault" }, disabled: false };
+    assert.deepEqual(
+      view.steps.map((s) => [s.title, s.button, s.opens]),
+      [["Connect Agent Vault", connect, null]],
+    );
   }
-  assert.equal(row("imageNotBuildable", "red", built)?.build, null);
-  const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
-  assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
+  for (const view of [step("infisical", "red", "infisicalFailed"), step("proxy", "red", "proxyFailed")]) {
+    const [row] = view.steps;
+    assert.deepEqual([row?.button, row?.opens], [null, { tab: "vault" }]);
+    assert.ok(row?.line.text?.startsWith(`The ${tabTitle("vault")} tab says why.`), row?.line.text ?? "");
+    // It still is something left to do, only without a button of its own.
+    assert.deepEqual([view.title, view.next], ["Setup · 1 step left", null]);
+  }
+  for (const view of [step("infisical", "yellow", "infisicalUnchecked"), step("proxy", "yellow", "proxyUnchecked")])
+    assert.deepEqual([view.steps[0]?.button, view.steps[0]?.opens], [AGAIN, null]);
 });
 
-test("the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no other line has it", () => {
+test("why the build or box mode's setup did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
+  const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
+  const at = (lines: SetupLine[] | null) =>
+    setupView(lines === null ? { state: "failed" } : setupRead(lines), LISTED, {
+      build: false,
+      boxMode: false,
+      refused,
+    }).notes.map((n) => [n.of, n.at, n.text]);
+  const said = (build: string, boxMode: string) => [
+    ["build", build, refused.build],
+    ["boxMode", boxMode, refused.boxMode],
+  ];
+  const image = setupLine("image", "yellow", "imageMissing");
+  assert.deepEqual(at([image, setupLine("boxMode", "yellow", "boxModeFailed")]), said("image", "boxMode"));
+  assert.deepEqual(at(ALL_GREEN), said("rest", "rest"));
+  assert.deepEqual(at(null), said("failed", "failed"));
+  assert.deepEqual(setupView(setupRead([image]), LISTED, SENT.build).notes, []);
+});
+
+test("the setup stands above the projects only while something does not work, and only then has a main button; done, it is one row without a mark of its own", () => {
+  const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
+  const view = (...more: SetupLine[]) => setupView(setupRead([...green, ...more]), LISTED);
+  const said = (...more: SetupLine[]) => {
+    const v = view(...more);
+    return [v.title, setupLeads(setupRead([...green, ...more]), LISTED), v.next, v.summary, v.pill];
+  };
+  assert.deepEqual(said(), ["Setup", false, null, "Everything is set up", null]);
+  assert.deepEqual([view().steps, view().rest?.done, view().rest?.title], [[], true, "Everything is set up"]);
+  const git = setupLine("gitIdentity", "yellow", "gitIdentityMissing");
+  const check = { tone: "warning", label: "Check" };
+  assert.deepEqual(said(git), ["Setup · 1 step left", false, null, "1 setup step left", check]);
+  // Red without closing a start is another word than Not ready, here and in the report.
+  const proxy = setupLine("proxy", "red", "proxyNotSetUp");
+  const wrong = { tone: "danger", label: "Problem" };
+  assert.deepEqual(said(proxy, git), ["Setup · 2 steps left", true, "proxy", "2 setup steps left", wrong]);
+  const { report } = view(proxy, git);
+  assert.ok(report?.includes(`- ${SETUP_TITLES.proxy}: Problem.`), report!);
+  assert.deepEqual(view(setupLine("wrap", "red", "wrapMissing", true)).pill, {
+    tone: "danger",
+    label: SETUP_CLOSES_WORD,
+  });
+});
+
+test("the setup: Set Up Box Mode is offered while the daemon offers it, in the opened last row, or as a step after a setup that failed; no other line has it", () => {
   const B = BOX_TEXTS.setup.boxMode;
-  const row = (reason: SetupReason, light: SetupLine["light"], settingUp = false) =>
-    setupView(setupRead([setupLine("boxMode", light, reason)]), LISTED, false, settingUp).rows[0];
-  assert.deepEqual(row("boxModeOff", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
-  assert.deepEqual(row("boxModeFailed", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
-  assert.deepEqual(row("boxModeOff", "yellow", true)?.setUpBoxMode, { label: B.busyButton, disabled: true });
-  for (const reason of SETUP_REASONS_BOX_MODE.filter((r) => !BOX_MODE_OFFERED.includes(r)))
-    assert.equal(row(reason, "yellow")?.setUpBoxMode, null, reason);
-  // A kernel feature missing: red, the sentence says which, no button.
-  const red = row("boxModeLandlock", "red");
+  const button = { label: B.button, does: { kind: "boxMode" }, disabled: false };
+  const view = (reason: SetupReason, light: SetupLine["light"], sent = false) =>
+    setupView(setupRead([setupLine("boxMode", light, reason)]), LISTED, sent ? SENT.boxMode : undefined);
+  const buttons = (v: ReturnType<typeof view>) => [v.steps.map((s) => s.button), v.rest?.buttons];
+  assert.deepEqual(buttons(view("boxModeOff", "yellow")), [[], [button]]);
+  assert.deepEqual(buttons(view("boxModeFailed", "yellow")), [[button], []]);
+  // Sent, or already running: the step says so with a spinner, and there is nothing to press.
+  for (const under of [view("boxModeOff", "yellow", true), view("boxModeSettingUp", "yellow")]) {
+    assert.deepEqual(
+      under.steps.map((s) => [s.title, s.line.state, s.button]),
+      [["Box mode is being set up", { word: "Setting up…", dot: "busy" }, null]],
+    );
+    assert.deepEqual([under.title, under.rest?.buttons], ["Setup", []]);
+  }
+  for (const reason of SETUP_REASONS_BOX_MODE.filter((r) => !BOX_MODE_OFFERED.includes(r))) {
+    const offered = buttons(view(reason, "yellow")).flat();
+    assert.ok(!offered.some((b) => b !== null && b!.does.kind === "boxMode"), reason);
+  }
+  // A kernel feature missing keeps only box mode away: no step, its sentence in the opened last row, no button.
+  const kernel = view("boxModeLandlock", "red");
+  const problem = { tone: "danger", label: "Problem" };
   assert.deepEqual(
-    [red?.pill, red?.sentence, red?.setUpBoxMode],
-    [{ tone: "danger", label: "Problem" }, SETUP_SENTENCES.boxModeLandlock, null],
+    [kernel.steps, kernel.pill, kernel.rest?.facts, kernel.rest?.buttons],
+    [[], null, [{ label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeLandlock, pill: problem }], []],
   );
-  // In box mode: green, no button, the way back only as the line's link to the docs.
-  const on = row("boxModeOn", "green");
-  assert.deepEqual(
-    [on?.pill, on?.setUpBoxMode, on?.link],
-    [{ tone: "success", label: "OK" }, null, `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`],
-  );
-  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), LISTED, false, true);
-  assert.equal(others.rows[0]?.setUpBoxMode, null, "a setup under way gives no other line its button");
-  assert.equal(
-    row("boxModeOn", "green", true)?.setUpBoxMode,
-    null,
-    "a setup under way adds no button to a line without one",
-  );
+  // In box mode: fine, and the way back is one press away.
+  const back = { label: "How to Go Back", does: { kind: "docs", link: BOX_MODE_BACK_URL }, disabled: false };
+  assert.deepEqual(buttons(view("boxModeOn", "green")), [[], [back]]);
+  assert.equal(SETUP_SENTENCES.boxModeOn, "Paseo runs in box mode.");
+  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), LISTED, SENT.boxMode);
+  assert.deepEqual(buttons(others), [[BUILD], []], "a setup under way gives no other line its button");
 });
 
-test("B106: the setup checklist: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
+test("after a box mode setup that failed, its opened step says where the reason stands, with the docs", () => {
+  const [step] = setupView(setupRead([setupLine("boxMode", "yellow", "boxModeFailed")]), LISTED).steps;
+  assert.deepEqual(step?.opens, {
+    more: "On this computer, journalctl --user -u agentbox-box-mode-setup.service says why.",
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`,
+  });
+});
+
+test("B106: the setup: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
   const line: SetupLine = {
     ...setupLine("boxMode", "yellow", "boxModeOwnFileRefused"),
     variable: "AGENTBOX_BOX_CLAUDE_SETTINGS",
   };
-  const row = setupView(setupRead([line]), LISTED, false).rows[0];
-  assert.equal(
-    row?.sentence,
-    `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`,
+  const { rest } = setupView(setupRead([line]), LISTED);
+  const value = `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`;
+  assert.deepEqual(
+    rest?.facts.map((f) => [f.label, f.value]),
+    [[SETUP_TITLES.boxMode, value]],
   );
-  assert.match(row?.sentence ?? "", /AGENTBOX_BOX_CLAUDE_SETTINGS/);
-  assert.equal(row?.setUpBoxMode, null);
+  assert.match(value, /AGENTBOX_BOX_CLAUDE_SETTINGS/);
+  assert.deepEqual(rest?.buttons, []);
 });
 
 test("the box mode dialog says what box mode is, that it runs only Claude and Codex, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog("paseo.service");
-  assert.equal(dialog.title, B.title);
-  assert.deepEqual(dialog.paragraphs, [B.what, B.providers, B.restart, B.stops("paseo.service"), B.back]);
-  assert.match(B.providers, /only Claude and Codex: the setup turns every other provider off/);
-  assert.match(B.restart, /stops Paseo/);
-  assert.match(B.restart, /starts Paseo again/);
-  assert.match(B.restart, /puts everything back/);
-  assert.deepEqual(dialog.back, { label: B.backLink, href: BOX_MODE_BACK_URL });
+  assert.deepEqual([dialog.title, dialog.text], [B.title, B.what]);
+  assert.match(B.what, /restarts Paseo, and the app connects again/);
+  // What it means, a line each: what ends, the providers, whose folder it is then, the service, a failure, the way back.
+  assert.deepEqual(dialog.facts, [B.ends, B.providers, B.folder, B.stops("paseo.service"), B.fails, B.back]);
+  assert.match(B.ends.value, /^Agents and terminals end/);
+  assert.match(B.providers.value, /^Only Claude and Codex; the setup turns every other one off/);
+  assert.match(B.fails.value, /everything is put back/);
+  assert.deepEqual(dialog.back, { label: "How to Go Back", href: BOX_MODE_BACK_URL });
   assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
   assert.equal(dialog.confirm, B.confirm);
 });
@@ -2524,50 +2819,118 @@ test("the settings' setup guide links to the Infisical steps in docs/setup.md, a
 });
 
 test("the box mode dialog names the systemd user service the setup stops and turns off, as the line names it", () => {
-  const dialog = boxModeDialog("pm2-u.service");
-  assert.ok(
-    dialog.paragraphs.some((text) => /stops and turns off/.test(text) && text.includes("pm2-u.service")),
-    dialog.paragraphs.join("\n"),
-  );
-  // Without a name on the line, no paragraph names a unit.
-  const B = BOX_TEXTS.setup.boxMode;
-  assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.providers, B.restart, B.back]);
+  const { facts } = boxModeDialog("pm2-u.service");
+  assert.match(facts.find((f) => f.label === "Paseo's service")?.value ?? "", /stops and turns off pm2-u\.service/);
+  // Without a name on the line, no fact names a unit.
+  const without = boxModeDialog(null).facts;
+  assert.ok(!without.some((f) => f.label === "Paseo's service") && without.length === facts.length - 1);
 });
 
-test("B115: with the setup not readable, the Box image line stays, judged from the box list as the daemon judges it: there OK, being built (also while the build call is under way) Check with its sentence, else Check with Build Image…", () => {
-  const T = BOX_TEXTS.image;
-  const running = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
-  const rowOf = (image: BoxesResult["image"], building = false) => {
-    const list = answer([], { image });
-    return setupView({ state: "failed" }, list, building, false, imageLine(list, building)).rows.map((row) => [
-      row.key,
-      row.pill.label,
-      row.sentence.split(" ").slice(0, 6).join(" "),
-      row.build,
-    ]);
-  };
-  const first = (reason: SetupReason) => SETUP_SENTENCES[reason].split(" ").slice(0, 6).join(" ");
-  assert.deepEqual(rowOf({ present: true, own: false, job: null }), [
-    ["image", "OK", first("imageReady"), { label: T.build, disabled: false }],
-  ]);
-  assert.deepEqual(rowOf({ present: false, own: false, job: running }), [
-    ["image", "Check", first("imageBuilding"), { label: T.buildingButton, disabled: true }],
-  ]);
-  assert.deepEqual(rowOf({ present: false, own: false, job: null }, true), [
-    ["image", "Check", first("imageBuilding"), { label: T.buildingButton, disabled: true }],
-  ]);
-  assert.deepEqual(rowOf({ present: false, own: false, job: null }), [
-    ["image", "Check", first("imageMissing"), { label: T.build, disabled: false }],
-  ]);
-  assert.deepEqual(rowOf({ present: null, own: false, job: null }), [
-    ["image", "Check", first("imageMissing"), { label: T.build, disabled: false }],
-  ]);
-  // Without an image line in the box list (or no box list) there is nothing to judge from.
-  assert.deepEqual(rowOf(null), []);
-  assert.deepEqual(setupView({ state: "failed" }, FAILED, false).rows, []);
-  // While the setup is still being read, it shows no lines yet.
-  assert.deepEqual(
-    setupView({ state: "reading" }, answer([], { image: { present: true, own: false, job: null } }), false).rows,
-    [],
+/** What a row says in its quiet line, as it is drawn: its state, what asks for a look and the rest. */
+const drawn = ({ state, look, text }: RowLine) => [state?.word, look, text].filter((part) => part).join(" · ");
+
+test("L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
+  const said: Array<{ title: string | null; line: RowLine }> = [];
+  const reasons = Object.keys(SETUP_SENTENCES) as SetupReason[];
+  const setups = [
+    ...reasons.flatMap((reason) =>
+      // A step under way closes nothing.
+      (setupStep({ check: "wrap", reason })?.busy === undefined ? [false, true] : [false]).map((closes) =>
+        setupView(setupRead([setupLine("wrap", "red", reason, closes)]), FAILED),
+      ),
+    ),
+    ...IMAGE_JOB_FAILURES.map((reason) =>
+      setupView(imageLine("yellow", "imageMissing"), listed(false, { ...RUNNING, state: "failed", reason })),
+    ),
+    ...(["reading", "failed"] as const).map((state) => setupView({ state }, FAILED)),
+    ...[false, true].map((on) =>
+      setupView(
+        setupRead([setupLine("boxMode", on ? "green" : "yellow", on ? "boxModeOn" : "boxModeOff")]),
+        answer([], { starter: true }),
+      ),
+    ),
+  ];
+  for (const { steps, rest } of setups)
+    said.push(...steps, ...(rest === null ? [] : [{ title: rest.title, line: { text: rest.stage } }]));
+  // What the list says of itself, and its rows in every state, in and out of a project, with everything there is to say.
+  const states = ["running", "exited", "dead", "paused"].flatMap((state) =>
+    [{}, { noNetwork: true } as const].flatMap((network) =>
+      [NO_BOX, "old-prototype", "web-shop"].map((name) => box(name, { state, ...network, imageCurrent: false })),
+    ),
   );
+  const views = [
+    ...[groups("failed"), { ...groups("failed"), again: true }, groups("failed", [], CLEAR_OFFER)].map((g) =>
+      boxesView([], answer([], { skipped: 1 }), NO_TAB_STATE, g),
+    ),
+    ...states.map((b) => boxesView(PROJECTS, answer([b], { skipped: 1000 }))),
+    ...BOX_ACTIONS.map((action) =>
+      boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)]), {
+        ...NO_TAB_STATE,
+        pending: new Map([
+          ["web-shop", action],
+          [NO_BOX, action],
+        ]),
+      }),
+    ),
+    ...[READING, FAILED].map((list) => boxesView(PROJECTS, list)),
+    boxesView(
+      [
+        { id: "a", rootPath: "/a/x", title: "A" },
+        { id: "b", rootPath: "/b/x", title: "B" },
+        { id: "c", rootPath: "/a b", title: "C" },
+      ],
+      answer([]),
+    ),
+  ];
+  for (const view of views)
+    for (const { said: own, rows } of view.sections)
+      said.push(...own, ...rows.map((r) => ({ title: null, line: r.line })));
+  assert.ok(said.length > 150, String(said.length));
+  for (const { title, line } of said) {
+    assert.ok((title ?? "").length <= 40, `${title}: ${title?.length}`);
+    assert.ok(drawn(line).length <= 80, `${drawn(line)}: ${drawn(line).length}`);
+    if (line.text) assert.equal(/\.$/.test(line.text), /[.!?] /.test(line.text), line.text);
+  }
+});
+
+test("L27: a dialog of the Boxes tab says what happens in at most two sentences, and its title asks only before something is deleted", () => {
+  const saved = groupDoc([["g1", "Clients"]]);
+  const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
+  const edit = editGroupsDialog(saved, drafted(saved, { gone: ["g1"] }));
+  const asks = [clearGroupsDialog(), deleteDialog("web-shop", false, "")!, deleteDialog("web-shop", true, "")!];
+  const tells = [
+    setUpDialog("web-shop")!,
+    imageBuildDialog(false),
+    imageBuildDialog(true),
+    boxModeDialog("paseo.service"),
+    { title: move.title, text: move.hint },
+    { title: edit.title, text: edit.intro },
+    { title: edit.title, text: edit.goes! },
+  ];
+  for (const { title, text } of [...asks, ...tells]) {
+    const count = text.match(/[.!?](?=\s|$)/g)?.length ?? 0;
+    assert.ok(count >= 1 && count <= 2, `${count}: ${text}`);
+    assert.equal(
+      title.endsWith("?"),
+      asks.some((d) => d.title === title),
+      title,
+    );
+  }
+});
+
+test("B115: with the setup not readable, the image can still be built while it is missing: its step stays, judged from the box list as the daemon judges it", () => {
+  const steps = (list: Known<BoxesResult>, sent = false) =>
+    setupView({ state: "failed" }, list, sent ? SENT.build : undefined).steps.slice(1);
+  const words = (list: Known<BoxesResult>, sent = false) =>
+    steps(list, sent).map((s) => [s.title, s.line.state?.word ?? null, s.button?.does.kind, s.button?.disabled]);
+  const missing = [["Build the box image", null, "build", false]];
+  const building = [["Build the box image", "Building…", "build", true]];
+  assert.deepEqual(words(listed(false)), missing);
+  assert.deepEqual(words(listed(null)), missing);
+  assert.deepEqual(words(listed(false, RUNNING)), building);
+  assert.deepEqual(words(listed(false), true), building);
+  // As the daemon's own line would show it.
+  assert.deepEqual(steps(listed(false)), setupView(imageLine("yellow", "imageMissing"), listed(false)).steps);
+  // There, or without a word on the image in the box list (or no box list), nothing is left to say of it.
+  for (const list of [listed(true), LISTED, FAILED, READING]) assert.deepEqual(steps(list), []);
 });

@@ -130,7 +130,7 @@ daemon controls Podman over its socket anyway ([Box mode: Podman socket](#box-mo
 Before each run, for the list and for every action, the plugin checks who can change `podman` (and `systemd-run` where it is used), so that no other
 user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
 not be writable by group or others. The exact rule is invariant B26. A program that
-fails is not started: the tab shows *No box overview on this host* as for a missing program, an action fails as one
+fails is not started: the tab's setup shows the step *A program isn't safe to start*, an action fails as one
 that could not start, and only the daemon log names the path and why. The check runs before each start, so a
 repaired program runs again without a restart; it does not close the moment between the check and the start.
 
@@ -145,10 +145,10 @@ are fixed (invariants B27, B29 and B30).
 <a id="box-delete"></a>
 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
-password can create, rebuild, stop and delete boxes, and with *Also delete files and chats* delete a box's home and
-history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
+password can create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's
+home and history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
 terminal runs in the box (invariant B32).
-With that option on, the app unlocks *Delete Box, Files and Chats* only once the box name is typed exactly
+With that option on, the app unlocks *Delete Box and Chats* only once the box name is typed exactly
 (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm NAME --data` to the action RPC directly, and the server asks for no name.
 
@@ -201,7 +201,7 @@ In built-in mode the plugin puts its own starter in front of every start of the 
 (`server/launches.ts`, invariant LW3) and fails closed (invariant LW2); no setting names a program, a path or an
 argument, so a connected app cannot pick what every start runs behind. The own starter belongs to the daemon's user,
 as the plugin does, so whoever runs as that user (the daemon, this plugin, a program that broke out of a box onto the
-host) could swap it: the tab shows the Stage 1 boundary (invariant LW4). The plugin is not the only guard: without
+host) could swap it: the *Boxes* tab says this Stage 1 boundary (invariant LW4). The plugin is not the only guard: without
 it, or with it turned off, Paseo starts agents with its own provider command, so a hardened host has to make sure on
 its own that no agent starts outside a box. Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.
@@ -573,8 +573,8 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   with the daemon listening on `0.0.0.0`, loopback, `localhost`, `host.containers.internal`, 169.254.1.2, every local
   IPv4 address of the host, the box's gateway and name servers, the Unix sockets the daemon listens on (named and
   abstract) and the Podman socket: none connects. The messages listener binds one address in the daemon's network
-  namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup checklist's
-  line *Box mode* is red and closes every start through Paseo's launch hooks; what Paseo starts without them still runs
+  namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup's check
+  *Box mode* is red and closes every start through Paseo's launch hooks; what Paseo starts without them still runs
   in the neutral box, which then reaches the host's addresses too ([Setup](setup.md#box-mode-the-network-guard)). Not
   covered: pasta options of the host's `containers.conf` (`pasta_options`) other than the two map options, which the
   box's own options override: `-T` there would forward ports of the box's loopback to the host's loopback, which the

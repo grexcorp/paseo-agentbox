@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { doneCheck, moveCheck } from "../client/box-groups-dialogs";
+import { groupDrafts, moveCheck, saveCheck, type GroupDraft } from "../client/box-groups-dialogs";
 import { collapsedIn, collapsedSchema, MAX_COLLAPSED, setCollapsed } from "../client/collapsed";
 import {
   addGroup,
@@ -447,41 +447,51 @@ function branches() {
   };
 }
 
-test("G2: Done of several steps (renames, an add) decided on the groups shown makes every step on the groups saved by then, or leaves them the same object", () => {
+test("G2: Save of several steps (deletions, renames, an add) decided on the groups shown makes every step on the groups saved by then, or leaves them the same object", () => {
   const { count, reached } = branches();
   fc.assert(
     fc.property(
-      shownArb.chain((shown) =>
-        fc.tuple(
+      shownArb.chain((shown) => {
+        const ids = shown.groups.map((g) => g.id);
+        return fc.tuple(
           fc.constant(shown),
           savedArb(shown),
-          fc.shuffledSubarray(
-            shown.groups.map((g) => g.id),
-            { maxLength: Math.min(shown.groups.length, RENAME_TO.length) },
-          ),
+          fc.shuffledSubarray(ids, { maxLength: Math.min(ids.length, RENAME_TO.length) }),
           fc.shuffledSubarray(RENAME_TO, { minLength: RENAME_TO.length }),
           fc.constantFrom("", ...ADD_NAMES),
-        ),
-      ),
-      ([shown, saved, ids, targets, addText]) => {
-        const drafts = new Map(ids.map((id, i) => [id, targets[i]!]));
-        const check = doneCheck(shown, drafts, addText);
+          fc.subarray(ids),
+        );
+      }),
+      ([shown, saved, ids, targets, addText, picked]) => {
+        const names = new Map(ids.map((id, i) => [id, targets[i]!]));
+        const deleted = new Set(picked.filter((id) => !names.has(id)));
+        const drafts: GroupDraft[] = [
+          ...groupDrafts(shown)
+            .filter((d) => !deleted.has(d.key))
+            .map((d) => ({ ...d, name: names.get(d.key) ?? d.name })),
+          ...(addText === "" ? [] : [{ key: "added", id: null, name: addText }]),
+        ];
+        const check = saveCheck(shown, drafts);
         assert.equal(check.error, null);
         const after = check.change!(saved);
         assert.ok(valid(after));
-        const several = drafts.size + (addText === "" ? 0 : 1) >= 2;
-        // What every step together makes there, worked out from the drafts and the groups saved.
-        const renamed = saved.groups.map((g) => ({ id: g.id, name: drafts.get(g.id) ?? g.name }));
-        const names = [...renamed.map((g) => g.name), ...(addText === "" ? [] : [addText])].map((n) => n.toLowerCase());
+        // What every step together makes there, worked out from the drafts and the groups saved. A group deleted here
+        // and gone by then is no step.
+        const goes = new Set(saved.groups.map((g) => g.id).filter((id) => deleted.has(id)));
+        const left = saved.groups.filter((g) => !goes.has(g.id));
+        const several = goes.size + (names.size > 0 ? 1 : 0) + (addText === "" ? 0 : 1) >= 2;
+        const renamed = left.map((g) => ({ id: g.id, name: names.get(g.id) ?? g.name }));
+        const all = [...renamed.map((g) => g.name), ...(addText === "" ? [] : [addText])].map((n) => n.toLowerCase());
         const gone = ids.some((id) => !saved.groups.some((g) => g.id === id));
-        const taken = new Set(names).size < names.length;
-        const full = addText !== "" && saved.groups.length >= MAX_GROUPS;
+        const taken = new Set(all).size < all.length;
+        const full = addText !== "" && left.length >= MAX_GROUPS;
         if (gone || taken || full) {
           assert.equal(after, saved, "refused whole: the same object");
           if (several)
             count(
               gone ? "refused: a renamed group gone" : taken ? "refused: a name taken" : "refused: groups at the limit",
             );
+          if (goes.size > 0) count("refused: a group that was to be deleted stays");
           return;
         }
         assert.deepEqual(after.groups.slice(0, renamed.length), renamed);
@@ -495,13 +505,21 @@ test("G2: Done of several steps (renames, an add) decided on the groups shown ma
             !saved.groups.some((x) => x.id === g.id) && !Object.values(saved.memberOf).includes(g.id),
             "a new ID",
           );
-        assert.equal(after.memberOf, saved.memberOf);
-        if (several) count("made whole");
+        const kept = Object.entries(saved.memberOf).filter(([, id]) => !goes.has(id));
+        assert.deepEqual(after.memberOf, Object.fromEntries(kept));
+        if (several) count(goes.size > 0 ? "made whole, with a deletion" : "made whole");
       },
     ),
     params,
   );
-  reached("made whole", "refused: a renamed group gone", "refused: a name taken", "refused: groups at the limit");
+  reached(
+    "made whole",
+    "made whole, with a deletion",
+    "refused: a renamed group gone",
+    "refused: a name taken",
+    "refused: groups at the limit",
+    "refused: a group that was to be deleted stays",
+  );
 });
 
 test("G2: Move into a new group decided on the groups shown makes the group and moves the row on the groups saved by then, moves it into a group of that name made meanwhile, or leaves them the same object", () => {

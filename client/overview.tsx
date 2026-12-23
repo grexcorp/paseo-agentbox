@@ -92,7 +92,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     connections: connectionsPart(projects.length),
     vault: vaultPart(head),
     claude: claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()),
-    boxes: boxesPart(setupView(setup.answer, boxes.answer, false), setup.answer.state, boxes.answer),
+    boxes: boxesPart(setupView(setup.answer, boxes.answer), setup.answer.state, boxes.answer),
     runs: runs!,
     messages: messages!,
   });

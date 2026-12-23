@@ -4,5 +4,8 @@
  */
 export const PLUGIN_VERSION = "1.5.0";
 
-/** The plugin's repository: its README and docs, as the app links to them. */
+/** The plugin's repository, as the app links to it. */
 export const REPO_URL = "https://github.com/grexcorp/paseo-agentbox";
+
+/** Where the pages of the plugin's docs lie. */
+export const DOCS_URL = `${REPO_URL}/blob/main/docs/`;

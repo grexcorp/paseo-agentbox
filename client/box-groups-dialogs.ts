@@ -3,6 +3,7 @@ import {
   allOrNone,
   canAddGroup,
   canMoveKey,
+  deleteGroup,
   groupNameProblem,
   groupNamed,
   groupOf,
@@ -14,6 +15,7 @@ import {
   type GroupsChange,
 } from "../shared/box-groups";
 import { BOX_TEXTS } from "./boxes-texts";
+import { SAVE_TEXTS } from "./ui-texts";
 
 /*
  * The dialogs of the Boxes tab's own groups, worked out without React: what they show, and the
@@ -27,9 +29,9 @@ import { BOX_TEXTS } from "./boxes-texts";
 /**
  * Writes a change with `update` (the updater, `useSettingsUpdater`, which applies it to the groups as
  * saved by then and never rejects: a save, reload or change that fails answers false, D4) and gives
- * the one sentence the screen shows, or null. A change that changes nothing on the groups shown
- * writes nothing; one that changes nothing on the groups saved by then (a group deleted or a name
- * taken meanwhile) says so, as does a write that answers false.
+ * the one sentence the screen shows, or null. A change that changes nothing on the groups shown (`shown`, those the
+ * dialog checked it against, never newer ones) writes nothing; one that changes nothing on the groups saved by then (a
+ * group deleted or a name taken meanwhile) says so, as does a write that answers false.
  */
 export async function writeGroups(
   shown: BoxGroups,
@@ -71,6 +73,9 @@ export interface MoveDialog {
   newPlaceholder: string;
   hint: string;
   confirm: string;
+  working: string;
+  /** The way to the Edit Groups dialog; null without groups. */
+  edit: string | null;
 }
 
 /** The Move dialog of a row with a group key. */
@@ -83,6 +88,8 @@ export function moveDialog(saved: BoxGroups, row: { title: string; group: string
     newPlaceholder: BOX_TEXTS.newGroupName,
     hint: BOX_TEXTS.moveHint,
     confirm: BOX_TEXTS.move,
+    working: BOX_TEXTS.moving,
+    edit: saved.groups.length === 0 ? null : BOX_TEXTS.editGroups,
   };
 }
 
@@ -96,6 +103,8 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
   if (choice.kind === "group") {
     if (choice.id === null) return { error: null, change: (latest) => moveKey(latest, key, null) };
     const id = choice.id;
+    // Deleted in another app since it was picked.
+    if (!saved.groups.some((g) => g.id === id)) return refused(BOX_TEXTS.groupsChangedMeanwhile);
     if (!canMoveKey(saved, key)) return refused(BOX_TEXTS.membershipsFull);
     return { error: null, change: (latest) => moveKey(latest, key, id) };
   }
@@ -119,88 +128,128 @@ export function moveCheck(saved: BoxGroups, key: string, choice: MoveChoice): Gr
   };
 }
 
-export interface EditGroupsDialog {
-  title: string;
-  intro: string;
-  groups: BoxGroup[];
-  /** Under the list; null without groups. */
-  deleteHint: string | null;
-  addPlaceholder: string;
-  /** Closes and drops the names typed. */
-  cancel: string;
-  /** Saves the names typed, and adds what the add field holds: Add while there are no groups, else Done. */
-  confirm: string;
-  /**
-   * Whether an Add button stands beside the add field, so a group is added and the dialog stays: only while there are
-   * groups. Without groups the dialog is New Group, with one field and one main action, Add (F24).
-   */
-  addBeside: boolean;
+/** A group as the Edit Groups dialog holds it: a saved one by its ID, or one added there (`id` null). */
+export interface GroupDraft {
+  key: string;
+  id: string | null;
+  name: string;
 }
 
-export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
-  const none = saved.groups.length === 0;
-  return {
-    title: none ? BOX_TEXTS.firstGroupTitle : BOX_TEXTS.groupsTitle,
-    intro: BOX_TEXTS.groupsWhat,
-    groups: saved.groups,
-    deleteHint: none ? null : BOX_TEXTS.groupsDeleteHint,
-    addPlaceholder: none ? BOX_TEXTS.firstGroupPlaceholder : BOX_TEXTS.addGroupPlaceholder,
-    cancel: BOX_TEXTS.cancel,
-    confirm: none ? BOX_TEXTS.addGroup : BOX_TEXTS.done,
-    addBeside: !none,
-  };
+/** The saved groups as the dialog starts with them. */
+export function groupDrafts(saved: BoxGroups): GroupDraft[] {
+  return saved.groups.map((g) => ({ key: g.id, id: g.id, name: g.name }));
 }
 
-/** Add: a new group of that name at the end. */
-export function addCheck(saved: BoxGroups, text: string): GroupCheck {
-  const error = nameError(text, saved.groups);
-  if (error !== null) return refused(error);
-  if (!canAddGroup(saved)) return refused(BOX_TEXTS.groupsFull);
-  return { error: null, change: (latest) => addGroup(latest, text, newGroupId(latest)) };
+/** The dialog's list once the saved groups changed under it, and the sentence that says so; null when it says nothing. */
+export interface FollowedGroups {
+  drafts: GroupDraft[];
+  said: string | null;
 }
 
 /**
- * Done: the names changed in the list, then what is typed in the add field, checked as a whole
- * against the names the groups end with (so two groups can swap names). `field` is the group's
- * ID, or `add`, of the first name that cannot be taken: of two renames that clash, the later one.
+ * The drafts over the groups as saved now (`saved`), when they changed since the dialog started from `before`; null
+ * while they did not. What was changed here stays, every other name follows, a group made there comes in (one added here
+ * by the same name is that group), and one deleted there goes, also when it was renamed here. It is another app's change
+ * that is said only while something is left to save: else it was this dialog's own save, whose answer was lost.
  */
-export function doneCheck(
-  saved: BoxGroups,
-  drafts: ReadonlyMap<string, string>,
-  addText: string,
-): GroupCheck & { field: string | null } {
-  const renames = new Map<string, string>();
-  for (const group of saved.groups) {
-    const draft = drafts.get(group.id);
-    if (draft !== undefined && draft.trim() !== group.name) renames.set(group.id, draft);
+export function draftsOver(saved: BoxGroups, before: BoxGroups, drafts: readonly GroupDraft[]): FollowedGroups | null {
+  if (JSON.stringify(saved.groups) === JSON.stringify(before.groups)) return null;
+  const names = new Map(before.groups.map((g) => [g.id, g.name]));
+  const held = new Map(drafts.map((d) => [d.id, d]));
+  const shown = groupDrafts(saved).flatMap((now): GroupDraft[] => {
+    const draft = held.get(now.id);
+    if (draft !== undefined) return [draft.name.trim() === names.get(now.key) ? now : draft];
+    // Without a draft it was deleted here, and stays so, or is new.
+    return names.has(now.key) ? [] : [now];
+  });
+  const made = { ...saved, groups: saved.groups.filter((g) => !names.has(g.id)) };
+  const next = [...shown, ...drafts.filter((d) => d.id === null && groupNamed(made, d.name) === null)];
+  const { change } = saveCheck(saved, next);
+  const left = change === null || change(saved) !== saved;
+  return { drafts: next, said: left ? BOX_TEXTS.groupsChangedElsewhere : null };
+}
+
+export interface EditGroupsDialog {
+  title: string;
+  intro: string;
+  add: string;
+  /** Whether another group fits (`canAddGroup`). */
+  canAdd: boolean;
+  /** What Save takes away, by name; null while nothing was deleted in the dialog. */
+  goes: string | null;
+  confirm: string;
+  working: string;
+}
+
+/**
+ * Edit Groups: names to change, groups to delete and to add, all of it only in the dialog until *Save* writes it at
+ * once (`saveCheck`). `opened` are the groups the drafts started from (`groupDrafts`, `draftsOver`).
+ */
+export function editGroupsDialog(opened: BoxGroups, drafts: readonly GroupDraft[]): EditGroupsDialog {
+  const gone = deletedIn(opened, drafts);
+  return {
+    title: BOX_TEXTS.groupsTitle,
+    intro: BOX_TEXTS.groupsWhat,
+    add: BOX_TEXTS.addGroup,
+    canAdd: canAddGroup({ ...opened, groups: drafts.map(({ key, name }) => ({ id: key, name })) }),
+    goes: gone.length === 0 ? null : BOX_TEXTS.groupsGo(gone.map((g) => g.name)),
+    confirm: SAVE_TEXTS.saveButton,
+    working: SAVE_TEXTS.saving,
+  };
+}
+
+/** The groups the drafts started from that were deleted in the dialog. */
+function deletedIn(opened: BoxGroups, drafts: readonly GroupDraft[]): BoxGroup[] {
+  const kept = new Set(drafts.map((d) => d.id));
+  return opened.groups.filter((g) => !kept.has(g.id));
+}
+
+/**
+ * Save: the groups deleted, then the names changed, then the groups added, checked as a whole against the names the
+ * groups end with (so two groups can swap names, and a deleted group's name is free). An added group without a name is
+ * left out. `field` is the key of the first draft whose name can't be taken: of two that clash, the later one.
+ */
+export function saveCheck(opened: BoxGroups, drafts: readonly GroupDraft[]): GroupCheck & { field: string | null } {
+  const names = new Map(opened.groups.map((g) => [g.id, g.name]));
+  const wanted = drafts.filter((d) => d.id !== null || d.name.trim() !== "");
+  const changed = (d: GroupDraft) => d.id === null || d.name.trim() !== names.get(d.id);
+  const final = wanted.map((d) => ({ id: d.key, name: d.name.trim() }));
+  for (const [i, draft] of wanted.entries()) {
+    if (!changed(draft)) continue;
+    // Against the groups before it and those keeping their names, so a clash marks the later one.
+    const others = final.filter((_, j) => j < i || !changed(wanted[j]!));
+    const full = draft.id === null && !canAddGroup({ ...opened, groups: final.slice(0, i) });
+    const error = nameError(draft.name, others, draft.key) ?? (full ? BOX_TEXTS.groupsFull : null);
+    if (error !== null) return { error, field: draft.key, change: null };
   }
-  const final = saved.groups.map((g) => ({ id: g.id, name: renames.get(g.id)?.trim() ?? g.name }));
-  for (const [i, group] of final.entries()) {
-    const draft = renames.get(group.id);
-    if (draft === undefined) continue;
-    // Against the groups before it and those keeping their names, so a clash marks the later rename.
-    const error = nameError(
-      draft,
-      final.filter((g, j) => j < i || !renames.has(g.id)),
-      group.id,
-    );
-    if (error !== null) return { error, field: group.id, change: null };
-  }
-  const adding = addText.trim() !== "";
-  if (adding) {
-    const error = nameError(addText, final) ?? (canAddGroup(saved) ? null : BOX_TEXTS.groupsFull);
-    if (error !== null) return { error, field: "add", change: null };
-  }
-  const steps: GroupsChange[] = [];
-  if (renames.size > 0) steps.push((d) => renameGroups(d, renames));
-  if (adding) steps.push((d) => addGroup(d, addText, newGroupId(d)));
-  return { error: null, field: null, change: allOrNone(...steps) };
+  const gone = new Set(deletedIn(opened, drafts).map((g) => g.id));
+  const renames = new Map(wanted.flatMap((d) => (d.id !== null && changed(d) ? [[d.id, d.name] as const] : [])));
+  const added = wanted.filter((d) => d.id === null).map((d) => d.name);
+  const change: GroupsChange = (latest) => {
+    // A group deleted here and meanwhile gone is as it should be.
+    const still = latest.groups.filter((g) => gone.has(g.id));
+    return allOrNone(
+      ...still.map(
+        (g): GroupsChange =>
+          (d) =>
+            deleteGroup(d, g.id),
+      ),
+      ...(renames.size === 0 ? [] : [(d: BoxGroups) => renameGroups(d, renames)]),
+      ...added.map(
+        (name): GroupsChange =>
+          (d) =>
+            addGroup(d, name, newGroupId(d)),
+      ),
+    )(latest);
+  };
+  return { error: null, field: null, change };
 }
 
 export interface ClearGroupsDialog {
   title: string;
   text: string;
   confirm: string;
+  working: string;
 }
 
 /**
@@ -208,5 +257,10 @@ export interface ClearGroupsDialog {
  * document (Paseo's `reset`), which then reads as no groups. The boxes do not change.
  */
 export function clearGroupsDialog(): ClearGroupsDialog {
-  return { title: BOX_TEXTS.clearGroupsTitle, text: BOX_TEXTS.clearGroupsWhat, confirm: BOX_TEXTS.clearGroupsConfirm };
+  return {
+    title: BOX_TEXTS.clearGroupsTitle,
+    text: BOX_TEXTS.clearGroupsWhat,
+    confirm: BOX_TEXTS.clearGroupsConfirm,
+    working: BOX_TEXTS.clearingGroups,
+  };
 }

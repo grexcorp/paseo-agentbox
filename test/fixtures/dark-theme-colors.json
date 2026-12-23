@@ -1,6 +1,6 @@
 [
   {
-    "strongerColors": { "quietText": "#bcbfbe", "line": "#3f4443", "outline": "#5a5f5e" },
+    "strongerColors": { "quietText": "#bcbfbe", "line": "#3f4443" },
     "quietTextColor": "#bcbfbe",
     "segmentTrack": "#272a29",
     "openCardEdge": "#A1A5A4",
@@ -29,7 +29,7 @@
     "meterColor default": "#A1A5A4",
     "buttonColors main false": { "text": "#ffffff", "fill": "#20744A", "border": "#20744A" },
     "buttonColors main true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#181B1A", "border": "#5a5f5e" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#424544", "border": "#424544" },
     "buttonColors side true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
     "buttonColors delete false": { "text": "#181B1A", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
@@ -67,7 +67,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#bcbcc2", "line": "#404043", "outline": "#5c5c5e" },
+    "strongerColors": { "quietText": "#bcbcc2", "line": "#404043" },
     "quietTextColor": "#bcbcc2",
     "segmentTrack": "#27272a",
     "openCardEdge": "#a1a1aa",
@@ -96,7 +96,7 @@
     "meterColor default": "#a1a1aa",
     "buttonColors main false": { "text": "#18181b", "fill": "#e4e4e7", "border": "#e4e4e7" },
     "buttonColors main true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#18181b", "border": "#5c5c5e" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#424245", "border": "#424245" },
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
     "buttonColors delete false": { "text": "#18181b", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
@@ -134,7 +134,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#b7b9c6", "line": "#3e3f4e", "outline": "#5a5b67" },
+    "strongerColors": { "quietText": "#b7b9c6", "line": "#3e3f4e" },
     "quietTextColor": "#b7b9c6",
     "segmentTrack": "#252731",
     "openCardEdge": "#9a9db0",
@@ -163,7 +163,7 @@
     "meterColor default": "#9a9db0",
     "buttonColors main false": { "text": "#ffffff", "fill": "#3b6fcf", "border": "#3b6fcf" },
     "buttonColors main true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#161820", "border": "#5a5b67" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#41424b", "border": "#41424b" },
     "buttonColors side true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
     "buttonColors delete false": { "text": "#161820", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
@@ -201,7 +201,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#c4c1bf", "line": "#454340", "outline": "#605e5c" },
+    "strongerColors": { "quietText": "#c4c1bf", "line": "#454340" },
     "quietTextColor": "#c4c1bf",
     "segmentTrack": "#2f2d2b",
     "openCardEdge": "#ada9a5",
@@ -230,7 +230,7 @@
     "meterColor default": "#ada9a5",
     "buttonColors main false": { "text": "#ffffff", "fill": "#b06046", "border": "#b06046" },
     "buttonColors main true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#1f1f1e", "border": "#605e5c" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#494846", "border": "#494846" },
     "buttonColors side true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
     "buttonColors delete false": { "text": "#1f1f1e", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
@@ -268,7 +268,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#d7dae2", "line": "#4d515c", "outline": "#666a74" },
+    "strongerColors": { "quietText": "#d7dae2", "line": "#4d515c" },
     "quietTextColor": "#d7dae2",
     "segmentTrack": "#383c48",
     "openCardEdge": "#c8ccd8",
@@ -297,7 +297,7 @@
     "meterColor default": "#c8ccd8",
     "buttonColors main false": { "text": "#ffffff", "fill": "#3570e0", "border": "#3570e0" },
     "buttonColors main true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#282c34", "border": "#666a74" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#51555f", "border": "#51555f" },
     "buttonColors side true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
     "buttonColors delete false": { "text": "#282c34", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
@@ -335,7 +335,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#bcbcc2", "line": "#373737", "outline": "#545454" },
+    "strongerColors": { "quietText": "#bcbcc2", "line": "#373737" },
     "quietTextColor": "#bcbcc2",
     "segmentTrack": "#181818",
     "openCardEdge": "#a1a1aa",
@@ -364,7 +364,7 @@
     "meterColor default": "#a1a1aa",
     "buttonColors main false": { "text": "#ffffff", "fill": "#20744A", "border": "#20744A" },
     "buttonColors main true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#000000", "border": "#545454" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#353535", "border": "#353535" },
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
     "buttonColors delete false": { "text": "#000000", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
@@ -402,7 +402,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#bcbfbe", "line": "#3a3d3c", "outline": "#575958" },
+    "strongerColors": { "quietText": "#bcbfbe", "line": "#3a3d3c" },
     "quietTextColor": "#bcbfbe",
     "segmentTrack": "#272a29",
     "openCardEdge": "#A1A5A4",
@@ -446,7 +446,7 @@
     "meterColor default": "#A1A5A4",
     "buttonColors main false": { "text": "#ffffff", "fill": "#20744A", "border": "#20744A" },
     "buttonColors main true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#181B1A", "border": "#575958" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#424544", "border": "#424544" },
     "buttonColors side true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
     "buttonColors delete false": { "text": "#181B1A", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
@@ -484,7 +484,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#bcbcc2", "line": "#3a3a3d", "outline": "#575759" },
+    "strongerColors": { "quietText": "#bcbcc2", "line": "#3a3a3d" },
     "quietTextColor": "#bcbcc2",
     "segmentTrack": "#27272a",
     "openCardEdge": "#a1a1aa",
@@ -528,7 +528,7 @@
     "meterColor default": "#a1a1aa",
     "buttonColors main false": { "text": "#18181b", "fill": "#e4e4e7", "border": "#e4e4e7" },
     "buttonColors main true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#18181b", "border": "#575759" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#424245", "border": "#424245" },
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
     "buttonColors delete false": { "text": "#18181b", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
@@ -566,7 +566,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#b7b9c6", "line": "#383a41", "outline": "#55575d" },
+    "strongerColors": { "quietText": "#b7b9c6", "line": "#383a41" },
     "quietTextColor": "#b7b9c6",
     "segmentTrack": "#252731",
     "openCardEdge": "#9a9db0",
@@ -610,7 +610,7 @@
     "meterColor default": "#9a9db0",
     "buttonColors main false": { "text": "#ffffff", "fill": "#3b6fcf", "border": "#3b6fcf" },
     "buttonColors main true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#161820", "border": "#55575d" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#41424b", "border": "#41424b" },
     "buttonColors side true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
     "buttonColors delete false": { "text": "#161820", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
@@ -648,7 +648,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#c4c1bf", "line": "#40403f", "outline": "#5c5c5b" },
+    "strongerColors": { "quietText": "#c4c1bf", "line": "#40403f" },
     "quietTextColor": "#c4c1bf",
     "segmentTrack": "#2f2d2b",
     "openCardEdge": "#ada9a5",
@@ -692,7 +692,7 @@
     "meterColor default": "#ada9a5",
     "buttonColors main false": { "text": "#ffffff", "fill": "#b06046", "border": "#b06046" },
     "buttonColors main true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#1f1f1e", "border": "#5c5c5b" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#494846", "border": "#494846" },
     "buttonColors side true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
     "buttonColors delete false": { "text": "#1f1f1e", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
@@ -730,7 +730,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#d7dae2", "line": "#474a51", "outline": "#62646a" },
+    "strongerColors": { "quietText": "#d7dae2", "line": "#474a51" },
     "quietTextColor": "#d7dae2",
     "segmentTrack": "#383c48",
     "openCardEdge": "#c8ccd8",
@@ -774,7 +774,7 @@
     "meterColor default": "#c8ccd8",
     "buttonColors main false": { "text": "#ffffff", "fill": "#3570e0", "border": "#3570e0" },
     "buttonColors main true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#282c34", "border": "#62646a" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#51555f", "border": "#51555f" },
     "buttonColors side true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
     "buttonColors delete false": { "text": "#282c34", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
@@ -812,7 +812,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#aeaa9f", "line": "#3e3e3c", "outline": "#555552" },
+    "strongerColors": { "quietText": "#aeaa9f", "line": "#3e3e3c" },
     "quietTextColor": "#aeaa9f",
     "segmentTrack": "#2f2e2c",
     "openCardEdge": "#9b968c",
@@ -856,7 +856,7 @@
     "meterColor default": "#9b968c",
     "buttonColors main false": { "text": "#1e1d1b", "fill": "#e1cd81", "border": "#e1cd81" },
     "buttonColors main true": { "text": "#aeaa9f", "fill": "#2f2e2c", "border": "#2f2e2c" },
-    "buttonColors side false": { "text": "#dad7cb", "fill": "#222222", "border": "#555552" },
+    "buttonColors side false": { "text": "#dad7cb", "fill": "#454441", "border": "#454441" },
     "buttonColors side true": { "text": "#aeaa9f", "fill": "#2f2e2c", "border": "#2f2e2c" },
     "buttonColors delete false": { "text": "#222222", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#aeaa9f", "fill": "#2f2e2c", "border": "#2f2e2c" },
@@ -894,7 +894,7 @@
     "accountLineColor 5": "#a3e635"
   },
   {
-    "strongerColors": { "quietText": "#bcbcc2", "line": "#2e2e2e", "outline": "#4a4a4a" },
+    "strongerColors": { "quietText": "#bcbcc2", "line": "#2e2e2e" },
     "quietTextColor": "#bcbcc2",
     "segmentTrack": "#181818",
     "openCardEdge": "#a1a1aa",
@@ -938,7 +938,7 @@
     "meterColor default": "#a1a1aa",
     "buttonColors main false": { "text": "#ffffff", "fill": "#20744A", "border": "#20744A" },
     "buttonColors main true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
-    "buttonColors side false": { "text": "#fafafa", "fill": "#000000", "border": "#4a4a4a" },
+    "buttonColors side false": { "text": "#fafafa", "fill": "#353535", "border": "#353535" },
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
     "buttonColors delete false": { "text": "#000000", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },

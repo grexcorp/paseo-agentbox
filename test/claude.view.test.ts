@@ -173,6 +173,7 @@ test("Remove asks first and says who loses the account: its projects go back to 
     title: "Remove “Studio”?",
     text: ["1 project goes back to the active account, Work.", KEEP],
     confirm: "Remove Account",
+    working: "Removing…",
   });
   const text = (patch: Partial<ClaudeSettings>, name: string) => {
     const lines = removeAccountDialog({ ...list, ...patch }, name).text;

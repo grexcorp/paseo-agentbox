@@ -12,7 +12,7 @@ export const BOXES_FOLDER = "boxes";
 export const RECORD_FILE = "box.json";
 
 /** The longest box name, in characters. */
-export const BOX_NAME_MAX = 63;
+const BOX_NAME_MAX = 63;
 /** A box name, the same rule for the name and for a project folder's last part. */
 export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX - 1}}$`);
 /**

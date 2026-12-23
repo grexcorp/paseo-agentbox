@@ -4,6 +4,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { clock } from "./clock";
 import { CATALOG_KEY } from "./keys";
+import type { HeadAction } from "./list";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
 /*
@@ -12,6 +13,9 @@ import { SUMMARY_TEXTS } from "./ui-texts";
  * `useReadAgain`, so none reads again without a sign. Also how the service list is read anew; how a tab reads it by
  * itself is in client/service-list.ts.
  */
+
+/** Its label while it can be pressed; the one place it stands (`test/honest-actions.tree.test.ts`). */
+const LABEL = "Check Again";
 
 /** What Check Again shows: its label, whether it can be pressed, and when what is shown was read. */
 export interface ReadAgainView {
@@ -28,10 +32,20 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
     ...(failed && !reading ? [SUMMARY_TEXTS.notAllRead] : []),
   ];
   return {
-    label: reading ? "Checking…" : "Check Again",
+    label: reading ? SUMMARY_TEXTS.checking : LABEL,
     disabled: reading,
     hint: said.length === 0 ? null : said.join(". "),
   };
+}
+
+/**
+ * Check Again as what stands at the right end of a section's head (`Section` in client/list.tsx): how old what the
+ * section shows is, in its place that it is being read, and one press that reads it again.
+ */
+export function readAgainHead({ disabled, hint, press }: Omit<ReadAgainView, "label"> & { press(): void }): HeadAction {
+  const reading = disabled || hint === null;
+  const said = reading ? SUMMARY_TEXTS.checking : hint;
+  return { label: LABEL, said, icon: "RotateCw", busy: reading, onPress: press };
 }
 
 /** The state of each shown query under `keys`, with the service list's answer for the one that holds it. */

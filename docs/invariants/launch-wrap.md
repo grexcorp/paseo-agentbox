@@ -146,16 +146,16 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
 
 ### LW4
 
-The tab's starter line shows the Stage 1 boundary in built-in mode: the own starter belongs to the daemon's user as the
-plugin does. It shows only with the box list: with a Podman the check refuses, the setup checklist refuses every start
-(LW2) and the tab shows no starter line.
+The *Boxes* tab says the Stage 1 boundary in the last row of its setup, in built-in mode, also in box mode, and in the
+opened row what it means: the own starter belongs to the daemon's user as the plugin does. It says so only with the box
+list: with a Podman the check refuses, the setup checklist refuses every start (LW2) and the tab says nothing of it.
 
 **Test:**
 
 - "LW4: in built-in mode the tab shows the Stage 1 boundary", "LW4: in built-in mode with a Podman the check refuses,
   the tab shows no starter line, as the setup checklist refuses starts" (`test/launch-wrap.test.ts`)
-- "LW4: the tab's starter line: the Stage 1 boundary calm while agents start in boxes, none without a starter"
-  (`test/boxes.view.test.ts`)
+- "LW4: the setup's last row says the Stage 1 boundary while agents start in boxes, also in box mode, and opened what it
+  means; no word of it without the starter or a box list" (`test/boxes.view.test.ts`)
 
 ### LW5
 
@@ -163,8 +163,8 @@ In built-in mode, a start whose request comes with a wrap another plugin set (on
 starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
 `server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
 the workspace's project gets the sentence's reason as its last error.
-A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the *Boxes* tab's
-starter line says in general that such a plugin stops every open.
+A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the opened last row
+of the *Boxes* tab's setup says in general that such a plugin stops every open.
 A plugin that sets no wrap changes nothing, before or after the vault.
 
 **Test:**
@@ -173,8 +173,8 @@ A plugin that sets no wrap changes nothing, before or after the vault.
   problem under the project, no session", "LW5: another plugin that sets its wrap after the vault fails the start in
   Paseo (checked on the fake host; the vault does not see it)", "LW5: another plugin that sets no wrap changes
   nothing, before or after the vault" (`test/launch-wrap.test.ts`)
-- "LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every
-  open" (`test/boxes.view.test.ts`)
+- "LW5: while agents start through the box starter, the opened last row says that a plugin with its own wrapper stops
+  every open" (`test/boxes.view.test.ts`)
 
 ### LW6
 

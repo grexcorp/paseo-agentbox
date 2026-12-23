@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOX_NAME_MAX, BOX_NAME_PATTERN, PREVIEW_PORTS } from "./box-record";
+import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "./box-record";
 import { withoutTrailing } from "./outside-text";
 import type { PreviewBase } from "./preview-base";
 
@@ -10,7 +10,7 @@ import type { PreviewBase } from "./preview-base";
  */
 
 /** A box name, as the box list names it and as the last segment of a project's folder. */
-export { BOX_NAME_MAX, BOX_NAME_PATTERN };
+export { BOX_NAME_PATTERN };
 /** The most boxes kept from one list; further entries count as skipped. */
 export const MAX_BOXES = 1000;
 /** The longest preview address kept, before and after URL parsing. */

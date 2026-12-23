@@ -33,6 +33,11 @@ export function quoted(name: string): string {
   return `“${asWritten(name)}”`;
 }
 
+/** The sentences of a quiet line, each given without its full stop: one alone stands without it, several each with it. */
+export function sentences(parts: readonly string[]): string {
+  return parts.length < 2 ? parts.join("") : parts.map((part) => `${part}.`).join(" ");
+}
+
 /**
  * What a line of a More panel says to a screen reader, in this order: its label, its value, and the tab it leads to
  * ("Claude account: Studio, the active account. Open in Claude Accounts"). The value is the text shown, or the words a
@@ -74,10 +79,21 @@ export const DIALOG_TEXTS = {
   cancel: "Cancel",
 } as const;
 
+/** What the rows of a list (`List` in client/list.tsx) say beside their own words, the same in every tab. */
+export const LIST_TEXTS = {
+  /** A row's button read aloud: what it does, then the row it does it to, so no two buttons of a list sound alike. */
+  actionOn: (label: string, title: string) => `${label}, ${title}`,
+  dismiss: "Dismiss",
+  /** What a state's icon before a row says read aloud, where a pill would show it: the pill's word. */
+  tones: { success: "OK", warning: "Check", danger: "Problem", muted: "Unknown" },
+} as const;
+
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,
   notAllRead: "Not everything could be read",
+  /** In the place of what is being read. */
+  checking: "Checking…",
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;
@@ -122,7 +138,6 @@ export const PILL_WORDS = [
   "Test failed",
   "To do",
   "Unknown",
-  "Update",
   "Waiting",
   "Waits for first run",
   "Working",

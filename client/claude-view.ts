@@ -152,6 +152,7 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
     title: `Remove ${quoted(accountLabel(settings, name))}?`,
     text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
     confirm: "Remove Account",
+    working: "Removing…",
   };
 }
 
@@ -164,6 +165,7 @@ export const RESET_ACCOUNTS: RemoveDialog = {
     "Running agents keep their account until they are opened again.",
   ],
   confirm: "Restore Defaults",
+  working: "Restoring…",
 };
 
 export type RecommendationView =

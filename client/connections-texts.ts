@@ -46,9 +46,10 @@ export const CONNECTION_TEXTS = {
   search: "Find a project",
 
   projects: BOX_TEXTS.projects,
-  more: BOX_TEXTS.more,
-  less: BOX_TEXTS.less,
-  moreLabel: BOX_TEXTS.moreLabel,
+  more: "More",
+  /** The disclosure toggle while it is open. */
+  less: DISCLOSURE_TEXTS.less,
+  moreLabel: (title: string) => `More about ${title}`,
   box: "Box",
   claude: BOX_TEXTS.facts.claude,
   services: SERVICES,

@@ -36,7 +36,7 @@ last connection test in `client/connection-state.ts`, the setup lines in `client
 `client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field
 anywhere else, however it is written.
 Five more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
-the row's Update pill and More's Version fact both take; the switch Messages between projects is the phase's
+the row's line (*Update available*) and the opened row both take; the switch Messages between projects is the phase's
 `messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
 card never says on beside the pill Off; whether messages work while on is one verdict, `messagesVerdict` in
@@ -46,9 +46,11 @@ the switch alone, above steps to do that the tile counted); the Agent Vault conn
 status pill and the Overview's row take beside the test's rows (`testView`), so a failed test turns the pill to Test
 failed, the step in its hint, and what is missing follows the settings as saved, never the service list read before
 them; and while
-the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
-lines Podman and Box image red with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
-the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
+the box list can't be read or has no overview (`boxListState` in `client/box-state.ts`; a project's row then says that
+its box's state is not known), `setupView` says why in a red step: Podman didn't answer, one step of the checks Podman and
+Box image, neither fine from the daemon's earlier read (`noBoxOverview` in the setup's sentences, or what the daemon
+itself found wrong with Podman, such as that it is not installed), or the app's own call failed, a step that leaves the
+checks as they are. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
 The document itself names no plugin for a job that is not here: `activeIn` is `agentbox`, `not-here` or not set
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
@@ -78,10 +80,11 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside
   the thing's state module is refused, however the field is read; other fields and look-alikes pass"
   (`test/import-allowlist.test.ts`)
-- "one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job
-  and action sent", "one state of Podman and the box image on the Boxes tab: wherever the card says No box
-  overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged
-  it" (`test/boxes.view.test.ts`)
+- "one image state per box: its row's line and its opened row say the same, for every box, job and action sent", "one
+  state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step says
+  why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the daemon
+  judged it"
+  (`test/boxes.view.test.ts`)
 - "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
   say the same, for every document's switch and place of the job and every job status", "MS1: the job card says Working
   only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is

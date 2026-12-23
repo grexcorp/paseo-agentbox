@@ -4,7 +4,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
-import { oldestRead, onReads, readAgain, readAgainView, readCatalogAnew, readFailed } from "../client/read-again";
+import { clock } from "../client/clock";
+import {
+  oldestRead,
+  onReads,
+  readAgain,
+  readAgainHead,
+  readAgainView,
+  readCatalogAnew,
+  readFailed,
+} from "../client/read-again";
 import { askAgainMs } from "../client/service-list";
 import type { CatalogResult } from "../shared/rpc";
 import { until } from "./harness";
@@ -54,6 +63,31 @@ test("Check Again says it reads while it does and cannot be pressed meanwhile; t
   assert.match(readAgainView(false, NOW, true, NOW).hint ?? "", /^Updated \d.*\. Not everything could be read$/);
   assert.equal(readAgainView(false, null, true, NOW).hint, "Not everything could be read");
   assert.equal(readAgainView(true, NOW, true, NOW).hint, reading.hint);
+});
+
+test("Check Again in a section's head: it shows how old what the section shows is, in the reader's own clock, and is read as the button it is; until the first answer and while it reads it says so and cannot be pressed", () => {
+  let pressed = 0;
+  const head = (reading: boolean, at: number | null, failed: boolean) =>
+    readAgainHead({ ...readAgainView(reading, at, failed, NOW), press: () => pressed++ });
+  const { onPress, ...shown } = head(false, NOW - 60_000, false);
+  assert.deepEqual(shown, {
+    label: "Check Again",
+    said: `Updated ${clock(NOW - 60_000, NOW)}`,
+    icon: "RotateCw",
+    busy: false,
+  });
+  onPress();
+  assert.equal(pressed, 1);
+  const states = [head(true, NOW, false), head(false, null, false), head(false, null, true)];
+  assert.deepEqual(
+    states.map(({ label, said, busy }) => [label, said, busy]),
+    [
+      ["Check Again", "Checking…", true],
+      // Never read, and nothing has failed: it is still being read.
+      ["Check Again", "Checking…", true],
+      ["Check Again", "Not everything could be read", false],
+    ],
+  );
 });
 
 test("Check Again is done once every answer is there, also one that failed, and the time said is the oldest answer's", async () => {

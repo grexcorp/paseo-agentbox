@@ -170,8 +170,8 @@ all run by `npm run lint`.
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
 - "L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a
-  More line's jump", "L6: the toggle check finds a toggle without expanded, an inverted one, one on another state, and
-  RowNotice's open word" (`test/ui-texts.test.ts`)
+  More line's jump", "L6: the toggle check finds a toggle without expanded, an inverted one and one on another state"
+  (`test/ui-texts.test.ts`)
 - "L7: the strong tabs are the import graphs of the Boxes, Connections, Scheduled runs, Messages and threads screens:
   a file only they import is theirs, one both kinds import is shared", "the card line check finds the theme's border
   however it is written, and only the theme's" (`test/visuals.test.ts`)

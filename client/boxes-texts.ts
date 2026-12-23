@@ -1,90 +1,79 @@
 import {
   BUILD_FAILED,
-  NO_BOX,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxActionAnswer,
 } from "../shared/box-actions";
-import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
+import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
-import { BOX_NAME_MAX } from "../shared/boxes";
 import { SETUP_SENTENCES } from "../shared/setup-checklist";
-import { asWritten, DISCLOSURE_TEXTS } from "./ui-texts";
+import { count, listOf } from "./count";
+import { quoted, SUMMARY_TEXTS } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
- * (`client/boxes-screen.tsx`) take their words from here. Plain English and short words on the
- * first level; a technical reason only behind "Details". A name is set in curly quotes.
+ * (`client/boxes-screen.tsx`) take their words from here; the steps of the setup are shared/setup-checklist.ts's. Plain
+ * English and short words on the first level; a technical reason only in the opened row. A name is set in curly quotes.
  */
-
-/** A name someone gave, in quotes, kept as written (L6 reads it as one word). */
-const quoted = (name: string) => `“${asWritten(name)}”`;
 
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
-/** How long an image build usually takes, in the build dialog and the built-in Set Up Again dialog. */
-const BUILD_USUALLY = "about 10 to 20 minutes";
-
-/** What setting a box up again keeps and what it takes away. */
-const KEEPS = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
+/** How long an image build takes, in the build dialog and the Set Up Again dialog. */
+const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
-const TRY_AGAIN = "That didn't work. Refresh and try again.";
+const TRY_AGAIN = "That didn't work. Try again.";
+/** Where the opened row has the technical reason. */
+const TRY_OR_LOOK = "Try again, or open its row to see why.";
 
 /** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
 
-/**
- * The general note on a plugin with a wrapper of its own (S5, "Wrap conflict"): one Paseo runs after Agentbox fails
- * every open, and Agentbox never learns of it, so the tab says it whenever agents start in boxes.
- */
-const OTHER_WRAPPER =
-  "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.";
-
 export const BOX_TEXTS = {
-  tab: "Boxes",
-  loading: "Reading the box list",
   noOverview: "No box overview on this host",
-  /** The card's sentence, which the setup lines Podman and Box image say too while there is no overview. */
+  /** Why, which the setup's step for it says short (`noBoxOverview` in shared/setup-checklist.ts). */
   noOverviewHint: SETUP_SENTENCES.noBoxOverview,
   /**
-   * The line about the box starter (the plugin's own), shown when `BoxesResult.starter` is true: what the boxes protect on this
-   * computer in plain words first, the reason behind it as the hint.
+   * What the boxes protect on this computer (`BoxesResult.starter`, LW4): short in the last row of the setup, off box
+   * mode and in it, and what that means in the opened row, with the note on a plugin that has a wrapper of its own
+   * (S5, "Wrap conflict"): one Paseo runs after Agentbox fails every open, and Agentbox never learns of it.
    */
-  starter: {
-    text: "Stage 1: agents start in boxes, but this computer is not hardened",
-    hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
+  stage: {
+    plain: "Stage 1: this computer isn't hardened",
+    boxMode: "Stage 1, in box mode",
+    means:
+      "Agents start in boxes. A program that runs as Paseo's own user could still change the box starter; keys stay in the Agent Vault proxy either way.",
+    otherWrapper: "No agent or terminal opens while another plugin starts them in its own wrapper: turn that one off.",
+    about: "Recommended hardening",
   },
-  otherWrapper: OTHER_WRAPPER,
-  /** What the setup list's image line adds from the box list (`BoxesResult.image`), and its build dialog. */
+  /** What the setup's image step says by the box list (`BoxesResult.image`), and its build dialog. */
   image: {
     building: `Building. This can take up to ${BUILD_MINUTES} minutes; boxes and agents keep running meanwhile.`,
     /** Why the last build failed, in plain words, by its fixed reason. */
     failed: {
-      [BUILD_FAILED]:
-        "The last build didn't work. Check the internet connection and the free disk space, then try again.",
+      [BUILD_FAILED]: "The last build failed. Check the internet connection and the disk space.",
       "timed out": `The last build took longer than ${BUILD_MINUTES} minutes and was stopped. Try again.`,
       "ended by a signal": "The last build was stopped before it finished. Try again.",
       [STOPPED_WITH_PLUGIN]: "The last build was stopped before it finished. Try again.",
       "could not start": "The last build couldn't start. The daemon log says why.",
-      [OWN_CONTAINERFILE_INVALID]:
-        "This computer's own Containerfile can't be used, so nothing of it was built. The daemon log says why.",
-      [OWN_BUILD_FAILED]:
-        "The box image was built, but this computer's own additions failed. The daemon log says which step to fix.",
+      [OWN_CONTAINERFILE_INVALID]: "This computer's own Containerfile can't be used. The daemon log says why.",
+      [OWN_BUILD_FAILED]: "This computer's own additions couldn't be built. The daemon log says why.",
     } satisfies Record<ImageJobFailure, string>,
     /** Said after the line's hint when this computer adds its own Containerfile to the image. */
     own: "With this computer's own additions.",
-    /** Added to the build dialog then, behind its click. */
-    ownWhat:
-      "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENTBOX_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
-    buildingButton: "Building…",
-    title: "Build the Box Image?",
-    what:
-      "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
-      `This takes ${BUILD_USUALLY}, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
+    title: "Build the Box Image",
+    what: "The image boxes start from is built on this computer. Boxes and agents keep running meanwhile.",
+    /** What else it means, one line each under `what`. */
+    takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
+    loads: {
+      label: "Downloads",
+      value: "A Node base system, Git, Claude Code and Codex, by Podman from the internet",
+    },
+    /** Only with an own Containerfile, by the daemon's variable that names it. */
+    adds: { label: "Adds", value: "This computer's own additions on top (AGENTBOX_BOX_CONTAINERFILE)" },
     confirm: "Build Image",
     /** A refused build call, one sentence. */
     refusals: {
@@ -100,14 +89,14 @@ export const BOX_TEXTS = {
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
-  skipped: (n: number) =>
-    n === 1 ? "1 entry of the box list was not readable" : `${n} entries of the box list were not readable`,
-  newBox: "New Box…",
+  skipped: (n: number) => `${count(n, "box", "boxes")} couldn't be read`,
 
   projects: "Projects",
   others: "Other boxes",
   noProjects: "No projects on this host yet",
-  noProjectsHint: "Open a folder as a project in Paseo; it shows up here.",
+  noProjectsHint: "Open a folder as a project in Paseo; it shows up here",
+  /** A project's line while the box list can't be read; the setup says why. */
+  unread: "Box state unknown",
 
   running: "Running",
   stopped: "Stopped",
@@ -120,8 +109,8 @@ export const BOX_TEXTS = {
   sharedHint: "Used by projects that have no box of their own",
   noProject: "Not used by a project",
   /**
-   * The word a row shows while a job of this action is under way: a state word in sentence case, also in the
-   * Connections tab's box column. The row's disabled button says it as a label, through `titleCase`.
+   * The word a row's line shows while a job of this action is under way, also in the Connections tab's box column; the
+   * row's button keeps its own word meanwhile and can't be pressed.
    */
   underWay: {
     new: "Creating…",
@@ -143,34 +132,32 @@ export const BOX_TEXTS = {
   stop: "Stop",
   create: "Create Box",
   preview: "Preview",
-  previewLabel: (name: string) => `Open the preview of ${quoted(name)}`,
   previewFailed: "The preview didn't open. Try again.",
-  more: "More",
-  /** The disclosure toggle while it is open. */
-  less: "Less",
-  moreLabel: (title: string) => `More about ${title}`,
 
   facts: {
     folder: "Project folder",
     name: "Box name",
-    version: "Version",
+    update: "Update",
     preview: "Preview address",
     state: "Reported state",
+    error: "Last error",
     services: "Agent Vault services",
     claude: "Claude account",
   },
-  upToDate: "Up to date",
-  updateAvailable: "Update available: set the box up again to get it",
-  /** The small pill in a box's row while it runs an older image; More says what to do. */
-  updatePill: "Update",
+  /** In a box's line while it runs an older image; the opened row says what to do. */
+  updateAvailable: "Update available",
+  updateHow: "Choose Set Up Again… to get it",
   setUp: "Set Up Again…",
   remove: "Delete Box…",
-  sharedNoDelete: "The shared box can't be deleted: other projects need it.",
   /** Set Up Again builds the box image anew first. */
   setUpWhat:
-    `First builds the box image anew, with current tools: ${BUILD_USUALLY}, at most ${BUILD_MINUTES}. The box keeps running meanwhile. ` +
-    `Then sets the box up fresh from it, with the same preview address. ${KEEPS}`,
-  setUpLine: (what: string) => `Set Up Again: ${what}`,
+    "The box image is built anew first, with current tools. The box keeps running meanwhile and is then set up fresh.",
+  /** What else it means, one line each under `setUpWhat`. */
+  setUpFacts: [
+    { label: "Takes", value: BUILD_TAKES },
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Goes", value: "Programs you installed in the box" },
+  ],
 
   /** A refused action call, one sentence. */
   refusals: {
@@ -180,14 +167,16 @@ export const BOX_TEXTS = {
     // ("The plugin stopped") before the handler runs, which the tab shows as `error`.
     stopping: () => TRY_AGAIN,
     invalid: () => TRY_AGAIN,
-    noProject: () =>
-      "Here a box is made only for a project: add its folder as a project in Paseo, then choose Create Box in the project's row.",
-    error: () => TRY_AGAIN,
+    // The row's request names its project, so a project is missing only for a request this tab does not make.
+    noProject: () => TRY_AGAIN,
+    // The only one that comes with a reason (`CallRefusal.details`).
+    error: () => `That didn't work. ${TRY_OR_LOOK}`,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) =>
     `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
-  couldNot: (verb: string, name: string) =>
-    `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
+  /** `why`: the opened row has the reason, as its last error. */
+  couldNot: (verb: string, name: string, why: boolean) =>
+    `Couldn't ${verb} ${quoted(name)}. ${why ? TRY_OR_LOOK : "Try again."}`,
   /** *Create Box* found files a deleted box of this name kept, not known as this project's (B29): nothing is handed over. */
   otherProjectsData: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
@@ -197,52 +186,37 @@ export const BOX_TEXTS = {
   /** Podman has a container of the box's name already; the shared box can't be deleted, but set up again. */
   boxThere: (name: string, shared: boolean) =>
     shared
-      ? `Couldn't create ${quoted(name)}: it is there already from before. Set it up again (under More).`
-      : `Couldn't create ${quoted(name)}: a box of this name is there already. Delete it (under More) without its chats, then choose Create Box.`,
+      ? `Couldn't create ${quoted(name)}: it is there already from before. Open its row and choose Set Up Again… to fix this.`
+      : `Couldn't create ${quoted(name)}: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
   /** The box's preview port is taken on the host. */
   portTaken: (verb: string, name: string, port: number | null) =>
     `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
-  ready: (name: string) =>
-    `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
-    `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
-  details: DISCLOSURE_TEXTS.details,
-  dismiss: "Dismiss",
+    `Files attached in the app don't reach ${quoted(name)}. Open its row and choose Set Up Again… to fix this.`,
 
-  cancel: "Cancel",
-  setUpTitle: (name: string) => `Set Up ${quoted(name)} Again?`,
+  setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
-  removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
-  /** The project folder always stays: the option deletes the box's chats and settings. */
+  /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
+  removeWhat: "The box is removed. Your files and chats stay.",
+  removeAllWhat: "The box, its chats and its settings are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
-  removeDataHint: "This can't be undone. The project folder and its files stay as they are.",
+  removeDataHint: "This can't be undone",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
   removeAllConfirm: "Delete Box and Chats",
 
-  newTitle: "New Box",
-  newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
-  nameLabel: "Name",
-  namePlaceholder: "e.g. web-shop",
-  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters.`,
-  nameShared: `${quoted(NO_BOX)} is the name of the shared box. Choose another name.`,
-  nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
-  nameUsedBy: (title: string) => `${quoted(title)} will use this box.`,
-  nameUsedByTwo: "Two projects have this folder name, so neither will use this box.",
-  nameUnused: "No project uses this name yet.",
-
-  checking: "Checking…",
+  checking: SUMMARY_TEXTS.checking,
   noServices: "No services",
-  servicesFailed: (message: string) => `Cannot ask the plugin for the services: ${message}`,
+  servicesFailed: (message: string) => `Can't ask the plugin for the services: ${message}`,
   services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,
   noService: "no service",
   noAccount: "New agents of this project get no account from the plugin",
@@ -250,39 +224,42 @@ export const BOX_TEXTS = {
   activeAccount: "The active account",
 
   /** Own groups: they only sort this list. */
-  newGroup: "New Group…",
-  editGroups: "Edit Groups…",
   other: "Other",
-  groupEmpty: "Empty. Pick this group for a box to put it here.",
-  groupsUnreadable: "The saved groups can't be read, so the list shows no groups.",
+  /** A section's head: the group's name and how many rows it holds. */
+  groupHead: (name: string, n: number) => `${name} · ${n}`,
+  groupsUnreadable: "The saved groups can't be read",
+  groupsUnread: "The groups couldn't be read just now",
+  groupsMissing: "The list shows no groups",
   clearGroups: "Clear Groups…",
-  groupsUnread: "The saved groups couldn't be read just now, so the list shows no groups.",
-  readGroupsAgain: "Reload",
-  clearGroupsTitle: "Clear Groups",
-  clearGroupsWhat: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
+  readGroupsAgain: "Try Again",
+  clearGroupsTitle: "Clear Groups?",
+  clearGroupsWhat:
+    "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
+  clearingGroups: "Clearing…",
   groupsNotSaved: "The groups weren't saved. Try again.",
   groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
-  showGroup: (name: string, count: number) => `${name}, ${count}`,
-  /** More's button: where the row is, or "Move to Group…" when it is in none. */
-  inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
-  moveTitle: (title: string) => `Group of ${quoted(title)}`,
+  /** In Edit Groups, once its list followed a change another app saved. */
+  groupsChangedElsewhere: "Another app changed the groups. Check the list, then save.",
+  /** The opened row's button, also in a group: the head above the row says which. */
+  moveToGroup: "Move to Group…",
+  moveTitle: (title: string) => `Move ${quoted(title)}`,
   noGroup: "No group",
   newGroupChoice: "New group:",
   newGroupName: "e.g. Clients",
   moveHint: "Groups only sort this list. The box itself doesn't change.",
   move: "Move",
-  groupsTitle: "Groups",
-  firstGroupTitle: "New Group",
-  groupsWhat: "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.",
-  groupsDeleteHint: `Deleting a group moves its boxes to ${quoted("Other")}.`,
+  moving: "Moving…",
+  editGroups: "Edit Groups…",
+  groupsTitle: "Edit Groups",
+  groupsWhat: "Groups sort this list, like folders. The boxes themselves don't change.",
   groupName: "Group name",
   deleteGroup: "Delete",
   deleteGroupLabel: (name: string) => `Delete the group ${quoted(name)}`,
-  addGroup: "Add",
-  firstGroupPlaceholder: "e.g. Clients",
-  addGroupPlaceholder: "e.g. Suppliers",
-  done: "Done",
+  addGroup: "Add Group",
+  /** What Save takes away: the groups deleted in the dialog, by name; where their boxes then stand depends on the rest. */
+  groupsGo: (names: readonly string[]) =>
+    `Save deletes ${listOf(names.map(quoted))}. ${names.length === 1 ? "Its" : "Their"} boxes stay.`,
   /** Why a group name is not taken, one sentence. */
   groupNameProblems: {
     empty: "Give the group a name.",
@@ -295,35 +272,63 @@ export const BOX_TEXTS = {
   /** The setup checklist (S5, "Setup checklist"); each line's title and sentence are shared/setup-checklist.ts's. */
   setup: {
     title: "Setup",
+    /** The section's head while something is left to do. */
+    stepsLeft: (n: number) => `Setup · ${count(n, "step")} left`,
+    checks: "Setup checks",
+    /** The Overview's sentence while the checks are read. */
     reading: "Checking the setup",
-    failed: "The setup couldn't be checked. Refresh to try again.",
-    ready: "Everything is set up.",
-    check: "Worth a look: the lines marked Check or Problem.",
-    closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
+    failed: "The setup couldn't be checked",
+    /** The step while the app itself could not read the box list, and what `failed` adds when neither could be read. */
+    boxesFailed: "The boxes couldn't be read",
+    boxesFailedToo: "The boxes couldn't be read either",
+    /**
+     * The last row: every check with nothing to do, opened its sentences; with steps left (`left`) it is the rest.
+     * Where not each of them is fine (`fine`), what is not only hardens this computer further: what is needed is set up.
+     */
+    rest: (left: boolean, fine: boolean) => `Everything${left ? " else" : ""}${fine ? "" : " needed"} is set up`,
+    /** The Overview's sentence while steps are left, or all of them are under way. */
+    left: (n: number, closed: boolean) => `${count(n, "setup step")} left${closed ? ", agents can't start yet" : ""}`,
+    underWay: "Setup is under way",
+    /** The one button of a step, by what it does (`SetupStepAct`); the build's and box mode's open their dialogs. */
+    show: "Show How",
+    connect: "Connect…",
+    again: "Try Again",
+    /** In box mode, in the opened last row: the docs on the way back, also linked in box mode's dialog. */
+    goBack: "How to Go Back",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
+    pageFailed: "The page didn't open. Try again.",
     /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
     variable: (name: string) => `Variable: ${name}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",
-      busyButton: "Setting Up…",
       title: "Set Up Box Mode",
-      what: "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote.",
-      providers:
-        "Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config, so Paseo starts none of them.",
-      restart:
-        "The setup checks this computer first and changes nothing if a check fails. Then it stops Paseo, hands Paseo's folder to the boxes' user and starts Paseo again in box mode. Agents and terminals that run now end, and the app connects again after about a minute. If a step fails, the setup puts everything back and Paseo runs as before.",
+      what:
+        "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote. " +
+        "The setup restarts Paseo, and the app connects again after about a minute.",
+      /** What else it means, one line each under `what`. */
+      ends: { label: "Running now", value: "Agents and terminals end when Paseo restarts" },
+      providers: {
+        label: "Providers",
+        value: "Only Claude and Codex; the setup turns every other one off in Paseo's config",
+      },
+      folder: { label: "Paseo's folder", value: "Handed to the boxes' user" },
       /** The daemon's systemd user service the setup stops, as the box mode line names it. */
-      stops: (unit: string) =>
-        `The setup stops and turns off ${unit}, the systemd user service that runs Paseo now, with everything that runs in it. Box mode runs Paseo in a service of its own.`,
-      back: "To go back later, run the setup's off step on this computer. It brings Paseo back as it was before.",
-      backLink: "How to go back",
+      stops: (unit: string) => ({
+        label: "Paseo's service",
+        value: `The setup stops and turns off ${unit}, with everything that runs in it; box mode has a service of its own`,
+      }),
+      fails: {
+        label: "If it fails",
+        value: "A failed check changes nothing; after a failed step everything is put back and Paseo runs as before",
+      },
+      back: { label: "Way back", value: "The setup's off step on this computer brings Paseo back as it was" },
       confirm: "Set Up Box Mode",
       /** Why the request did not start the setup, by its fixed reason. */
       refusals: {
-        unavailable: "Box mode can't be set up right now. Refresh the setup checklist to see why.",
+        unavailable: "Box mode can't be set up right now. The setup's checks say why.",
         failed: "The setup couldn't start. The daemon log says why.",
         error: TRY_AGAIN,
       },

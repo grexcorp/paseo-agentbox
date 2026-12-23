@@ -101,7 +101,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   );
 
   return (
-    <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
+    <View style={{ gap: 14, marginBottom: 24 }}>
       <ScreenTitle title={THREADS_TEXTS.title} lead={THREADS_TEXTS.intro} theme={theme} />
       {view.note !== null ? (
         <AttentionCard theme={theme} lines="strong">

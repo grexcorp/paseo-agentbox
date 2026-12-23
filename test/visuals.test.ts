@@ -10,6 +10,7 @@ import {
   darkTheme,
   dimmedOpacity,
   dotColor,
+  faintLineColor,
   luminance,
   mapLineColors,
   markColors,
@@ -21,6 +22,7 @@ import {
   pillColors,
   routeLineColor,
   quietTextColor,
+  rowLineColor,
   segmentTrack,
   selectionColors,
   switchColors,
@@ -383,9 +385,10 @@ test("in every dark Paseo theme a meter's fill stands out from its track at 3:1 
   }
 });
 
-test("buttons take their colours from the theme only: main in the accent, side framed, delete in the danger colour", () => {
+test("buttons take their colours from the theme only: main in the accent, side filled grey, delete in the danger colour", () => {
   assert.deepEqual(buttonColors("main", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
-  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#ffffff", border: "#838383" });
+  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#dcdcdc", border: "#dcdcdc" });
+  assert.deepEqual(buttonColors("side", PASEO_DARK), { text: "#FAFAFA", fill: "#424544", border: "#424544" });
   assert.deepEqual(buttonColors("delete", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
   // In a dark theme the danger color is light, so the label takes the dark base surface.
   assert.deepEqual(buttonColors("delete", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
@@ -554,10 +557,10 @@ test("a colour mixed toward another by a share, channel by channel; a colour tha
   assert.equal(mix("rgba(255, 255, 255, 0.5)", "#000000", 0.5), "rgba(255, 255, 255, 0.5)");
 });
 
-test("the stronger colours are mixed from the theme: quiet text toward the foreground, lines and outlines from the border", () => {
+test("the stronger colours are mixed from the theme: quiet text toward the foreground, the line from the border", () => {
   // A dark theme by fixed shares alone; a light one further, to its floors (T2).
-  assert.deepEqual(strongerColors(PASEO_DARK), { quietText: "#bcbfbe", line: "#3f4443", outline: "#5a5f5e" });
-  assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#8f8f8f", outline: "#838383" });
+  assert.deepEqual(strongerColors(PASEO_DARK), { quietText: "#bcbfbe", line: "#3f4443" });
+  assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#8f8f8f" });
 });
 
 test("in every Paseo theme the stronger quiet text is readable on the page and on a card (4.5:1 or more) and stronger than the muted one", () => {
@@ -605,18 +608,28 @@ test("L1: a pressed More line: in every Paseo theme each text on it reads at 4.5
   }
 });
 
-test("in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still", () => {
+test("in every Paseo theme a card's edge stands out more than the border, and the lines between its rows less than its edge", () => {
   for (const colors of PASEO_THEMES) {
-    const { line, outline } = strongerColors(colors);
-    const border = ratio(colors.border, colors.surface1);
+    const card = colors.surface1;
+    const { line } = strongerColors(colors);
     assert.ok(
-      ratio(line, colors.surface1) >= 1.4 && ratio(line, colors.surface1) > border,
-      `line ${ratio(line, colors.surface1).toFixed(2)}:1`,
+      ratio(line, card) >= 1.4 && ratio(line, card) > ratio(colors.border, card),
+      `line ${ratio(line, card).toFixed(2)}:1`,
     );
+    const faint = faintLineColor(colors);
     assert.ok(
-      ratio(outline, colors.surface1) >= 2 && ratio(outline, colors.surface1) > ratio(line, colors.surface1),
-      `outline ${ratio(outline, colors.surface1).toFixed(2)}:1`,
+      ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card),
+      `faint ${ratio(faint, card).toFixed(2)}:1`,
     );
+  }
+});
+
+test("in every Paseo theme a grey button shows as one by its fill: it stands out from the page, a card and a row under the mouse", () => {
+  for (const colors of PASEO_THEMES) {
+    const { fill, border } = buttonColors("side", colors);
+    assert.equal(border, fill);
+    for (const base of [colors.surface0, colors.surface1, colors.surface2])
+      assert.ok(ratio(fill, base) >= 1.15, `${fill} on ${base}: ${ratio(fill, base).toFixed(2)}:1`);
   }
 });
 
@@ -642,6 +655,16 @@ test("a card's lines: in a tab of strong lines the stronger line, not the theme'
     assert.notEqual(cardLineColor(colors, "strong"), colors.border);
     assert.equal(cardLineColor(colors, "paseo"), darkTheme(colors) ? colors.border : strongerColors(colors).line);
   }
+});
+
+test("L7: the line between a card's rows is there and never stronger than the card's edge, in every Paseo theme, in a tab of strong lines and beside Paseo's own cards", () => {
+  for (const colors of [LIGHT, ...PASEO_THEMES])
+    for (const lines of ["strong", "paseo"] as const) {
+      const card = opaque(colors.surface1, colors.surface0);
+      const [inner, edge] = [ratio(rowLineColor(colors, lines), card), ratio(cardLineColor(colors, lines), card)];
+      assert.ok(inner <= edge, `${lines}: ${inner.toFixed(2)}:1 in a card whose edge is ${edge.toFixed(2)}:1`);
+      assert.ok(inner > 1.05, `${lines}: ${inner.toFixed(2)}:1 is no line`);
+    }
 });
 
 /** The lines of a source where a `border…Color` style (or prop) takes the theme's border (`themeColorsAt`). */
@@ -754,21 +777,16 @@ function lineKinds(override: ReadonlyMap<string, string> = new Map()): Map<strin
 }
 
 /** The pieces that draw a card, a tile or a card's More panel, and so take the tab's `lines`. */
-const CARD_PIECES = new Set(["AttentionCard", "Tile", "Facts"]);
+const CARD_PIECES = new Set(["AttentionCard", "Tile", "List"]);
 /**
  * The functions that give a card's line, an opened card's edge and the stronger colours: client/colors.ts's, and the
- * edges block's (client/edges.ts), which take the line as their second argument as `cardLineColor` does.
+ * edges block's (client/edges.ts), of which `cardEdge` takes the line as its second argument as `cardLineColor` does.
+ * The lines between a card's rows follow the card they stand in by themselves (`CardLinesContext` in
+ * client/visuals.tsx).
  */
-const LINE_FUNCTIONS = new Set([
-  "cardLineColor",
-  "openCardEdge",
-  "strongerColors",
-  "cardEdge",
-  "cardDivider",
-  "openEdge",
-]);
+const LINE_FUNCTIONS = new Set(["cardLineColor", "openCardEdge", "strongerColors", "cardEdge", "openEdge"]);
 /** The functions whose second argument is the tab's line. */
-const LINED = new Set(["cardLineColor", "cardEdge", "cardDivider"]);
+const LINED = new Set(["cardLineColor", "cardEdge"]);
 
 /**
  * Where a file of `client/` breaks L7, one finding per place: a card piece or a `cardLineColor` call in a tab's file that
@@ -894,7 +912,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   // A strong tab: its cards name "strong"; "paseo", a name or nothing is found.
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="neutral" />'), 0);
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="neutral" />'), 1);
-  assert.equal(found("connections-screen.tsx", "<Facts theme={theme} lines={kind} facts={[]} />"), 1);
+  assert.equal(found("connections-screen.tsx", "<List theme={theme} lines={kind} rows={[]} />"), 1);
   assert.equal(found("connections-screen.tsx", "<AttentionCard theme={theme}>x</AttentionCard>"), 1);
   assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 0);
   assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "paseo") };'), 1);
@@ -975,7 +993,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("claude-screen.tsx", "function f() {\n  return strongerColors(theme.colors);\n}"), 1);
   // The edges block counts as the line functions do: its line named in a tab, passed on in a shared file.
   assert.equal(found("connections-screen.tsx", 'const a = { ...cardEdge(theme, "strong", "node") };'), 0);
-  assert.equal(found("boxes-screen.tsx", 'const a = cardDivider(theme, "paseo");'), 1);
+  assert.equal(found("boxes-screen.tsx", 'const a = cardEdge(theme, "paseo");'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "strong") };'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "paseo") };'), 0);
   assert.equal(
@@ -985,7 +1003,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("connections-screen.tsx", 'const a = { ...openEdge(theme, "node") };'), 0);
   assert.equal(found("overview.tsx", "const a = { ...openEdge(theme) };"), 1);
   assert.equal(found("visuals.tsx", "const a = cardEdge(theme, lines);"), 0);
-  assert.equal(found("visuals.tsx", 'const a = cardDivider(theme, "strong");'), 1);
+  assert.equal(found("visuals.tsx", 'const a = cardEdge(theme, "strong");'), 1);
   // The shared pieces pass the tab's line on and never choose one.
   assert.equal(found("visuals.tsx", "const line = cardLineColor(theme.colors, lines);"), 0);
   assert.equal(found("visuals.tsx", 'const line = cardLineColor(theme.colors, "strong");'), 1);
@@ -1063,7 +1081,8 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
         const line = cardLineColor(colors, lines);
         assert.deepEqual(cardEdge(theme, lines), { borderWidth: 1, borderRadius: 8, borderColor: line });
         assert.deepEqual(cardEdge(theme, lines, "node"), { borderWidth: 1, borderRadius: node, borderColor: line });
-        assert.deepEqual(cardDivider(theme, lines), { borderTopWidth: 1, borderTopColor: line });
+        const inner = { borderTopWidth: 1, borderTopColor: rowLineColor(colors, lines) };
+        assert.deepEqual(cardDivider(theme, lines), inner);
       }
       const open = openCardEdge(colors);
       assert.deepEqual(openEdge(theme), { borderWidth: 1, borderRadius: 8, borderColor: open });
@@ -1236,10 +1255,8 @@ test("T1: a colour the parser cannot read stays as it is, and nothing throws", (
     assert.ok(Number.isNaN(luminance(color, "#ffffff")), color);
     assert.equal(darkTheme({ ...PASEO_DARK, surface0: color }), false, color);
     const stronger = strongerColors({ ...PASEO_DARK, border: color });
-    assert.deepEqual(
-      [stronger.line, stronger.outline, mapLineColors({ ...PASEO_DARK, border: color }).faint],
-      [color, color, color],
-    );
+    assert.deepEqual([stronger.line, mapLineColors({ ...PASEO_DARK, border: color }).faint], [color, color]);
+    assert.equal(buttonColors("side", { ...PASEO_DARK, surface2: color }).fill, color);
     assert.deepEqual(pillColors("success", { ...PASEO_DARK, statusSuccess: color }).fill, PASEO_DARK.surface2, color);
   }
 });
@@ -1335,12 +1352,13 @@ test("T1: one reader of theme colours: no file of the app but client/colors.ts p
 
 test("T1: a theme value that is not a string (a host breaking its type) counts as a colour that cannot be read, and nothing throws", () => {
   for (const value of [undefined, null, 0, {}]) {
-    const broken = { ...PASEO_DARK, border: value, surface0: value, statusSuccess: value } as unknown as Colors;
+    const own = { border: value, surface0: value, surface2: value, statusSuccess: value };
+    const broken = { ...PASEO_DARK, ...own } as unknown as Colors;
     assert.equal(darkTheme(broken), false);
     assert.equal(strongerColors(broken).line, value);
     assert.equal(mapLineColors(broken).faint, value);
     assert.equal(pillColors("success", broken).text, value);
-    assert.equal(buttonColors("side", broken).border, value);
+    assert.equal(buttonColors("side", broken).fill, value);
     assert.equal(stateWordColor("on", broken), broken.statusSuccess);
     assert.deepEqual(markColors(0, broken), markColors(0, PASEO_LIGHT));
     assert.equal(opaque(value as unknown as string, "#ffffff"), value);
@@ -1370,16 +1388,14 @@ test("T1: a contributed theme whose base surface has alpha counts by the surface
   assert.equal(darkTheme(CONTRIBUTED_LIGHT), false);
   assert.equal(markColors(0, CONTRIBUTED_DARK).text, "#111111");
   for (const colors of [CONTRIBUTED_DARK, CONTRIBUTED_LIGHT]) {
-    const { quietText, line, outline } = strongerColors(colors);
+    const { quietText, line } = strongerColors(colors);
     const { faint } = mapLineColors(colors);
+    const { fill } = buttonColors("side", colors);
     const card = colors.surface1;
-    for (const color of [quietText, line, outline, faint, stateWordColor("on", colors)])
+    for (const color of [quietText, line, faint, fill, stateWordColor("on", colors)])
       assert.match(color, /^#[0-9a-f]{6}$/);
     assert.ok(ratio(line, card) >= 1.4, `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`);
-    assert.ok(
-      ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card),
-      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
-    );
+    assert.ok(ratio(fill, card) >= 1.15, `grey button ${fill} on ${card}: ${ratio(fill, card).toFixed(2)}:1`);
     assert.ok(ratio(faint, card) < ratio(line, card), `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
     assert.notEqual(pillColors("success", colors).border, colors.border);
   }
@@ -1529,13 +1545,13 @@ test("T3: for any label with alpha, the fill is moved only when that makes the l
 });
 
 // T2: the plugin's own lines in Paseo 0.21.2's themes, whose borders are rgba() colours.
-test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the real border and reach their targets", () => {
+test("T2: in each of Paseo 0.21.2's themes the card lines and the faint lines are mixed from the real border and reach their targets", () => {
   assert.deepEqual(PASEO_THEMES_0_21.map(darkTheme), [false, true, true, true, true, true, true, true]);
   for (const colors of PASEO_THEMES_0_21) {
-    const { line, outline } = strongerColors(colors);
+    const { line } = strongerColors(colors);
     const { faint } = mapLineColors(colors);
     const card = colors.surface1;
-    for (const color of [line, outline, faint]) {
+    for (const color of [line, faint]) {
       assert.match(color, /^#[0-9a-f]{6}$/);
       assert.notEqual(color, colors.border);
       assert.notEqual(color, opaque(colors.border, colors.surface0), `${color} is the border itself`);
@@ -1546,27 +1562,18 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
       `line ${line} on ${card}: ${ratio(line, card).toFixed(2)}:1`,
     );
     assert.ok(
-      ratio(outline, card) >= 2 && ratio(outline, card) > ratio(line, card),
-      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
-    );
-    assert.ok(
       ratio(faint, card) >= 1.15 && ratio(faint, card) < ratio(line, card),
       `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`,
     );
     assert.equal(cardLineColor(colors, "strong"), line);
-    assert.equal(buttonColors("side", colors).border, outline);
+    assert.equal(faintLineColor(colors), faint);
   }
 });
 
-test("T2: in Paseo 0.20.3's dark themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
+test("T2: in Paseo 0.20.3's dark themes the fixed share alone reaches the floor, so the card lines look as before", () => {
   for (const colors of PASEO_THEMES_0_20.filter(darkTheme)) {
-    const { line, outline } = strongerColors(colors);
+    const { line } = strongerColors(colors);
     assert.equal(line, mix(colors.border, colors.foreground, 0.12, colors.surface0), `line on ${colors.surface0}`);
-    assert.equal(
-      outline,
-      mix(colors.border, colors.foreground, 0.25, colors.surface0),
-      `outline on ${colors.surface0}`,
-    );
   }
 });
 
@@ -1629,7 +1636,8 @@ function colorSheet(colors: Colors): Record<string, unknown> {
 }
 
 test("T2: in every dark Paseo theme each colour of client/colors.ts is the one it was before the light theme got more contrast", () => {
-  // test/fixtures/dark-theme-colors.json holds `colorSheet` of each dark built-in theme as main gave it at 0242c64.
+  // test/fixtures/dark-theme-colors.json holds `colorSheet` of each dark built-in theme as main gave it at 0242c64;
+  // only the grey button's is newer (framed there), and with it the frame's colour is gone from the stronger ones.
   const before = JSON.parse(readFileSync(join(ROOT, "test/fixtures/dark-theme-colors.json"), "utf8")) as unknown[];
   const dark = PASEO_THEMES.filter(darkTheme);
   assert.equal(before.length, dark.length);
@@ -1644,7 +1652,7 @@ test("T2: in every dark Paseo theme each colour of client/colors.ts is the one i
 
 const LIGHT_THEMES = PASEO_THEMES.filter((colors) => !darkTheme(colors));
 
-test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised surface, its lines at 3:1 or more on a card, and a button's outline stands out more than a line", () => {
+test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised surface, and its lines at 3:1 or more on a card", () => {
   assert.equal(LIGHT_THEMES.length, 2);
   for (const colors of LIGHT_THEMES) {
     const quiet = {
@@ -1669,11 +1677,6 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
     };
     for (const [what, color] of Object.entries(lines))
       assert.ok(ratio(color, card) >= 3, `${what} ${color} on ${card}: ${ratio(color, card).toFixed(2)}:1`);
-    const outline = buttonColors("side", colors).border;
-    assert.ok(
-      ratio(outline, card) > ratio(strongerColors(colors).line, card),
-      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
-    );
   }
 });
 

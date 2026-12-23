@@ -3,11 +3,12 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { setupRpc } from "../shared/rpc";
 import { POLL_FAST_MS, POLL_MS } from "./boxes-view";
 import { SETUP_KEY } from "./keys";
-import { latest } from "./sb-route-reads";
+import { known, latest } from "./sb-route-reads";
 
 /**
  * The setup checklist as the Boxes tab reads it (S5, "Setup checklist"): every minute, every 2 s while the image is
- * being built or box mode is being set up; the answer as a `Known`.
+ * being built or box mode is being set up; the answer as a `Known`, and the last one that could be read (`last`), which
+ * a read that failed does not take away.
  */
 export function useSetup() {
   const getSetup = useRpc(setupRpc);
@@ -19,5 +20,5 @@ export function useSetup() {
         ? POLL_FAST_MS
         : POLL_MS,
   });
-  return { query, answer: latest(query) };
+  return { query, answer: latest(query), last: known(query) };
 }

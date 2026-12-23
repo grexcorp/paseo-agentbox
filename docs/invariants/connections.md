@@ -81,8 +81,8 @@ used, and a route's note is the fixed text the server sends.
 A box has one state, decided by the box module (`boxStates` in `client/box-state.ts`) and nowhere else: a project's
 Boxes row and its node on the Connections map show the same dot and word (the state word with its dot, or the hint
 without a dot).
-While the list loads the box is being read on both tabs (no state line in Boxes, whose top line says the list is read;
-"Checking…" on the map); when the list could not be read, or the host has no box overview, no project has a box on
+While the list loads the box is being read on both tabs ("Checking…" without a dot; in Boxes the spinner turns once, in
+the head of the first section); when the list could not be read, or the host has no box overview, no project has a box on
 either tab, and the model tells the two apart.
 An action either tab sent that the list does not show yet makes the box busy on both: the actions sent are the box
 list's (`boxSent` in `client/box-list.ts`, one store for the app, by host), not the Boxes tab's own; a box of the
@@ -241,15 +241,14 @@ The alignment holds for the screen as written: the row's padding is `card.paddin
 `MORE_BLEED`, which its margin takes back, and neither is set by a literal.
 The compact layout stacks the lines (L5).
 Each section of the list (by projects, each account, *No account*, each service, *No services*, the routes) is one card,
-the Boxes tab's (`AttentionCard`, radius `CARD_RADIUS`, L3), its projects lines in it divided by the card's line, each
-with the padding and height of a Boxes row (`LIST_ROW`), wide and compact alike; no project has a card, an edge or a
+the Boxes tab's (`AttentionCard`, radius `CARD_RADIUS`, L3), its projects lines in it divided by a card's faint line
+(L7), each with the padding and least height of `LIST_ROW`, wide and compact alike; no project has a card, an edge or a
 gap of its own.
 Wide, the column names are the first line of the card by projects, at the rows' padding, so each stands over its column:
 Boxes has no columns to follow, and a cell that shows only the dash needs its column's name.
 Compact (a phone, a narrow tab) has no header line: each value stands under its column's name in quiet words
-(`Named`), as Boxes' More stacks a label over its value there.
-A section folds away by its heading, as a folding section of the Boxes tab (`FoldingSection`): the heading holds an
-account's mark, the title, the count pill and what follows it, and is read as the title, the count and what follows it ("Work, 2 projects, the
+(`Named`), as a More panel stacks a label over its value there.
+A section folds away by its heading (`FoldingSection`): the heading holds an account's mark, the title, the count pill and what follows it, and is read as the title, the count and what follows it ("Work, 2 projects, the
 active account"); a folded section keeps its rows and count, and a pick shows its project in the list by projects unfolded.
 A cell without a box, services or routes shows the dash (`CONNECTION_TEXTS.blank`) and is read as its word ("No box
 yet", "No services", "No routes"); More shows the same dash for a box or services of none and reads the same word.
@@ -274,7 +273,7 @@ yet", "No services", "No routes"); More shows the same dash for a box or service
   width, the columns and More"
 - "N8: in both layouts the box column fits the longest box word with its dot, and the services column the longest
   services text"
-- "by projects the rows are lines of their section's card, with the padding and height of a Boxes row, wide and compact
+- "by projects the rows are lines of their section's card, with the padding and least height of LIST_ROW, wide and compact
   alike"
 - "N8: More's values stand where they stand in the Boxes tab, at every Interface size, wide and on a phone"
 - "N8: a More line without an action runs its value to the panel's right edge; a jump line keeps only the chevron's
@@ -291,10 +290,10 @@ yet", "No services", "No routes"); More shows the same dash for a box or service
   flex or width inside the chip, a quoted flexShrink on it", "N8: the alignment above is the screen's own: the wide
   row's padding and a More line's padding are the named constants it reads, never a literal"
 - in `test/connections.list.test.ts`: "each section of the list is one card, the Boxes tab's (AttentionCard), its
-  projects lines in it, never a card of their own", "each section folds away by its heading, as a folding section of the
-  Boxes tab, and a pick shows its project unfolded", "a cell without a box, services or routes shows the dash and is read
-  as its word; More shows and reads the same", "compact, as on a phone, every value of a row stands under its column's
-  name, as Boxes' More stacks a label over its value"
+  projects lines in it, never a card of their own", "each section folds away by its heading, and a pick shows its project
+  unfolded", "a cell without a box, services or routes shows the dash and is read as its word; More shows and reads the
+  same", "compact, as on a phone, every value of a row stands under its column's name, as Boxes' More stacks a label over
+  its value"
 
 ### N9
 
@@ -541,8 +540,8 @@ A project's ports are laid out in work that grows linearly with its routes: 500 
 - in `test/route-module.test.ts`: "one state per route on every surface: for any document, job status, listener, notes
   and Agent Vault document, the Messages checklist and tile, the Connections tiles, list, More, map and sheet show each
   route with the route module's word and tone and count the same routes"
-- in `test/look.test.ts`: "L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup
-  list put the pill at the left, under the text and before the action, never at the right end"
+- in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under
+  the text and before the action, never at the right end"
 
 ### N14
 

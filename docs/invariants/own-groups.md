@@ -32,8 +32,8 @@ an ID a membership still names.
 
 Changes decided on the document one app shows and applied, one after another with another app's, to the document saved
 by then keep it valid; from an empty document no run of changes passes a limit.
-A change of several steps (Done with renames and an add; Move into a new group when no group of that name exists
-meanwhile, else it is one `moveKey` into that group) is built with `allOrNone` and, applied to any valid document saved
+A change of several steps (*Save* of Edit Groups with deletions, renames and an add; Move into a new group when no group
+of that name exists meanwhile, else it is one `moveKey` into that group) is built with `allOrNone` and, applied to any valid document saved
 by then (also one at a limit, or without a group it renames), does every step or leaves it as it is (the same object).
 A property per such change guards this; a source check finds the usual shapes of one written without `allOrNone`: a
 function (outside `shared/box-groups.ts`) that calls more than one change, directly, through a name or through a local
@@ -44,8 +44,8 @@ helper.
 - "G2: changes decided on the document shown and applied, one after another, to the document saved by then keep it
   valid"
 - "G2: from an empty document, a long run of changes never passes a limit"
-- "G2: Done of several steps (renames, an add) decided on the groups shown makes every step on the groups saved by then,
-  or leaves them the same object"
+- "G2: Save of several steps (deletions, renames, an add) decided on the groups shown makes every step on the groups
+  saved by then, or leaves them the same object"
 - "G2: Move into a new group decided on the groups shown makes the group and moves the row on the groups saved by then,
   moves it into a group of that name made meanwhile, or leaves them the same object" (each asserts that it reached every
   way at its seed)
@@ -93,8 +93,9 @@ so no Move.
 No two rows share a key.
 A row's own key (the screen's key for it) is unique too, also for a box name the list has twice (whose second row gets
 `box:NAME/2`, and so on).
-With or without groups, every row is shown in exactly one section: its group's when that group exists, else "Other";
-without groups the sections are "Projects" and "Other boxes" as before.
+With or without groups, every row is shown in exactly one section: its group's when that group exists, else *Other*;
+while no group holds a row the sections are *Projects* and *Other boxes*. A group without a row has no section: only
+Edit Groups shows it.
 
 **Test:**
 
@@ -102,28 +103,29 @@ without groups the sections are "Projects" and "Other boxes" as before.
 - "G5: a box name the list has twice: the project is ambiguous and keyed by its ID, the boxes get no key and no Move"
 - "G5: no two rows share a group key, for any box list, jobs, projects and groups"
 - "no two rows share a row key, also when the box list names a box twice"
-- "G5: with or without groups, every row the tab has is shown in exactly one section"
-- "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's
-  Move names its group"
-- plus the examples "without groups the tab has its two sections as before, and offers New Group and Move to Group" and
-  "with groups: a section per group in the order made, with its count, then Other; an empty group says how to fill it"
+- "G5: with or without groups, every row the tab has is shown in exactly one section, and no group without a row has one"
+- "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and every row
+  that can have a group can be moved"
+- plus the examples "without groups the tab has two sections, the projects and the other boxes, and every opened row
+  offers Move to Group" and "with groups: a section per group that holds a row, in the order made, with how many it
+  holds, then Other; a group without a row has none"
 
 ### G6
 
-Saved groups that cannot be read show as no groups with one plain notice, with or without a box overview, and then
-nothing offers to change them but the notice's one button.
+Saved groups that cannot be read show as no groups with one plain row before the projects, with or without a box
+overview, and then nothing offers to change them but that row's one button.
 Invalid groups (D5) offer *Clear Groups…*, which asks in one sentence and then resets the document, which reads as no
-groups; its notice and dialog come from the offer alone (`GroupsState.clear`), so the dialog is shown only while the
+groups; its row and dialog come from the offer alone (`GroupsState.clear`), so the dialog is shown only while the
 groups are still invalid; the tab drops it once the offer is gone (`dialogShown` in `client/boxes-view.ts`: cleared,
 read again, or written by another app), also when it unmounted during its own reset, so it never reopens unasked; and it
 closes only once the reset answered true.
-Groups whose read failed offer *Reload*, never a clear.
+Groups whose read failed offer *Try Again*, never a clear.
 
 **Test:**
 
-- "G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them"
-- "G6: saved groups whose read failed (not invalid) show as no groups with one notice that offers to read them again,
-  never to clear them"
+- "G6: saved groups that cannot be read show as no groups with one plain row; the one way out is to clear them"
+- "G6: saved groups whose read failed (not invalid) show as no groups with one row that offers to read them again, never
+  to clear them"
 - "G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it
   never reopens unasked; other dialogs stay"
 - D5
@@ -143,8 +145,13 @@ nothing of them; on the daemon only `server/plugin.ts` names them, to register t
   (`test/client.tree.test.ts`)
 
 The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
-group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per
-group, a field to add one, Done checks every name"); that a change the groups saved by then leave nothing to do
+group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: groups to rename, delete and add,
+all of it only in the dialog until Save; what Save takes away is said by name before", "Edit Groups: Save checks every
+name against those the groups end with, and marks the first it can't take"); that Edit Groups follows a change another
+app saves meanwhile, in "Edit Groups: when another app changes the groups meanwhile, its list follows and keeps what was
+changed here, so Save writes exactly what is shown", and that it never takes its own save for one, in "Edit Groups: its
+own save that arrived although its answer was lost is not said to be another app's: the list shows it once, and nothing
+is left to save"; that a change the groups saved by then leave nothing to do
 is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
 group change the groups saved by then make pointless says so in one sentence; one the shown groups make
 pointless writes nothing"; that a change of several steps one of which the groups saved by then refuse leaves them

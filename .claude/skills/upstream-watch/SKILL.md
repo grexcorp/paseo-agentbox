@@ -109,9 +109,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   minutes; a limit below about 5 s would cut off the boxes list (its Podman run may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
-  titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
-  own `https:` check); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
-  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, change, New Box, Move and Edit Groups dialogs);
+  titles); `openExternalUrl` (opens a box's preview, after the plugin's own `https:` check, and the docs pages the
+  setup's steps lead to); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
+  `@getpaseo/plugin/client/ui` (the Set Up Again, Delete, change, build, box mode, Move and Edit Groups dialogs);
+  the names of what the setup sends the reader to in Paseo's host settings, *Providers* and *Enable tools*
+  (docs/hardening.md); the measures the plugin's list copies from Paseo's settings row and buttons
+  (`createCardRowGeometry`, `CONTROL_HEIGHTS` with its size `sm`, both in `control-geometry.ts`, and
+  `controlSizingForLayout` in `control-sizing.ts`; ours in `client/shapes.ts`), and `PressRow`'s build, a press area
+  under the row's content;
   `SettingsSelect` as a controlled select (More's Profile and Memory: it shows the `value` it is given and
   only reports a choice, so the box's value stays shown until the list changes); `useSettings`
   with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections

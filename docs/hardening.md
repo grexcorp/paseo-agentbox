@@ -20,6 +20,10 @@ Before each run the plugin checks who can change the program it starts: `podman`
 ([Security](security.md#paseo-cli-check)), and every folder of the `PATH` each of them gets, where `paseo` finds
 its `node`. A program another user could swap is not started.
 
+**To put it right.** The daemon log names the folder or the program and why, such as `paseo cli: /home/<user>/.local is
+writable by group or others`. Take that right away with `chmod go-w <folder>`; the next check passes, without a restart.
+So that new folders stay closed: [umask 002](setup.md#boxes).
+
 <a id="standard-no-program-from-settings"></a>
 
 ### No program named by a setting
@@ -59,7 +63,7 @@ A value from outside cannot add a line to the daemon log that looks like the plu
 
 ### The typed name before deleting data
 
-*Delete Box, Files and Chats* unlocks only once the box name is typed; it guards against slips, not against anyone
+*Delete Box and Chats* unlocks only once the box name is typed; it guards against slips, not against anyone
 ([Security](security.md#box-delete)).
 
 <a id="standard-claude-accounts"></a>
@@ -84,9 +88,9 @@ project and worktree folders, and fetch and push from the app do not work; the G
 ([Security](security.md#box-mode-paseos-own-git)). Outside box mode, [Paseo's own Git on the host](#hardened-paseo-git)
 says what a hardened host does.
 
-The topics below are what the plugin needs of the host before it starts anything; the checklist *Setup* in the
-Boxes tab shows each as a line and links here. A red line that closes starts makes every start answer "Agent Vault:
-setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)).
+The topics below are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab checks
+each, and *Show How* at a step still open leads to its topic here. While a check that closes starts is red, every start
+answers "Agentbox: setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)).
 
 <a id="standard-paseo-wrap"></a>
 
@@ -95,15 +99,35 @@ setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#set
 Every start goes behind the plugin's wrap (the plugin's own starter), and only a provider
 whose entry in Paseo's provider list says it applies a launch wrap does so. The checklist reads that list rather than a
 version number; a provider that cannot apply the wrap closes every start until Paseo is updated or the provider is
-turned off ([Limits](limits.md#paseo-version-checked-on-install)). When Paseo finds no provider it can start, see
-[Setup](setup.md#setup-checklist).
+turned off ([Limits](limits.md#paseo-version-checked-on-install)).
+
+**To put it right.** By what the step asks for:
+
+- *Update Paseo*: one of its enabled providers cannot apply the wrap. Update Paseo, or turn that provider off.
+- *Install Claude Code or Codex*: on this computer, so that `claude` or `codex` is on the daemon's `PATH`, also when
+  agents run in boxes. Then refresh Paseo's providers or restart the daemon ([Setup](setup.md#setup-checklist)).
+- *Turn off Paseo's other providers*: box mode runs only Claude and Codex. Its setup turned the others off, so one was
+  turned on again since.
+
+A provider goes off under *Providers* in the host's settings in Paseo, or in the daemon's `config.json`, then with a
+restart of the daemon:
+
+```json
+{ "agents": { "providers": { "pi": { "enabled": false } } } }
+```
 
 <a id="standard-rootless-podman"></a>
 
 ### Rootless Podman
 
 Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PATH`
-([Setup](setup.md#built-in-boxes)). A host where Podman is missing, runs as root or is older closes every start rather than running agents outside a box.
+([Setup](setup.md#built-in-boxes)). A host where Podman is missing, runs as root or is older closes every start rather
+than running agents outside a box.
+
+**To put it right.** Install Podman and pasta from your system's packages (on Debian and Ubuntu: `sudo apt install podman
+passt`), so that `podman` is on the daemon's `PATH`. `podman --version` says which version it is, and run as the daemon's
+user, `podman info --format '{{.Host.Security.Rootless}}'` answers `true` where it runs without root: a daemon that runs
+as root itself gets no rootless Podman, so give it [a user of its own](#simple-own-user-or-vm).
 
 <a id="standard-box-image"></a>
 
@@ -111,6 +135,10 @@ Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PA
 
 Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you confirm it
 ([Setup](setup.md#built-in-boxes)). A missing image that cannot be built closes every start.
+
+**To put it right.** The image can be built once Podman is as above and, where the daemon's environment names an own
+Containerfile, once the daemon can use that file ([own
+Containerfile](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). The daemon log says what is in the way.
 
 <a id="standard-infisical-connection"></a>
 
@@ -133,10 +161,20 @@ missing proxy URL closes every start that needs a session. A CA that cannot be f
 ### The Git identity of built-in boxes
 
 A built-in box gets the daemon user's Git `user.name` and `user.email`, these two values only, never the file
-([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; the checklist shows
-it yellow and closes nothing. In box mode the daemon's two values are the host user's, set at each start of the daemon:
-after a change on the host restart the daemon, then *Set Up Again* for the boxes that are there
-([Setup](setup.md#box-mode-the-git-identity)).
+([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; *Setup* names it as a step and
+closes nothing.
+
+**To put it right.** Run as the daemon's user:
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email you@example.com
+```
+
+In box mode the daemon's two values are the host user's, set at each start of the daemon
+([Setup](setup.md#box-mode-the-git-identity)): run the commands as yourself on the host, then restart the daemon.
+
+A box made before gets them with *Set Up Again*.
 
 <a id="simple"></a>
 
@@ -155,8 +193,10 @@ keys or other services.
 
 ### Paseo's agent tools off
 
-Paseo's agent tools let an agent talk to the daemon, with one token for all agents and no project boundary. Turn them
-off in Paseo's `config.json`:
+Paseo's agent tools let an agent talk to the daemon, with one token for all agents and no project boundary.
+
+**To put it right.** Turn off *Enable tools* in the host's settings in Paseo, or set it in the daemon's `config.json` and
+restart the daemon:
 
 ```json
 { "daemon": { "tools": { "enabled": false } } }
@@ -173,12 +213,20 @@ In box mode the daemon runs as the boxes' user in a namespace of its own: it rea
 following a link a box put there, and no Git config or port script a box wrote runs as you
 ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer Landlock (ABI 2),
 `nosymfollow` and user namespaces, with `setpriv` from util-linux 2.40 or later
-([Limits](limits.md#box-mode-what-the-kernel-must-offer)). The line *Box mode* of the setup checklist says which is
-missing; with all of it there, its *Set Up Box Mode…* starts the setup
+([Limits](limits.md#box-mode-what-the-kernel-must-offer)). *Setup* in the *Boxes* tab says which is missing, in the row
+that opens at its end; with all of it there, *Set Up Box Mode…* stands in the same place and starts the setup
 ([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back:
 [Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network
 guard, which keeps every box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard));
-the line stays red and closes every start until it runs.
+nothing starts until it runs.
+
+**To put it right**, once the daemon runs in box mode, by what the step asks for:
+
+- *Turn on box mode's network guard*: `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`, where `<you>`
+  is the user box mode was set up as.
+- *Name a folder for the boxes' homes*, or change it: start the daemon with `--box-homes <folder>`, an absolute path that
+  is one of its `--root` folders and lies neither in nor above another ([Box mode: built-in
+  boxes](setup.md#box-mode-built-in-boxes)).
 
 <a id="simple-systemd-options"></a>
 

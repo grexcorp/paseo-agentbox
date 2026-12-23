@@ -733,7 +733,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
-same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). A data root or box homes'
+same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). The *Boxes* tab has that
+button in the opened last row of its setup, or at a step of its own after a setup that failed. A data root or box homes'
 folder a box cannot mount (`mountable`) counts as missing. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
@@ -772,8 +773,8 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   state is unknown, never otherwise" in `test/setup-checklist.test.ts`; "B105: in box mode without its network guard
   every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same
   start goes on" in `test/launch-wrap.test.ts`
-- "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
-  other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
+- "the setup: Set Up Box Mode is offered while the daemon offers it, in the opened last row, or as a step after a setup
+  that failed; no other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
   names it" in `test/boxes.view.test.ts`
 
 ### BM30

@@ -119,6 +119,7 @@ const RESET_SETTINGS: RemoveDialog = {
     "This host's sessions are revoked, so running agents get no services until the connection is set up again.",
   ],
   confirm: "Restore Defaults",
+  working: "Restoring…",
 };
 
 const EMPTY_PATHS = { clientIdFile: "", clientSecretFile: "" } as Settings;

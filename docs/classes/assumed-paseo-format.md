@@ -11,7 +11,7 @@ six-digit hex.
 A colour it cannot read, also a value that is not a string, is returned as it is, never an error.
 Every colour function reads through it; no other file of the app parses, builds or compares a colour, and styles get
 Paseo's colour strings as they are.
-The card lines and a button's outline reach a floor on a card in any theme (`strongerColors`).
+The card lines reach a floor on a card in any theme (`strongerColors`).
 A filled button's label, when opaque, reaches 4.5:1 on its fill: where the theme's pair falls short, the fill moves
 away from the label only as far as it takes (`filled`); a label with alpha that reads below 4.5:1 even on black and
 white keeps the theme's fill.

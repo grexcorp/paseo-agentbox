@@ -40,6 +40,7 @@ test("one row for all removed projects; Clean Up asks first and names each with 
       text: ["The services chosen for them are forgotten. A project you add again gets the defaults."],
       items: ["prj_gone: bundle design, github", "prj_old: no services"],
       confirm: "Clean Up",
+      working: "Cleaning Up…",
     },
   });
   const one = removedProjectsView(saved, ["prj_gone"]);

@@ -1,4 +1,5 @@
 import type { PluginFontSizes } from "@getpaseo/plugin";
+import { TARGET, type ControlSizing } from "./shapes";
 
 /*
  * The plugin's type scale, in one place: every text size is one of Paseo's theme (`theme.fontSize`), and every line
@@ -155,16 +156,28 @@ export function textOf(
 /** The height of a one-line text field and of the round search field, at scale 1. */
 const FIELD_HEIGHTS = { field: 36, search: 34 } as const;
 
-/** A field's text size and height at the type scale `scale`: the base size, and its height grown with it. Pure, for the tests. */
-export function fieldOf(kind: keyof typeof FIELD_HEIGHTS, scale: TypeScale): { height: number; fontSize: number } {
-  return { height: scale.px(FIELD_HEIGHTS[kind]), fontSize: scale.base };
+/**
+ * A field's text size and height at the type scale `scale`: the base size, and its height grown with it, no lower than
+ * what a finger or a pointer hits (`TARGET`). Pure, for the tests.
+ */
+export function fieldOf(
+  kind: keyof typeof FIELD_HEIGHTS,
+  scale: TypeScale,
+  sizing: ControlSizing,
+): { height: number; fontSize: number } {
+  return { height: Math.max(scale.px(FIELD_HEIGHTS[kind]), TARGET[sizing]), fontSize: scale.base };
 }
 
 /**
  * A text field's style: the caller's `style`, then the block's own keys (`own`, its frame) and the field's text size and
- * height at the type scale `scale` over it, so a key of the caller never takes the place of one of the block's, not even
- * one set to undefined (which a style type lets through for a key it refuses). Pure, for the tests.
+ * height at the type scale `scale` and for `sizing` over it, so a key of the caller never takes the place of one of the
+ * block's, not even one set to undefined (which a style type lets through for a key it refuses). Pure, for the tests.
  */
-export function fieldStyleOf<S extends object, O extends object>(style: S | undefined, own: O, scale: TypeScale) {
-  return { ...style, ...own, ...fieldOf("field", scale) };
+export function fieldStyleOf<S extends object, O extends object>(
+  style: S | undefined,
+  own: O,
+  scale: TypeScale,
+  sizing: ControlSizing,
+) {
+  return { ...style, ...own, ...fieldOf("field", scale, sizing) };
 }

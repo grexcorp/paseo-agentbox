@@ -61,7 +61,7 @@ export function jobEnded(job: BoxJob): Exclude<BoxJob["state"], "running"> | nul
   return job.state === "running" ? null : job.state;
 }
 
-/** Whether a box runs, by its own state (an action under way aside): what its main button starts or stops. */
+/** Whether a box runs, by its own state (an action under way aside): its row offers *Start* or *Stop* by it. */
 export function boxRuns(box: Box): boolean {
   return box.state === "running";
 }
@@ -72,16 +72,19 @@ export function boxNoNetwork(box: Box): boolean {
 }
 
 /**
- * Whether a box runs an older image than this plugin version builds: its row's Update pill and the Version fact under
- * More both say it from here, so neither reads the box list's field on its own.
+ * Whether a box runs an older image than this plugin version builds: its row's line and what the opened row says to do
+ * both come from here, so neither reads the box list's field on its own.
  */
 export function boxUpdate(box: Box): boolean {
   return !box.imageCurrent;
 }
 
-/** A box's own state as Podman reports it, shown as a fact under More. */
-export function boxStateFact(box: Box): string {
-  return box.state;
+/** The states Podman reports that the row's own word says as well: a box that runs, and one that was stopped or never ran. */
+const PLAIN_STATES: ReadonlySet<string> = new Set(["running", "exited", "stopped", "created"]);
+
+/** A box's own state as Podman reports it, for the opened row; null where the row's word says it (`PLAIN_STATES`). */
+export function boxStateFact(box: Box): string | null {
+  return PLAIN_STATES.has(box.state) ? null : box.state;
 }
 
 /** A box's state line: the action under way, else the box's state; null without a box and with nothing under way. */
@@ -101,19 +104,13 @@ export function boxCounts(boxes: readonly Box[]): string {
   return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
 }
 
-/** How far the box list is known: `none` when the host has no box overview. */
+/**
+ * How far the box list is known: `none` when the host has no box overview, as Podman did not answer. While it is `none`
+ * or `failed` the projects' rows say that their box's state is not known, and the setup says why (`setupView`).
+ */
 export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
   if (answer.state !== "read") return answer.state;
   return answer.value.available ? "read" : "none";
-}
-
-/**
- * Whether the host shows no box overview: the list can't be read, or Podman did not answer. The box card says so and
- * the setup lines Podman and Box image say it too (`setupView`), from this one rule.
- */
-export function noBoxOverview(answer: Known<BoxesResult>): boolean {
-  const state = boxListState(answer);
-  return state === "failed" || state === "none";
 }
 
 /**

@@ -1,15 +1,12 @@
-import { useState } from "react";
-import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { copyText, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
-import type { BoxesResult, SetupResult } from "../shared/rpc";
+import { openExternalUrl } from "@getpaseo/plugin/client";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_TEXTS } from "./boxes-texts";
-import { imageLine } from "./boxes-view";
-import type { Known } from "./known";
-import { setupView, type SetupRowView } from "./setup-view";
-import { quietTextColor } from "./colors";
-import { AttentionCard, Button, FoldingSection, LearnMore, StatusPill, usePhone } from "./visuals";
-import { grow, Words } from "./words";
+import { List, RowMore, Section, type ListRow, type RowAction, type RowNote } from "./list";
+import { useNav } from "./nav";
+import type { ReadAgainView } from "./read-again";
+import { openDocs, type SetupButton, type SetupDoes, type SetupRequest, type SetupView } from "./setup-view";
+import { Facts, StatusPill } from "./visuals";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
@@ -18,139 +15,97 @@ import { grow, Words } from "./words";
  */
 
 export function SetupSection({
-  answer,
-  list,
-  building,
-  settingUp,
+  view,
+  again,
   theme,
   onBuild,
   onSetUpBoxMode,
+  onDismiss,
 }: {
-  answer: Known<SetupResult>;
-  /** The box list as the box card reads it: while it has no overview, the Podman and image lines say so too. */
-  list: Known<BoxesResult>;
-  building: boolean;
-  /** Whether box mode's setup call is under way. */
-  settingUp: boolean;
-  theme: PluginTheme;
-  onBuild(): void;
-  /** Opens the box mode dialog with the service the setup stops (`boxModeUnit`). */
-  onSetUpBoxMode(unit: string | null): void;
-}) {
-  const toast = useToast();
-  const view = setupView(answer, list, building, settingUp, imageLine(list, building));
-  /** Folded or opened by hand; until then folded while no line is red (F14). */
-  const [open, setOpen] = useState<boolean | null>(null);
-  const collapsed = open === null ? view.folded : !open;
-  const words = BOX_TEXTS.setup;
-  const report = view.report;
-  const copy = () => {
-    if (report === null) return;
-    copyText(report).then(
-      () => toast.show(words.copied),
-      () => toast.error(words.notCopied),
-    );
-  };
-  return (
-    <FoldingSection
-      title={words.title}
-      count={view.rows.length}
-      pill={view.pill}
-      collapsed={collapsed}
-      label={`${words.title}, ${view.summary}`}
-      onToggle={() => setOpen(collapsed)}
-      theme={theme}
-    >
-      <AttentionCard theme={theme} lines="strong">
-        <SettingsRow label={view.summary}>
-          {report !== null ? <Button label={words.copyReport} onPress={copy} theme={theme} /> : null}
-        </SettingsRow>
-        {view.rows.map((row) => (
-          <SetupRow
-            key={row.key}
-            row={row}
-            theme={theme}
-            onBuild={onBuild}
-            onSetUpBoxMode={() => onSetUpBoxMode(view.boxModeUnit)}
-          />
-        ))}
-      </AttentionCard>
-    </FoldingSection>
-  );
-}
-
-/**
- * One line of the checklist (L5): its title and sentence, then its pill, its button and the link out. On a phone the
- * text takes the width and the pill stands at the left of its own line under it, the rest at the right; every line
- * breaks the same way, the image line too.
- */
-function SetupRow({
-  row,
-  theme,
-  onBuild,
-  onSetUpBoxMode,
-}: {
-  row: SetupRowView;
+  view: SetupView;
+  /** Reads the checks again, with the box list: what *Try Again* does. */
+  again: ReadAgainView & { press(): void };
   theme: PluginTheme;
   onBuild(): void;
   onSetUpBoxMode(): void;
+  /** Puts away why the build or box mode's setup did not start. */
+  onDismiss(of: SetupRequest): void;
 }) {
-  const phone = usePhone();
-  const scale = grow(theme);
-  // Wide, the action stands before the pill, so the pills of every line end at one edge, before Learn More; on a
-  // phone the pill comes first, at the left under the text (L5), and the action after it.
-  const actions = (
-    <>
-      {row.build !== null ? (
-        <Button label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
-      ) : null}
-      {row.setUpBoxMode !== null ? (
-        <Button
-          label={row.setUpBoxMode.label}
-          disabled={row.setUpBoxMode.disabled}
-          onPress={onSetUpBoxMode}
+  const nav = useNav();
+  const toast = useToast();
+  const words = BOX_TEXTS.setup;
+  const { report, rest } = view;
+  const copy = (text: string) =>
+    void copyText(text).then(
+      () => toast.show(words.copied),
+      () => toast.error(words.notCopied),
+    );
+  const press = (does: SetupDoes) => {
+    if (does.kind === "docs")
+      return void openDocs(does.link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));
+    if (does.kind === "tab") return nav.openTab(does.tab);
+    if (does.kind === "build") return onBuild();
+    if (does.kind === "boxMode") return onSetUpBoxMode();
+    return again.press();
+  };
+  /** Whether a button's reading again is under way: its row says so then. */
+  const reading = (button: SetupButton | null) => button?.does.kind === "again" && again.disabled;
+  const actionOf = (button: SetupButton): RowAction => ({
+    label: button.label,
+    outside: button.does.kind === "docs",
+    disabled: button.disabled || reading(button),
+    onPress: () => press(button.does),
+  });
+  const notesAt = (key: string): RowNote[] =>
+    view.notes.flatMap(({ of, at, text }) =>
+      at === key ? [{ key: of, tone: "danger", text, onDismiss: () => onDismiss(of) }] : [],
+    );
+  const rows = view.steps.map(({ key, tone, title, line, button, opens }): ListRow => {
+    const row = {
+      key,
+      ...(tone === null ? {} : { lead: { tone } }),
+      title,
+      line: reading(button) ? { state: { word: BOX_TEXTS.checking, dot: "busy" } as const } : line,
+      action: button === null ? null : actionOf(button),
+      notes: notesAt(key),
+    };
+    if (opens === null) return row;
+    if ("tab" in opens) return { ...row, go: () => nav.openTab(opens.tab) };
+    const { more, link } = opens;
+    return { ...row, more: <RowMore notes={[more]} link={{ href: link, about: title }} actions={[]} theme={theme} /> };
+  });
+  if (rest !== null)
+    rows.push({
+      key: rest.key,
+      ...(rest.done ? {} : { lead: { tone: "success" } }),
+      title: rest.title,
+      line: { text: rest.stage },
+      notes: notesAt(rest.key),
+      more: (
+        <RowMore
+          notes={rest.means}
+          link={{ href: rest.link, about: BOX_TEXTS.stage.about }}
+          actions={rest.buttons.map(actionOf)}
           theme={theme}
-        />
-      ) : null}
-    </>
-  );
+        >
+          <Facts
+            facts={rest.facts.map(({ label, value, pill }) => ({
+              label,
+              value,
+              ...(pill === null ? {} : { pill: <StatusPill {...pill} theme={theme} /> }),
+            }))}
+            theme={theme}
+          />
+        </RowMore>
+      ),
+    });
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        columnGap: 12,
-        rowGap: 10,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        minHeight: 56,
-      }}
+    <Section
+      title={view.title}
+      action={report === null ? null : { label: words.copyReport, icon: "Copy", onPress: () => copy(report) }}
+      theme={theme}
     >
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
-        <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
-          {row.title}
-        </Words>
-        <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
-          {row.sentence}
-        </Words>
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          ...(phone ? { width: "100%" } : { marginLeft: "auto" }),
-        }}
-      >
-        {phone ? null : actions}
-        <View style={phone ? { marginRight: "auto" } : {}}>
-          <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
-        </View>
-        {phone ? actions : null}
-        <LearnMore href={row.link} about={row.title} theme={theme} />
-      </View>
-    </View>
+      <List rows={rows} next={view.next} lines="strong" theme={theme} />
+    </Section>
   );
 }

@@ -123,6 +123,7 @@ again, also not for a read queued behind that run, and such reads answer "not av
 
 The tab offers a preview only as the address `safePreview` gives at the boxes answer's preview base (B34), also for an
 answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
+A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
 directly).
 
@@ -130,12 +131,18 @@ directly).
 
 - "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
 - "B9: a preview opens only as the address safePreview gives, checked again right before opening"
-- "B9: box fields are shown as plain text only, and links open only through openPreview" (`test/client.tree.test.ts`)
+- "B9: a button of the setup opens only a page of the plugin's docs, whatever address it is given"
+- "B9: box fields are shown as plain text only, and links open only through openPreview and openDocs"
+  (`test/client.tree.test.ts`)
 
 ### B10
 
-Without a box overview (`available` false, or the call failed) the tab shows one note and no box data at any project;
-with one, each project shows its box or why it has none, and every box no project maps to is listed apart.
+Without a box overview (`available` false, or the call failed) every project's row says that its box's state is not
+known, with no button and no box data, and a red step of the setup says why, also while the setup's checks are still
+read or can't be: that Podman didn't answer, or, when the app's own call failed, only that the boxes couldn't be read.
+The setup stands above the projects while something does not work, by the last answers that could be read
+(`setupLeads` in `client/setup-view.ts`), and below them before any could be, so a read that fails moves nothing.
+With an overview, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
 (`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`,
@@ -143,7 +150,15 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 
 **Test:**
 
-- "B10: without a box overview on the host: one calm note, no box data at any project"
+- "B10: without a box overview on the host: every project says that its box's state is not known, no box data at any
+  project"
+- "one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step
+  says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the
+  daemon judged it"
+- "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the
+  daemon judged stays"
+- "the setup stays where the last answers that could be read put it, before any below the projects: a read that fails
+  moves nothing, also while it is made again"
 - "B10: a project whose folder name is no box name, or is shared by two projects: no button, a plain hint"
 - "B10: boxes no project maps to are listed apart, in the list's order, each once; none is the shared box"
 - "B10: the view of the projects at the schema's limits is made within a budget per size: 1000, 3000 and 10000 projects with as
@@ -227,7 +242,7 @@ it.
 
 Once the plugin's stop has begun no action starts a program: the action call is rejected with the error "The plugin
 stopped" before its handler runs (`PluginStop.host`), during the stop and after it, so the tab shows its generic refusal
-with that error behind *Details*; the jobs asked directly, once the runner has stopped, answer `stopping`.
+with that error in the opened row (*Last error*); the jobs asked directly, once the runner has stopped, answer `stopping`.
 A job under way is killed with its process group and ends `failed` with `stopped with the plugin`.
 
 **Test:**
@@ -239,26 +254,27 @@ A job under way is killed with its process group and ends `failed` with `stopped
 
 ### B17
 
-Every request the tab can send (a row's main button, the Set Up Again and Delete dialogs behind *More*, *New
-Box*), for any box list, jobs, projects and state of the tab, is
+Every request the tab can send (a row's button, *Stop* in the opened row, the Set Up Again and Delete dialogs), for any
+box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
 `data: true`, for *Create Box* in a project's row also `project`, the
 id of the project whose box name it is (B29); `data` comes from nothing else.
-No request removes `none`: the shared box's *More* offers no Delete, and that dialog for it does not exist.
+No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
+The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
 **Test:**
 
 - "B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete
   option; never rm of none"
-- "B17: the shared box's More never offers Delete, but says why"
+- "B17: the shared box's row never offers Delete"
 
 ### B18
 
 The screen sends an action only through one function whose parameter is the view model's request type, which only
 `client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
 anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
-The screen hands on only the request a view-model object holds (a main button's, a dialog's, the name check's), and it
-has no select that could send one.
+The screen hands on only the request a view-model object holds (a button's, a dialog's), and it has no select that could
+send one.
 
 **Test:**
 
@@ -267,10 +283,10 @@ has no select that could send one.
 
 ### B19
 
-A row reads as under way (the job's word, a spinner, no button to press, Set Up Again and Delete
-disabled, no preview) from the moment its action is sent until a list read that began after the job ended; only then its
-outcome shows, as one fixed sentence (a failure's fixed reason, and a refused job's step of Podman, only behind
-*Details*; nothing the program printed), and
+A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
+can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
+read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
+reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
 minute.
@@ -278,11 +294,12 @@ A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
 
-- "B19: while a job runs its row shows the job's word with a spinner, and nothing else can be started there"
+- "B19: while a job runs its row's line says so with a spinner, its button keeps its word, and nothing can be started
+  there"
 - "B19: a job still reads as under way until a list read that began after it ended; then its outcome shows"
 - "B19: the list is read every 2 seconds while a job runs, has ended after the list was read, or was sent; else every
   minute"
-- "B19: a finished job's outcome as one sentence under its row; Details only for a failure, with the fixed reason"
+- "B19: a finished job's outcome as one sentence under its row; the fixed reason of a failure stands in the opened row"
 - "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only job of that
   name"
 
@@ -316,25 +333,23 @@ What left the group is never killed by the plugin.
 
 ### B24
 
-A project's Claude card (`claudeProjectView`), its Agent Vault services line (`vaultView`) and the New Box dialog's
-check of a name (`newBoxCheck`, at each keystroke) cost work linear in the lists they read: the Claude status's checks,
-models and agents, the project's assigned, usable and dropped entries, and the projects, boxes, jobs and names sent,
+A project's Claude card (`claudeProjectView`) and its Agent Vault services line (`vaultView`) cost work linear in the
+lists they read: the Claude status's checks, models and agents, and the project's assigned, usable and dropped entries,
 none of which the app's schema caps.
 An account's card reads its general checks once (`accountState`) and per model only that model's checks
 (`modelState` in `shared/claude-model.ts`), never the general checks again per model.
 
 **Test:**
 
-- "B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time:
-  100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and
-  100000 services; 1000 and 10000 projects, boxes, jobs and names sent" (`linearOnLongList` in
-  `test/linear-cost.ts`)
+- "B24: the Boxes tab's Claude card and services line at the schema's limits are made in linear time: 100, 3000 and
+  10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services"
+  (`linearOnLongList` in `test/linear-cost.ts`)
 
 ### B25
 
-The Delete dialog (`deleteDialog`) with *Also delete files and chats* on names the box to type and labels its field,
-and gives a request (`rm NAME --data`) only when what was typed equals the box name exactly: no trimming, case counts;
-otherwise *Delete Box, Files and Chats* is disabled. With the option off nothing is asked and the request stands with
+The Delete dialog (`deleteDialog`) with *Also delete the box's chats and settings* on names the box to type and labels
+its field, and gives a request (`rm NAME --data`) only when what was typed equals the box name exactly: no trimming,
+case counts; otherwise *Delete Box and Chats* is disabled. With the option off nothing is asked and the request stands with
 nothing typed. The screen clears what was typed when the option is switched, and closing the dialog unmounts it (read
 from its source, not tested, like the rest of the screen below). The guard is in the app only: the server and the argv
 do not change ([Security](../security.md#box-delete)).
@@ -454,7 +469,7 @@ fixed one: pasta too old (B105), `a container of the box's name is already there
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
-its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *New Box* and *Delete Box* run
+its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *Create Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*.
@@ -488,10 +503,11 @@ runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
-latest build. The *Boxes* tab shows the image only as the setup list's Box image line (no card of its own, F13): only
-then (`imageLine`) the line has its build button, one word whether built or not, also once built, which opens the
-build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is told by its fixed
-reason in plain words after the line's sentence; while a build runs, the list is read every 2 s.
+latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
+with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
+both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is
+told by its fixed reason in plain words in the step's line; while a build runs the line says so with a spinner, its
+button can't be pressed, and the list is read every 2 s.
 
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
@@ -506,7 +522,8 @@ build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
 most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
-whether the own image exists, its sentence adds that this computer's additions are in it, and the build dialog says so.
+whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
+build dialog says so.
 
 **Test:**
 
@@ -519,11 +536,11 @@ whether the own image exists, its sentence adds that this computer's additions a
 - "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
   start"
 - "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
-- "B28, F13: the image line's part from the box list shows only in built-in mode with a list, and offers the build with
-  one word, built or not" (`test/boxes.view.test.ts`)
-- "B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast
-  meanwhile" (`test/boxes.view.test.ts`)
-- "B28: a failed build says why in plain words by its fixed reason and offers the build again"
+- "B28, F13: the image is built from the tab while it is missing, as a step, and anew once it is there, in the opened
+  last row; one word for both" (`test/boxes.view.test.ts`)
+- "B28: while a build runs or its call is under way the step says so with a spinner and its button keeps its word but
+  can't be pressed; the list is read fast meanwhile" (`test/boxes.view.test.ts`)
+- "B28 B150: a failed build says why in plain words by its fixed reason and offers the build again"
   (`test/boxes.view.test.ts`)
 - "B28: the build dialog says what the build does and about how long it takes before anything starts"
   (`test/boxes.view.test.ts`)
@@ -536,8 +553,8 @@ whether the own image exists, its sentence adds that this computer's additions a
   seconds" (`test/own-files.test.ts`)
 - "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
   object" (`test/own-files.test.ts`)
-- "B28: the image line with an own Containerfile adds that this computer's additions are in it, and the build dialog
-  says so" (`test/boxes.view.test.ts`)
+- "B28: with an own Containerfile the image's line says that this computer's additions are in it, and the build dialog
+  that it builds them" (`test/boxes.view.test.ts`)
 - "B76 box mode: the own Containerfile builds on the plugin's image; the box has its package and cannot write its
   managed settings" (`test/box-mode/own-files.test.ts`)
 
@@ -707,7 +724,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   folder that holds another box's worktrees folder fails as no project folder", "B29: a box whose worktrees folder
   lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a
   worktrees folder dropped says so" (`test/built-in-boxes.test.ts`)
-- "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
+- "B29: in built-in mode a box is made only for a Paseo project: Create Box without one is refused, and a project that is
   gone, of another folder name or behind a link fails as no project folder with nothing run"
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
@@ -790,8 +807,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   home and runs nothing" (`test/built-in-boxes.test.ts`)
 - "B29: CONTAINER_HOST and HOME reach the built-in Podman way only in box mode, and only with CONTAINER_HOST as
   unix:// with an absolute path" (`test/built-in-boxes.test.ts`)
-- "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
-  (`test/boxes.view.test.ts`)
+- "B29: in built-in mode, Delete's option names the box's chats and settings, and with it on the dialog says the project
+  folder stays" (`test/boxes.view.test.ts`)
 
 ### B30
 
@@ -921,14 +938,14 @@ makes up for. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
 folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
-The neutral box `none` is made only for a start without a project, never from the tab's *New Box*: no project folder
+The neutral box `none` is made only for a start without a project, never from the tab's *Create Box*: no project folder
 mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
 and no history link; its record keeps the project as null. *Set Up Again* makes it the same way.
 
 **Test:**
 
 - "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights step
-  and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
+  and no history link; Set Up Again keeps it so", "B33: the tab's Create Box never makes the neutral box without a
   project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
   a start's creation is refused as busy", "B33: a start never joins

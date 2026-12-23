@@ -15,6 +15,7 @@ import {
   type TypeScale,
   type Weight,
 } from "./type-scale";
+import { useControlSizing } from "./visuals";
 
 /*
  * The one way a screen puts text and a text field on the screen: a text's size and line height, a field's text size and
@@ -89,7 +90,10 @@ export interface FieldProps extends Omit<TextInputProps, "style"> {
   style?: FieldStyle;
 }
 
-/** A one-line text field of the dialogs and the Connections sheet; its text size and height grow with the Interface size. */
+/**
+ * A one-line text field of the dialogs and the Connections sheet; its text size and height grow with the Interface
+ * size, and it is as high as a finger needs where touch leads (`fieldOf`).
+ */
 export function Field({ theme, error, style, ...props }: FieldProps) {
   const frame = {
     borderRadius: SMALL_RADIUS.field,
@@ -99,7 +103,7 @@ export function Field({ theme, error, style, ...props }: FieldProps) {
     color: theme.colors.foreground,
     paddingHorizontal: 12,
   };
-  return <TextInput {...props} style={fieldStyleOf(style, frame, typeScale(theme.fontSize))} />;
+  return <TextInput {...props} style={fieldStyleOf(style, frame, typeScale(theme.fontSize), useControlSizing())} />;
 }
 
 export interface SearchFieldProps extends Omit<TextInputProps, "style" | "onFocus" | "onBlur"> {
@@ -115,7 +119,7 @@ export interface SearchFieldProps extends Omit<TextInputProps, "style" | "onFocu
 export function SearchField({ theme, width, ...props }: SearchFieldProps) {
   const [focused, setFocused] = useState(false);
   const scale = typeScale(theme.fontSize);
-  const { height, fontSize } = fieldOf("search", scale);
+  const { height, fontSize } = fieldOf("search", scale, useControlSizing());
   const quiet = strongerColors(theme.colors).quietText;
   return (
     <View
