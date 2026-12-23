@@ -78,7 +78,7 @@ for an outside review and the rules that decide which findings are fixed before 
 ## Where tests live
 
 `test/` holds the tests `npm test` runs, cheap and on any machine; `test/box-mode/` those that need a real rootless
-Podman, which only CI runs (`npm run test:box-mode`). A file of either folder whose name ends in `.test.ts` is a test
+Podman or box mode's network guard on the host, which only CI runs (`npm run test:box-mode`). A file of either folder whose name ends in `.test.ts` is a test
 file; every helper they share is named without it, in `test/` or a folder of its own (`test/switchboard/`,
 `test/fixtures/`), and no other folder holds a test file. A test file's name is words of lower case letters and
 digits joined by `-`, the first naming the area when it has one (`sb-` for messages and scheduled runs, `box-mode-` for

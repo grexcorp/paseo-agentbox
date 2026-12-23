@@ -7,7 +7,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { NET_GUARD_PATHS } from "../../server/net-guard-reader.mjs";
@@ -23,6 +23,9 @@ const root = (...args: string[]) => sh("sudo", ["-n", ...args]);
 const guardOn = () => root("sh", SCRIPT, "on", "--user", userInfo().username);
 /** systemd gives a unit a new one at each start, so the same one means: neither stopped nor started since. */
 const invocation = () => sh("systemctl", ["show", "--property=InvocationID", "--value", UNIT]).trim();
+
+/** The table in the kernel; a table made anew, even with the same rules, has another handle. */
+const loaded = () => root("nft", "--handle", "list", "table", TABLE);
 
 /** What `nft monitor` prints of the changes to nftables made while `act` runs. */
 async function changesDuring(t: TestContext, act: () => void): Promise<string[]> {
@@ -77,15 +80,11 @@ test("BM36 box mode: net-guard.sh on, run again while the guard is on, replaces 
 
 test("BM36 box mode: net-guard.sh on, run again with a load that fails, says so and leaves the old rules in force", (t) => {
   const dir = tempDir("av-net-guard-again-");
-  t.after(() => {
-    guardOn();
-    rmSync(dir, { recursive: true, force: true });
-  });
+  t.after(guardOn);
   // An nft that takes the ruleset at the check and refuses to load it: the kernel's answer may change in between.
   const nft = root("sh", "-c", "command -v nft").trim();
   writeFileSync(join(dir, "nft"), `#!/bin/sh\n[ "$1" = -f ] && { echo "no load" >&2; exit 1; }\nexec ${nft} "$@"\n`);
   chmodSync(join(dir, "nft"), 0o755);
-  const loaded = () => root("nft", "--handle", "list", "table", "inet", "paseo_box_net_guard");
   const table = loaded();
   const rules = readFileSync(NET_GUARD_PATHS.rules, "utf8");
   const started = invocation();
@@ -101,4 +100,23 @@ test("BM36 box mode: net-guard.sh on, run again with a load that fails, says so 
   assert.equal(readFileSync(NET_GUARD_PATHS.rules, "utf8"), rules);
   assert.equal(invocation(), started);
   assert.match(root("sh", SCRIPT, "check"), /: on\.$/m);
+});
+
+test("BM36 box mode: net-guard.sh on, run again when a file of it cannot be written, fails before it touches the rules in force", (t) => {
+  // A folder in the place where the script writes the unit's new text: root's write fails there too.
+  const blocked = `/etc/systemd/system/${UNIT}.new`;
+  root("mkdir", blocked);
+  t.after(() => {
+    root("rmdir", blocked);
+    guardOn();
+  });
+  const table = loaded();
+  const rules = readFileSync(NET_GUARD_PATHS.rules, "utf8");
+
+  const r = spawnSync("sudo", ["-n", "sh", SCRIPT, "on", "--user", "nobody"], { encoding: "utf8" });
+
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, new RegExp(`${UNIT}\\.new`));
+  assert.equal(loaded(), table);
+  assert.equal(readFileSync(NET_GUARD_PATHS.rules, "utf8"), rules);
 });

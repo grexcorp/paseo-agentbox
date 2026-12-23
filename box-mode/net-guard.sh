@@ -94,17 +94,10 @@ table inet $table {
   # Checked before anything is written: a kernel or nft without one of these refuses the whole ruleset.
   printf '%s\n' "$ruleset" | "$nft" --check -f - || refuse "nft does not take the rule on this host (see above); nothing was changed."
 
-  mkdir -p "$(dirname "$rules")"
+  # All three files are written beside their places first, so a write that fails changes no rule and no unit.
+  mkdir -p "$(dirname "$rules")" "$(dirname "$drop_in")"
   printf '%s\n' "# Box mode's network guard for user $2 (uid $uid), written by net-guard.sh." "$ruleset" > "$rules.new"
   chmod 644 "$rules.new"
-  # Loaded here, not by the unit: a restart would delete the table first, and a reload hides a failure (the leading - of
-  # ExecReload). Before the file is in place, which names the user of the rules in force.
-  if ! "$nft" -f "$rules.new"; then
-    rm -f "$rules.new"
-    rmdir "$(dirname "$rules")" 2> /dev/null || true
-    refuse "nft did not load the rules (see above); rules loaded before stay in force; nothing was changed."
-  fi
-  mv -f "$rules.new" "$rules"
   cat > "$unit_file.new" << UNIT
 # Box mode's network guard, written by net-guard.sh (docs/setup.md, "Box mode: the network guard").
 [Unit]
@@ -129,9 +122,7 @@ ExecStop=-$nft delete table inet $table
 WantedBy=multi-user.target
 UNIT
   chmod 644 "$unit_file.new"
-  mv -f "$unit_file.new" "$unit_file"
   # A start or reload of nftables.service may flush every table while this unit stays active: load the rule after it.
-  mkdir -p "$(dirname "$drop_in")"
   cat > "$drop_in.new" << DROPIN
 # Box mode's network guard, written by net-guard.sh: its rule again after nftables.service loads its own. A failure
 # (the leading -) never fails nftables.service; the setup checklist reads the guard unit.
@@ -140,11 +131,22 @@ ExecStartPost=-$nft -f $rules
 ExecReload=-$nft -f $rules
 DROPIN
   chmod 644 "$drop_in.new"
+  # Loaded here, not by the unit: a restart would delete the table first, and a reload hides a failure (the leading - of
+  # ExecReload). Before the rules file is in place, which names the user of the rules in force.
+  if ! "$nft" -f "$rules.new"; then
+    rm -f "$rules.new" "$unit_file.new" "$drop_in.new"
+    rmdir "$(dirname "$rules")" "$(dirname "$drop_in")" 2> /dev/null || true
+    refuse "nft did not load the rules (see above); rules loaded before stay in force; nothing was changed."
+  fi
+  mv -f "$rules.new" "$rules"
+  mv -f "$unit_file.new" "$unit_file"
   mv -f "$drop_in.new" "$drop_in"
   systemctl daemon-reload
   systemctl enable --quiet "$unit"
-  # Does nothing while the unit is active: never a restart, whose stop deletes the table.
+  # Does nothing while the unit is active, so it does not make a runtime folder removed by hand again: the daemon would
+  # take the guard for off. systemd removes the folder at the unit's stop, whoever made it.
   systemctl start "$unit"
+  [ -d "/run/$name" ] || mkdir "/run/$name"
   check
 }
 

@@ -149,9 +149,10 @@ jobs:
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
           XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
       # Box mode's network guard (box-mode/net-guard.sh), the one root step of box mode: test/box-mode/network.test.ts
-      # fails without it, since pasta relays a box's connection to every address of the host (docker0's too). Loaded
-      # twice (the second load replaces the first) and checked as root; the tests then show that the runner's own
-      # programs, the host user's, still reach the daemon under it.
+      # fails without it, since pasta relays a box's connection to every address of the host (docker0's too), and so does
+      # test/box-mode/net-guard-again.test.ts, which turns it on again. Turned on several times here (each load replaces
+      # the one before) and checked as root; the tests then show that the runner's own programs, the host user's, still
+      # reach the daemon under it.
       - name: Box mode's network guard on
         if: matrix.check == 'box-mode-tests'
         run: |
@@ -172,6 +173,9 @@ jobs:
           sudo systemctl stop paseo-box-net-guard.service
           if sudo nft list table inet paseo_box_net_guard 2> /dev/null; then exit 1; fi
           sudo systemctl start paseo-box-net-guard.service
+          # A runtime folder removed by hand: on makes it again, though the unit runs.
+          sudo rmdir /run/paseo-box-net-guard
+          sudo sh box-mode/net-guard.sh on --user "$USER"
           sudo sh box-mode/net-guard.sh check
           sh box-mode/net-guard.sh check
           test -d /run/paseo-box-net-guard
