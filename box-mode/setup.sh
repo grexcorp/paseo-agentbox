@@ -5,6 +5,7 @@
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-containerfile <file>] [--box-claude-settings <file>]
 #     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider claude|codex]...
+#     [--cli-path <a PATH>]
 #   setup.sh update [--version <x.y.z>]
 #   setup.sh off
 #
@@ -19,6 +20,10 @@
 # so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other
 # provider is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`,
 # and the old unit runs again.
+# --cli-path is the PATH of your login shell, in which the CLI wrapper's folder must come first; without it, setup's own
+# PATH. It is only checked: no program is looked up on it, and neither a unit nor LIB/state holds it.
+# With BOX_MODE_SETUP_RESULT set to a file (setup-from-app.sh), an `on` that fails at a step writes there `back` or
+# `left` (everything put back, or not) and the step.
 # The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
 # off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
 # go (their homes in --box-homes stay), the copy of PASEO_HOME
@@ -45,7 +50,7 @@ main() {
   # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
   # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
   # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts"
+  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts server/cli-path.mjs"
   open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
   [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
     printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2
@@ -326,7 +331,7 @@ STAT
     update_from "$@"
   fi
   case $how in
-    on) given=$(printf '%s\n' "$@") ;;
+    on) ;;
     apply-update)
       # Called by `update` alone, from the folder it unpacked this version into, with the arguments `on` had.
       [ "$here" = "$(readlink -f -- "$work")/fresh/package/box-mode" ] && [ $# -eq 0 ] || no "run setup.sh update instead"
@@ -353,8 +358,14 @@ STAT
   own_args=
   own_paths=
   providers=
+  cli_path=
+  # on's arguments as `update` reads them again (LIB/state/args), one word a line, without --cli-path.
+  given=
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] && [ -n "$2" ] || no "$1 needs a value"
+    [ "$1" = --cli-path ] || given="$given$1
+$2
+"
     case "$1" in
       --home) home=$2 ;;
       --root) roots="$roots $2" ;;
@@ -367,6 +378,7 @@ STAT
         own_paths="$own_paths $2"
         ;;
       --provider) providers="$providers $2" ;;
+      --cli-path) cli_path=$2 ;;
       *) no "unknown argument $1" ;;
     esac
     shift 2
@@ -725,26 +737,15 @@ STAT
     fi
     # Its folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
     # from an older `on` does not count: the link step removes it.
-    found_bin=0
-    before=
-    set -f
-    old_ifs=$IFS
-    IFS=:
-    for dir in $PATH; do
-      if [ "$dir" = "$bin" ]; then
-        found_bin=1
-        break
-      fi
-      [ -f "$dir/paseo" ] && [ -x "$dir/paseo" ] || continue
-      [ "$(readlink -- "$dir/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || continue
-      before=$dir
-      break
-    done
-    IFS=$old_ifs
-    set +f
-    where=into
-    [ -z "$before" ] || where="before $before in"
-    [ "$found_bin" = 1 ] ||
+    # The rule is the setup checklist's too (server/cli-path.mjs).
+    first=$("$node" "$here/check-cli-path.mjs" "${cli_path:-$PATH}" "$lib") || first=
+    case "$first" in
+      first) where= ;;
+      missing) where=into ;;
+      "before "*) where="$first in" ;;
+      *) no "could not check whether $bin comes first in your PATH" ;;
+    esac
+    [ -z "$where" ] ||
       no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
   fi
 
@@ -861,6 +862,10 @@ STAT
       do_off
     ) >&2
     undone=$?
+    if [ -n "${BOX_MODE_SETUP_RESULT:-}" ]; then
+      if [ "$undone" -eq 0 ]; then ended=back; else ended=left; fi
+      printf '%s\n' "$ended" "$step" >"$BOX_MODE_SETUP_RESULT"
+    fi
     if [ "$undone" -eq 0 ]; then
       printf '%s\n' "Box mode setup: everything is back; the daemon runs as $old_unit again." >&2
     else
@@ -875,7 +880,7 @@ STAT
   mkdir -p -- "$state"
   chmod 755 -- "$lib"
   chmod 700 -- "$state"
-  printf '%s\n' "$given" >"$state/args"
+  printf '%s' "$given" >"$state/args"
   write_state
   trap on_exit EXIT
 
