@@ -42,6 +42,7 @@ what they print and the hunks around their hits.
 2. **Build**: the plugin in a throwaway copy with the newest `@getpaseo/plugin`: install, typecheck,
    `check:rules` where the repository has it, tests, build check, `npm audit --omit=dev --audit-level=high`.
    Each step prints `GREEN <step>` or `RED <step>`. For a `RED`, read only the first errors of that step.
+   `BUILD ERROR` (the copy failed, or too little memory for the tests): finding "Check not possible".
 3. **Judge** five questions, always in this order; open a diff only around a hit, never whole:
    1. **Breaks:** a `RED` install, typecheck, `check:rules`, test or build check. Always `deadline`.
    2. **Surface:** a surface item is removed, renamed or behaves differently, or a documented fact the plugin
