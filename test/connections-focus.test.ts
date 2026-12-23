@@ -539,9 +539,15 @@ test("the page is divided by its width: 600, 820 and 1340 px each begin another 
   }
 });
 
-test("a larger Interface size divides the page as a narrower one, each of its columns that much wider", () => {
+test("a larger Interface size divides the page as a narrower one, each of its columns that much wider; a smaller one as the default does", () => {
   fc.assert(
-    fc.property(fc.integer({ min: 300, max: 3000 }), fc.integer({ min: 80, max: 200 }), (width, percent) => {
+    fc.property(fc.integer({ min: 300, max: 3000 }), fc.integer({ min: 60, max: 99 }), (width, percent) =>
+      assert.deepEqual(division(width, percent / 100), division(width)),
+    ),
+    params,
+  );
+  fc.assert(
+    fc.property(fc.integer({ min: 300, max: 3000 }), fc.integer({ min: 100, max: 200 }), (width, percent) => {
       const factor = percent / 100;
       const [large, as] = [division(width, factor), division(width / factor)];
       assert.deepEqual([large.kind, large.curves], [as.kind, as.curves]);
@@ -552,6 +558,16 @@ test("a larger Interface size divides the page as a narrower one, each of its co
     }),
     params,
   );
+});
+
+test("the choice above the list fits its column at every Interface size Paseo offers, 10 to 21", () => {
+  for (let size = 10; size <= 21; size++)
+    for (const from of [600, 820, 1340, 1520]) {
+      const factor = size / 14;
+      const { list } = division(from * Math.max(1, factor), factor);
+      // Measured: of its 241 at the default size 143 are words, which grow, 98 stay; 24 and 12 are beside it.
+      assert.ok(list! >= 143 * factor + 98 + 36, `${size}, from ${from}: ${list}`);
+    }
 });
 
 const anyRows = (maxLength: number) =>

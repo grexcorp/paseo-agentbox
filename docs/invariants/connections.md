@@ -250,7 +250,8 @@ How the page is divided comes from its own measured width and the factor of Pase
 From 1340 px on: the list, who may message the thing, the thing, what it reaches. From 820 px on: who may message it
 stands under the thing. From 600 px on: the list and one column, without curves. Below that, a phone's: the list, or one
 thing with a line above it that leads back (*All connections*).
-Larger text divides the page as one that much narrower, and every column is that much wider (L10).
+Larger text divides the page as one that much narrower, and every column is that much wider (L10). Smaller text makes
+none narrower: the room around it stays, so the choice above the list fits its column at every Interface size.
 What the thing reaches takes the width the others leave, at least 200 px and at most 560 at scale 1.
 A name is never cut: it breaks into lines (L9, L26), and every line of the list is as high as what points at it needs, a
 finger or a mouse, at any width (`usePressHeight`, L13).
@@ -261,7 +262,8 @@ page for its ID, whatever screen asks.
 
 - in `test/connections-focus.test.ts`: "the page is divided by its width: 600, 820 and 1340 px each begin another
   division, with curves from 820 px on", "a larger Interface size divides the page as a narrower one, each of its columns
-  that much wider"
+  that much wider; a smaller one as the default does", "the choice above the list fits its column at every Interface
+  size Paseo offers, 10 to 21"
 - in `test/connections-page.test.ts`: "N8: the page is divided by one call, from its measured width and Paseo's Interface
   size, and every column's width is what that says", "N8: every line of the list is as high as what points at it
   needs, a finger or a mouse, however wide the page is", "every way to Connections opens the page: whatever opened its

@@ -57,11 +57,13 @@ const WIDEST = 560;
 
 /**
  * How the page is divided at `width`. `factor` is that of Paseo's Interface size (`grow`): larger text needs wider
- * columns, so the page is divided as one that much narrower would be, and each column is that much wider.
+ * columns, so the page is divided as one that much narrower would be, and each column is that much wider. Smaller text
+ * makes no column narrower: the room around it stays, and the choice above the list would run out of its column.
  */
 export function division(width: number, factor = 1): Division {
-  const room = width / factor;
-  const px = (n: number) => Math.round(n * factor);
+  const grown = Math.max(1, factor);
+  const room = width / grown;
+  const px = (n: number) => Math.round(n * grown);
   const at = COLUMNS.find(({ from }) => room >= from);
   if (at !== undefined)
     return {
