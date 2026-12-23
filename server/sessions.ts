@@ -113,10 +113,17 @@ export function cleanText(text: string, max: number): string {
   return Array.from(cleaned).slice(0, max).join("").trim();
 }
 
+type RevokeResult = { failed: false } | { failed: true; error: unknown };
+
 export class SessionManager {
   private readonly projects = new Map<string, ProjectState>();
-  /** Sessions whose revocation failed; retried on the next revocation, by the prune timer and at stop. */
+  /**
+   * Sessions taken out of use and not revoked yet; one whose revocation failed stays and is tried again by the regular
+   * run (server/plugin.ts), when its project's sessions are revoked, at a connection or credential change and at stop.
+   */
   private readonly revokeQueue = new Map<string, LiveSession>();
+  /** The revocation under way per session ID; whoever wants the same session revoked waits for it (`revokeOnce`). */
+  private readonly revoking = new Map<string, Promise<RevokeResult>>();
   /**
    * Called when a session request failed in a way that leaves open whether Infisical created the
    * session (no answer, a server error), so the plugin can look for it later in that vault.
@@ -432,14 +439,14 @@ export class SessionManager {
   /**
    * Revokes a project's sessions in the project's turn, so a session being fetched for it now is
    * revoked too; other projects are not held up. Running launches with them lose access within
-   * about a minute.
+   * about a minute. Sessions of the project already queued are revoked with them, but not counted.
    */
   async revokeProject(projectId: string, reason: string): Promise<{ revoked: number; failed: number }> {
     const state = this.projects.get(projectId);
     // No record: nothing was ever fetched for the project, nor is being fetched.
     if (!state) return { revoked: 0, failed: 0 };
     const ids = await state.queue.run(() => this.retire(state, reason, () => true));
-    return this.flushRevokeQueue(ids);
+    return this.flushRevokeQueue(ids, { projectId });
   }
 
   /**
@@ -511,9 +518,16 @@ export class SessionManager {
     return (await Promise.all(work)).filter((r): r is { projectId: string; revoked: number } => r !== null);
   }
 
-  async revokeAll(reason: string, signal?: AbortSignal): Promise<{ revoked: number; failed: number }> {
+  /**
+   * Revokes every session, each with a request of its own within `signal` (`revokeOnce`): this is
+   * the last good chance before its client is replaced or the plugin ends.
+   */
+  async revokeAll(
+    reason: string,
+    signal: AbortSignal = this.lifetime.timeoutSignal(MINT_TIMEOUT_MS),
+  ): Promise<{ revoked: number; failed: number }> {
     for (const state of this.projects.values()) this.retire(state, reason, () => true);
-    return this.flushRevokeQueue(undefined, signal);
+    return this.flushRevokeQueue(undefined, { signal });
   }
 
   /** Takes the selected live sessions out of use and queues them for revocation. */
@@ -532,43 +546,40 @@ export class SessionManager {
   }
 
   /**
-   * Revokes queued sessions in parallel, each through the connection that created it, and
-   * counts the given ones (all queued ones when `ids` is omitted). Expired sessions need no call.
+   * Revokes the queued sessions with the given IDs (all queued ones when `ids` is omitted) in
+   * parallel, each through the connection that created it, and counts them. With `projectId`, also
+   * that project's other queued sessions, which are not counted. With a `signal`, each gets a
+   * request of its own that ends with it (`revokeOnce`).
    */
-  async flushRevokeQueue(ids?: string[], signal?: AbortSignal): Promise<{ revoked: number; failed: number }> {
-    const queued = [...this.revokeQueue.values()];
-    if (queued.length === 0) return { revoked: ids?.length ?? 0, failed: 0 };
+  async flushRevokeQueue(
+    ids?: string[],
+    { signal, projectId }: { signal?: AbortSignal; projectId?: string } = {},
+  ): Promise<{ revoked: number; failed: number }> {
+    const given = ids && new Set(ids);
+    const queued = [...this.revokeQueue.values()].filter((s) => !given || given.has(s.id) || s.projectId === projectId);
     const results = await Promise.all(
-      queued.map(async (s) => {
-        try {
-          if (s.activeUntil === null || s.activeUntil > this.now()) {
-            await s.api.revokeSession(s.id, signal ?? this.lifetime.timeoutSignal(MINT_TIMEOUT_MS));
-          }
-          return { id: s.id, failed: false as const };
-        } catch (error) {
-          return { id: s.id, failed: true as const, error };
-        }
+      queued.map(async (session) => {
+        const { result, joined } = this.revokeOnce(session, signal);
+        return { session, joined, result: await result };
       }),
     );
-    const counted = new Set(ids ?? queued.map((s) => s.id));
+    const counted = given ?? new Set(queued.map((s) => s.id));
     let revoked = 0;
     let failed = 0;
     const handedOver = new Set<VaultApi>();
-    for (const result of results) {
-      const { id } = result;
-      if (!result.failed) {
-        this.revokeQueue.delete(id);
-        if (counted.has(id)) revoked++;
-        continue;
+    for (const { session, joined, result } of results) {
+      if (counted.has(session.id)) {
+        if (result.failed) failed++;
+        else revoked++;
       }
-      if (counted.has(id)) failed++;
+      // Whoever started the request says what became of it.
+      if (!result.failed || joined) continue;
       const { error } = result;
-      const session = queued.find((s) => s.id === id);
-      if (session && error instanceof InfisicalError && error.code === CONNECTION_REPLACED) {
+      if (error instanceof InfisicalError && error.code === CONNECTION_REPLACED) {
         // Its client was replaced and cannot log in again: trying again would fail until the
         // session expires. It leaves the queue, so the check for leftovers of the connection in
         // use, which lists this host's sessions, no longer counts it as known and revokes it.
-        this.revokeQueue.delete(id);
+        this.revokeQueue.delete(session.id);
         handedOver.add(session.api);
         this.log(
           logLine`could not revoke a session of a replaced Infisical connection: its client can no longer log in. The check for leftovers of the connection in use revokes it if that connection uses the same Infisical, project and identity; otherwise it may stay active until it expires`,
@@ -581,6 +592,35 @@ export class SessionManager {
     // Sessions already revoked by an earlier flush count as revoked.
     for (const id of counted) if (!queued.some((s) => s.id === id)) revoked++;
     return { revoked, failed };
+  }
+
+  /**
+   * The revocation of a queued session: the one under way, if any (`joined`), else a new request.
+   * With a `signal` always a new request: a caller with a time limit of its own (`revokeAll`)
+   * must not depend on an earlier request that hangs. A revoked session leaves
+   * the queue at once, before the others of its flush are done. An expired one needs no request.
+   */
+  private revokeOnce(session: LiveSession, signal?: AbortSignal): { result: Promise<RevokeResult>; joined: boolean } {
+    const { id, api, activeUntil } = session;
+    const running = this.revoking.get(id);
+    if (running && !signal) return { result: running, joined: true };
+    const request = async (): Promise<RevokeResult> => {
+      try {
+        if (activeUntil === null || activeUntil > this.now()) {
+          await api.revokeSession(id, signal ?? this.lifetime.timeoutSignal(MINT_TIMEOUT_MS));
+        }
+        this.revokeQueue.delete(id);
+        return { failed: false };
+      } catch (error) {
+        return { failed: true, error };
+      }
+    };
+    const result = request().finally(() => {
+      // A later request with a signal may have taken its place.
+      if (this.revoking.get(id) === result) this.revoking.delete(id);
+    });
+    this.revoking.set(id, result);
+    return { result, joined: false };
   }
 
   /**

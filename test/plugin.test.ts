@@ -768,6 +768,124 @@ test("review: revoke count covers only the project's own sessions", async () => 
   await stop();
 });
 
+/** `start` with an Infisical client whose revocations `answer` decides; `asked` holds the session ID of each request. */
+function startRevoking(
+  answer: (id: string, real: () => Promise<void>, nthAsk: number) => Promise<void>,
+  settings: Record<string, unknown>,
+  extra: PluginDeps = {},
+) {
+  const asked: string[] = [];
+  const count = (id: string) => asked.filter((x) => x === id).length;
+  const started = start(settings, {
+    createApi: (s) =>
+      mockClient(s, (real) => ({
+        revokeSession: (id, signal) => {
+          asked.push(id);
+          return answer(id, () => real.revokeSession(id, signal), count(id));
+        },
+      })),
+    ...extra,
+  });
+  return { ...started, asked, count };
+}
+
+/** A promise the test resolves by hand. */
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open, opened };
+}
+
+const sessionIdOf = (projectId: string) =>
+  mock.sessions.find((s) => s.metadata["paseo-project"] === projectId)?.id ?? assert.fail(`no session of ${projectId}`);
+
+test("a change for 10 projects asks Infisical to revoke each session once", async () => {
+  const { open, opened } = gate();
+  const { h, stop, asked } = startRevoking((_id, real) => opened.then(real), { defaultServices: ["test-b"] });
+  for (let i = 0; i < 10; i++) {
+    h.workspaces.set(`ws-${i}`, workspace(`ws-${i}`, `prj-${i}`, `Project ${i}`));
+    const request = openIn({ agentId: `agent-${i}`, workspaceId: `ws-${i}`, cwd: `/projects/prj-${i}` });
+    await h.runHook("agent.open.before", { request });
+  }
+  const ids = mock.activeSessions().map((s) => s.id);
+  assert.equal(ids.length, 10);
+  h.setSettings({ defaultServices: ["test-a"] });
+  await until(() => new Set(asked).size === 10, "every session's revocation was asked for");
+  open();
+  await until(() => mock.activeSessions().length === 0, "every session was revoked");
+  // Before the stop, which asks for itself where an answer has not been read yet.
+  assert.deepEqual([...asked].sort(), [...ids].sort(), "one request per session");
+  await stop();
+});
+
+test("a panel revoke waits for the project's revocation under way instead of asking again", async () => {
+  const { open, opened } = gate();
+  const { h, stop, asked } = startRevoking((_id, real) => opened.then(real), { assignments: { "prj-a": ["test-b"] } });
+  await h.runHook("agent.open.before", { request: openIn() });
+  const id = sessionIdOf("prj-a");
+  h.setSettings({ assignments: { "prj-a": ["test-a"] } });
+  await until(() => asked.length === 1, "the change asked to revoke the session");
+  let answered = false;
+  const revoke = h.rpc("agentbox.revoke", { projectId: "prj-a" }).finally(() => (answered = true));
+  // A round trip through the plugin: a revoke that did not wait would have answered by then.
+  await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.equal(answered, false, "the revoke waits for the revocation under way");
+  open();
+  assert.deepEqual(await revoke, { revoked: 0, failed: 0 }, "only what this revoke ended is counted");
+  assert.equal(mock.activeSessions().length, 0, "revoked by the time the revoke answers");
+  await stop();
+  assert.deepEqual(asked, [id]);
+});
+
+test("a failed revocation is tried again by the regular run, which asks nothing for one under way", async () => {
+  const { open, opened } = gate();
+  const { h, stop, count } = startRevoking(
+    (id, real, nthAsk) => {
+      if (id === sessionIdOf("prj-b")) return opened.then(real);
+      return nthAsk < 4 ? Promise.reject(noAnswer()) : real();
+    },
+    { assignments: { "prj-a": ["test-b"], "prj-b": ["test-b"] } },
+    { pruneIntervalMs: 20 },
+  );
+  await h.runHook("agent.open.before", { request: openIn() });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
+  const held = h.rpc("agentbox.revoke", { projectId: "prj-b" });
+  await until(() => count(sessionIdOf("prj-b")) === 1, "the revocation of project B is under way");
+  assert.deepEqual(await h.rpc("agentbox.revoke", { projectId: "prj-a" }), { revoked: 0, failed: 1 });
+  await until(() => mock.activeSessions().length === 1, "the regular run revoked project A's session");
+  assert.equal(count(sessionIdOf("prj-a")), 4, "tried until it worked");
+  assert.equal(count(sessionIdOf("prj-b")), 1, "no second request for the one under way");
+  open();
+  assert.deepEqual(await held, { revoked: 1, failed: 0 });
+  await stop();
+});
+
+test("a connection change asks for itself instead of taking over an earlier revocation that hangs", async () => {
+  const { h, stop, count } = startRevoking(
+    (_id, real, nthAsk) => (nthAsk === 1 ? new Promise<void>(() => undefined) : real()),
+    { assignments: { "prj-a": ["test-b"] } },
+  );
+  await h.runHook("agent.open.before", { request: openIn() });
+  h.setSettings({ assignments: { "prj-a": ["test-a"] } });
+  await until(() => count(sessionIdOf("prj-a")) === 1, "the assignment change's revocation hangs");
+  h.setSettings({ projectId: "11111111-2222-3333-4444-555555555555" });
+  await until(() => mock.activeSessions().length === 0, "the connection change revoked the session");
+  await stop();
+});
+
+test("a stop does not wait for an earlier revocation that hangs and still revokes everything", async () => {
+  const { h, stop, count } = startRevoking(
+    (id, real, nthAsk) => (id === sessionIdOf("prj-a") && nthAsk === 1 ? new Promise<void>(() => undefined) : real()),
+    { assignments: { "prj-a": ["test-b"], "prj-b": ["test-b"] } },
+  );
+  await h.runHook("agent.open.before", { request: openIn() });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
+  void h.rpc("agentbox.revoke", { projectId: "prj-a" }).catch(() => undefined);
+  await until(() => count(sessionIdOf("prj-a")) === 1, "the first revocation hangs");
+  await stop();
+  assert.equal(mock.activeSessions().length, 0, "both sessions were revoked at the stop");
+});
+
 test("bundles: a whole bundle gets its services and follows the bundle", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:bundle-b"] } });
   const open = async () => (await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) })).env;
