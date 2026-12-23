@@ -1035,8 +1035,8 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
 }
 
 /**
- * One tab on the overview as a card that can be pressed: its icon at the title's line, title, one short line, a
- * status pill where the tab has a state, and a chevron, since pressing it opens the tab.
+ * A tab as a card that can be pressed: its icon at the title's line, title, one short line, a status pill where the tab
+ * has a state, and a chevron, since pressing it opens the tab. No screen draws it: the Overview is a list (L2).
  */
 export function Tile({
   theme,
@@ -1220,7 +1220,8 @@ export function FoldingSection({
   const quiet = strongerColors(theme.colors).quietText;
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
-  // What a finger hits is higher than the heading, which is as high as its count (`CountPill`); that room takes none in the layout.
+  // What a finger hits is higher than the heading, which is as high as its count (`CountPill`); that room takes none in
+  // the layout, and where it reaches over the edge of the card below, the heading is hit, not the card.
   const room = Math.max(0, (TARGET[sizing] - scale.px(16)) / 2);
   return (
     <View style={{ marginBottom: 24 }}>
@@ -1238,6 +1239,7 @@ export function FoldingSection({
           marginTop: -room,
           marginBottom: 12 - room,
           marginLeft: 4,
+          zIndex: 1,
         }}
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />

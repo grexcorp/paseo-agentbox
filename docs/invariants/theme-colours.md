@@ -50,9 +50,9 @@ In a dark theme every colour of `client/colors.ts` but the grey button's and the
 without an edge as the others', L17) is the one it was before the light theme got more contrast, and the views draw
 Paseo's muted text and border as the theme gives them.
 In every light built-in theme (one `darkTheme` does not count as dark) the plugin reads clearly on white: its quiet
-text (`strongerColors().quietText`, `quietTextColor`, `mutedTextColor`, a muted pill's word, a quiet state word) at 7:1
-or more on the page, a card and the raised surface; its lines (`line`, a card's edge in every tab, `themeLineColor`, an
-unchosen tile's edge) at 3:1 or more on a card (`LIGHT_FLOORS`).
+text (`strongerColors().quietText`, `quietTextColor`, `mutedTextColor`, a quiet state word) at 7:1 or more on the page,
+a card and the raised surface, and a muted pill's word on the pill's own tint over each of them; its lines (`line`, a
+card's edge in every tab, `themeLineColor`, an unchosen tile's edge) at 3:1 or more on a card (`LIGHT_FLOORS`).
 So in a light theme a tab of `paseo` lines draws the plugin's cards in the strong line too, while Paseo's own cards
 beside them stay pale (L7).
 The faint lines read at 1.6:1 or more on a card there, not at 3:1: darker, the lines inside a card would stand out more

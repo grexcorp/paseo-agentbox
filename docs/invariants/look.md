@@ -436,7 +436,8 @@ controls (`controlSizing`: touch-sized in a window narrower than 600 or where to
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
 pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
 (`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`) and the head of a
-folding section (`FoldingSection`): padding of their own, which their margin takes back, never a `hitSlop`.
+folding section (`FoldingSection`): padding of their own, which their margin takes back, never a `hitSlop`. Where the
+head's room reaches over the card under it, it lies above that card, so it is hit there too.
 
 **Test:**
 
@@ -518,8 +519,8 @@ limit*, *Not working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not ch
 older words of the tabs not yet moved to these; no new one is added, and a tab that is moved takes none of them. The
 Overview repeats the word of each tab.
 A pill of every tone is a tint of its colour without an edge, 22 px high at scale 1, and reads at 4.5:1 on its fill in
-every Paseo theme, light and dark (`pillColors`). Every
-text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
+every Paseo theme, light and dark (`pillColors`); in a light theme the muted one reads at 7:1, as all quiet text (T2).
+Every text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
 
 **Test:**
 

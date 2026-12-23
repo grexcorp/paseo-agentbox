@@ -41,7 +41,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
-import { functionIn, importGraph, initializers, jsxIn, nodesIn, objectOf, parseSource } from "./source-code";
+import { functionIn, importGraph, initializers, jsxIn, nodesIn, objectOf, parseSource, printed } from "./source-code";
 import { ROOT } from "./sources";
 import { themeColorsAt, unwrap } from "./theme-colors-check";
 import { propertyOptions } from "./property";
@@ -306,8 +306,9 @@ test("in a dark theme the tint is stronger", () => {
 });
 
 test("L17: no tone gives a pill an edge: muted, pending and active pills are a tint of their own colour too, each with its own icon", () => {
+  // In a light theme a muted pill's word is darker than the quiet text its tint is made of, to read at 7:1 on it (T2).
   assert.deepEqual(pillColors("muted", LIGHT), {
-    text: "#4d4d4d",
+    text: "#434343",
     fill: "#4d4d4d1f",
     border: "transparent",
     icon: "CircleDashed",
@@ -335,11 +336,15 @@ test("L17: no tone gives a pill an edge: muted, pending and active pills are a t
   // Nor does the pill draw one, and it is 22 high at scale 1, at every tone.
   const pill = functionIn("client/visuals.tsx", "StatusPill");
   const style = objectOf(jsxIn(pill, "View")[0]!.values.get("style"));
-  assert.deepEqual(
-    [...style.keys()].filter((key) => /border.*(Width|Color)|padding(Vertical|Top|Bottom)?$/.test(key)),
-    [],
-  );
-  assert.equal(style.get("height"), "scale.px(PILL_HEIGHT)");
+  assert.deepEqual(Object.fromEntries(style), {
+    flexDirection: '"row"',
+    alignItems: '"center"',
+    gap: "4",
+    height: "scale.px(PILL_HEIGHT)",
+    borderRadius: "9999",
+    backgroundColor: "colors.fill",
+    paddingHorizontal: "8",
+  });
   const source = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
   assert.deepEqual(
     initializers(source, "PILL_HEIGHT").map((n) => n.getText()),
@@ -595,8 +600,13 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
   );
   const styleOf = (name: string) =>
     objectOf(jsxIn(functionIn("client/visuals.tsx", name), "Pressable")[0]!.values.get("style"));
-  const roomOf = (name: string) =>
-    initializers(functionIn("client/visuals.tsx", name), "room").map((n) => n.getText().replace(/\s+/g, " "));
+  const roomOf = (name: string) => initializers(functionIn("client/visuals.tsx", name), "room").map(printed);
+  for (const name of ["Toggle", "FoldingSection"])
+    assert.deepEqual(
+      initializers(functionIn("client/visuals.tsx", name), "sizing").map(printed),
+      ["useControlSizing()"],
+      name,
+    );
   assert.deepEqual(roomOf("Toggle"), ["(TARGET[sizing] - size.height) / 2"]);
   const toggle = styleOf("Toggle");
   assert.deepEqual([toggle.get("paddingVertical"), toggle.get("marginVertical")], ["room", "-room"]);
@@ -612,6 +622,8 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
     [head.get("paddingVertical"), head.get("marginTop"), head.get("marginBottom")],
     ["room", "-room", "12 - room"],
   );
+  // Touch-sized it reaches 2 px over the card under it, 12 px away: there it stands above the card, so they are its own.
+  assert.equal(head.get("zIndex"), "1");
   assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(16\)/);
 });
 
@@ -1743,6 +1755,12 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
     for (const [what, color] of Object.entries(quiet))
       for (const base of [colors.surface0, colors.surface1, colors.surface2])
         assert.ok(ratio(color, base) >= 7, `${what} ${color} on ${base}: ${ratio(color, base).toFixed(2)}:1`);
+    // A muted pill's word stands on the pill's own tint, wherever the pill is.
+    const pill = pillColors("muted", colors);
+    for (const base of [colors.surface0, colors.surface1, colors.surface2]) {
+      const fill = opaque(pill.fill, base);
+      assert.ok(ratio(pill.text, fill) >= 7, `${pill.text} on ${fill}: ${ratio(pill.text, fill).toFixed(2)}:1`);
+    }
     const card = colors.surface1;
     const lines = {
       line: strongerColors(colors).line,
