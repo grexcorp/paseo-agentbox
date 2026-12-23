@@ -68,7 +68,7 @@ export class UntrustedStore {
   async delete(id: string): Promise<void> {
     // Read first, so a later read does not bring the workspace back.
     await this.ready();
-    if (this.ids.has(id)) await this.save(id);
+    await this.save(id);
   }
 
   /** Resolves once every write handed in so far has ended. */
@@ -76,17 +76,18 @@ export class UntrustedStore {
     await this.chain;
   }
 
-  /** Writes the record; without the workspace `allowed`, which stays listed here until that is written. */
+  /** Writes the record; without the workspace `allowed`, if listed, which is listed here again when that fails. */
   private save(allowed?: string): Promise<void> {
     const next = this.chain.then(async () => {
       // Writing before the record was read would drop the workspaces it holds.
       await this.ready();
-      await this.folder.write(
-        this.path,
-        JSON.stringify([...this.ids].filter((id) => id !== allowed).sort()) + "\n",
-        0o600,
-      );
-      if (allowed !== undefined) this.ids.delete(allowed);
+      if (allowed !== undefined && !this.ids.delete(allowed)) return;
+      try {
+        await this.folder.write(this.path, JSON.stringify([...this.ids].sort()) + "\n", 0o600);
+      } catch (error) {
+        if (allowed !== undefined) this.ids.add(allowed);
+        throw error;
+      }
     });
     this.chain = next.catch(() => undefined);
     return next;

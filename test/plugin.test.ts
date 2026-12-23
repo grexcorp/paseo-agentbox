@@ -4,10 +4,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
+import { UntrustedStore } from "../server/untrusted-store";
+import { PluginStop } from "../server/stop";
+import { tempDir } from "./temp-dir";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
-import { timeoutSignal, type Registration } from "../server/lifetime";
+import { Lifetime, timeoutSignal, type Registration } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
@@ -1029,6 +1032,26 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
   await settle();
   assert.ok(await open(), "still allowed after the restart");
   await again();
+});
+
+test("a workspace marked untrusted again while its allowing is written stays marked", async () => {
+  const dir = join(tempDir("av-untrusted-"), "data");
+  const store = new UntrustedStore(new DataFolder(dir, new PluginStop()), new Lifetime());
+  await store.load();
+  await store.add("ws-fork");
+  let again: Promise<void> | undefined;
+  const writing = new DataFolder(dir, {
+    land: (write) => {
+      again ??= allowing.add("ws-fork");
+      return write();
+    },
+  });
+  const allowing = new UntrustedStore(writing, new Lifetime());
+  await allowing.load();
+  await allowing.delete("ws-fork");
+  await again;
+  assert.equal(allowing.has("ws-fork"), true);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "untrusted.json"), "utf8")), ["ws-fork"]);
 });
 
 test("hardening: a proxy change during a start: that start keeps one snapshot, the next gets the new proxy", async () => {
