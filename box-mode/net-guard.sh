@@ -16,7 +16,7 @@
 # Tailscale's service addresses, 100.100.100.100 and fd7a:115c:a1e0::53, are no local address of the host, but its
 # tailscaled answers there itself: DNS on port 53, and also its web client, which tells the device's name and tailnet
 # without a login, and Taildrive. So each new connection of the host user's processes there is dropped too, except TCP
-# and UDP to port 53. Always, also without Tailscale on the host, which may come later.
+# and UDP to port 53; the host user's own programs lose the web client and Taildrive there too. Always, also without Tailscale on the host, which may come later.
 # Matched by the host user's uid, not by pasta alone: a cgroup match is resolved when the rule loads, and the cgroup of
 # the host user's Podman service is made anew at each of its starts, so the rule would stop matching unseen.
 #

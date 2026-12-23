@@ -29,7 +29,9 @@ are left to CI: on every pull request it runs each part of `npm run check` in on
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
-Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"). `main` takes pull requests
+Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"), `test:box-mode` only
+with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
+puts a stand-in at Tailscale's addresses). `main` takes pull requests
 through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
