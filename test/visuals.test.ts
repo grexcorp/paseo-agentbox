@@ -606,13 +606,13 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
     assert.ok(SWITCH[sizing].width >= TARGET[sizing], sizing);
   }
   // The head is as high as its count (`CountPill`), or higher with an account's mark.
-  assert.deepEqual(roomOf("FoldingSection"), ["Math.max(0, (TARGET[sizing] - scale.px(COUNT_LINE)) / 2)"]);
+  assert.deepEqual(roomOf("FoldingSection"), ["Math.max(0, (TARGET[sizing] - scale.px(16)) / 2)"]);
   const head = styleOf("FoldingSection");
   assert.deepEqual(
     [head.get("paddingVertical"), head.get("marginTop"), head.get("marginBottom")],
     ["room", "-room", "12 - room"],
   );
-  assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(COUNT_LINE\)/);
+  assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(16\)/);
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {

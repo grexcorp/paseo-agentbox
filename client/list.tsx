@@ -6,10 +6,10 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
 import { buttonRoom, type ButtonWords } from "./list-room";
-import { ROW, ROW_PADDING, SPACE, TARGET } from "./shapes";
+import { ROW, ROW_PADDING, SMALL_RADIUS, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
-import { LIST_TEXTS } from "./ui-texts";
+import { LIST_TEXTS, SUMMARY_TEXTS } from "./ui-texts";
 import {
   AccountMark,
   AttentionCard,
@@ -96,18 +96,23 @@ export interface HeadAction {
 /**
  * A section of a page: its head, as quiet as Paseo's own, then its card. Where the section folds away (`fold`), a
  * chevron follows its title, as in Paseo's sidebar, and all of the head left of `action` is pressed. At the right end
- * stands what a press does for the whole section (`action`), where the rows of the card end.
+ * stands what a press does for the whole section (`action`), where the rows of the card end. While nothing it shows was
+ * read yet (`reading`) grey rows stand in its card's place, as many and as high as the rows to come, so nothing moves
+ * once they are there; what was read once stays shown while it is read again.
  */
 export function Section({
   title,
   action = null,
   fold = null,
+  reading = null,
   theme,
   children,
 }: {
   title: string;
   action?: HeadAction | null;
   fold?: { open: boolean; onToggle(): void } | null;
+  /** While it is read for the first time: how many rows will most likely stand here, and the line of their card. */
+  reading?: { rows: number; lines: CardLines } | null;
   theme: PluginTheme;
   children: ReactNode;
 }) {
@@ -123,6 +128,7 @@ export function Section({
     minHeight: TARGET[sizing],
     marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
   } as const;
+  const body = reading === null ? children : <GreyRows {...reading} theme={theme} />;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       <View
@@ -178,7 +184,70 @@ export function Section({
           </Pressable>
         )}
       </View>
-      {fold === null ? children : <SoftPart open={fold.open}>{children}</SoftPart>}
+      {fold === null ? body : <SoftPart open={fold.open}>{body}</SoftPart>}
+    </View>
+  );
+}
+
+/** The rows of a section while they are read (`Section`): one card of grey rows, read out as one word. */
+function GreyRows({ rows, lines, theme }: { rows: number; lines: CardLines; theme: PluginTheme }) {
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={SUMMARY_TEXTS.checking}
+      accessibilityState={{ busy: true }}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <AttentionCard theme={theme} lines={lines}>
+          {Array.from({ length: rows }, (_, index) => (
+            <GreyRow key={index} theme={theme} />
+          ))}
+        </AttentionCard>
+      </View>
+    </View>
+  );
+}
+
+/** A row with nothing to read in it: a name and a quiet line of one space each, which are as high as words. */
+const BLANK: ListRow = { key: "blank", title: "\u00a0", line: { text: "\u00a0" } };
+
+/** One grey row: as high as a list's row because an empty one lies under it, with a bar for its mark, name and line. */
+function GreyRow({ theme }: { theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  const bar = (width: number, height: number) => (
+    <View
+      style={{
+        width: scale.px(width),
+        maxWidth: "100%",
+        height: scale.px(height),
+        borderRadius: SMALL_RADIUS.meter,
+        backgroundColor: theme.colors.surface2,
+      }}
+    />
+  );
+  return (
+    <View>
+      <Row row={BLANK} main={false} widths={[]} chevrons={false} theme={theme} />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE.m,
+          paddingHorizontal: ROW_PADDING,
+        }}
+      >
+        {bar(ROW.lead, ROW.lead)}
+        <View style={{ flexShrink: 1, gap: SPACE.s }}>
+          {bar(120, 10)}
+          {bar(240, 8)}
+        </View>
+      </View>
     </View>
   );
 }

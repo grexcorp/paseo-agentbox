@@ -59,9 +59,6 @@ const NOTICE_PADDING = 12;
 /** The height of a state pill at scale 1 (`StatusPill`), the same at every tone; it grows with its word. */
 const PILL_HEIGHT = 22;
 
-/** The height of a group's count at scale 1 (`CountPill`), and so of a folding section's heading. */
-const COUNT_LINE = 16;
-
 const PhoneContext = createContext(false);
 
 /**
@@ -1223,8 +1220,8 @@ export function FoldingSection({
   const quiet = strongerColors(theme.colors).quietText;
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
-  // What a finger hits is higher than the heading, which is as high as its count; that room takes none in the layout.
-  const room = Math.max(0, (TARGET[sizing] - scale.px(COUNT_LINE)) / 2);
+  // What a finger hits is higher than the heading, which is as high as its count (`CountPill`); that room takes none in the layout.
+  const room = Math.max(0, (TARGET[sizing] - scale.px(16)) / 2);
   return (
     <View style={{ marginBottom: 24 }}>
       <Pressable
@@ -1279,7 +1276,7 @@ export function CountPill({
         style={{
           color: strongerColors(theme.colors).quietText,
           fontSize: scale.small,
-          lineHeight: scale.px(COUNT_LINE),
+          lineHeight: scale.px(16),
         }}
       >
         {count}

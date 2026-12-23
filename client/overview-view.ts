@@ -20,11 +20,25 @@ export interface OverviewPart {
   pill: PillWord | null;
 }
 
+/** What has to be done next, as the line above the rows says it. */
+interface NextStep {
+  title: string;
+  why: string | null;
+}
+
 /** One row of the overview: a tab by its own title and icon, with what it would say first. */
 export interface OverviewRow extends OverviewPart {
   tab: OverviewTab;
   title: string;
   icon: string;
+  /** What has to be done next, where it is done in this tab; null on every other row. */
+  next: NextStep | null;
+}
+
+/** What the next step is told from: the connection, and the setup by its last answers that could be read. */
+interface NextFrom {
+  vault: ConnectionState;
+  setup: SetupView;
 }
 
 export const OVERVIEW_TEXTS = {
@@ -35,23 +49,58 @@ export const OVERVIEW_TEXTS = {
   ],
   shownOnce: "Shown once on this device",
   gotIt: "Got It",
-  readAgain: "Read the state again",
-  opens: (title: string) => `Opens the ${title} tab`,
+  section: "Status",
+  checking: "Checking…",
+  /** The one line above the rows, from what to do as a step's title says it; a name it begins with stays as it is. */
+  next: (step: string) =>
+    `Next: ${/^(?:Infisical|Paseo|Podman)\b/.test(step) ? step : step.charAt(0).toLowerCase() + step.slice(1)}`,
+  connectVault: "Connect Agent Vault",
+  vaultWhy: "Agents get no services until then",
   vaultNotSetUp: "Not set up yet. The Agent Vault tab goes through it step by step.",
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
   connections: (projects: number) =>
     projects === 0
-      ? "No projects yet. Each project's box, Claude account, services and routes show here."
-      : `${count(projects, "project")}, each with its box, Claude account, services and routes.`,
+      ? "No projects yet. Their boxes, accounts, services and routes show here."
+      : `${count(projects, "project")}, each with its box, Claude account, services and routes`,
 } as const;
 
-/** The overview's rows: one per tab, in the tabs' order, each named and drawn as its tab (F23). */
-export function overviewRows(parts: Readonly<Record<OverviewTab, OverviewPart>>): OverviewRow[] {
+/**
+ * The overview's rows: one per tab, in the tabs' order, each named and drawn as its tab (F23), without a pill where all
+ * is fine (L17). With `from`, the row of the tab where the next step is done carries it.
+ */
+export function overviewRows(
+  parts: Readonly<Record<OverviewTab, OverviewPart>>,
+  from: NextFrom | null = null,
+): OverviewRow[] {
+  const next = from === null ? null : nextStep(from);
   return SETTINGS_TABS.flatMap((tab) => {
     if (tab.id === "settings") return [];
     const { line, tone, pill } = parts[tab.id];
-    return [{ tab: tab.id, title: tab.title, icon: tab.icon, line, tone, pill }];
+    return [
+      {
+        tab: tab.id,
+        title: tab.title,
+        icon: tab.icon,
+        line,
+        tone,
+        pill: tone === "success" ? null : pill,
+        next: next?.tab === tab.id ? next.step : null,
+      },
+    ];
   });
+}
+
+/**
+ * What has to be done next, and in which tab: Agent Vault connected first, then the step of the setup that keeps agents
+ * from starting (`setupView` puts it first). What is only worth doing or turned off is none, nor what is under way; and
+ * while nothing says that something is missing, there is none.
+ */
+function nextStep({ vault, setup }: NextFrom): { tab: OverviewTab; step: NextStep } | null {
+  const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
+  if (!vault.complete) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
+  const [step] = setup.steps;
+  if (setup.pill?.label !== "Not ready" || step === undefined || step.line.state?.dot === "busy") return null;
+  return { tab: "boxes", step: { title: next(step.title), why: step.line.text ?? null } };
 }
 
 /**
