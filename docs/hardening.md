@@ -219,7 +219,7 @@ In box mode the daemon runs as the boxes' user in a namespace of its own: it rea
 following a link a box put there, and no Git config or port script a box wrote runs as you
 ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer [what box mode
 needs](limits.md#box-mode-what-the-kernel-must-offer), and the daemon's unit must name your projects' folder and one for
-the boxes' homes, both [given to the boxes' user](setup.md#box-mode-set-up-and-back) before (the setup refuses a folder
+the boxes' homes, both [given to the boxes' user](setup.md#box-mode-hand-over-the-folders) before (the setup refuses a folder
 of yours). *Setup* in the *Boxes* tab says what is missing, in the row that opens at its end; with all of it there, *Set
 Up Box Mode…* stands in the same place and starts the setup ([Box mode: set up from the
 app](setup.md#box-mode-set-up-from-the-app)). The way back: [Box mode: set up and

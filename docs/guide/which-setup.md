@@ -70,7 +70,7 @@ or on one that is always on.
 configuration, no longer runs as you, and the boxes do not reach the network addresses of this computer.
 
 **What you set up:** two folders, one with your projects and one for the boxes' homes, which you [give to the boxes'
-user](../setup.md#box-mode-set-up-and-back) and name in Paseo's service. Then *Set Up Box Mode…* in the *Boxes* tab, and
+user](../setup.md#box-mode-hand-over-the-folders) and name in Paseo's service. Then *Set Up Box Mode…* in the *Boxes* tab, and
 one command with `sudo` for the network guard ([Box mode: set up from the
 app](../setup.md#box-mode-set-up-from-the-app)).
 

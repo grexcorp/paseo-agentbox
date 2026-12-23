@@ -397,9 +397,8 @@ podman unshare chown -R -h 0:0 /path/to/the/project
 `0:0` is you, as rootless Podman counts. While the plugin runs, the next start of an agent, a terminal or a command in
 the project makes a box again and gives it the files again.
 
-Not in box mode: there you gave the folders to the boxes' user yourself ([Box mode: set up and
-back](#box-mode-set-up-and-back)), Paseo and the boxes write them as that user, and no later start gives a folder back to
-it. Go back with `off` first.
+Not in box mode: there you gave the folders to the boxes' user yourself, and `off` gives only `PASEO_HOME` back
+([Box mode: hand over the folders](#box-mode-hand-over-the-folders)).
 
 ### Built-in boxes: own Containerfile and agent rules
 
@@ -941,6 +940,38 @@ failed. How it ended also stands in the unit's own runtime folder
 (`$XDG_RUNTIME_DIR/agentbox-box-mode-setup/result`, yours alone, gone at the next start of the setup or of the
 computer), where the checklist reads it. The setup's own checks and refusals stay as below; the checklist shows only what it can know beforehand.
 
+## Box mode: hand over the folders
+
+Box mode's setup takes only folders that belong to the boxes' user, and refuses yours. You hand over the folder with your
+projects and one for the boxes' homes, here `~/projects` and `~/box-homes`, with everything in them. As in a project with
+a box, you then no longer write there, and read only what everyone may read. Stop what runs in these folders first.
+
+1. Make the folder for the boxes' homes:
+
+   ```bash
+   mkdir -p ~/box-homes
+   ```
+
+2. Give each file that shares its content with another one through a hard link a copy of its own. pnpm's packages and a
+   local `git clone` have such links, and step 3 would hand over the other one too, also where it lies outside these
+   folders. This takes disk space:
+
+   ```bash
+   find ~/projects -type f -links +1 \
+     -exec sh -c 'for f; do cp -p -- "$f" "$f.own" && mv -f -- "$f.own" "$f"; done' sh {} +
+   ```
+
+   Afterwards `find ~/projects -type f -links +1` must print nothing.
+
+3. Hand both over:
+
+   ```bash
+   podman unshare chown -R -P -h 1001:1001 ~/projects ~/box-homes
+   ```
+
+To take them back, go back with [`off`](#box-mode-set-up-and-back), delete the boxes that are left on the *Boxes* tab, then
+run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes`. `off` itself gives back only `PASEO_HOME`.
+
 ## Box mode: set up and back
 
 `box-mode/setup.sh`, in the plugin's folder, moves the Paseo of this host into box mode and back, as you, without
@@ -956,9 +987,7 @@ until it runs. The setup needs:
 - what the [kernel must offer](limits.md#box-mode-what-the-kernel-must-offer), and the `git` named there: `on` does not
   check its version first; with an older one the daemon does not start in box mode, and `on` puts everything back;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`), already
-  the boxes' user's. You give them to it, with everything in them, before the setup:
-  `podman unshare chown -R -P -h 1001:1001 ~/projects ~/box-homes`. As in a project with a box, you then no longer write
-  there, and read only what everyone may read;
+  the boxes' user's ([hand them over](#box-mode-hand-over-the-folders) first);
 - `~/.local/lib/paseo-box/cli`, the [CLI wrapper's folder](#in-your-terminal-in-box-mode), on your `PATH`, before
   Paseo's `paseo` and any other;
 - `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME`, so the worktrees stay where `off` leaves
