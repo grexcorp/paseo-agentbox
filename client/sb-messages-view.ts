@@ -528,7 +528,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
 /**
  * Whether messages between projects work, once the job is here: off; set up but not received; steps left; still
  * checked; not to be checked; routes that do not work; or working, which needs every item of the checklist done. The
- * one judgment of it, so the job card never says Working above a step to do while the Overview says Not finished
+ * one judgment of it, so the job card never says it works above a step to do while the Overview says Not finished
  * (docs/classes/state-per-surface.md).
  */
 export type MessagesVerdict =
@@ -540,12 +540,12 @@ export type MessagesVerdict =
 /** The verdict's pill: the word says it, the colour only repeats it. */
 const VERDICT_PILLS: Record<MessagesVerdict["kind"], { tone: Tone; word: PillWord }> = {
   off: { tone: "muted", word: "Off" },
-  "not-received": { tone: "danger", word: "Problem" },
-  steps: { tone: "pending", word: "Not finished" },
+  "not-received": { tone: "danger", word: "Not working" },
+  steps: { tone: "pending", word: "Not set up" },
   checking: { tone: "muted", word: "Checking" },
-  unknown: { tone: "danger", word: "Problem" },
+  unknown: { tone: "muted", word: "Not checked" },
   routes: { tone: "warning", word: "Needs a look" },
-  working: { tone: "success", word: "Working" },
+  working: { tone: "success", word: "Active" },
 };
 
 /** The words of the job card's pill, so its slot is as wide as the widest. */
@@ -612,7 +612,7 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
     pill,
   });
   if (list.state === "reading") return tile("muted", "Checking", T.checking);
-  if (list.state === "failed" || !list.value.listed) return tile("danger", "Problem", T.listUnread);
+  if (list.state === "failed" || !list.value.listed) return tile("danger", "Not working", T.listUnread);
   const rows: readonly ScheduleListRow[] = list.value.schedules;
   // The document's schedules looked up through one map for the whole tile, not walked per schedule Paseo lists.
   const doc = runsDoc(values);
@@ -635,10 +635,10 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   if (enabled === 0) return tile("muted", "Off", T.noSchedule);
   const waiting = rows.filter((row) => scheduleWaiting(row, doc, list.value.runsRead));
   const [first] = waiting;
-  if (first === undefined) return tile("success", "Working", tidied);
+  if (first === undefined) return tile("success", "Active", tidied);
   return tile(
-    "muted",
-    RUNS_TEXTS.waitsFirstRun,
+    "success",
+    "Active",
     waiting.length === 1 ? T.oneWaits(tidied, first.name ?? first.id) : T.waits(tidied, waiting.length),
   );
 }
@@ -648,7 +648,7 @@ export function unreadTiles(document: Exclude<KnownState, "read">): SbTile[] {
   return (["runs", "messages"] as const).map((id) =>
     document === "reading"
       ? { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.checking, tone: "muted", pill: "Checking" }
-      : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Problem" },
+      : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Not working" },
   );
 }
 

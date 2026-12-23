@@ -160,7 +160,7 @@ const T = PHASE_TEXTS;
 /**
  * The one table. Open in Messages in every row: the Messages tab is the way on, also while the status is unread.
  * While unread nothing claims where the job is: one sentence that says only that, and the plugin's words for a state
- * not read (Checking, Unknown). No sentence names Switchboard. `done` has no row: the job is here and every surface
+ * not read (Checking, Not checked). No sentence names Switchboard. `done` has no row: the job is here and every surface
  * says its own state.
  */
 const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
@@ -173,14 +173,14 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   },
   starting: {
     note: T.starting,
-    tile: { tone: "pending", pill: "Not finished" },
+    tile: { tone: "pending", pill: "Not set up" },
     locked: null,
     tokenLocked: T.tokenLater,
     away: null,
   },
   "keys-refused": {
     note: T.keysRefused,
-    tile: { tone: "danger", pill: "Problem" },
+    tile: { tone: "danger", pill: "Not working" },
     locked: null,
     tokenLocked: T.tokenLater,
     away: null,
@@ -194,7 +194,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   },
   failed: {
     note: T.unread,
-    tile: { tone: "muted", pill: "Unknown" },
+    tile: { tone: "muted", pill: "Not checked" },
     locked: T.lockedOff,
     tokenLocked: T.tokenUnread,
     away: { route: "unknown", text: T.unreadShort, hint: T.logSaysWhy },
