@@ -9,7 +9,7 @@ import { buttonRoom, type ButtonWords } from "./list-room";
 import { ROW, ROW_PADDING, SMALL_RADIUS, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
-import { LIST_TEXTS, SUMMARY_TEXTS } from "./ui-texts";
+import { LIST_TEXTS, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import {
   AccountMark,
   AttentionCard,
@@ -17,6 +17,7 @@ import {
   LearnMore,
   ProjectMark,
   StateDot,
+  StatusPill,
   ToneIcon,
   useControlSizing,
   WordSlot,
@@ -25,8 +26,8 @@ import {
 /*
  * The one list of the plugin (L26): sections, each a head and a card, and in the card one row per thing. A row is drawn
  * from its data alone, so no screen gives one a padding, a height or a place for its button of its own, and every list
- * reads the same: a mark, the thing's name, one quiet line under it, at most one button, and a chevron where a press on
- * the row opens more. Its measures are Paseo's own settings row's (`ROW` in client/shapes.ts).
+ * reads the same: a mark, the thing's name, one quiet line under it, a pill where its state asks for one, at most one
+ * button, and a chevron where a press on the row opens more. Its measures are Paseo's own settings row's (`ROW` in client/shapes.ts).
  */
 
 /**
@@ -77,7 +78,11 @@ export type ListRow = {
   lead?: RowLead;
   title: string;
   line?: RowLine | null;
+  /** Its state in a pill at the right, before its button and its chevron: only where there is something to say. */
+  pill?: { word: PillWord; tone: Tone } | null;
   action?: RowAction | null;
+  /** Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. */
+  below?: ReactNode;
   notes?: readonly RowNote[];
 } & ({ more?: ReactNode; go?: undefined } | { more?: undefined; go(): void });
 
@@ -282,8 +287,8 @@ export function List({
   theme: PluginTheme;
 }) {
   const widths = buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]);
-  // Where a row of the list has both, the buttons of those without a chevron keep its room, so all end at one edge.
-  const chevrons = rows.some((row) => row.action && opens(row));
+  // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
+  const chevrons = rows.some((row) => (row.action || row.pill) && opens(row));
   return (
     <AttentionCard theme={theme} lines={lines}>
       {rows.map((row) => (
@@ -410,7 +415,7 @@ function Row({
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
   const pressed = opens(row);
-  const { action } = row;
+  const { action, pill } = row;
   return (
     <View>
       <View
@@ -464,9 +469,15 @@ function Row({
             {row.line ? <Line line={row.line} theme={theme} /> : null}
           </View>
         </View>
+        {pill ? (
+          // A press on it is one on the row, as on the text.
+          <View style={{ flexShrink: 0, marginLeft: ROW.apart[sizing], pointerEvents: "none" }}>
+            <StatusPill tone={pill.tone} label={pill.word} theme={theme} />
+          </View>
+        ) : null}
         {action ? (
           // The button's own room above and below makes no row higher.
-          <View style={{ marginVertical: -ROW_PADDING, marginLeft: ROW.apart[sizing] }}>
+          <View style={{ marginVertical: -ROW_PADDING, marginLeft: pill ? SPACE.s : ROW.apart[sizing] }}>
             <WordSlot
               sizers={sizersOf(widths, theme)}
               shown={
@@ -502,10 +513,11 @@ function Row({
           <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
             <Chevron down={open} theme={theme} />
           </View>
-        ) : action && chevrons ? (
+        ) : (action || pill) && chevrons ? (
           <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
         ) : null}
       </View>
+      {row.below}
       {(row.notes ?? []).map((note) => (
         <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />
       ))}
