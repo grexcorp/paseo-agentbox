@@ -743,6 +743,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
+    // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
+    // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
+    if (refresh)
+      await stop
+        .within(hookBudget, changes.idle(), timeout(logLine`the settings were not applied within 10 s`))
+        .catch(() => undefined);
     const vault = connection?.vault;
     if (vault) {
       try {

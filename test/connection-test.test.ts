@@ -9,7 +9,8 @@ import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, nth, settle, boundChecked, builtInEnv, until } from "./harness";
+import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, until } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 import { testedSettings } from "../shared/settings";
@@ -36,6 +37,7 @@ beforeEach(() => {
   mock.lockedOut = false;
   mock.caPem = CA_A;
   mock.failAll = null;
+  mock.delays = {};
 });
 
 function start(settings: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
@@ -401,6 +403,21 @@ test("a pair typed in place of files the user manages: the daemon takes it in th
   assert.deepEqual(named(), [status.clientIdFile, status.clientSecretFile]);
   assert.equal(readFileSync(status.clientSecretFile, "utf8").trim(), CLIENT_SECRET);
   assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
+  await stop();
+});
+
+test("the services read again after a save are those of the connection as saved, also while the sessions of the one before are still being revoked", async () => {
+  const { h, stop } = start({ defaultServices: ["test-a"] });
+  await startedUp();
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  const opened = await h.runHook("agent.open.before", { request: openRequest() });
+  assert.ok(opened?.env?.AGENT_VAULT_PROXY);
+  assert.equal((await h.rpc("agentbox.catalog", { refresh: true })).services.length, 2);
+  // Infisical takes its time with the revoke, so the daemon still holds the old connection when it is asked.
+  mock.delays = { "/api/v1/agent-vault/sessions/": 300 };
+  h.setSettings({ infisicalUrl: "http://localhost:1" });
+  const cat = await h.rpc("agentbox.catalog", { refresh: true });
+  assert.deepEqual([cat.services, cat.fetchedAt, cat.failure], [[], null, { kind: "unreachable", status: null }]);
   await stop();
 });
 
