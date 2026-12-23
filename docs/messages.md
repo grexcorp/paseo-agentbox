@@ -139,7 +139,12 @@ them:
    While Agent Vault isn't connected, the field says so and leads there with *Open in Agent Vault*.
 
 *Turn On* checks all four, saves them and turns messages on. What is wrong stands at its field, and what you typed
-stays; nothing is turned on before all of it is saved, the secret too.
+stays; messages are turned on only once all of it is saved, the secret too. Where this job is turned off as a whole,
+*Turn On* takes it again first, as the secret can only be stored then, so scheduled runs and threads are on from there;
+the line beside the button says so. For those two alone, press *Turn On* in the last line of *Settings*.
+
+Where messages are on already and one of the four is missing, the switch *Messages between projects* stands above the
+form, with what else is open, such as a listen port that another program holds.
 
 *Settings* below the form holds what messages can do without: the *Address for agents*, when agents reach the listener
 under another address through Agent Vault (empty: the listen address and port); *Requests per hour*, which limits each

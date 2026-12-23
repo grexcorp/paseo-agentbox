@@ -5,9 +5,10 @@ Code: `client/sb-messages-view.ts`, `client/sb-messages-edits.ts`, `client/sb-me
 Switchboard's messages checklist, its overview tiles and its typed listener fields (its `client/draft.ts`), ported with
 their tests in `test/sb-messages-view.test.ts`, in the plugin's look (L1 to L27; the tab takes the strong card line, the
 Overview's tiles the line of a tab beside Paseo's cards, L7).
-The tab is one form while something messages can't do without is missing (MT9), then the switch *Messages between
-projects* with what is still open under it (MT10); under either stand the row that leads to the threads screen and the
-row *Settings*, which opens the rest and ends with the whole job (MT1).
+The tab is one form while something messages can't do without is missing (MT9), with the switch *Messages between
+projects* over it where they are on already, then that switch with what is still open under it (MT10); under either
+stand the row that leads to the threads screen and the row *Settings*, which opens the rest and ends with the whole job
+(MT1).
 Its writes are functions applied to the messages document as saved by then (`switchJob`, `switchMessages`,
 `turnOnMessages`, `setPushLanguage`, `setMessagesService`, `saveDraft`), written one at a time through `updateChanged`
 inside the tab's one runner; the secret (the service token) goes only through `setTokenRpc` in `useSecretField`.
@@ -21,7 +22,8 @@ state and its button from the status RPC and the document alone: *Turn On* where
 Off* in every phase in which the document gives the job here (starting, its keys refused, done), and no button while the
 status is read or can't be read, with one sentence.
 *Settings* stands on the tab in every state of it, beside the form too, so the job can be turned off wherever it is
-here.
+here. While it is turned off the row says that scheduled runs and threads are turned on in it (`settingsLine`), since
+the other tabs lead here for them.
 What is wrong with the job itself has a row of its own in every state of the tab (`jobPoint`): that where it is can't be
 read, with *Try Again*, and that the part can't use its keys, with *Turn Off* (a restart does not help until the keys
 are made anew).
@@ -347,10 +349,18 @@ While the listen address, the listen port, the secret or the messages service is
 one form with exactly these four fields and one main button, *Turn On*; a secret that is still read or can't be read is
 not called missing.
 *Turn On* checks all four (`turnOnProblems`). Either something is wrong, then it stands at the field it belongs to and
-nothing is written, or all of it is written and messages are on (`turnOnMessages`).
-The address, the port and the service go in one write, which leaves messages off while a secret is typed; the secret
-follows in its own call, and only once it is stored a second write turns messages on. So they are never on with a secret
-that was not kept, and one that can't be stored says so at its field.
+nothing is written, or all of it is written and messages are on; the check, the writes and their order are one function
+(`turnOnMessages`).
+The address, the port and the service go in one write, which leaves the switch as it is while a secret is typed; the
+secret follows in its own call, and only once it is stored a last write turns messages on, with the form's fields once
+more, so nothing another app cleared meanwhile is missing.
+So a press that fails never turns messages on, and never turns off those that work with the secret stored before; a
+secret that can't be stored says so at its field.
+Where the whole job is turned off the first write takes it again, since the part takes a secret only while it does the
+job; the line beside the button says beforehand all that a press turns on (`turnOnLine`).
+Where messages are on already, the switch stands over the form and says that not everything is set up, and with it every
+open point the form does not ask for at a field of its own (`besideForm`), such as a listen port another program holds.
+While they are off the form stands alone, but for what is wrong with the job itself (`jobPoint`).
 What was typed stays after a refusal, and the form stays until messages are on.
 The listen address is taken exactly where the listener takes it (one IP address of one interface).
 The messages service is chosen from Agent Vault's list alone (`serviceNames`): while there is nothing to choose from,
@@ -368,8 +378,15 @@ the field says why and leads to Agent Vault.
 - "the form takes a listen address exactly where the listener does: one IP address, no name, none that stands for every
   interface"
 - "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
-- "a secret that can't be stored leaves messages off, also where they were on, and says so at its field"
+- "a secret that can't be stored turns nothing on and says so at its field: messages stay as they were, off, or on with
+  the one stored before"
 - "a first write that fails sends no secret and turns nothing on; a stored secret needs one write alone"
+- "the write that turns messages on holds all the form asks for once more, so what another app cleared while the secret
+  was stored is not missing; a job turned off meanwhile stays off"
+- "while messages are on, the switch and what is open stand over the form but for what it asks for itself: a port
+  another program holds is said there, and routes; while they are off, the form stands alone"
+- "Turn On says beforehand what it turns on, scheduled runs and threads too where the whole job is off; there Settings
+  says that it turns on those alone"
 - "either all of it is written and messages are on, or a field is named and nothing is switched on: for any typed form,
   saved document and answer of the secret's call"
 

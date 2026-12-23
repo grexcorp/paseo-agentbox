@@ -48,13 +48,15 @@ import {
   type TurnOnRefusal,
 } from "./sb-messages-edits";
 import {
-  jobPoint,
+  besideForm,
   MESSAGES_TEXTS,
   messagesSwitchView,
   needRows,
   nextNeed,
   noServices,
+  settingsLine,
   tokenView,
+  turnOnLine,
   wholeJobView,
   type JobAction,
   type MessagesReads,
@@ -81,13 +83,13 @@ import { Field, grow } from "./words";
 
 /*
  * The Messages tab. While something messages can't do without is missing: one form that checks all of it, saves it and
- * turns them on. Then: the switch Messages between projects, under it what is open (or that everything works), the way
- * to the threads screen, and one row Settings that opens the rest, the whole job's Turn Off at its end. What it shows
- * comes from the view models (client/sb-messages-view.ts, client/sb-messages-edits.ts, the threads' row from
- * client/sb-threads-view.ts); every change of the document is a function applied to the messages document as saved by
- * then, one write at a time, and every control that writes is locked while one runs. What became of a write stands where
- * it was asked for. The secret travels only in its own call, typed into a field that hides it and kept out of React's
- * state; the tab never shows it.
+ * turns them on, and over it, where they are on already, the switch and what is open beside that. Then: the switch
+ * Messages between projects, under it what is open (or that everything works), the way to the threads screen, and one
+ * row Settings that opens the rest, the whole job's Turn Off at its end. What it shows comes from the view models
+ * (client/sb-messages-view.ts, client/sb-messages-edits.ts, the threads' row from client/sb-threads-view.ts); every
+ * change of the document is a function applied to the messages document as saved by then, one write at a time, and every
+ * control that writes is locked while one runs. What became of a write stands where it was asked for. The secret travels
+ * only in its own call, typed into a field that hides it and kept out of React's state; the tab never shows it.
  */
 
 export function SbMessagesScreen(props: PluginSurfaceProps) {
@@ -176,11 +178,12 @@ function Messages({ theme }: PluginSurfaceProps) {
   const turnJob = (at: Place, action: JobAction) => moveJob(at, (doc) => switchJob(doc, action));
 
   /** The form's write: the fields, the secret in its own call and the switch (`turnOnMessages`), then what they changed. */
-  const turnOn = (form: TurnOnForm, sendSecret: (() => Promise<string | null>) | null) =>
+  const turnOn = (form: TurnOnForm, sendSecret: () => Promise<string | null>) =>
     one("form", async () => {
       setHeld(true);
       const refusal = await turnOnMessages(
         form,
+        reads,
         (change) => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved),
         sendSecret,
       );
@@ -197,9 +200,10 @@ function Messages({ theme }: PluginSurfaceProps) {
     });
 
   const phase = phaseView(values, reads.status);
-  const toggle = messagesSwitchView(values, reads.status);
+  const lacking = needsTurnOnForm(values, reads.token);
+  const missing = held || lacking;
+  const toggle = messagesSwitchView(values, reads.status, lacking);
   const locked = writing !== null || !phase.settingsWritable;
-  const missing = held || needsTurnOnForm(values, reads.token);
   const failedAt = (at: Place) => (failed?.at === at ? failed.text : null);
   const notesAt = (at: Place): RowNote[] => {
     const text = failedAt(at);
@@ -244,8 +248,21 @@ function Messages({ theme }: PluginSurfaceProps) {
       ),
     };
   };
-  const job = jobPoint(values, reads.status);
   const needs = needRows(values, reads);
+  const switchRow: ListRow = {
+    key: "switch",
+    title: MESSAGES_TEXTS.switch.label,
+    line: writing === "switch" ? SAVING : { text: toggle.line },
+    toggle: {
+      on: toggle.on,
+      label: MESSAGES_TEXTS.switch.label,
+      disabled: writing !== null || !toggle.usable,
+      onChange: (on) => moveJob("switch", (doc) => switchMessages(doc, on)),
+    },
+    notes: notesAt("switch"),
+  };
+  // Over the form: the switch while messages are on, and what is open but for what the form asks for.
+  const above = [...(toggle.on ? [switchRow] : []), ...besideForm(needs).map(needRow)];
 
   // Beside the form, which holds the others, only what it does not ask for.
   const fields = missing ? LISTENER_FIELDS.filter((field) => !isTurnOnField(field)) : LISTENER_FIELDS;
@@ -281,7 +298,7 @@ function Messages({ theme }: PluginSurfaceProps) {
       >
         {missing ? (
           <View style={{ gap: SPACE.m }}>
-            {job === null ? null : <List rows={[needRow(job)]} lines="strong" theme={theme} />}
+            {above.length === 0 ? null : <List rows={above} lines="strong" theme={theme} />}
             <SetUpForm
               values={values}
               reads={reads}
@@ -293,26 +310,7 @@ function Messages({ theme }: PluginSurfaceProps) {
             />
           </View>
         ) : (
-          <List
-            rows={[
-              {
-                key: "switch",
-                title: MESSAGES_TEXTS.switch.label,
-                line: writing === "switch" ? SAVING : { text: toggle.line },
-                toggle: {
-                  on: toggle.on,
-                  label: MESSAGES_TEXTS.switch.label,
-                  disabled: writing !== null || !toggle.usable,
-                  onChange: (on) => moveJob("switch", (doc) => switchMessages(doc, on)),
-                },
-                notes: notesAt("switch"),
-              },
-              ...needs.map(needRow),
-            ]}
-            next={nextNeed(needs)}
-            lines="strong"
-            theme={theme}
-          />
+          <List rows={[switchRow, ...needs.map(needRow)]} next={nextNeed(needs)} lines="strong" theme={theme} />
         )}
       </Section>
       <List
@@ -326,10 +324,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           {
             key: "settings",
             title: MESSAGES_TEXTS.settings.title,
-            line: {
-              look: unsaved.length === 0 ? null : SAVE_TEXTS.unsaved,
-              text: missing ? MESSAGES_TEXTS.settings.rest : MESSAGES_TEXTS.settings.line,
-            },
+            line: settingsLine(values, reads.status, { unsaved: unsaved.length > 0, form: missing }),
             more: (
               <SettingsLines
                 values={values}
@@ -412,10 +407,7 @@ function SetUpForm({
   working: boolean;
   /** A write of the tab runs, or where the job is is not known. */
   locked: boolean;
-  turnOn(
-    form: TurnOnForm,
-    sendSecret: (() => Promise<string | null>) | null,
-  ): Promise<TurnOnRefusal | null | undefined>;
+  turnOn(form: TurnOnForm, sendSecret: () => Promise<string | null>): Promise<TurnOnRefusal | null | undefined>;
   openVault(): void;
   theme: PluginTheme;
 }) {
@@ -442,8 +434,9 @@ function SetUpForm({
     if (locked || reading) return;
     setAsked(true);
     setRefused(null);
+    // What is wrong stands at its field at once; `turnOnMessages` writes nothing with it either.
     if (Object.keys(turnOnProblems(form, reads)).length > 0) return;
-    void turnOn(form, secret.filled ? secret.send : null).then((refusal) => setRefused(refusal ?? null));
+    void turnOn(form, secret.send).then((refusal) => setRefused(refusal ?? null));
   };
   const typed = (field: (typeof SET_FIELDS.listen)[number]) => (
     <ValueRow
@@ -513,7 +506,11 @@ function SetUpForm({
           <Button label={CONNECTION_TEXTS.openIn("vault")} icon="ChevronRight" onPress={openVault} theme={theme} />
         </SettingsRow>
       )}
-      <SettingsRow key="turn-on" label={F.does} error={refused?.field === null ? refused.said : null}>
+      <SettingsRow
+        key="turn-on"
+        label={turnOnLine(values, reads.status)}
+        error={refused?.field === null ? refused.said : null}
+      >
         <Button
           kind="main"
           label={F.button}

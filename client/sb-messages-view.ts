@@ -46,7 +46,7 @@ import {
   type ListenerStatus,
   type RouteState,
 } from "./sb-routes";
-import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { SAVE_TEXTS, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -87,13 +87,20 @@ export const MESSAGES_TEXTS = {
     label: "Messages between projects",
     on: `${tabTitle("connections")} says which project may message which`,
     off: "Agents can't message other projects; your settings stay",
+    /** On while the form still asks for something messages can't do without. */
+    unfinished: "On, but not everything is set up",
     /** While the whole job is turned off, the switch turns on all of it. */
     jobOff: "Scheduled runs and threads are off too; this turns all of it on",
   },
   /** The form shown while something messages can't do without is missing. */
   turnOn: {
     title: "Set up messages",
-    does: "Checks all four, then turns messages on",
+    /** Beside its button (`turnOnLine`). */
+    does: {
+      messages: "Checks all four, then turns messages on",
+      all: "Checks all four, then turns on messages, scheduled runs and threads",
+      on: "Checks all four, then saves them; messages stay on",
+    },
     button: "Turn On",
     working: "Turning On…",
     missing: {
@@ -208,6 +215,8 @@ export const MESSAGES_TEXTS = {
     line: "Address, port, secret, service and push language",
     /** Beside the form, which holds the other fields. */
     rest: "Address for agents, requests per hour and push language",
+    /** While the whole job is off: the other tabs lead here for it. */
+    jobOff: "Scheduled runs and threads are off; turn them on here",
     listener: "Listener",
     listenerUnread: "Its state can't be read right now",
   },
@@ -286,19 +295,43 @@ export interface SwitchView {
 
 /**
  * The switch Messages between projects: on while the job is here and the document has messages on. Where the job is
- * turned off it turns on all of it (`switchMessages` in client/sb-messages-edits.ts), and says so.
+ * turned off it turns on all of it (`switchMessages` in client/sb-messages-edits.ts), and says so; on while something
+ * they can't do without is missing (`lacking`), it says that.
  */
 export function messagesSwitchView(
   values: Pick<Settings, "activeIn" | "stage2Enabled">,
   status: Known<JobRead>,
+  lacking = false,
 ): SwitchView {
   const { key, settingsWritable, messagesOn } = phaseView(values, status);
   const S = MESSAGES_TEXTS.switch;
   return {
     on: settingsWritable && messagesOn,
-    line: !settingsWritable ? S.jobOff : messagesOn ? S.on : S.off,
+    line: !settingsWritable ? S.jobOff : !messagesOn ? S.off : lacking ? S.unfinished : S.on,
     usable: settingsWritable || key === "fresh",
   };
+}
+
+/** What a press on the form's Turn On does, said beside it: all that it turns on, and what is on already. */
+export function turnOnLine(values: Pick<Settings, "activeIn" | "stage2Enabled">, status: Known<JobRead>): string {
+  const { settingsWritable, messagesOn } = phaseView(values, status);
+  const { all, messages, on } = MESSAGES_TEXTS.turnOn.does;
+  return !settingsWritable ? all : messagesOn ? on : messages;
+}
+
+/**
+ * The quiet line of the row Settings: that something typed in it is not saved, else that the whole job is off and turned
+ * on in it, else what it holds (`form`: beside the form, which holds the rest).
+ */
+export function settingsLine(
+  values: Pick<Settings, "activeIn" | "stage2Enabled">,
+  status: Known<JobRead>,
+  { unsaved, form }: { unsaved: boolean; form: boolean },
+): RowLine {
+  const S = MESSAGES_TEXTS.settings;
+  const text = form ? S.rest : S.line;
+  if (unsaved) return { look: SAVE_TEXTS.unsaved, text };
+  return phaseView(values, status).key === "fresh" ? { look: S.jobOff } : { text };
 }
 
 /** What the button of the whole job's row does: a write of the document (`switchTo`, `turnOff`). */
@@ -378,6 +411,8 @@ export interface OpenPoint {
   line: string;
   /** The part is at it by itself: its line starts with a spinner. */
   busy?: boolean;
+  /** The form that turns messages on asks for it at a field of its own. */
+  inForm?: boolean;
   button: NeedButton;
 }
 
@@ -458,7 +493,7 @@ function listenerItem(values: Settings, phase: PhaseKey, listener: Known<Listene
   if (fit === "matches") return DONE;
   if (fit === "moving") return CHECKING;
   const trouble = listenerTrouble(listener.value) ?? "other";
-  if (trouble === "missing") return point("todo", { ...L.missing, button: set("listen") });
+  if (trouble === "missing") return point("todo", { ...L.missing, inForm: true, button: set("listen") });
   return point("todo", { ...L[trouble], button: trouble === "other" ? AGAIN : set("listen") }, "danger");
 }
 
@@ -474,7 +509,8 @@ function tokenItem(token: Known<TokenStatus>, phase: PhaseKey): Judged {
   const K = MESSAGES_TEXTS.check.token;
   if (token.state === "reading") return CHECKING;
   if (token.state === "failed") return point("unknown", { ...K.unread, button: AGAIN });
-  if (token.value.usable) return token.value.set ? DONE : point("todo", { ...K.todo, button: set("secret") });
+  if (token.value.usable)
+    return token.value.set ? DONE : point("todo", { ...K.todo, inForm: true, button: set("secret") });
   const unusable = point("unknown", { ...K.unusable, button: AGAIN });
   return phase === "keys-refused" ? { ...unusable, open: null } : unusable;
 }
@@ -502,15 +538,18 @@ function routesItem(values: Settings, reads: MessagesReads, listener: Judged): J
 /** Whether the messages service is chosen and still one of Agent Vault's. */
 function serviceItem(name: string | null, services: Known<readonly string[]>): Judged {
   const V = MESSAGES_TEXTS.check.service;
-  if (name === null) return point("todo", { ...V.todo, button: set("service") });
+  const inForm = true;
+  if (name === null) return point("todo", { ...V.todo, inForm, button: set("service") });
   if (services.state === "reading") return CHECKING;
   const none = noServices(services);
-  if (services.state === "failed")
-    return point("unknown", { title: V.unread, line: none ?? MESSAGES_TEXTS.service.unread, button: openTab("vault") });
+  if (services.state === "failed") {
+    const line = none ?? MESSAGES_TEXTS.service.unread;
+    return point("unknown", { title: V.unread, line, inForm, button: openTab("vault") });
+  }
   if (services.value.includes(name)) return DONE;
   // With nothing to choose from, Agent Vault is where it goes on.
   const button = none === null ? set("service") : openTab("vault");
-  return point("todo", { title: V.gone.title, line: V.gone.line(name), button });
+  return point("todo", { title: V.gone.title, line: V.gone.line(name), inForm, button });
 }
 
 /**
@@ -542,22 +581,25 @@ export interface NeedRow {
   title: string;
   line: RowLine | null;
   button: NeedButton | null;
+  /** The form that turns messages on asks for it at a field of its own. */
+  inForm: boolean;
   /** What the row opens: what works, once everything does. */
   facts: readonly { label: string; value: string }[] | null;
 }
 
-const openRow = (key: string, { tone, title, line, busy = false, button }: OpenPoint): NeedRow => ({
+const openRow = (key: string, { tone, title, line, busy = false, inForm = false, button }: OpenPoint): NeedRow => ({
   key,
   tone,
   title,
   line: busy ? { state: { word: line, dot: "busy" } } : { text: line },
   button,
+  inForm,
   facts: null,
 });
 
 /**
  * What is wrong with the job itself, or null: where it is can't be read, or the part can't use its keys. It shows in every
- * state of the tab, also beside the form and while messages are off.
+ * state of the tab, also over the form and while messages are off.
  */
 export function jobPoint(values: Settings, status: Known<JobRead>): NeedRow | null {
   const J = MESSAGES_TEXTS.check.job;
@@ -568,9 +610,9 @@ export function jobPoint(values: Settings, status: Known<JobRead>): NeedRow | nu
 }
 
 /**
- * The rows under the switch while the form is not needed: the open points alone, each with its button, in the
- * checklist's order; while nothing is open but something is still read, that; and exactly one row once everything works,
- * which is when the Overview's tile says Active. Nothing is asked for while messages are off.
+ * The rows under the switch: the open points alone, each with its button, in the checklist's order; while nothing is open
+ * but something is still read, that; and exactly one row once everything works, which is when the Overview's tile says
+ * Active. Nothing is asked for while messages are off. Over the form stand those of `besideForm`.
  */
 export function needRows(values: Settings, reads: MessagesReads): NeedRow[] {
   const { key, messagesOn, settingsWritable } = phaseView(values, reads.status);
@@ -590,12 +632,17 @@ export function needRows(values: Settings, reads: MessagesReads): NeedRow[] {
         title: C.works.title,
         line: null,
         button: null,
+        inForm: false,
         facts: worksFacts(values, reads),
       },
     ];
   const line: RowLine = { state: { word: SUMMARY_TEXTS.checking, dot: "busy" } };
-  return [{ key: "checking", tone: null, title: C.checking, line, button: null, facts: null }];
+  return [{ key: "checking", tone: null, title: C.checking, line, button: null, inForm: false, facts: null }];
 }
+
+/** Of `needRows`, those that stand over the form: the open points but for those the form asks for itself. */
+export const besideForm = (rows: readonly NeedRow[]): NeedRow[] =>
+  rows.filter(({ button, inForm }) => button !== null && !inForm);
 
 /** The row with the main button: the first that asks for something to be set, here or in another tab. */
 export const nextNeed = (rows: readonly NeedRow[]): string | null =>

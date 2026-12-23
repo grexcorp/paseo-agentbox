@@ -36,6 +36,7 @@ import {
   type TurnOnForm,
 } from "../client/sb-messages-edits";
 import {
+  besideForm,
   checklist,
   jobPoint,
   listenerPollMs,
@@ -48,7 +49,9 @@ import {
   routeStates,
   runsTile,
   serviceNames,
+  settingsLine,
   tokenView,
+  turnOnLine,
   unreadTiles,
   wholeJobView,
   type MessagesReads,
@@ -642,6 +645,20 @@ test("whatever messages lack, are being read or can't be read at once, the tab s
         assert.ok(rows.length > 0 && (open.length === rows.length || rows.length === 1), JSON.stringify(rows));
         for (const row of open) assert.ok(row.button !== null && row.line !== null, row.title);
         assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
+        // Beside the form stands every open point but those the form asks for, each of them named at its field.
+        const form = needsTurnOnForm(values, token);
+        const drawn = (form ? besideForm(rows) : rows).map((row) => row.key);
+        const saved = {
+          listenAddress: values.listenAddress ?? "",
+          listenPort: String(values.listenPort ?? ""),
+          secretTyped: false,
+          messagesService: values.messagesService,
+        };
+        const named = Object.keys(turnOnProblems(saved, all));
+        for (const { key } of open.filter((row) => !drawn.includes(row.key))) {
+          const fields = { listener: ["listenAddress", "listenPort"], token: ["secret"], service: ["messagesService"] };
+          assert.ok(form && fields[key as keyof typeof fields].some((field) => named.includes(field)), key);
+        }
         if (rows[0]!.key === "works") {
           assert.ok(items.every((item) => item.state === "done"));
           assert.equal(messagesTile(values, { ...all, threads: read([]) }).pill, "Active");
@@ -2490,6 +2507,82 @@ test("the whole job's button is the last line of Settings, and Settings stands o
   );
 });
 
+test("while messages are on, the switch and what is open stand over the form but for what it asks for itself: a port another program holds is said there, and routes; while they are off, the form stands alone", () => {
+  const unfinished: Settings = { ...ON, messagesService: null };
+  const beside = (values: Settings, patch: Partial<MessagesReads> = {}) => besideForm(rowsOf(values, patch)).map(shown);
+  assert.deepEqual(beside(unfinished), []);
+  assert.deepEqual(beside(unfinished, { token: read({ set: false, usable: true }) }), []);
+  assert.deepEqual(beside({ ...unfinished, listenPort: null }, { listener: read(OFF_LISTENER) }), []);
+  assert.deepEqual(beside(unfinished, { status: read(statusOf({ state: "starting" })) }), [
+    [
+      "Free the listen port or set another",
+      `Starts within ${PORT_RETRY_MS / 1000} seconds once the port is free`,
+      "Set…",
+    ],
+  ]);
+  const taken = read({ ...OFF_LISTENER, reason: "bind-failed" as const, code: "EADDRINUSE" });
+  assert.deepEqual(beside(unfinished, { listener: taken }), POINTS["the port taken"]);
+  assert.deepEqual(beside({ ...unfinished, pairs: [] }, { notes: read([]) }), POINTS["no route"]);
+  // Where the job is stands there in every state, also while messages are off.
+  for (const values of [unfinished, { ...unfinished, stage2Enabled: false }])
+    assert.deepEqual(beside(values, { status: { state: "failed" } }), [
+      ["Where this job is can't be read", "The plugin log says why", "Try Again"],
+    ]);
+  assert.deepEqual(beside({ ...unfinished, stage2Enabled: false, pairs: [] }, { listener: taken }), []);
+  // The tab: one list over the form, whose own button is the only main one.
+  const tab = functionIn(SCREEN, "Messages");
+  assert.deepEqual(initializers(tab, "above").map(printed), [
+    "[...(toggle.on ? [switchRow] : []), ...besideForm(needs).map(needRow)]",
+  ]);
+  const [form] = nodesIn(tab).filter(
+    (n): n is ts.ConditionalExpression =>
+      ts.isConditionalExpression(n) && printed(n.condition) === "missing" && jsxIn(n.whenTrue, "SetUpForm").length > 0,
+  );
+  assert.deepEqual(
+    [form!.whenTrue, form!.whenFalse].map((side) =>
+      jsxIn(side, "List").map((list) => [list.attributes.get("rows"), list.attributes.get("next")]),
+    ),
+    [[["above", undefined]], [["[switchRow, ...needs.map(needRow)]", "nextNeed(needs)"]]],
+  );
+});
+
+test("Turn On says beforehand what it turns on, scheduled runs and threads too where the whole job is off; there Settings says that it turns on those alone", () => {
+  const at = (values: Settings, status: Known<JobRead> = read(STATUS)) => turnOnLine(values, status);
+  const off: Settings = { ...ON, stage2Enabled: false };
+  assert.equal(at(off), "Checks all four, then turns messages on");
+  assert.equal(at(ON), "Checks all four, then saves them; messages stay on");
+  // Whatever the document keeps of the switch meanwhile.
+  for (const values of [ON, off])
+    assert.equal(
+      at({ ...values, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))),
+      "Checks all four, then turns on messages, scheduled runs and threads",
+    );
+  const line = (values: Settings, given: { unsaved: boolean; form: boolean }, status = read(STATUS)) =>
+    settingsLine(values, status, given);
+  const all = "Address, port, secret, service and push language";
+  const rest = "Address for agents, requests per hour and push language";
+  assert.deepEqual(line(ON, { unsaved: false, form: false }), { text: all });
+  assert.deepEqual(line(off, { unsaved: false, form: true }), { text: rest });
+  assert.deepEqual(line(off, { unsaved: true, form: true }), { look: "Not saved yet", text: rest });
+  const away: Settings = { ...ON, activeIn: "not-here" };
+  for (const form of [true, false])
+    assert.deepEqual(line(away, { unsaved: false, form }, read(statusOf({ state: "inactive" }))), {
+      look: "Scheduled runs and threads are off; turn them on here",
+    });
+  // The tab takes both from there, as they are.
+  assert.deepEqual(
+    jsxIn(functionIn(SCREEN, "SetUpForm"), "SettingsRow")
+      .filter((row) => row.attributes.get("key") === '"turn-on"')
+      .map((row) => row.attributes.get("label")),
+    ["turnOnLine(values, reads.status)"],
+  );
+  assert.ok(
+    printed(functionIn(SCREEN, "Messages")).includes(
+      "line: settingsLine(values, reads.status, { unsaved: unsaved.length > 0, form: missing })",
+    ),
+  );
+});
+
 test("the form asks for exactly what messages can't do without, each with what is wrong with it at its own field, and has one main button", () => {
   assert.deepEqual(TURN_ON_FIELDS, [...SET_FIELDS.listen, "secret", "messagesService"]);
   const form = functionIn(SCREEN, "SetUpForm");
@@ -2512,7 +2605,16 @@ test("the form asks for exactly what messages can't do without, each with what i
     jsxIn(form, "Button").flatMap((e) => (e.attributes.has("kind") ? [e.attributes.get("label")] : [])),
     ["F.button"],
   );
-  // The form or the switch, never both.
+  // The press hands over what the form holds and the one call that sends the secret; the check and the order of the
+  // writes are not the screen's (`turnOnMessages`).
+  const [submit] = initializers(form, "submit");
+  assert.deepEqual(
+    nodesIn(submit!)
+      .filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "turnOn")
+      .map(printed),
+    ["turnOn(form, secret.send)"],
+  );
+  // The form or the switch's list, by what is missing; the switch over the form: the test of what stands beside it.
   const tab = functionIn(SCREEN, "Messages");
   const [drawn] = jsxIn(tab, "SetUpForm");
   const branches = nodesIn(tab).filter(
@@ -2521,7 +2623,7 @@ test("the form asks for exactly what messages can't do without, each with what i
   );
   assert.equal(branches.length, 1);
   assert.ok(nodesIn(branches[0]!.whenTrue).includes(drawn!.node));
-  assert.ok(printed(branches[0]!.whenFalse).includes("MESSAGES_TEXTS.switch.label"));
+  assert.ok(printed(branches[0]!.whenFalse).includes("switchRow"));
 });
 
 test("what is typed in Settings stays while its row is closed, and the row says that it is not saved; the save line stands there only then, and why a save failed goes with the next edit or the discard", () => {
@@ -2537,7 +2639,6 @@ test("what is typed in Settings stays while its row is closed, and the row says 
     jsxIn(tab, "SettingsLines").map((e) => e.attributes.get("draft")),
     ["draft"],
   );
-  assert.ok(printed(tab).includes("look: unsaved.length === 0 ? null : SAVE_TEXTS.unsaved"));
   const [save, ...others] = jsxIn(lines, "SaveLine");
   const drawnWhen = nodesIn(lines).filter(
     (n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && nodesIn(n.whenFalse).includes(save!.node),
@@ -2817,6 +2918,7 @@ test("the main button is the first row's that asks for something to be set, neve
     title: key,
     line: null,
     button: does === null ? null : { label: key, does },
+    inForm: false,
     facts: null,
   });
   const again = row("again", { kind: "again" });
@@ -2834,7 +2936,7 @@ test("Turn On writes all fields and turns messages on, the secret in its own cal
     const doc = savedDocs(start);
     const secret = "typed-secret-value";
     const sent: { secret: string; on: boolean }[] = [];
-    const answer = await turnOnMessages(FORM, doc.write, () => {
+    const answer = await turnOnMessages(FORM, READS, doc.write, () => {
       sent.push({ secret, on: doc.docs.at(-1)!.stage2Enabled });
       return Promise.resolve(null);
     });
@@ -2853,12 +2955,21 @@ test("Turn On writes all fields and turns messages on, the secret in its own cal
   }
 });
 
-test("a secret that can't be stored leaves messages off, also where they were on, and says so at its field", async () => {
-  for (const stage2Enabled of [false, true]) {
-    const doc = savedDocs(settingsSchema.parse({ stage2Enabled }));
-    const answer = await turnOnMessages(FORM, doc.write, () => Promise.resolve("not stored"));
+test("a secret that can't be stored turns nothing on and says so at its field: messages stay as they were, off, or on with the one stored before", async () => {
+  // Off where the whole job is, whatever the document keeps of the switch meanwhile.
+  for (const [activeIn, stage2Enabled, on] of [
+    [null, false, false],
+    ["agentbox", true, true],
+    ["not-here", true, false],
+  ] as const) {
+    const doc = savedDocs(settingsSchema.parse({ activeIn, stage2Enabled }));
+    const answer = await turnOnMessages(FORM, READS, doc.write, () => Promise.resolve("not stored"));
     assert.deepEqual(answer, { field: "secret", said: "not stored" });
-    assert.equal(doc.docs.at(-1)!.stage2Enabled, false);
+    assert.deepEqual(
+      doc.docs.slice(1).map((saved) => saved.stage2Enabled),
+      [on],
+      `${activeIn}`,
+    );
   }
 });
 
@@ -2866,6 +2977,7 @@ test("a first write that fails sends no secret and turns nothing on; a stored se
   let sent = 0;
   const failed = await turnOnMessages(
     FORM,
+    READS,
     () => Promise.resolve("not saved"),
     () => {
       sent += 1;
@@ -2874,8 +2986,28 @@ test("a first write that fails sends no secret and turns nothing on; a stored se
   );
   assert.deepEqual([failed, sent], [{ field: null, said: "not saved" }, 0]);
   const doc = savedDocs(settingsSchema.parse({}));
-  assert.equal(await turnOnMessages({ ...FORM, secretTyped: false }, doc.write, null), null);
+  const none = () => assert.fail("no secret is typed, so none is sent");
+  assert.equal(await turnOnMessages({ ...FORM, secretTyped: false }, READS, doc.write, none), null);
   assert.deepEqual([doc.docs.length, doc.docs[1]!.stage2Enabled], [2, true]);
+});
+
+test("the write that turns messages on holds all the form asks for once more, so what another app cleared while the secret was stored is not missing; a job turned off meanwhile stays off", async () => {
+  for (const [meanwhile, end, on] of [
+    [{ messagesService: null, listenPort: null }, null, true],
+    [{ activeIn: "not-here" }, { field: null, said: "not here" }, false],
+  ] as const) {
+    const doc = savedDocs(settingsSchema.parse({ activeIn: "agentbox" }));
+    const answer = await turnOnMessages(FORM, READS, doc.write, () => {
+      doc.docs.push({ ...doc.docs.at(-1)!, ...meanwhile });
+      return Promise.resolve(null);
+    });
+    assert.deepEqual(answer, end);
+    const last = doc.docs.at(-1)!;
+    assert.deepEqual(
+      [last.listenPort, last.messagesService, last.stage2Enabled, last.activeIn],
+      [8787, "messages", on, on ? "agentbox" : "not-here"],
+    );
+  }
 });
 
 test("either all of it is written and messages are on, or a field is named and nothing is switched on: for any typed form, saved document and answer of the secret's call", async () => {
@@ -2894,18 +3026,21 @@ test("either all of it is written and messages are on, or a field is named and n
       fc.boolean(),
       fc.boolean(),
       async (form, activeIn, stage2Enabled, set, stores) => {
-        const problems = turnOnProblems(form, { token: read({ set, usable: true }), services: READS.services });
+        const reads = { ...READS, token: read({ set, usable: true }) };
         const doc = savedDocs(settingsSchema.parse({ activeIn, stage2Enabled }));
-        const wrong = Object.keys(problems) as (typeof TURN_ON_FIELDS)[number][];
-        // What the tab does on a press: it names the fields and writes nothing, or sends the form.
-        if (wrong.length > 0)
-          return assert.ok(wrong.every((field) => TURN_ON_FIELDS.includes(field) && problems[field]));
-        const end = await turnOnMessages(
-          form,
-          doc.write,
-          form.secretTyped ? () => Promise.resolve(stores ? null : "not stored") : null,
-        );
+        let sent = 0;
+        const end = await turnOnMessages(form, reads, doc.write, () => {
+          sent += 1;
+          return Promise.resolve(stores ? null : "not stored");
+        });
         const last = doc.docs.at(-1)!;
+        const [wrong] = Object.entries(turnOnProblems(form, reads));
+        // Something is wrong: it is named at its field, nothing is written and no secret is sent.
+        if (wrong !== undefined) {
+          assert.deepEqual([end, doc.docs.length, sent], [{ field: wrong[0], said: wrong[1] }, 1, 0]);
+          return;
+        }
+        assert.equal(sent, form.secretTyped ? 1 : 0);
         assert.deepEqual(
           [last.listenAddress, last.listenPort, last.messagesService],
           [form.listenAddress, Number(form.listenPort), form.messagesService],
@@ -2913,7 +3048,7 @@ test("either all of it is written and messages are on, or a field is named and n
         assert.notEqual(last.activeIn, "not-here");
         const refused = form.secretTyped && !stores;
         assert.deepEqual(end, refused ? { field: "secret", said: "not stored" } : null);
-        assert.equal(last.stage2Enabled, !refused);
+        assert.equal(last.stage2Enabled, !refused || (stage2Enabled && activeIn !== "not-here"));
       },
     ),
     params,

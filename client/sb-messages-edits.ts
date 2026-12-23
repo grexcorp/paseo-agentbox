@@ -13,6 +13,7 @@ import {
 import type { Known } from "./known";
 import {
   MESSAGES_TEXTS,
+  messagesSwitchView,
   noServices,
   type JobAction,
   type MessagesReads,
@@ -269,29 +270,37 @@ export interface TurnOnRefusal {
 }
 
 /**
- * Turns messages on with a `form` without problems (`turnOnProblems`): the address, the port and the service, and with
- * them the job. Where a secret is typed the switch stays off in that write, then the secret goes in its own call
- * (`sendSecret`; null where none is typed), and only once it is stored the switch goes on: messages are never on with a
- * secret that was not kept. Answers null once on, else why not. `write` answers as the tab's writes do: null once saved,
- * else the sentence.
+ * Turns messages on with what the form holds. Something is wrong with it (`turnOnProblems`): that is answered, and nothing
+ * is written. Else the address, the port and the service go in one write, and with them the job. Where a secret is typed
+ * the switch stays as it is in that write (off where the whole job was), then the secret goes in its own call
+ * (`sendSecret`), and only once it is stored a last write turns the switch on, with the form's fields once more, so
+ * nothing another app cleared meanwhile is missing. So a press that fails never turns messages on, nor off where they
+ * worked with the secret stored before. Answers null once on, else why not. `write` answers as the tab's writes do: null
+ * once saved, else the sentence.
  */
 export async function turnOnMessages(
   form: TurnOnForm,
+  reads: Pick<MessagesReads, "status" | "token" | "services">,
   write: (change: (doc: Settings) => MessagesChange) => Promise<string | null>,
-  sendSecret: (() => Promise<string | null>) | null,
+  sendSecret: () => Promise<string | null>,
 ): Promise<TurnOnRefusal | null> {
-  const fields = (doc: Settings): MessagesChange => {
-    const here = written(written(withJobHere(doc), "listenAddress", form.listenAddress), "listenPort", form.listenPort);
-    const chosen = setMessagesService(here, form.messagesService);
-    return chosen.problem === null
-      ? setMessagesOn(chosen.values, sendSecret === null)
-      : { values: doc, problem: chosen.problem };
+  const problems = turnOnProblems(form, reads);
+  for (const field of TURN_ON_FIELDS) {
+    const said = problems[field];
+    if (said !== undefined) return { field, said };
+  }
+  const filled = (doc: Settings, on: boolean): MessagesChange => {
+    const listening = written(written(doc, "listenAddress", form.listenAddress), "listenPort", form.listenPort);
+    const { values, problem } = setMessagesService(listening, form.messagesService);
+    return problem === null ? setMessagesOn(values, on) : { values: doc, problem };
   };
-  const saved = await write(fields);
+  const saved = await write((doc) =>
+    filled(withJobHere(doc), !form.secretTyped || messagesSwitchView(doc, reads.status).on),
+  );
   if (saved !== null) return { field: null, said: saved };
-  if (sendSecret === null) return null;
+  if (!form.secretTyped) return null;
   const refused = await sendSecret();
   if (refused !== null) return { field: "secret", said: refused };
-  const on = await write((doc) => setMessagesOn(doc, true));
+  const on = await write((doc) => filled(doc, true));
   return on === null ? null : { field: null, said: on };
 }
