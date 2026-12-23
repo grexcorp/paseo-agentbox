@@ -359,13 +359,13 @@ function Accounts({
 /** What always stands under an account's row: its limits, what there is to know, and the agents that keep it. */
 function UnderAccount({ row, theme }: { row: AccountRow; theme: PluginTheme }) {
   return (
-    <View style={{ marginTop: -SPACE.xs }}>
+    <>
       {row.meters.length === 0 ? null : <Limits meters={row.meters} theme={theme} />}
       {row.notes.map((note) => (
         <Notice key={note.text} text={note.text} tone={note.tone} theme={theme} />
       ))}
       {row.kept === null ? null : <KeptAgents account={row.name} kept={row.kept} />}
-    </View>
+    </>
   );
 }
 
@@ -384,6 +384,8 @@ function Limits({ meters, theme }: { meters: readonly MeterView[]; theme: Plugin
         flexWrap: "wrap",
         columnGap: SPACE.xl,
         rowGap: SPACE.s,
+        // Nearer to the row's own text than the row's padding would leave it.
+        marginTop: -SPACE.xs,
         // Behind the row's mark, which is as wide as `SPACE.l` at scale 1 and grows with the text.
         paddingLeft: ROW_PADDING + px(SPACE.l) + SPACE.m,
         paddingRight: ROW_PADDING,
