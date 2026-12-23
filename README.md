@@ -129,4 +129,5 @@ Exact versions, Infisical and everything after the first box:
 
 The plugin comes as it is; issues are for bugs
 ([Support](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md#support)). License:
-[MIT](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/LICENSE).
+[MITNC-1.0](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/LICENSE), which has terms like MIT's for
+everyone except Anthropic: the source is open to read, but it is not an open source license as the OSI defines it.
