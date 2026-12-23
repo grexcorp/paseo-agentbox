@@ -80,7 +80,8 @@ import { wallMs } from "./time";
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
  * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman
  * unshare chown`): the home and the project folder each only while it is the daemon user's, and only after the image
- * check; after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
+ * check and once no file in the project folder is a hard link any more (`ownFiles`, also in box mode; invariant B37);
+ * after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
  * through the box sets itself.
  *
  * Box mode (the host profile, `server/host-profile.ts`; docs/setup.md, "Box mode: built-in boxes") differs where the

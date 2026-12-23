@@ -236,7 +236,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     `~/code/shop` is fine. The box's
     home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
-    box): the project's files become the box's, and you read them but no longer write them. After that the plugin
+    box): the project's files become the box's, and you read them but no longer write them. Before that, each file that shares
+    its content with one elsewhere through a hard link (pnpm's packages, a local `git clone`) becomes a copy of its own, which
+    takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder you cannot read, such
+    as a database's), no box is made and the daemon log names it (invariant B37). After that the plugin
     never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --pull=never --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all

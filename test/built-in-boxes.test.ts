@@ -59,6 +59,7 @@ import {
   PASTA_TOO_OLD,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  LINKED_FILES,
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
@@ -368,6 +369,51 @@ test("B188: Create Box gives the box's user no file outside the project folder t
   assert.notEqual(lstatSync(inside, { bigint: true }).ino, after.ino);
   assert.equal(readFileSync(outsideFile, "utf8"), "module.exports = 1;\n");
   assert.equal(after.mtimeNs, before.mtimeNs);
+});
+
+test("B188 box mode: Create Box replaces the hard links in the project folder and in Paseo's worktrees folder, as the box writes both as the daemon's user", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  const base = join(w.root, "code", ".worktrees");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: base } }));
+  const files = [join(web, "dep.js"), join(base, worktreesHash(web), "one", "tree.js")];
+  const outsideFiles = files.map((file) => linkedOutside(w.root, file));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(
+    w
+      .podmanRuns()
+      .some((argv) => argv.includes(`--volume=${dirname(dirname(files[1]!))}:${dirname(dirname(files[1]!))}`)),
+  );
+  for (const file of [...files, ...outsideFiles]) assert.equal(lstatSync(file).nlink, 1, file);
+});
+
+test("B188: a hard link that cannot be replaced ends Create Box before any owner changes, with nothing of the box made; once it is gone the next one makes the box", async () => {
+  for (const boxMode of [false, true]) {
+    const w = world(undefined, undefined, boxMode);
+    const web = w.project("web");
+    execFileSync("mkfifo", [join(w.root, "pipe")]);
+    linkSync(join(w.root, "pipe"), join(web, "pipe"));
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["failed", LINKED_FILES]);
+    assert.ok(!w.podmanRuns().some((argv) => argv[0] === "run" || argv[0] === "unshare"));
+    assert.ok(!existsSync(w.boxHome("web")));
+    assert.ok(!existsSync(w.record("web")));
+    assert.ok(w.logs.some((line) => line.includes(join(web, "pipe")) && line.includes("no regular file")));
+    rmSync(join(web, "pipe"));
+    assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  }
+});
+
+test("B188: Set Up Again gives no folder to the box's user and leaves the project folder's hard links alone", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  const outsideFile = linkedOutside(w.root, join(web, "dep.js"));
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(!w.podmanRuns().some((argv) => argv[1] === "chown"));
+  assert.equal(lstatSync(outsideFile).nlink, 2);
 });
 
 test("B29: no mount of a box lies above its project folder, and none names paseo.json on its own", async () => {

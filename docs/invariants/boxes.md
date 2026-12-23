@@ -1122,3 +1122,36 @@ comments too.
 - "B36: only the box module imports its internal files; every other shipped file imports only server/boxes.ts", "B36:
   the check finds each breach: an import of an internal file, the program's name, a Podman argv, Podman's output as
   JSON, a struck word" (`test/boxes-interface.tree.test.ts`)
+
+### B37
+
+A box gets no file outside the folders it was given through a hard link in them (ticket B188).
+Before *Create Box*, or a start that creates the box, makes the home, the record or the box or changes an owner, every
+regular file with more than one link becomes a copy of its own (`DataFolder.ownFiles`): in the project folder outside
+box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it; in box mode in the project
+folder and in Paseo's worktrees folder the box mounts, as the daemon is the boxes' user there.
+The copy is written beside the file (mode 0600 until it is whole), gets its content, mode and times, and is renamed
+over it only when the file at its name is still the one copied, with the same size and time.
+No link is followed: each folder is opened without following one and its entries are reached through the open folder, so
+a file or folder swapped meanwhile leads to nothing outside and ends the job.
+The folder is gone over again until nothing was left to copy, at most five times.
+What cannot get its copy (no space, no right, a change meanwhile, a socket, pipe or device with more than one link, a folder
+that cannot be read) ends the job `failed` as `hard links in the project folder could not be replaced`; the log names the file and an
+error's code, never content. That file stays as it was, and nothing of the box is there; copies made before it stay.
+The job's limit and the plugin's stop end it too, at the next entry or piece of a file.
+*Set Up Again* changes no owner and replaces no link.
+What stays open is in docs/security.md, "Box overview and actions".
+
+**Test:**
+
+- "B188: Create Box gives the box's user no file outside the project folder that a hard link in it leads to", "B188 box
+  mode: Create Box replaces the hard links in the project folder and in Paseo's worktrees folder, as the box writes
+  both as the daemon's user", "B188: a hard link that cannot be replaced ends Create Box before any owner changes, with
+  nothing of the box made; once it is gone the next one makes the box", "B188: Set Up Again gives no folder to the
+  box's user and leaves the project folder's hard links alone" (`test/built-in-boxes.test.ts`)
+- "B188: every hard link in a folder becomes a file of its own, with content, mode and times, also two links of one
+  file and a name that is no UTF-8; other files and links stay", "B188: whatever is swapped or changed while the links
+  are replaced, nothing outside the folder is read into it or changed, and nothing is left beside the file", "B188: a
+  folder whose files get new links each time it is gone over ends as changed", "B188: a file that cannot get its copy, a
+  pipe with two links and a folder that cannot be read say which and why; one out of time ends as ETIMEDOUT; each
+  leaves the file as it was" (`test/data-dir.test.ts`)

@@ -2,11 +2,14 @@ import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -14,7 +17,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DataFolder } from "../server/data-dir";
+import { DataFolder, NotOwnFile } from "../server/data-dir";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -132,4 +135,136 @@ test("B166: a folder is moved only to where nothing is, also not over an empty f
   await data.moveFolder(from, to);
   assert.deepEqual(readdirSync(to), ["a"]);
   assert.ok(!existsSync(from));
+});
+
+/** A tree with one file linked to `outside/f`, beside `from`; `goesOn` counts its calls and runs `at` before the nth. */
+function linkedTree(text = "outside") {
+  const w = folders();
+  const far = join(w.root, "outside");
+  mkdirSync(far);
+  mkdirSync(join(w.from, "sub"));
+  writeFileSync(join(far, "f"), text, { mode: 0o640 });
+  utimesSync(join(far, "f"), 1_000_000, 1_000_001.5);
+  linkSync(join(far, "f"), join(w.from, "sub", "f"));
+  return { ...w, far, file: join(w.from, "sub", "f") };
+}
+const always = () => true;
+const changed = (error: unknown) => error instanceof NotOwnFile && error.why === "changed meanwhile";
+
+test("B188: every hard link in a folder becomes a file of its own, with content, mode and times, also two links of one file and a name that is no UTF-8; other files and links stay", async () => {
+  const big = "paseo".repeat(300_000);
+  const { root, from, far, file, data } = linkedTree(big);
+  const odd = Buffer.concat([Buffer.from(`${from}/`), Buffer.from([0x61, 0xff])]);
+  linkSync(join(far, "f"), odd);
+  linkSync(join(far, "f"), join(from, "second"));
+  writeFileSync(join(from, "single"), "single");
+  const single = lstatSync(join(from, "single"));
+  // Links out of the folder are not followed, neither to a file nor to a folder with hard links.
+  mkdirSync(join(root, "tree"));
+  writeFileSync(join(root, "tree", "a"), "a");
+  linkSync(join(root, "tree", "a"), join(root, "tree", "b"));
+  symlinkSync(join(root, "tree"), join(from, "folder"));
+  symlinkSync(join(root, "tree", "a"), join(from, "link"));
+  const was = lstatSync(join(far, "f"));
+  await data.ownFiles(from, always);
+  for (const path of [file, odd, join(from, "second")]) {
+    const is = lstatSync(path);
+    assert.equal(is.nlink, 1);
+    assert.equal(is.mode, was.mode);
+    assert.ok(Math.abs(is.mtimeMs - was.mtimeMs) < 0.01);
+    assert.equal(readFileSync(path, "utf8"), big);
+  }
+  assert.equal(new Set([file, odd, join(from, "second"), join(far, "f")].map((path) => lstatSync(path).ino)).size, 4);
+  assert.equal(lstatSync(join(from, "single")).ino, single.ino);
+  assert.equal(lstatSync(join(root, "tree", "a")).nlink, 2);
+  assert.equal(readlinkSync(join(from, "folder")), join(root, "tree"));
+  assert.equal(readdirSync(from).length, 6);
+  assert.deepEqual(readdirSync(join(from, "sub")), ["f"]);
+});
+
+test("B188: whatever is swapped or changed while the links are replaced, nothing outside the folder is read into it or changed, and nothing is left beside the file", async () => {
+  type Tree = ReturnType<typeof linkedTree>;
+  const swaps: Record<string, (w: Tree) => void> = {
+    "the file for a link": (w) => {
+      rmSync(w.file);
+      symlinkSync(join(w.root, "secret"), w.file);
+    },
+    "the file for another hard link": (w) => {
+      rmSync(w.file);
+      linkSync(join(w.root, "secret"), w.file);
+    },
+    "its folder for a link": (w) => {
+      renameSync(join(w.from, "sub"), join(w.from, "moved"));
+      symlinkSync(w.far, join(w.from, "sub"));
+    },
+    "the file's content": (w) => writeFileSync(join(w.far, "f"), "changed!"),
+  };
+  for (const [what, swap] of Object.entries(swaps)) {
+    let ended = false;
+    // Before each check in turn, until a run is over before its turn comes.
+    for (let turn = 1; !ended; turn++) {
+      const w = linkedTree();
+      writeFileSync(join(w.root, "secret"), "secret");
+      const names = readdirSync(w.far);
+      let checks = 0;
+      let swapped = false;
+      await w.data
+        .ownFiles(w.from, () => {
+          if (++checks === turn) {
+            swap(w);
+            swapped = true;
+          }
+          return true;
+        })
+        .catch((error: unknown) => assert.ok(changed(error), `${what}, ${turn}: ${String(error)}`));
+      ended = !swapped;
+      const label = `${what} before check ${turn}`;
+      assert.equal(readFileSync(join(w.root, "secret"), "utf8"), "secret", label);
+      assert.deepEqual(readdirSync(w.far), names, label);
+      assert.ok(["outside", "changed!"].includes(readFileSync(join(w.far, "f"), "utf8")), label);
+      for (const sub of ["sub", "moved"].map((name) => join(w.from, name)).filter((path) => existsSync(path)))
+        assert.deepEqual(readdirSync(sub), ["f"], label);
+      assert.ok(turn < 50);
+    }
+  }
+});
+
+test("B188: a folder whose files get new links each time it is gone over ends as changed", async () => {
+  const { from, far, file, data } = linkedTree();
+  await assert.rejects(
+    data.ownFiles(from, () => {
+      if (lstatSync(file).nlink === 1) {
+        rmSync(join(far, "f"));
+        linkSync(file, join(far, "f"));
+      }
+      return true;
+    }),
+    changed,
+  );
+});
+
+test("B188: a file that cannot get its copy, a pipe with two links and a folder that cannot be read say which and why; one out of time ends as ETIMEDOUT; each leaves the file as it was", async () => {
+  const { root, from, far, file, data } = linkedTree();
+  const why = (path: string, code: string) => (error: unknown) =>
+    error instanceof NotOwnFile && error.path === path && error.why === code;
+  chmodSync(join(from, "sub"), 0o555);
+  await assert.rejects(data.ownFiles(from, always), why(file, "EACCES"));
+  chmodSync(join(from, "sub"), 0o000);
+  await assert.rejects(data.ownFiles(from, always), why(join(from, "sub"), "EACCES"));
+  chmodSync(join(from, "sub"), 0o755);
+  for (const checks of [0, 1, 2, 3, 4]) {
+    let left = checks;
+    await assert.rejects(
+      data.ownFiles(from, () => left-- > 0),
+      { code: "ETIMEDOUT" },
+      String(checks),
+    );
+  }
+  assert.equal(lstatSync(file).ino, lstatSync(join(far, "f")).ino);
+  assert.deepEqual(readdirSync(join(from, "sub")), ["f"]);
+  execFileSync("mkfifo", [join(root, "pipe")]);
+  linkSync(join(root, "pipe"), join(from, "pipe"));
+  await assert.rejects(data.ownFiles(from, always), why(join(from, "pipe"), "no regular file"));
+  symlinkSync(from, join(root, "to-from"));
+  await assert.rejects(data.ownFiles(join(root, "to-from"), always), changed);
 });
