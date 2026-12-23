@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -367,6 +367,31 @@ test("a changed CA whose record cannot be moved into place leaves the file launc
   await assert.rejects(store.refresh("http://a:1"));
   const { fingerprint256 } = new X509Certificate(readFileSync(store.pathFor("http://a:1"), "utf8"));
   assert.equal(`SHA256:${fingerprint256}`, store.status("", "http://a:1").fingerprint);
+});
+
+test("a changed CA whose file could not be moved into place is still told as changed after a restart", async () => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const pem = join(dir, "proxy-ca.pem");
+  const first = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await first.refresh("http://a:1");
+  const before = first.status("", "http://a:1").fingerprint;
+  // Nothing can be renamed over a folder: the file's move fails, its record's does not.
+  renameSync(pem, `${pem}.a`);
+  mkdirSync(pem);
+  mock.caPem = CA_B;
+  await assert.rejects(first.refresh("http://a:1"));
+  rmSync(pem, { recursive: true });
+  renameSync(`${pem}.a`, pem);
+
+  const again = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await again.load();
+  assert.equal(
+    again.status("", "http://a:1").fingerprint,
+    before,
+    "the file and its record are both the CA from before",
+  );
+  await again.refresh("http://a:1");
+  assert.equal(again.status("", "http://a:1").changed?.previous, before, "the change is told");
 });
 
 test("ci: a stop waits for a CA write under way", async () => {

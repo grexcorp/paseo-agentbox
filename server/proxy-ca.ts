@@ -274,8 +274,10 @@ export class ProxyCaStore {
       }
       // The file is written every time, so one deleted in the meantime comes back; together with its record and after
       // it, so a failure leaves launches the file as it was. They get the path only then, so a restart finds what they use.
-      await this.save(record, [{ path: this.pemPath, content: ca.pem, mode: 0o644 }]).catch((error: unknown) => {
+      await this.save(record, [{ path: this.pemPath, content: ca.pem, mode: 0o644 }]).catch(async (error: unknown) => {
         this.failedAt.set(url, this.now());
+        // The new record may be in place without its file: the one from before comes back, so a restart knows the change.
+        if (previous) await this.save(previous).catch(() => undefined);
         throw error;
       });
       this.state = record;
