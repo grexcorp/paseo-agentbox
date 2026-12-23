@@ -121,11 +121,12 @@ export type BoxHomesRefusal = "noBoxHomes" | "badBoxHomes";
 
 /**
  * Box mode: on (`refused` with why when the plugin refuses it for its box homes' folder, else null), with whether its
- * network guard runs (null when its state could not be read), or off with the kernel, what the setup lacks, and the
+ * network guard runs (null when its state could not be read) and whether its files on the host are older than the
+ * plugin, or off with the kernel, what the setup lacks, and the
  * state of its unit.
  */
 export type BoxModeFacts =
-  | { on: true; refused: BoxHomesRefusal | null; netGuard: boolean | null }
+  | { on: true; refused: BoxHomesRefusal | null; netGuard: boolean | null; hostFilesOld: boolean }
   | {
       on: false;
       kernel: KernelFacts;
@@ -284,7 +285,7 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
 const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.ownFile, MISSING_REASONS.previewBase]);
 
 /**
- * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
+ * Box mode: green while on with its network guard, yellow then while its files on the host are older than the plugin; red while on but refused for its box homes' folder, without the
  * guard, or when its state could not be read; a setup under way yellow; one that stopped halfway red, and one that is
  * there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused
  * red, before anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else
@@ -297,7 +298,8 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
       return red(boxMode.refused === "noBoxHomes" ? "boxModeRefusedNoBoxHomes" : "boxModeRefusedBadBoxHomes");
     }
     if (boxMode.netGuard === null) return red("boxModeNetGuardUnknown");
-    return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
+    if (!boxMode.netGuard) return red("boxModeNoNetGuard");
+    return boxMode.hostFilesOld ? yellow("boxModeHostFilesOld") : green("boxModeOn");
   }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
   const { kernel, missing, end, cliPath } = boxMode;

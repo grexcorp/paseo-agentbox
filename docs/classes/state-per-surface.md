@@ -61,12 +61,12 @@ says why it can't before it is pressed by trying its write (`addSingleService`) 
 by a code the sheet words once for the button and its toast (`addServiceWorded`).
 A property test fails where the request path refuses a route's target but the route has no note, or the instructions
 name it; another where the write refuses but the button says nothing.
-A Claude account's standing (Not checked, Problem, At limit, Running low, Has room) comes from one module,
+A Claude account's standing (Not checked, Not working, At limit, Needs a look, Has room) comes from one module,
 `accountJudge` in `client/claude-account.ts`, by `stateFor` and `hasRoom` of the shared model, the rules the
-recommendation and the switch judge by: the accounts tab's card, the overview's row and Boxes show its pill and its
-reason (the card's notice), none decides on its own.
+recommendation and the switch judge by: the accounts tab's row, the overview's row and Boxes show its pill and its
+reason (the row's notice), none decides on its own.
 A property test over random checks fails where a surface shows an account otherwise, or an account is recommended
-whose pill says At limit or Problem, or one Running low while another says Has room.
+whose pill says At limit or Not working, or one that needs a look while another has room.
 
 **Covered by:**
 
@@ -109,9 +109,9 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 - "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches
   it, none; the instructions name a target only where a message reaches it" (`test/sb-message-targets.test.ts`)
-- "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
-  recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks
-  and checks with a model" (`test/claude-account.test.ts`)
+- "one standing per Claude account on every tab: the accounts tab's row, the overview's tile, Boxes; and no account is
+  recommended whose pill says At limit or Not working, nor one that needs a look while another has room, nor one worse
+  than the active one, over random checks and checks with a model" (`test/claude-account.test.ts`)
 - "N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever
   the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the
   service" (`test/connections.sheet.test.ts`)

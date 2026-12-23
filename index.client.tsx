@@ -7,6 +7,7 @@ import type {
 import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
+import { sayConnected } from "./client/connected";
 import { ConnectionsScreen } from "./client/connections-screen";
 import { NavProvider, openPushTab, SETTINGS_TABS, type Nav, type TabId } from "./client/nav";
 import { Overview } from "./client/overview";
@@ -95,6 +96,7 @@ export default function contribute(client: PluginClientContext) {
       }),
     );
   }
+  removers.push(sayConnected(client));
   // A remover may answer with a promise; Paseo gets them all, so a failed removal is not lost.
   return () => Promise.all(removers.map((remove) => remove())).then(() => undefined);
 }

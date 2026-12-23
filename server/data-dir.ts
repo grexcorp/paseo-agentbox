@@ -1,5 +1,20 @@
 import { randomBytes } from "node:crypto";
-import { chmod, lstat, mkdir, open, readdir, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  chmod,
+  lstat,
+  lutimes,
+  mkdir,
+  open,
+  readdir,
+  readlink,
+  rename,
+  rm,
+  rmdir,
+  symlink,
+  unlink,
+  utimes,
+} from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DATA_FOLDER } from "../shared/box-record";
 import { logLine, outside } from "./log-text";
@@ -99,7 +114,44 @@ export class DataFolder {
    * Rejects with `ETIMEDOUT` once `inTime` says false, checked before each entry.
    */
   removeTree(path: string, inTime: () => boolean): Promise<void> {
-    return this.landing.land(() => removeAll(path, inTime));
+    return this.landing.land(() => removeAll(Buffer.from(path), inTime));
+  }
+
+  /**
+   * Copies the folder `from` with all in it to `to`, which must not be there yet, in a folder that is: following no link
+   * (a link is copied as one, its target as written), modes and times kept, sockets, pipes and devices left out. `from`
+   * must be one nothing else writes meanwhile: a folder in it put aside for a link would be followed. Rejects with
+   * `ETIMEDOUT` once `goesOn` says false, checked before each entry and each piece of a file. A copy that fails leaves
+   * nothing at `to`, but what `cleans`, checked before each entry it removes, leaves once it says false (the plugin's stop
+   * waits for the whole call); `from` never changes.
+   */
+  copyTree(from: string, to: string, goesOn: () => boolean, cleans: () => boolean): Promise<void> {
+    return this.landing.land(async () => {
+      if (!(await lstat(from)).isDirectory()) throw Object.assign(new Error("no folder"), { code: "ENOTDIR" });
+      await mkdir(to, { mode: 0o700 });
+      try {
+        await copyInto(Buffer.from(from), Buffer.from(to), goesOn, Buffer.allocUnsafe(COPY_PIECE));
+      } catch (error) {
+        await removeAll(Buffer.from(to), cleans).catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  /** Renames the folder `from` to `to` in one step; rejects with `EEXIST` when anything is at `to`, which stays. */
+  moveFolder(from: string, to: string): Promise<void> {
+    return this.landing.land(async () => {
+      const there = await lstat(to).then(
+        () => true,
+        (error: unknown) => {
+          if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return false;
+          throw error;
+        },
+      );
+      // A rename alone would replace an empty folder.
+      if (there) throw Object.assign(new Error("there already"), { code: "EEXIST" });
+      await rename(from, to);
+    });
   }
 
   /**
@@ -143,9 +195,71 @@ export class DataFolder {
   }
 }
 
+/** The most bytes of a file one step of a copy moves. */
+const COPY_PIECE = 1024 * 1024;
+
+/** Throws `ETIMEDOUT` once `goesOn` says false. */
+function inTimeOnly(goesOn: () => boolean): void {
+  if (!goesOn()) throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+}
+
+/** The entries of `folder`, each with its path; as bytes, as a file name need not be UTF-8. */
+async function entriesOf(folder: Buffer): Promise<{ name: Buffer; path: Buffer }[]> {
+  const names = await readdir(folder, { encoding: "buffer" });
+  return names.map((name) => ({ name, path: below(folder, name) }));
+}
+
+function below(folder: Buffer, name: Buffer): Buffer {
+  return Buffer.concat([folder, Buffer.from("/"), name]);
+}
+
+/** Copies what is in the folder `from` into the folder `to`, then gives it `from`'s mode and times (`copyTree`). */
+async function copyInto(from: Buffer, to: Buffer, goesOn: () => boolean, piece: Buffer): Promise<void> {
+  const folder = await lstat(from);
+  for (const { name, path } of await entriesOf(from)) {
+    inTimeOnly(goesOn);
+    const target = below(to, name);
+    const st = await lstat(path);
+    if (st.isSymbolicLink()) {
+      await symlink(await readlink(path, { encoding: "buffer" }), target);
+      await lutimes(target, st.atimeMs / 1000, st.mtimeMs / 1000);
+    } else if (st.isDirectory()) {
+      await mkdir(target, { mode: 0o700 });
+      await copyInto(path, target, goesOn, piece);
+    } else if (st.isFile()) await copyFile(path, target, goesOn, piece);
+  }
+  // Last, as a read-only folder takes no entry and each entry changes the folder's time.
+  await chmod(to, folder.mode & 0o7777);
+  await utimes(to, folder.atimeMs / 1000, folder.mtimeMs / 1000);
+}
+
+/** Copies the file `from`, opened without following a link, to `to`, piece by piece, with its mode and times. */
+async function copyFile(from: Buffer, to: Buffer, goesOn: () => boolean, piece: Buffer): Promise<void> {
+  const source = await open(from, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const st = await source.stat();
+    if (!st.isFile()) return;
+    const target = await open(to, "wx", 0o600);
+    try {
+      for (;;) {
+        const { bytesRead } = await source.read(piece, 0, piece.length, null);
+        if (bytesRead === 0) break;
+        await target.writeFile(piece.subarray(0, bytesRead));
+        inTimeOnly(goesOn);
+      }
+      await target.chmod(st.mode & 0o7777);
+      await target.utimes(st.atimeMs / 1000, st.mtimeMs / 1000);
+    } finally {
+      await target.close();
+    }
+  } finally {
+    await source.close();
+  }
+}
+
 /** Removes `path` and all in it (see `DataFolder.removeTree`). */
-async function removeAll(path: string, inTime: () => boolean): Promise<void> {
-  if (!inTime()) throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+async function removeAll(path: Buffer, inTime: () => boolean): Promise<void> {
+  inTimeOnly(inTime);
   let st;
   try {
     st = await lstat(path);
@@ -154,13 +268,15 @@ async function removeAll(path: string, inTime: () => boolean): Promise<void> {
     throw error;
   }
   if (!st.isDirectory()) {
-    await rm(path, { force: true });
+    await unlink(path).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error;
+    });
     return;
   }
   // A folder, as lstat saw it: in box mode the data roots are mounted `nosymfollow`, so a link put in its place since
   // is not followed by chmod either.
   if ((st.mode & 0o700) !== 0o700) await chmod(path, 0o700);
-  for (const entry of await readdir(path)) await removeAll(join(path, entry), inTime);
+  for (const entry of await entriesOf(path)) await removeAll(entry.path, inTime);
   await rmdir(path);
 }
 

@@ -6,7 +6,7 @@ In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling it, no
 calls after its stop. One stop object (`PluginStop`) has two moments: the stop *begins* when Paseo asks the
 plugin to stop, and it is *over* when the plugin's stop function returns, also when it ran out of time.
 Everything the plugin registers with Paseo and calls on it goes through `PluginStop.host`: RPCs, hooks, the
-usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
+subscription a connected app holds open (`seeApps`, which only keeps Paseo's calls), the usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
 `PASEO_CALLS`. Paseo's CLI, the one way to Paseo's schedules, is started only by `PaseoCli` (`server/paseo-cli.ts`),
 which gets the same stop. Every file the plugin writes or deletes goes through `DataFolder`. P1 calls every RPC and every
 hook the plugin registered, P1 and P3 every Paseo call the plugin can make, and P1 and P3 every write `DataFolder`

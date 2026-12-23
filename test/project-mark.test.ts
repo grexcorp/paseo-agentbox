@@ -1,6 +1,6 @@
 // A project's mark before its name (invariant L9): Paseo's project icon, drawn by one component
-// (`ProjectMark` in client/visuals.tsx) in the four lists that name a project, hidden from screen readers, keeping its
-// slot without a reference; the references kept by `useTabProjects`; and the room the mark takes in the layout.
+// (`ProjectMark` in client/visuals.tsx) in the lists that name a project, hidden from screen readers, keeping its slot
+// without a reference; the references kept by `useTabProjects`; and the room the mark takes in the layout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -158,7 +158,7 @@ const PLACES = [
   { file: "client/visuals.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
 ] as const;
 
-test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, Agent Vault's projects and ProjectName", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude accounts tab's projects, Agent Vault's projects and ProjectName", () => {
   for (const place of PLACES) {
     const fn = functionIn(place.file, place.fn);
     const marks = jsxIn(fn, "ProjectMark");
@@ -218,22 +218,54 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
       .filter((n) => ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n))
       .filter((p) => printed(p.name) === name)
       .map((p) => printed(ts.isPropertyAssignment(p) ? p.initializer : p.name));
-  const leads = given("client/boxes-screen.tsx", "Boxes", "lead");
+  const leadsOf = (file: string, fn: string) => given(file, fn, "lead");
+  const leads = leadsOf("client/boxes-screen.tsx", "Boxes");
   assert.ok(
     leads.includes('row.projectId === null ? { icon: "Box" } : { project: row.projectId, refs }'),
     leads.join(),
   );
   // Agent Vault's rows: the defaults', which is no project, and one per project, with its mark and its name.
-  assert.deepEqual(given("client/project-services.tsx", "ProjectsSection", "lead"), [
+  assert.deepEqual(leadsOf("client/project-services.tsx", "ProjectsSection"), [
     '{ icon: "KeyRound" }',
     "{ project: id, refs }",
   ]);
   assert.deepEqual(given("client/project-services.tsx", "ProjectsSection", "title"), ["DEFAULTS", "title"]);
+  // So does the Claude accounts tab with each project that has an account of its own. The others stand in what their one
+  // row opens, each before the choice of its account, which has the project's name as its label, beside it in one row.
+  const tab = functionIn("client/claude-screen.tsx", "Projects");
+  assert.deepEqual(leadsOf("client/claude-screen.tsx", "Projects"), [
+    "{ project: project.id, refs }",
+    '{ icon: "Folders" }',
+  ]);
+  const others = jsxIn(tab, "ProjectMark");
+  assert.deepEqual(
+    others.map((m) => [...m.attributes]),
+    [
+      [
+        ["id", "id"],
+        ["refs", "refs"],
+        ["theme", "theme"],
+      ],
+    ],
+  );
+  const choices = jsxIn(tab, "ProjectAccount").filter((c) => c.attributes.get("label") === "title");
+  assert.deepEqual(
+    choices.map((c) => c.attributes.get("id")),
+    ["id"],
+  );
+  assert.ok(others[0]!.node.getStart() < choices[0]!.node.getStart());
+  const line = jsx(enclosing(others[0]!.node));
+  assert.equal(enclosing(enclosing(choices[0]!.node)), line.node);
+  assert.equal(objectOf(line.values.get("style")).get("flexDirection"), '"row"');
+  assert.equal(
+    printed(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect")[0]!.values.get("label")!),
+    "label",
+  );
   // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
   );
-  assert.equal(uses.length, PLACES.length + 1, uses.join());
+  assert.equal(uses.length, PLACES.length + 2, uses.join());
 });
 
 /** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More. */

@@ -20,7 +20,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
-import { answer, compareExact, exactVersion, plainLine } from "../box-mode/plugin-version.mjs";
+import { answer, plainLine } from "../box-mode/plugin-version.mjs";
+import { compareExact, exactVersion } from "../shared/exact-version.mjs";
 import { PATCHED_FILES } from "./box-mode-install";
 import {
   config,

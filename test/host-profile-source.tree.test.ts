@@ -8,6 +8,7 @@ import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR } from "../shared/setup-chec
 import {
   BOX_HOMES_VAR,
   DATA_ROOTS_VAR,
+  FILES_VERSION_VAR,
   OWN_FILE_VARIABLES,
   PREVIEW_BASE_VAR,
   PROJECT_RULES_VARIABLE,
@@ -22,6 +23,7 @@ const PROFILE = "server/host-profile.ts";
 const VARIABLES: readonly string[] = [
   BOX_HOMES_VAR,
   DATA_ROOTS_VAR,
+  FILES_VERSION_VAR,
   PREVIEW_BASE_VAR,
   PROJECT_RULES_VARIABLE,
   ...Object.values(OWN_FILE_VARIABLES),
@@ -34,6 +36,7 @@ const VARIABLES: readonly string[] = [
 const CONSTANTS: readonly string[] = [
   "BOX_HOMES_VAR",
   "DATA_ROOTS_VAR",
+  "FILES_VERSION_VAR",
   "PREVIEW_BASE_VAR",
   "PROJECT_RULES_VARIABLE",
   "OWN_FILE_VARIABLES",

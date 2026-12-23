@@ -99,6 +99,11 @@ export function podmanStateArgv(action: "stop" | "start", name: string): PodmanA
   return podman([action, containerName(name)]);
 }
 
+/** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
+export function podmanContainerExistsArgv(name: string): PodmanArgv {
+  return podman(["container", "exists", containerName(name)]);
+}
+
 /**
  * Builds this plugin version's image (`BOX_IMAGE`) from the Containerfile in the absolute folder `folder`, with fresh
  * layers and a fresh base, so a build again brings current tools; the folder holds only the Containerfile. Pure.
