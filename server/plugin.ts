@@ -821,26 +821,32 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         .within(hookBudget, changes.idle(), timeout(logLine`the settings were not applied within 10 s`))
         .catch(() => undefined);
     const vault = connection?.vault;
+    const noAnswer = logLine`Infisical did not answer within 10 s`;
+    let unanswered = false;
     if (vault) {
       try {
         await stop.within(
           hookBudget,
           refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
-          timeout(logLine`Infisical did not answer within 10 s`),
+          timeout(noAnswer),
         );
       } catch {
-        // The snapshot carries the error.
+        // The snapshot carries the error, but for a read still under way.
+        unanswered = refresh === true;
       }
     }
     // The connection as it is now: it may have changed during the read.
     const current = connection;
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
+    // The list from before a refresh that was not answered in time is not passed off as read anew. Before the first list
+    // the app asks again by itself.
+    const late = unanswered && current?.vault === vault && snap?.error === null && snap.fetchedAt !== null;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
-      error: snap?.error ?? null,
-      failure: snap?.failure ?? null,
+      error: late ? noAnswer : (snap?.error ?? null),
+      failure: late ? { kind: "unreachable" as const, status: null } : (snap?.failure ?? null),
       configProblems: problems,
       hostId: manager.hostId,
     };

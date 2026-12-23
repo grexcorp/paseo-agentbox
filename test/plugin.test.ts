@@ -523,6 +523,52 @@ test("catalog rpc lists only http and mcp services", async () => {
   await stop();
 });
 
+test("Check Again that Infisical does not answer in time says so and keeps the list; before the first list it is still being read", async () => {
+  const { clock, advance } = manualClock();
+  const gates: Array<() => void> = [];
+  class Held extends InfisicalClient {
+    override async listServices(signal?: AbortSignal) {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return super.listServices(signal);
+    }
+  }
+  const { h, stop } = start(
+    {},
+    {
+      hookBudgetMs: 300,
+      time: clock,
+      createApi: (s: any) =>
+        new Held({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
+    },
+  );
+  const names = (cat: { services: { name: string }[] }) => cat.services.map((s) => s.name);
+  /** Check Again, whose read of Infisical (the `nth`) is not answered in time. */
+  const late = async (nth: number) => {
+    const asked = h.rpc("agentbox.catalog", { refresh: true });
+    await until(() => gates.length === nth, "Infisical is asked");
+    advance(300);
+    return asked;
+  };
+  const first = await late(1);
+  assert.deepEqual([first.fetchedAt, first.error, first.failure], [null, null, null]);
+  gates[0]!();
+  await until(async () => (await h.rpc("agentbox.catalog", {})).fetchedAt !== null, "the first list");
+
+  mock.services = [{ name: "test-new", hostPattern: "new.example" }];
+  const again = await late(2);
+  assert.ok(names(again).includes("test-a"), "the list from before stays");
+  assert.match(again.error, /did not answer/);
+  assert.deepEqual(again.failure, { kind: "unreachable", status: null });
+  gates[1]!();
+  await until(async () => names(await h.rpc("agentbox.catalog", {})).includes("test-new"), "the late list");
+  assert.equal((await h.rpc("agentbox.catalog", {})).error, null);
+  await stopOnManualClock(stop, advance);
+});
+
 test("no token in logs, status or settings", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await settle();
