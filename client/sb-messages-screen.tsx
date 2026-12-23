@@ -1,24 +1,13 @@
-import { useRef, useState, type ReactNode } from "react";
+import { Children, isValidElement, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import {
-  Loading,
-  SettingsInput,
-  SettingsRow,
-  SettingsSection,
-  SettingsSelect,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { Loading, SettingsRow, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import {
-  setMessagesOn,
   setMessagesService,
   setPushLanguage,
   settingsDefinition,
-  switchTo,
-  turnOff,
   type MessagesChange,
   type PushLanguage,
   type Settings,
@@ -26,97 +15,125 @@ import {
 import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
-import { useNav } from "./nav";
-import { useReadAgain } from "./read-again";
-import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
-import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
 import { loaded, type Known } from "./known";
+import { List, RowMore, Section, type ListRow, type RowAction, type RowLine, type RowNote } from "./list";
+import { useNav } from "./nav";
+import { readAgainHead, useReadAgain } from "./read-again";
+import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
+import { phaseView, phaseWorded } from "./sb-phase";
 import { listenerLine } from "./sb-routes";
+import { dotsHeld } from "./sb-runs-view";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
-  advancedView,
   afterDiscard,
-  afterSave,
   changedFields,
   LISTENER_FIELDS,
+  needsTurnOnForm,
   problemOf,
   saveDraft,
-  savedText,
+  saveTyped,
+  secretStored,
+  SET_FIELDS,
+  setProblems,
   shownText,
+  switchJob,
+  switchMessages,
+  turnOnMessages,
+  turnOnProblems,
   withEdit,
   type Draft,
+  type ListenerField,
+  type TurnOnField,
+  type TurnOnForm,
+  type TurnOnRefusal,
 } from "./sb-messages-edits";
 import {
-  CHECK_PILLS,
-  CHECK_WORDS,
-  checklist,
+  jobPoint,
   MESSAGES_TEXTS,
-  JOB_PILL_WORDS,
-  jobCardView,
   messagesSwitchView,
+  needRows,
+  nextNeed,
+  noServices,
   tokenView,
-  type CheckItem,
-  type CheckJump,
-  type ListenerStatus,
+  wholeJobView,
   type JobAction,
-  type JobCardView,
-  type TokenStatus,
+  type MessagesReads,
+  type NeedDoes,
+  type NeedRow,
 } from "./sb-messages-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { grow, Words } from "./words";
+import { SPACE } from "./shapes";
+import { SAVE_TEXTS, SUMMARY_TEXTS } from "./ui-texts";
 import {
   AttentionCard,
   Button,
+  Choice,
+  Dialog,
+  DialogButtons,
+  DialogText,
   Facts,
   Notice,
   Prose,
   SaveLine,
-  StateDot,
-  StatusPill,
-  usePhone,
-  WordSlot,
-  type Fact,
-  type Tone,
 } from "./visuals";
-import { DIALOG_TEXTS, type PillWord } from "./ui-texts";
+import { Field, grow } from "./words";
 
 /*
- * The Messages tab: where the job is (Turn On, Turn Off), the switch of messages between projects, what they need, a
- * card that counts the threads and opens the threads screen, and behind Advanced the global settings (the listener, the
- * service token, the messages service and the push language). What it shows comes from the view models
- * (`client/sb-messages-view.ts`, the card's `client/sb-threads-view.ts`); every change of the document is a function
- * applied to the messages document as saved by then, one write at a time, and every control that writes is locked
- * while one runs, and, but for Turn On, while the job is turned off. The token travels only in its own call, typed
- * into a field that hides it and kept out of React state; the tab never shows it.
+ * The Messages tab. While something messages can't do without is missing: one form that checks all of it, saves it and
+ * turns them on. Then: the switch Messages between projects, under it what is open (or that everything works), the way
+ * to the threads screen, and one row Settings that opens the rest, the whole job's Turn Off at its end. What it shows
+ * comes from the view models (client/sb-messages-view.ts, client/sb-messages-edits.ts, the threads' row from
+ * client/sb-threads-view.ts); every change of the document is a function applied to the messages document as saved by
+ * then, one write at a time, and every control that writes is locked while one runs. What became of a write stands where
+ * it was asked for. The secret travels only in its own call, typed into a field that hides it and kept out of React's
+ * state; the tab never shows it.
  */
 
 export function SbMessagesScreen(props: PluginSurfaceProps) {
   return <Messages key={props.host.id} {...props} />;
 }
 
+/** Where a write was asked for: there it says that it runs, and why it failed. A dialog says it itself. */
+type Place = "form" | "switch" | "job" | "fields" | "service" | "language" | "whole" | "dialog";
+
+/** What an open point's *Set…* sets, each in a dialog of its own. */
+type SetWhat = Extract<NeedDoes, { kind: "set" }>["what"];
+
+/** A write of a dialog: null once written, the sentence why not, or undefined while another write of the tab runs. */
+type Answer = Promise<string | null | undefined>;
+
+const SAVING: RowLine = { state: { word: SAVE_TEXTS.saving, dot: "busy" } };
+const READING: RowLine = { state: { word: SUMMARY_TEXTS.checking, dot: "busy" } };
+
 function Messages({ theme }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
-  const toast = useToast();
   const nav = useNav();
-  const [writing, setWriting] = useState(false);
-  const running = useRef(false);
-  const document = loaded(settings);
   const again = useReadAgain(MESSAGES_KEYS);
+  const document = loaded(settings);
   const { reads, refreshStatus, refreshToken } = useMessagesReads(
     document,
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
   const update = useSettingsUpdater<Settings>(settings);
+  const running = useRef(false);
+  const [writing, setWriting] = useState<Place | null>(null);
+  const [failed, setFailed] = useState<{ at: Place; text: string } | null>(null);
+  const [explained, setExplained] = useState(false);
+  const [dialog, setDialog] = useState<SetWhat | null>(null);
+  // Kept here, so what is typed in Settings stays while its row is closed.
+  const [draft, setDraft] = useState<Draft>({});
+  // The form stays from its first write until messages are on, though nothing may be missing in between.
+  const [held, setHeld] = useState(false);
 
   if (document.state === "reading") return <Loading />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
-      <View style={{ gap: 14, marginBottom: 24 }}>
+      <View style={{ marginBottom: SPACE.xl }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
-          <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
+          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingBottom: SPACE.m }}>
             <Button label={MESSAGES_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
           </View>
         </AttentionCard>
@@ -127,578 +144,870 @@ function Messages({ theme }: PluginSurfaceProps) {
 
   /**
    * Runs one write at a time: every control that writes is locked meanwhile, and a write asked for while one runs is
-   * not run (undefined). Every write of the document in this tab goes through it, Advanced's Save too.
+   * not run (undefined). Every write of the document in this tab goes through it, the form's and the dialogs' too.
    */
-  async function one<T>(work: () => Promise<T>): Promise<T | undefined> {
+  async function one<T>(at: Place, work: () => Promise<T>): Promise<T | undefined> {
     if (running.current) return undefined;
     running.current = true;
-    setWriting(true);
+    setWriting(at);
+    setFailed(null);
     try {
       return await work();
     } finally {
       running.current = false;
-      setWriting(false);
+      setWriting(null);
     }
   }
   /**
    * A change that may be refused, written in turn: null once written, else the one sentence why not (a refusal because
    * the job is not here in the phase's words, `phaseWorded`); undefined while another write runs.
    */
-  const writeInTurn = (change: (doc: Settings) => MessagesChange) =>
-    one(() => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved));
-  /** A change that may be refused; a refusal or a failed write is said in one toast. */
-  const write = (change: (doc: Settings) => MessagesChange) =>
-    void writeInTurn(change).then((said) => {
-      if (said !== undefined && said !== null) toast.error(said);
+  const writeInTurn = (at: Place, change: (doc: Settings) => MessagesChange) =>
+    one(at, () => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved));
+  /** The same for a control of the tab, which says itself what became of it. */
+  const write = async (at: Place, change: (doc: Settings) => MessagesChange) => {
+    const said = await writeInTurn(at, change);
+    if (typeof said === "string") setFailed({ at, text: said });
+    return said;
+  };
+  /** A write that may move the job, or turn it on or off: where it is is read again after it. */
+  const moveJob = (at: Place, change: (doc: Settings) => MessagesChange) =>
+    void write(at, change).then(() => refreshStatus());
+  const turnJob = (at: Place, action: JobAction) => moveJob(at, (doc) => switchJob(doc, action));
+
+  /** The form's write: the fields, the secret in its own call and the switch (`turnOnMessages`), then what they changed. */
+  const turnOn = (form: TurnOnForm, sendSecret: (() => Promise<string | null>) | null) =>
+    one("form", async () => {
+      setHeld(true);
+      const refusal = await turnOnMessages(
+        form,
+        (change) => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved),
+        sendSecret,
+      );
+      await Promise.all([refreshStatus(), refreshToken()]);
+      if (refusal === null) setHeld(false);
+      return refusal;
     });
-  /** A switch: Turn On or Turn Off. The status is read again after it. */
-  const act = (action: JobAction) =>
-    void one(async () => {
-      try {
-        if (!(await update(action === "turn-on" ? switchTo : turnOff))) toast.error(SETTINGS_TEXTS.notSaved);
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : SETTINGS_TEXTS.notSaved);
-      } finally {
-        refreshStatus();
-      }
+  /** The secret's dialog: its own call, then whether one is stored is read again. */
+  const storeSecret = (send: () => Promise<string | null>) =>
+    one("dialog", async () => {
+      const said = await send();
+      await refreshToken();
+      return said;
     });
 
   const phase = phaseView(values, reads.status);
-  const card = jobCardView(values, reads);
   const toggle = messagesSwitchView(values, reads.status);
-  const items = checklist(values, reads);
-  const locked = writing || !phase.settingsWritable;
+  const locked = writing !== null || !phase.settingsWritable;
+  const missing = held || needsTurnOnForm(values, reads.token);
+  const failedAt = (at: Place) => (failed?.at === at ? failed.text : null);
+  const notesAt = (at: Place): RowNote[] => {
+    const text = failedAt(at);
+    return text === null ? [] : [{ key: at, tone: "danger", text, onDismiss: () => setFailed(null) }];
+  };
+
+  const press = (does: NeedDoes) => {
+    if (does.kind === "set") return setDialog(does.what);
+    if (does.kind === "tab") return nav.openTab(does.tab);
+    if (does.kind === "turn-off") return turnJob("job", "turn-off");
+    return again.press();
+  };
+  /** An open point as a row: its button does what the point says, and one that leads to another tab does as a whole. */
+  const needRow = ({ key, tone, title, line, button, facts }: NeedRow): ListRow => {
+    const does = button?.does ?? null;
+    const reading = does?.kind === "again" && again.disabled;
+    const writes = does?.kind === "set" || does?.kind === "turn-off";
+    const action: RowAction | null =
+      button === null
+        ? null
+        : {
+            label: button.label,
+            disabled: reading || (writes && writing !== null),
+            onPress: () => press(button.does),
+          };
+    const row = {
+      key,
+      ...(tone === null ? {} : { lead: { tone } }),
+      title,
+      line: reading ? READING : does?.kind === "turn-off" && writing === "job" ? SAVING : line,
+      action,
+      notes: does?.kind === "turn-off" ? notesAt("job") : [],
+    };
+    if (does?.kind === "tab") return { ...row, go: () => nav.openTab(does.tab) };
+    if (facts === null) return row;
+    return {
+      ...row,
+      more: (
+        <RowMore actions={[]} theme={theme}>
+          <Facts facts={facts} theme={theme} />
+        </RowMore>
+      ),
+    };
+  };
+  const job = jobPoint(values, reads.status);
+  const needs = needRows(values, reads);
+
+  // Beside the form, which holds the others, only what it does not ask for.
+  const fields = missing ? LISTENER_FIELDS.filter((field) => !isTurnOnField(field)) : LISTENER_FIELDS;
+  const unsaved = changedFields(draft, values).filter((field) => fields.includes(field));
+  // Nothing more is typed while it runs: the fields are locked then.
+  const saveFields = () => void saveTyped(draft, fields, (change) => write("fields", change)).then(setDraft);
+  /** Changes what is typed in Settings; why the last save failed was said of what was typed before. */
+  const typeIn = (change: (now: Draft) => Draft) => {
+    setDraft(change);
+    setFailed((now) => (now?.at === "fields" ? null : now));
+  };
 
   return (
-    <View style={{ gap: 14, marginBottom: 24 }}>
-      <JobCard view={card} busy={writing} onAction={act} theme={theme} />
-      <AttentionCard theme={theme} lines="strong">
-        <SettingsSwitch
-          label={MESSAGES_TEXTS.switch.label}
-          hint={toggle.hint}
-          value={toggle.on}
-          disabled={locked}
-          onValueChange={(on) => write((doc) => setMessagesOn(doc, on))}
-        />
-      </AttentionCard>
-      <SettingsSection title={MESSAGES_TEXTS.checklistTitle}>
-        <AttentionCard theme={theme} lines="strong">
-          {items.map((item) => (
-            <CheckLine key={item.step} item={item} theme={theme} onJump={nav.openTab} />
-          ))}
-          <LineRow
-            key="again"
-            label={MESSAGES_TEXTS.readAgain}
-            hint={again.hint}
-            theme={theme}
-            end={<Button label={again.label} disabled={again.disabled} onPress={again.press} theme={theme} />}
-          />
-        </AttentionCard>
-      </SettingsSection>
-      <AttentionCard theme={theme} lines="strong">
-        <LineRow
-          label={THREADS_TEXTS.card.title}
-          hint={threadsCard(reads.threads)}
-          theme={theme}
-          end={<Button label={THREADS_TEXTS.card.open} icon="ChevronRight" onPress={nav.openThreads} theme={theme} />}
-        />
-      </AttentionCard>
-      <Advanced
-        values={values}
-        phase={phase}
-        listener={reads.listener}
-        token={reads.token}
-        services={reads.services}
-        locked={locked}
-        writing={writing}
-        writeInTurn={writeInTurn}
-        write={write}
-        refreshToken={refreshToken}
+    <View style={{ marginBottom: SPACE.xl }}>
+      <Section
+        title={missing ? MESSAGES_TEXTS.turnOn.title : MESSAGES_TEXTS.status}
+        action={readAgainHead(again)}
+        info={
+          missing
+            ? null
+            : {
+                label: MESSAGES_TEXTS.about,
+                open: explained,
+                onToggle: () => setExplained(!explained),
+                children: (
+                  <AttentionCard theme={theme} lines="strong">
+                    <Prose lines={[MESSAGES_TEXTS.intro]} theme={theme} />
+                  </AttentionCard>
+                ),
+              }
+        }
         theme={theme}
-      />
-    </View>
-  );
-}
-
-/**
- * A row of the tab: its label and hint; at the right its pill, in a slot as wide as the widest of `words`, and what
- * follows it. On a phone (L5) the text across the width, then one line with the pill at the left and the rest at the
- * right; no pill stands at the right end there.
- */
-function LineRow({
-  label,
-  hint,
-  pill,
-  words = [],
-  end,
-  theme,
-  leading,
-}: {
-  label: string;
-  hint: string | null;
-  pill?: { tone: Tone; word: PillWord } | null;
-  words?: readonly PillWord[];
-  end?: ReactNode;
-  theme: PluginTheme;
-  /** Before the label, such as a spinner. */
-  leading?: ReactNode;
-}) {
-  const phone = usePhone();
-  const scale = grow(theme);
-  const quiet = quietTextColor(theme.colors);
-  const sizers = words.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
-  const shown =
-    pill === undefined || pill === null ? null : <StatusPill tone={pill.tone} label={pill.word} theme={theme} />;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        columnGap: 12,
-        rowGap: 10,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        minHeight: 56,
-      }}
-    >
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {leading}
-          <Words
-            theme={theme}
-            size="base"
-            line="base"
-            weight="semibold"
-            style={{ flexShrink: 1, color: theme.colors.foreground }}
-          >
-            {label}
-          </Words>
-        </View>
-        {hint !== null && hint !== "" ? (
-          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
-            {hint}
-          </Words>
-        ) : null}
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "flex-end",
-          columnGap: 8,
-          rowGap: 8,
-          marginLeft: "auto",
-          ...(phone ? { width: "100%" } : {}),
-        }}
       >
-        {words.length > 0 ? (
-          <View style={phone ? { marginRight: "auto" } : {}}>
-            <WordSlot sizers={sizers} shown={shown} align={phone ? "flex-start" : "flex-end"} />
+        {missing ? (
+          <View style={{ gap: SPACE.m }}>
+            {job === null ? null : <List rows={[needRow(job)]} lines="strong" theme={theme} />}
+            <SetUpForm
+              values={values}
+              reads={reads}
+              working={writing === "form"}
+              locked={writing !== null || !toggle.usable}
+              turnOn={turnOn}
+              openVault={() => nav.openTab("vault")}
+              theme={theme}
+            />
           </View>
-        ) : null}
-        {end}
-      </View>
+        ) : (
+          <List
+            rows={[
+              {
+                key: "switch",
+                title: MESSAGES_TEXTS.switch.label,
+                line: writing === "switch" ? SAVING : { text: toggle.line },
+                toggle: {
+                  on: toggle.on,
+                  label: MESSAGES_TEXTS.switch.label,
+                  disabled: writing !== null || !toggle.usable,
+                  onChange: (on) => moveJob("switch", (doc) => switchMessages(doc, on)),
+                },
+                notes: notesAt("switch"),
+              },
+              ...needs.map(needRow),
+            ]}
+            next={nextNeed(needs)}
+            lines="strong"
+            theme={theme}
+          />
+        )}
+      </Section>
+      <List
+        rows={[
+          {
+            key: "threads",
+            title: THREADS_TEXTS.card.title,
+            line: { text: dotsHeld(threadsCard(reads.threads)) },
+            go: nav.openThreads,
+          },
+          {
+            key: "settings",
+            title: MESSAGES_TEXTS.settings.title,
+            line: {
+              look: unsaved.length === 0 ? null : SAVE_TEXTS.unsaved,
+              text: missing ? MESSAGES_TEXTS.settings.rest : MESSAGES_TEXTS.settings.line,
+            },
+            more: (
+              <SettingsLines
+                values={values}
+                reads={reads}
+                fields={fields}
+                draft={draft}
+                unsaved={unsaved}
+                onType={(field, text) => typeIn((now) => withEdit(now, values, field, text))}
+                onSave={saveFields}
+                onDiscard={() => typeIn((now) => afterDiscard(now, fields))}
+                rest={missing}
+                writing={writing}
+                locked={locked}
+                failedAt={failedAt}
+                write={(at, change) => void write(at, change)}
+                onSecret={() => setDialog("secret")}
+                turnJob={(action) => turnJob("whole", action)}
+                theme={theme}
+              />
+            ),
+          },
+        ]}
+        lines="strong"
+        theme={theme}
+      />
+      {dialog === "listen" || dialog === "agents" ? (
+        <FieldsDialog
+          what={dialog}
+          values={values}
+          blocked={writing !== null}
+          write={(change) => writeInTurn("dialog", change)}
+          close={() => setDialog(null)}
+          theme={theme}
+        />
+      ) : null}
+      {dialog === "secret" ? (
+        <SecretDialog
+          replace={secretStored(reads.token)}
+          blocked={writing !== null}
+          store={storeSecret}
+          close={() => setDialog(null)}
+          theme={theme}
+        />
+      ) : null}
+      {dialog === "service" ? (
+        <ServiceDialog
+          services={reads.services}
+          blocked={writing !== null}
+          write={(change) => writeInTurn("dialog", change)}
+          close={() => setDialog(null)}
+          theme={theme}
+        />
+      ) : null}
     </View>
   );
 }
 
+/** Whether the form that turns messages on asks for `field`. */
+const isTurnOnField = (field: ListenerField): boolean => SET_FIELDS.listen.some((asked) => asked === field);
+
+// ---- the form that turns messages on ------------------------------------------------------------------------------
+
 /**
- * The card of where the job is: the phase in one title and hint, its buttons (the last the main one) as the status RPC
- * answers; once the job is here the pill (the verdict on messages, `messagesVerdict`) and More (Turn Off).
+ * The form while something messages can't do without is missing: the address, the port, the secret and the service, and
+ * one button that checks all four, saves them and turns messages on. What keeps it from that stands at its field from
+ * the first press on, and what was typed stays.
  */
-function JobCard({
-  view,
-  busy,
-  onAction,
+function SetUpForm({
+  values,
+  reads,
+  working,
+  locked,
+  turnOn,
+  openVault,
   theme,
 }: {
-  view: JobCardView;
-  busy: boolean;
-  onAction(action: JobAction): void;
+  values: Settings;
+  reads: MessagesReads;
+  /** Its own write runs. */
+  working: boolean;
+  /** A write of the tab runs, or where the job is is not known. */
+  locked: boolean;
+  turnOn(
+    form: TurnOnForm,
+    sendSecret: (() => Promise<string | null>) | null,
+  ): Promise<TurnOnRefusal | null | undefined>;
+  openVault(): void;
   theme: PluginTheme;
 }) {
-  const [open, setOpen] = useState(false);
-  const last = view.actions.at(-1);
-  const actions = [
-    ...view.actions
-      .slice(0, -1)
-      .map((action) => (
-        <Button
-          key={action}
-          label={MESSAGES_TEXTS.job.actions[action]}
-          disabled={busy}
-          onPress={() => onAction(action)}
-          theme={theme}
-        />
-      )),
-    last === undefined ? null : (
-      <Button
-        key={last}
-        kind="main"
-        label={MESSAGES_TEXTS.job.actions[last]}
-        disabled={busy}
-        onPress={() => onAction(last)}
+  const F = MESSAGES_TEXTS.turnOn;
+  // What was typed and chosen here, over what is saved.
+  const [draft, setDraft] = useState<Draft>({});
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [asked, setAsked] = useState(false);
+  const [refused, setRefused] = useState<TurnOnRefusal | null>(null);
+  const edited = (field: TurnOnField) => setRefused((now) => (now?.field === field ? null : now));
+  const secret = useSecretField(theme);
+  const form: TurnOnForm = {
+    listenAddress: shownText(draft, values, "listenAddress"),
+    listenPort: shownText(draft, values, "listenPort"),
+    secretTyped: secret.filled,
+    messagesService: chosen ?? values.messagesService,
+  };
+  const problems = asked ? turnOnProblems(form, reads) : {};
+  /** What is wrong with `field`: what the form finds itself, else what the last press was refused for. */
+  const said = (field: TurnOnField) => problems[field] ?? (refused?.field === field ? refused.said : null);
+  // Neither is called missing before it was read.
+  const reading = reads.token.state === "reading" || reads.services.state === "reading";
+  const submit = () => {
+    if (locked || reading) return;
+    setAsked(true);
+    setRefused(null);
+    if (Object.keys(turnOnProblems(form, reads)).length > 0) return;
+    void turnOn(form, secret.filled ? secret.send : null).then((refusal) => setRefused(refusal ?? null));
+  };
+  const typed = (field: (typeof SET_FIELDS.listen)[number]) => (
+    <ValueRow
+      key={field}
+      label={MESSAGES_TEXTS.fields[field].label}
+      hint={MESSAGES_TEXTS.fields[field].hint}
+      problem={said(field)}
+      theme={theme}
+    >
+      <TypedField
+        field={field}
+        text={form[field]}
+        wrong={said(field) !== null}
+        disabled={locked}
+        onType={(text) => {
+          setDraft((now) => withEdit(now, values, field, text));
+          edited(field);
+        }}
+        onSubmit={submit}
         theme={theme}
       />
-    ),
-  ];
-  const more = view.more;
-  const toggle =
-    more === null ? null : (
-      <Button
-        label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.more}
-        icon={open ? "ChevronUp" : "ChevronDown"}
-        expanded={open}
-        onPress={() => setOpen(!open)}
-        theme={theme}
-      />
-    );
-  const moreAction = ({ label, value, action }: { label: string; value: string; action: JobAction }): Fact => ({
-    label,
-    value,
-    action: (
-      <Button
-        label={MESSAGES_TEXTS.job.actions[action]}
-        disabled={busy}
-        onPress={() => onAction(action)}
-        theme={theme}
-      />
-    ),
-  });
-  const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
+    </ValueRow>
+  );
+  const noList = noServices(reads.services);
+  const S = MESSAGES_TEXTS.service;
   return (
     <AttentionCard theme={theme} lines="strong">
       {/* What the tab is for: the first sentence of its first card, as a tab has no title of its own (L18). */}
       <Prose key="lead" lines={[MESSAGES_TEXTS.intro]} theme={theme} />
-      <View key="job">
-        <LineRow
-          label={view.title}
-          hint={view.hint}
-          pill={view.pill}
-          words={view.pill === null ? [] : JOB_PILL_WORDS}
-          leading={view.busy ? <StateDot dot="busy" theme={theme} /> : null}
-          end={
-            <>
-              {actions}
-              {toggle}
-            </>
-          }
+      {SET_FIELDS.listen.map(typed)}
+      <ValueRow
+        key="secret"
+        label={MESSAGES_TEXTS.token.label}
+        hint={secretStored(reads.token) ? MESSAGES_TEXTS.token.keep : MESSAGES_TEXTS.token.hint}
+        problem={said("secret")}
+        theme={theme}
+      >
+        {secret.field({
+          wrong: said("secret") !== null,
+          disabled: locked,
+          onEdit: () => edited("secret"),
+          onSubmit: submit,
+        })}
+      </ValueRow>
+      {noList === null ? (
+        <SettingsSelect
+          key="service"
+          label={S.label}
+          hint={rowHint(said("messagesService"), reads.services.state === "reading" ? SUMMARY_TEXTS.checking : S.hint)}
+          error={said("messagesService")}
+          value={form.messagesService ?? ""}
+          options={serviceOptions(form.messagesService, reads.services)}
+          disabled={locked || reads.services.state === "reading"}
+          onValueChange={(name) => {
+            setChosen(name === "" ? null : name);
+            edited("messagesService");
+          }}
+        />
+      ) : (
+        // Nothing to choose from: the row says why and leads to where it goes on.
+        <SettingsRow
+          key="service"
+          label={S.label}
+          hint={rowHint(said("messagesService"), noList)}
+          error={said("messagesService")}
+        >
+          <Button label={CONNECTION_TEXTS.openIn("vault")} icon="ChevronRight" onPress={openVault} theme={theme} />
+        </SettingsRow>
+      )}
+      <SettingsRow key="turn-on" label={F.does} error={refused?.field === null ? refused.said : null}>
+        <Button
+          kind="main"
+          label={F.button}
+          work={{ word: F.working, now: working }}
+          disabled={locked || reading}
+          onPress={submit}
           theme={theme}
         />
-        {open && more !== null ? (
-          <View style={{ paddingBottom: 2 }}>
-            <Facts facts={facts} theme={theme} />
-          </View>
-        ) : null}
-      </View>
+      </SettingsRow>
     </AttentionCard>
   );
 }
 
-/** One item of the checklist: its label and what to do; at the right its pill and its jump, if it has one, at the edge. */
-function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(tab: CheckJump): void }) {
-  const target = item.jump;
-  const jump =
-    target === null ? null : (
-      <Button
-        label={CONNECTION_TEXTS.openIn(target)}
-        icon="ChevronRight"
-        onPress={() => onJump(target)}
-        theme={theme}
-      />
-    );
+/** A row's quiet line, whose place what is wrong takes, so nothing moves. */
+const rowHint = (problem: string | null, hint: string): string | undefined => (problem === null ? hint : undefined);
+
+/** How wide a typed value is beside its name, at the Interface size's scale 1; on a phone it fills the line under it. */
+const FIELD_WIDTH = 360;
+
+/** A typed value in one of Paseo's rows: its name, one quiet line or what is wrong with it, and its field. */
+function ValueRow({
+  label,
+  hint,
+  problem,
+  theme,
+  children,
+}: {
+  label: string;
+  hint: string;
+  problem: string | null;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
   return (
-    <LineRow
-      label={item.label}
-      hint={item.hint}
-      pill={CHECK_PILLS[item.state]}
-      words={CHECK_WORDS}
-      end={jump}
+    <SettingsRow label={label} hint={rowHint(problem, hint)} error={problem}>
+      <View style={{ width: grow(theme).px(FIELD_WIDTH), maxWidth: "100%" }}>{children}</View>
+    </SettingsRow>
+  );
+}
+
+/** The field of a typed value of the document: nothing corrects, capitalizes or fills in what is typed. */
+function TypedField({
+  field,
+  text,
+  wrong,
+  disabled,
+  onType,
+  onSubmit,
+  theme,
+}: {
+  field: ListenerField;
+  text: string;
+  wrong: boolean;
+  disabled: boolean;
+  onType(text: string): void;
+  onSubmit(): void;
+  theme: PluginTheme;
+}) {
+  const words = MESSAGES_TEXTS.fields[field];
+  return (
+    <Field
+      theme={theme}
+      accessibilityLabel={words.label}
+      value={text}
+      onChangeText={onType}
+      onSubmitEditing={onSubmit}
+      placeholder={words.placeholder}
+      placeholderTextColor={quietTextColor(theme.colors)}
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoComplete="off"
+      editable={!disabled}
+      error={wrong}
+    />
+  );
+}
+
+/**
+ * The secret, write-only: whether one is typed, the field that hides it, and the one call that sends it (`setTokenRpc`).
+ * The typed secret is kept in a ref, out of React's state, and goes with the form or the dialog; it is never shown, put
+ * into a text or read back. `send` answers null once it is stored, else the server's sentence.
+ */
+function useSecretField(theme: PluginTheme): {
+  filled: boolean;
+  field(props: { wrong: boolean; disabled: boolean; onEdit(): void; onSubmit(): void }): ReactNode;
+  send(): Promise<string | null>;
+} {
+  const setToken = useRpc(setTokenRpc);
+  const typed = useRef("");
+  const [filled, setFilled] = useState(false);
+  return {
+    filled,
+    field: ({ wrong, disabled, onEdit, onSubmit }) => (
+      <Field
+        theme={theme}
+        accessibilityLabel={MESSAGES_TEXTS.token.label}
+        secureTextEntry
+        onChangeText={(text) => {
+          typed.current = text;
+          setFilled(text.trim() !== "");
+          onEdit();
+        }}
+        onSubmitEditing={onSubmit}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
+        editable={!disabled}
+        error={wrong}
+      />
+    ),
+    send: async () => {
+      const token = typed.current;
+      try {
+        await setToken({ token });
+        return null;
+      } catch (error) {
+        // The server's sentence, which never holds the secret.
+        return error instanceof Error ? error.message : MESSAGES_TEXTS.token.notStored;
+      }
+    },
+  };
+}
+
+/** The messages service's choices: Agent Vault's by name, the one chosen where the list lacks it, and none while none is. */
+function serviceOptions(chosen: string | null, services: Known<readonly string[]>): { label: string; value: string }[] {
+  const names = services.state === "read" ? services.value : [];
+  const options = names.map((name) => ({ label: name, value: name }));
+  if (chosen === null) return [{ label: MESSAGES_TEXTS.service.none, value: "" }, ...options];
+  if (names.includes(chosen)) return options;
+  // Gone from the list; while there is no list that can't be told.
+  const label = services.state === "read" ? MESSAGES_TEXTS.service.notListed(chosen) : chosen;
+  return [...options, { label, value: chosen }];
+}
+
+// ---- what Settings opens ------------------------------------------------------------------------------------------
+
+/**
+ * What the row Settings opens: the listener's state and its typed fields with one save line, the secret, the service and
+ * the push language, which save right away, and at the end the whole job. Beside the form (`rest`) only what the form
+ * does not ask for.
+ */
+function SettingsLines({
+  values,
+  reads,
+  fields,
+  draft,
+  unsaved,
+  onType,
+  onSave,
+  onDiscard,
+  rest,
+  writing,
+  locked,
+  failedAt,
+  write,
+  onSecret,
+  turnJob,
+  theme,
+}: {
+  values: Settings;
+  reads: MessagesReads;
+  /** The typed fields shown, what was typed into them, and which of them is not saved yet. */
+  fields: readonly ListenerField[];
+  draft: Draft;
+  unsaved: readonly ListenerField[];
+  onType(field: ListenerField, text: string): void;
+  onSave(): void;
+  onDiscard(): void;
+  rest: boolean;
+  /** Where the write that runs was asked for; null while none runs. */
+  writing: Place | null;
+  /** A write runs, or the document takes none where the job is. */
+  locked: boolean;
+  /** Why the last write asked for at `at` failed; null once another one runs. */
+  failedAt(at: Place): string | null;
+  write(at: Place, change: (doc: Settings) => MessagesChange): void;
+  onSecret(): void;
+  turnJob(action: JobAction): void;
+  theme: PluginTheme;
+}) {
+  const T = MESSAGES_TEXTS;
+  const phase = phaseView(values, reads.status);
+  const secret = tokenView(reads.token, phase);
+  const whole = wholeJobView(values, reads.status);
+  const { listener, services } = reads;
+  /** The quiet line of a row that saves right away: that it does while it does, else its own, and none beside an error. */
+  const lineAt = (at: Place, line: string) => rowHint(failedAt(at), writing === at ? SAVE_TEXTS.saving : line);
+  return (
+    <Lines theme={theme}>
+      {phase.locked === null ? null : <SettingsRow key="locked" label={phase.locked} />}
+      {rest ? null : (
+        <SettingsRow
+          key="listener"
+          label={T.settings.listener}
+          hint={
+            listener.state === "read"
+              ? listenerLine(listener.value)
+              : listener.state === "reading"
+                ? SUMMARY_TEXTS.checking
+                : T.settings.listenerUnread
+          }
+        />
+      )}
+      {fields.map((field) => {
+        const text = shownText(draft, values, field);
+        // A saved value is as the server took it; only what is typed is judged here.
+        const problem = draft[field] === undefined ? null : problemOf(field, text);
+        return (
+          <ValueRow
+            key={field}
+            label={T.fields[field].label}
+            hint={T.fields[field].hint}
+            problem={problem}
+            theme={theme}
+          >
+            <TypedField
+              field={field}
+              text={text}
+              wrong={problem !== null}
+              disabled={locked}
+              onType={(next) => onType(field, next)}
+              onSubmit={onSave}
+              theme={theme}
+            />
+          </ValueRow>
+        );
+      })}
+      {unsaved.length === 0 ? null : (
+        <SaveLine
+          key="save"
+          unsaved={unsaved.map((field) => T.fields[field].label).join(", ")}
+          saving={writing === "fields"}
+          locked={locked}
+          hint={failedAt("fields") ?? undefined}
+          onSave={onSave}
+          onDiscard={onDiscard}
+          theme={theme}
+        />
+      )}
+      {rest ? null : (
+        <SettingsRow key="secret" label={T.token.label} hint={secret.line}>
+          {secret.action === null ? null : (
+            <Button
+              size="small"
+              label={secret.action}
+              disabled={writing !== null || !secret.writable}
+              onPress={onSecret}
+              theme={theme}
+            />
+          )}
+        </SettingsRow>
+      )}
+      {rest ? null : (
+        <SettingsSelect
+          key="service"
+          label={T.service.label}
+          hint={lineAt("service", noServices(services) ?? T.service.hintSaves)}
+          error={failedAt("service")}
+          value={values.messagesService ?? ""}
+          options={serviceOptions(values.messagesService, services)}
+          disabled={locked || services.state !== "read"}
+          onValueChange={(name) => write("service", (doc) => setMessagesService(doc, name === "" ? null : name))}
+        />
+      )}
+      <SettingsSelect<PushLanguage>
+        key="language"
+        label={T.language.label}
+        hint={lineAt("language", T.language.hint)}
+        error={failedAt("language")}
+        value={values.pushLanguage}
+        options={(["en", "de"] as const).map((language) => ({
+          label: T.language.options[language],
+          value: language,
+        }))}
+        disabled={locked}
+        onValueChange={(language) => write("language", (doc) => setPushLanguage(doc, language))}
+      />
+      <SettingsRow
+        key="whole"
+        label={T.job.label}
+        hint={rowHint(failedAt("whole"), whole.line)}
+        error={failedAt("whole")}
+      >
+        <WholeJobButton
+          action={whole.action}
+          working={writing === "whole"}
+          disabled={writing !== null}
+          turnJob={turnJob}
+          theme={theme}
+        />
+      </SettingsRow>
+    </Lines>
+  );
+}
+
+/** What turns the whole job on or off; nothing while where it is is not known. */
+function WholeJobButton({
+  action,
+  working,
+  disabled,
+  turnJob,
+  theme,
+}: {
+  action: JobAction | null;
+  working: boolean;
+  disabled: boolean;
+  turnJob(action: JobAction): void;
+  theme: PluginTheme;
+}) {
+  if (action === null) return null;
+  return (
+    <Button
+      size="small"
+      label={MESSAGES_TEXTS.job.actions[action]}
+      work={{ word: SAVE_TEXTS.saving, now: working }}
+      disabled={disabled}
+      onPress={() => turnJob(action)}
       theme={theme}
     />
   );
 }
 
-/** What Advanced needs from the tab. */
-interface AdvancedProps {
-  values: Settings;
-  /** What the phase allows and says (`phaseView`): the sentence above locked controls, and the token form's lock. */
-  phase: PhaseView;
-  listener: Known<ListenerStatus>;
-  token: Known<TokenStatus>;
-  services: Known<readonly string[]>;
-  /** A write runs, or the document's controls can't be used in this phase. */
-  locked: boolean;
-  /** A write of the tab runs. */
-  writing: boolean;
-  /** The tab's one write at a time: null once written, the sentence why not, or undefined while another write runs. */
-  writeInTurn(change: (doc: Settings) => MessagesChange): Promise<string | null | undefined>;
-  write(change: (doc: Settings) => MessagesChange): void;
-  refreshToken(): void;
-  theme: PluginTheme;
-}
-
-/**
- * Advanced: the listener's typed fields with their own Save and Discard, the listener's state, the service token and
- * the two choices that save right away. It folds only with nothing unsaved (`advancedView`).
- */
-function Advanced({
-  values,
-  phase,
-  listener,
-  token,
-  services,
-  locked,
-  writing,
-  writeInTurn,
-  write,
-  refreshToken,
-  theme,
-}: AdvancedProps) {
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft>({});
-  const [discarded, setDiscarded] = useState(0);
-  const [tokenTyped, setTokenTyped] = useState(false);
-  const changed = changedFields(draft, values);
-  const view = advancedView({ open, changed, tokenTyped });
-  const saveFields = async () => {
-    let result: ReturnType<typeof saveDraft> | null = null;
-    const said = await writeInTurn((doc) => {
-      result = saveDraft(doc, draft, LISTENER_FIELDS);
-      return { values: result.next, problem: result.problem };
-    });
-    // Another write of the tab ran: nothing was written, the typed values stay.
-    if (said === undefined) return;
-    const done = result as ReturnType<typeof saveDraft> | null;
-    if (said !== null || done === null) {
-      toast.error(said ?? SETTINGS_TEXTS.notSaved);
-      return;
-    }
-    setDraft(afterSave(draft, done.saved));
-    if (done.refused.length > 0)
-      toast.error(
-        MESSAGES_TEXTS.savedRefused(done.refused.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")),
-      );
-  };
+/** The lines a row opens, each under the faint line of a More panel (L1, L7), which `Facts` draws also without a fact. */
+function Lines({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
   return (
-    <View style={{ gap: 14 }}>
-      <AttentionCard theme={theme} lines="strong">
-        <LineRow
-          label={MESSAGES_TEXTS.advanced}
-          hint={view.hint}
-          theme={theme}
-          end={
-            <Button
-              label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.more}
-              icon={open ? "ChevronUp" : "ChevronDown"}
-              expanded={open}
-              disabled={!view.canClose}
-              onPress={() => setOpen(!open)}
-              theme={theme}
-            />
-          }
-        />
-      </AttentionCard>
-      {open ? (
-        <>
-          {phase.locked !== null ? (
-            <AttentionCard theme={theme} lines="strong">
-              <SettingsRow label={phase.locked} />
-            </AttentionCard>
-          ) : null}
-          <SettingsSection title={MESSAGES_TEXTS.listenerTitle}>
-            <AttentionCard theme={theme} lines="strong">
-              <SettingsRow
-                label={MESSAGES_TEXTS.listenerStatus}
-                hint={
-                  listener.state === "read"
-                    ? listenerLine(listener.value)
-                    : listener.state === "reading"
-                      ? MESSAGES_TEXTS.tile.checking
-                      : MESSAGES_TEXTS.listenerUnread
-                }
-              />
-              {LISTENER_FIELDS.map((field) => {
-                const text = shownText(draft, values, field);
-                const words = MESSAGES_TEXTS.fields[field];
-                return (
-                  <SettingsInput
-                    key={`${field}:${savedText(values, field)}:${discarded}`}
-                    label={words.label}
-                    hint={words.hint === "" ? undefined : words.hint}
-                    placeholder={words.placeholder}
-                    initialValue={text}
-                    error={draft[field] === undefined ? null : problemOf(field, text)}
-                    disabled={locked}
-                    onChangeText={(typed) => setDraft((current) => withEdit(current, values, field, typed))}
-                  />
-                );
-              })}
-              <SaveLine
-                key="save"
-                unsaved={
-                  changed.length === 0 ? null : changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")
-                }
-                saving={writing}
-                locked={locked}
-                onSave={() => void saveFields()}
-                onDiscard={() => {
-                  setDraft(afterDiscard(draft, LISTENER_FIELDS));
-                  setDiscarded((n) => n + 1);
-                }}
-                theme={theme}
-              />
-            </AttentionCard>
-          </SettingsSection>
-          <SettingsSection title={MESSAGES_TEXTS.secretTitle}>
-            <TokenCard
-              status={token}
-              phase={phase}
-              writing={writing}
-              onTyped={setTokenTyped}
-              onStored={refreshToken}
-              theme={theme}
-            />
-          </SettingsSection>
-          <SettingsSection title={MESSAGES_TEXTS.serviceTitle}>
-            <AttentionCard theme={theme} lines="strong">
-              <SettingsSelect
-                label={MESSAGES_TEXTS.service.label}
-                hint={MESSAGES_TEXTS.service.hint}
-                value={values.messagesService ?? ""}
-                options={serviceOptions(values.messagesService, services)}
-                disabled={locked}
-                onValueChange={(name) => write((doc) => setMessagesService(doc, name === "" ? null : name))}
-              />
-              <SettingsSelect<PushLanguage>
-                label={MESSAGES_TEXTS.language.label}
-                hint={MESSAGES_TEXTS.language.hint}
-                value={values.pushLanguage}
-                options={(["en", "de"] as const).map((language) => ({
-                  label: MESSAGES_TEXTS.language.options[language],
-                  value: language,
-                }))}
-                disabled={locked}
-                onValueChange={(language) => write((doc) => setPushLanguage(doc, language))}
-              />
-            </AttentionCard>
-          </SettingsSection>
-        </>
-      ) : null}
-    </View>
+    <RowMore actions={[]} theme={theme}>
+      {Children.toArray(children).map((line, index) => (
+        <View key={isValidElement(line) ? line.key : index}>
+          <Facts facts={[]} theme={theme} />
+          {line}
+        </View>
+      ))}
+    </RowMore>
   );
 }
 
-/** The messages service's choices: none, then Agent Vault's services by name, and the one chosen when the list lacks it. */
-function serviceOptions(chosen: string | null, services: Known<readonly string[]>): { label: string; value: string }[] {
-  const names = services.state === "read" ? [...services.value] : [];
-  const options = [
-    { label: MESSAGES_TEXTS.service.none, value: "" },
-    ...names.map((name) => ({ label: name, value: name })),
-  ];
-  if (chosen !== null && !names.includes(chosen))
-    options.push({ label: MESSAGES_TEXTS.service.notListed(chosen), value: chosen });
-  return options;
+// ---- the dialogs of the open points and of the secret --------------------------------------------------------------
+
+/** What every dialog of the tab takes: whether another write of the tab runs, and how it closes, also while it writes. */
+interface DialogProps {
+  blocked: boolean;
+  close(): void;
+  theme: PluginTheme;
 }
 
-/**
- * The service token: only whether one is stored, and a form that sends a new one. The typed token is kept in a ref, out
- * of React state, sent once in its own call (`setTokenRpc`) and dropped right after; the field hides it, and it is
- * never shown, put into a toast or read back. The form closes only once the token was stored (`useDialogWrite`).
- */
-function TokenCard({
-  status,
-  phase,
-  writing,
-  onTyped,
-  onStored,
+/** The dialog of the typed fields an open point asks for: the listen address and port, or the address for agents. */
+function FieldsDialog({
+  what,
+  values,
+  blocked,
+  write,
+  close,
   theme,
-}: {
-  status: Known<TokenStatus>;
-  phase: PhaseView;
-  writing: boolean;
-  onTyped(typed: boolean): void;
-  onStored(): void;
-  theme: PluginTheme;
+}: DialogProps & {
+  what: keyof typeof SET_FIELDS;
+  values: Settings;
+  write(change: (doc: Settings) => MessagesChange): Answer;
 }) {
-  const setToken = useRpc(setTokenRpc);
-  const toast = useToast();
-  const [formOpen, setFormOpen] = useState(false);
-  const typed = useRef("");
-  const close = () => {
-    typed.current = "";
-    onTyped(false);
-    setFormOpen(false);
+  const [draft, setDraft] = useState<Draft>({});
+  const [asked, setAsked] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { busy, send } = useDialogWrite(close);
+  const problems = asked ? setProblems(what, draft, values) : {};
+  const press = () => {
+    setAsked(true);
+    if (Object.keys(setProblems(what, draft, values)).length > 0) return;
+    send(async () => {
+      const said = await write((doc) => {
+        const { next, problem } = saveDraft(doc, draft, SET_FIELDS[what]);
+        return { values: next, problem };
+      });
+      setError(said ?? null);
+      return said === null;
+    });
   };
-  const dialog = useDialogWrite(close);
-  const view = tokenView(status, phase);
-  // Locked while a write of the tab runs, and wherever the server would refuse the token (`tokenWritable`).
-  const locked = writing || !view.writable;
-  const K = MESSAGES_TEXTS.token;
-  const store = () =>
-    dialog.send(
-      async () => {
-        const token = typed.current;
-        if (token.trim() === "") return false;
-        try {
-          await setToken({ token });
-          return true;
-        } catch (error) {
-          // The server's sentence, which never holds the token.
-          toast.error(error instanceof Error ? error.message : K.notStored);
-          return false;
-        }
-      },
-      {
-        then: () => {
-          toast.show(K.stored, { variant: "success" });
-          onStored();
-        },
-      },
-    );
   return (
-    <AttentionCard theme={theme} lines="strong">
-      <LineRow
-        label={K.label}
-        hint={view.note ?? K.hint}
-        pill={view.pill}
-        words={[K.words.set, K.words.unset]}
-        end={
-          view.action !== null && !formOpen ? (
-            <Button label={view.action} disabled={locked} onPress={() => setFormOpen(true)} theme={theme} />
-          ) : null
-        }
+    <Dialog title={MESSAGES_TEXTS.dialogs[what]} close={close}>
+      {SET_FIELDS[what].map((field: ListenerField) => {
+        const problem = problems[field] ?? null;
+        const words = MESSAGES_TEXTS.fields[field];
+        return (
+          <View key={field} style={{ gap: SPACE.xs }}>
+            <DialogText text={words.label} theme={theme} />
+            <TypedField
+              field={field}
+              text={shownText(draft, values, field)}
+              wrong={problem !== null}
+              disabled={busy}
+              onType={(text) => setDraft((now) => withEdit(now, values, field, text))}
+              onSubmit={press}
+              theme={theme}
+            />
+            <DialogText text={problem ?? words.hint} tone={problem === null ? "quiet" : "wrong"} theme={theme} />
+          </View>
+        );
+      })}
+      {error === null ? null : <DialogText text={error} tone="wrong" theme={theme} />}
+      <DialogButtons
+        confirm={SAVE_TEXTS.saveButton}
+        work={{ word: SAVE_TEXTS.saving, now: busy }}
+        disabled={blocked}
+        onConfirm={press}
+        close={close}
         theme={theme}
       />
-      {formOpen ? (
-        <View>
-          <SettingsInput
-            label={K.input}
-            hint={K.sendHint}
-            secureTextEntry
-            disabled={dialog.busy || locked}
-            onChangeText={(text) => {
-              typed.current = text;
-              onTyped(text.trim() !== "");
-            }}
+    </Dialog>
+  );
+}
+
+/** The write-only dialog of the secret (`useSecretField`). */
+function SecretDialog({
+  replace,
+  blocked,
+  store,
+  close,
+  theme,
+}: DialogProps & {
+  /** One is stored already. */
+  replace: boolean;
+  store(send: () => Promise<string | null>): Answer;
+}) {
+  const K = MESSAGES_TEXTS.token.dialog;
+  const [error, setError] = useState<string | null>(null);
+  const { busy, send } = useDialogWrite(close);
+  const secret = useSecretField(theme);
+  const press = () => {
+    if (!secret.filled) return setError(MESSAGES_TEXTS.turnOn.missing.secret);
+    send(async () => {
+      const said = await store(secret.send);
+      setError(said ?? null);
+      return said === null;
+    });
+  };
+  return (
+    <Dialog title={replace ? K.replace : K.set} close={close}>
+      <DialogText text={K.text} theme={theme} />
+      {secret.field({ wrong: error !== null, disabled: busy, onEdit: () => setError(null), onSubmit: press })}
+      {error === null ? null : <DialogText text={error} tone="wrong" theme={theme} />}
+      <DialogButtons
+        confirm={K.send}
+        work={{ word: K.sending, now: busy }}
+        disabled={blocked}
+        onConfirm={press}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** The dialog that chooses the messages service among Agent Vault's. */
+function ServiceDialog({
+  services,
+  blocked,
+  write,
+  close,
+  theme,
+}: DialogProps & {
+  services: Known<readonly string[]>;
+  write(change: (doc: Settings) => MessagesChange): Answer;
+}) {
+  const K = MESSAGES_TEXTS.service.dialog;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { busy, send } = useDialogWrite(close);
+  const press = () =>
+    send(async () => {
+      const said = await write((doc) => setMessagesService(doc, chosen));
+      setError(said ?? null);
+      return said === null;
+    });
+  return (
+    <Dialog title={K.title} close={close}>
+      <View accessibilityRole="radiogroup" style={{ gap: SPACE.xs }}>
+        {(services.state === "read" ? services.value : []).map((name) => (
+          <Choice
+            key={name}
+            label={name}
+            chosen={chosen === name}
+            disabled={busy}
+            onChoose={() => setChosen(name)}
+            theme={theme}
           />
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "flex-end",
-              gap: 8,
-              paddingHorizontal: 16,
-              paddingBottom: 12,
-            }}
-          >
-            <Button label={DIALOG_TEXTS.cancel} disabled={dialog.busy} onPress={close} theme={theme} />
-            <Button kind="main" label={K.send} disabled={dialog.busy || locked} onPress={store} theme={theme} />
-          </View>
-        </View>
-      ) : null}
-    </AttentionCard>
+        ))}
+      </View>
+      {error === null ? null : <DialogText text={error} tone="wrong" theme={theme} />}
+      <DialogButtons
+        confirm={K.choose}
+        work={{ word: SAVE_TEXTS.saving, now: busy }}
+        disabled={blocked || chosen === null}
+        onConfirm={press}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
   );
 }

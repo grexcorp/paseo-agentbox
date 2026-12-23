@@ -3,38 +3,47 @@
 Code: `client/sb-messages-view.ts`, `client/sb-messages-edits.ts`, `client/sb-messages-screen.tsx`, `client/sb-messages-reads.ts`, `client/sb-route-reads.ts`, `client/sb-routes.ts`, `shared/switchboard/settings.ts`
 
 Switchboard's messages checklist, its overview tiles and its typed listener fields (its `client/draft.ts`), ported with
-their tests in `test/sb-messages-view.test.ts`, with the card of where the job is, in the plugin's look (L1 to L10; the
-tab takes the strong card line, the Overview's tiles the line of a tab beside Paseo's cards, L7). Its writes are functions applied to the messages
-document as saved by then (`switchTo`, `turnOff`, `setMessagesOn`, `setPushLanguage`, `setMessagesService`,
-`saveDraft`), written one at a time through `updateChanged` inside the tab's one runner (Advanced's Save too); the token
-goes only through `setTokenRpc` in `useDialogWrite`. What every surface shows and allows in each phase of the job is one
-table in `client/sb-phase.ts`, read through `phaseView`.
+their tests in `test/sb-messages-view.test.ts`, in the plugin's look (L1 to L27; the tab takes the strong card line, the
+Overview's tiles the line of a tab beside Paseo's cards, L7).
+The tab is one form while something messages can't do without is missing (MT9), then the switch *Messages between
+projects* with what is still open under it (MT10); under either stand the row that leads to the threads screen and the
+row *Settings*, which opens the rest and ends with the whole job (MT1).
+Its writes are functions applied to the messages document as saved by then (`switchJob`, `switchMessages`,
+`turnOnMessages`, `setPushLanguage`, `setMessagesService`, `saveDraft`), written one at a time through `updateChanged`
+inside the tab's one runner; the secret (the service token) goes only through `setTokenRpc` in `useSecretField`.
+What every surface shows and allows in each phase of the job is one table in `client/sb-phase.ts`, read through
+`phaseView`.
 
 ### MT1
 
-The card of where the job is (`jobCardView`) takes the job's place and its buttons from the status RPC and the document
-alone: Turn On where the job is turned off (`fresh`); Turn Off while the part starts (the listen port not free yet, with
-a spinner) or its keys are refused (the card says that a restart does not help until the keys are made anew); no button
-while the status is read or can't be read, with one sentence. Once the job is done its pill and its sentence are the
-verdict on messages (below), and Turn Off stands under More.
-Whether messages work has one verdict (`messagesVerdict` in `client/sb-messages-view.ts`), which the card and the
-Overview's tile both word: off; set up but not received; steps of the checklist left, as many as say To do; still
-checked; not to be checked; routes that do not work; and Working only once every item of the checklist is done, so the
-card never says Working above a step to do.
-While messages are not received no route can work, so then the routes' item waits for the listener's instead of saying To
+The whole job (messages, scheduled runs and threads) is the last line of *Settings* (`wholeJobView`), which takes its
+state and its button from the status RPC and the document alone: *Turn On* where the job is turned off (`fresh`), *Turn
+Off* in every phase in which the document gives the job here (starting, its keys refused, done), and no button while the
+status is read or can't be read, with one sentence.
+*Settings* stands on the tab in every state of it, beside the form too, so the job can be turned off wherever it is
+here.
+What is wrong with the job itself has a row of its own in every state of the tab (`jobPoint`): that where it is can't be
+read, with *Try Again*, and that the part can't use its keys, with *Turn Off* (a restart does not help until the keys
+are made anew).
+Whether messages work is decided once, by the checklist (MT2): the tab's rows (`needRows`, MT10) and the Overview's tile
+(`messagesVerdict` in `client/sb-messages-view.ts`) both come from it.
+The tile says: off; set up but not received; steps of the checklist left, as many as are to do; still checked; not to be
+checked; routes that do not work; and *Active* only once every item of the checklist is done, which is when the tab says
+*Everything works*, so neither says so above a step to do.
+While messages are not received no route can work, so then the routes' item waits for the listener's instead of being to
 do as well.
 The status's own `unread` (the server's boundary, TK5) counts as can't be read: `phaseOf` maps it to `failed`, the
 status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and nothing
 claims where the job is; a document that does not turn the job off still takes its writes then (MT6).
-Nothing speaks of Switchboard: no sentence of the table, of Connections (its list, map, pills and sheet), of the card
+Nothing speaks of Switchboard: no sentence of the table, of Connections (its list, map, pills and sheet), of the tab
 or of a refused write names it, in any phase, nor while the status is read or can't be read.
 The part's texts guess no cause either: the listener's line names no next step (the phase says it), and a refusal of
 `token.set` or of an agent schedule's delete says only that Agent Vault does not do the job now, whether it is turned
 off, the port is not free yet or the keys are refused.
 What every surface shows and allows comes from one table keyed by the phase (`fresh`, `starting`, `keys-refused`,
 `done`) plus `reading` and `failed` (`phaseView` in `client/sb-phase.ts`): other tabs' one sentence and its jump, the
-Overview tiles' line and pill, the sentence above locked controls, the token form's lock and whether the document's
-controls can be used.
+Overview tiles' line and pill, the sentence above locked controls, whether a secret can be stored and whether the
+document's controls can be used.
 No client file but `client/sb-phase.ts` reads the status's `state` or the document's `activeIn`, but `jobKnown` in
 `client/sb-job-reads.ts`, which turns the part's answer into a `Known` (the raw fields of the import allowlist, L12);
 the client's own write guard (`notHereRefusal`) and the checklist while the status is unread go by `client/sb-phase.ts`;
@@ -50,39 +59,42 @@ a parsed source check over `client/`, `shared/switchboard/` and `server/switchbo
 template or JSX text that names it anywhere else.
 Other tabs offer Open in Messages wherever the job is not done (turned off, starting, refused keys, and while the
 status is read or can't be read), and none once done.
-The token form can be used only once done, where the server takes a token (`doesTheJob`); elsewhere it is locked with
+A secret can be stored only once done, where the server takes one (`doesTheJob`); elsewhere its button is locked, with
 the phase's one sentence.
 While the status is read or can't be read nothing claims where the job is: other tabs and the tiles say only that, and
-the tiles' pill is Checking or Unknown, never a plugin's name.
+the tiles' pill is Checking or Not checked, never a plugin's name.
 
 **Test:**
 
-- "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
-  each of them not read"
-- "the job card while the status is read or can't be read: no button, one sentence"
-- "the card's words in each phase: Title Case buttons and the starting spinner"
-- "while messages are off, the job pill is the muted Off; while on and nothing is left to do, Working"
-- "MS1: the job card says Working only once the checklist under it is done: for everything that can lack, its pill is the
-  Overview's, and a step left is counted"
+- "the whole job's button follows the status RPC: a table over every state and where the job is set, each of them not
+  read; Turn Off in every one in which the job is here"
+- "the whole job while the status is read or can't be read: no button, one sentence; what can't be read has a row that
+  reads it again"
+- "the whole job's button is the last line of Settings, and Settings stands on the tab in every state of it, beside the
+  form too"
+- "the words in each phase: Title Case buttons, the spinner while the port is not free, and what refused keys mean"
+- "while messages are off, their tile says the muted Off; while on and nothing is left to do, Active"
+- "one state of Messages between projects on the tab: the switch with its line, the rows under it and the tile say the
+  same, for every document's switch and place of the job and every job status"
 - "the phase note in other tabs: Open in Messages wherever the job is not done"
 - "nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and
   the locked sentence"
 - "the phases are those of a plugin on its own: the document as Paseo creates it with status active is done with Turn
-  Off under More, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, card, tile, route pill or
-  note names Switchboard"
+  Off in Settings, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, switch, row, tile, route
+  pill or note names Switchboard"
 - "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
-- "the token form is writable only where the server takes the token, once Agentbox does the job; elsewhere locked
-  with the phase's one sentence"
+- "a secret can be stored only where the server takes one, once Agentbox does the job; elsewhere locked with the phase's
+  one sentence"
 - In `test/import-allowlist.test.ts`: "L12: the raw status of a route, a Claude account, a box and its image, the
   Agent Vault connection's last test, the setup lines and the Messages switch is read only in the thing's state
   module", "L12: a home of a raw field that is one function lets that function read it and refuses every
   other in its file"
-- "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
+- "C-4: a status that says the part could not read the document is failed, not off: nothing offered for the job, and it
   is read again"
-- "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line
-  and every refused write, in every phase"
-- "refused keys: the card says a restart does not help and the keys must be made anew, naming no Switchboard
+- "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the whole job and the rows under the
+  switch, the listener's line and every refused write, in every phase"
+- "refused keys: their row says a restart does not help and the keys must be made anew, naming no Switchboard
   (docs/reference.md)"
 - "MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a
   server refusal or a Connections file never does"
@@ -95,11 +107,10 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
 
 ### MT2
 
-The checklist (switched on, receives messages, an address for agents, the service token, every route, the messages
-service) says what to do in plain words, never an address or the token; what needs messages on waits while they are off,
-what needs the job here waits while the job is turned off, and what is still read or can't be read never counts as done;
-while where the job is is still read or can't be read and the document does not give it here, the listener and routes
-items say Checking or Unknown, never a way on.
+The checklist (receives messages, an address for agents, the secret, every route, the messages service) says what to do
+in plain words, never an address or the secret; what needs messages on waits while they are off, what needs the job here
+waits while the job is turned off, and what is still read or can't be read never counts as done; while where the job is
+is still read or can't be read and the document does not give it here, the listener and routes items claim no way on.
 A route works only with messages on, the job here, its one rule, the listener listening on the saved address and port,
 no note (the server's notes on pair rules: a sending or receiving project Paseo no longer lists, a receiving project a
 message does not reach by the request path's own rule, `messageTargets` (SN1): its name listed for another project too,
@@ -109,11 +120,9 @@ Both tabs count the same routes (`routeRules` in `client/sb-routes.ts`): a route
 rule, so two rules for one pair are one route, and a rule without a project at one end is none.
 A route Checking or Unknown names the read it waits for or lacks (`unread`: the listener, the notes or the Agent Vault
 document, in that order), and both tabs go by one answer to which read keeps the routes from being checked
-(`uncheckedBy` in `client/sb-routes.ts`): the checklist's routes item names that read, and when it is the Agent Vault
-document it leads to Agent Vault, while Connections says it by that document's own notice, never by a second one that
-leads to the Messages tab.
-A checklist item's jump goes to the tab the item names (`CHECK_JUMPS`).
-Each pill's word says its state, the colour only repeats it, in one slot as wide as the widest.
+(`uncheckedBy` in `client/sb-routes.ts`): the checklist's routes item names that read unless it has a row of its own
+(the listener, where the job is), and when it is the Agent Vault document it leads to Agent Vault, while Connections
+says it by that document's own notice, never by a second one that leads to the Messages tab.
 The listener counts as receiving only when it listens on the listen address and port the saved document names: one
 comparison, `listenerFit` in `client/sb-routes.ts`, which the checklist, the routes of both tabs and the reading again
 go by.
@@ -128,8 +137,8 @@ keys or a store the part cannot use) and a listener not listening as the documen
 second answer for the same settings says so (counted for the settings as now read: the listener's query keeps no answers
 once nothing reads them), so an answer from before a change does not end it; the reading again takes where the job is
 from the one table (`settingsWritable`), as the query key does, so on a new host whose document leaves it to the part
-(MT6) it ends like anywhere else; the item says what to do, and Advanced shows the answer's line with its reason and
-code.
+(MT6) it ends like anywhere else; the item says what to do, and *Listener* in *Settings* shows the answer's line with
+its reason and code.
 Everything is read again on Check Again (`MESSAGES_KEYS` in `client/sb-messages-reads.ts`): every query the tab and its
 tile read, the catalog of the messages service too, and those of the read hooks it calls from their one home
 (`usePairNotes` and `useListenerStatus` in `client/sb-route-reads.ts`, shared with the Connections tab), which the check
@@ -156,17 +165,14 @@ from the daemon's copy of the last minute, and only the latest such read is show
   messages service by its name; not needed without a messages service" (`test/route-module.test.ts`)
 - "the route module names the first read a route waits for or lacks, in the order listener, notes, Agent Vault
   document" (`test/route-module.test.ts`)
-- "the checklist: switched on, receives messages, agents know where to send, the secret, every route, the messages
-  service"
-- "the checklist names what to do, never an address or the token, and says what it could not read"
-- "the checklist's pills: Done in the success colour, To do in the warning colour, Waiting, Checking and Unknown muted;
-  one slot as wide as the widest"
+- "the checklist: receives messages, agents know where to send, the secret, every route, the messages service"
+- "the checklist names what to do, never an address or the secret, and says what it could not read"
 - "the listener's state is read again every 2 s while it differs from what the saved document asks for, since the part
   applies it a moment later"
 - "MT2: a listener listening on another address or port than the saved document asks for is not done: the checklist and
   the route say Checking, and it is read again"
 - "MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the
-  reading again once a second answer says the same, with the reason Advanced shows"
+  reading again once a second answer says the same, with what to do in its row"
 - "MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved document"
 - "MT2: on a new host, where the document leaves where the job is to the part (MT6), the listener is read again by the
   same comparison: listening as saved ends it"
@@ -190,8 +196,6 @@ from the daemon's copy of the last minute, and only the latest such read is show
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
   Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
   word and tone and count the same routes" (`test/route-module.test.ts`)
-- "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and no
-  slot keeps room for a jump an item lacks (F11)"
 - "L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the
   routes"
 - "MT2: a to project whose name Paseo lists for another project too gets the shared-name note, since no message can name
@@ -206,6 +210,8 @@ from the daemon's copy of the last minute, and only the latest such read is show
 The Overview shows a Scheduled runs tile and a Messages tile, titled as their tabs, after the plugin's other tiles, each
 claiming only what was read (Switchboard's `overviewTiles`; its agent schedules and threads tiles are part of the
 Messages tile).
+The pill of either, as that of a thread (TH2), is one of the eleven words the test names; a thread that is as it should
+be has none, and nothing else on the three screens has one.
 
 **Test:**
 
@@ -214,29 +220,36 @@ Messages tile).
 - "Scheduled runs tile: agent schedules count without being picked; a schedule that never ran waits for its first run"
 - "Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill"
 - "Messages tile: off, a phase of the job, steps left, routes that do not work, or working with the open threads"
+- "a pill of the tiles and of the threads is one word of the calm lists; a thread that is as it should be has none, and
+  nothing else on the three screens has one"
 
 ### MT4
 
-The service token is write-only: the tab shows only Stored or Not stored, the typed token lives in the form alone (a
-secure field, given no value), reaches only `setTokenRpc`, never a text the form shows or says, and is cleared only
-after the write answered true.
-Its state is read again after a token was stored.
-The listen address, the port and the token's form stand only behind Advanced.
+The secret (the service token) is write-only: the tab shows only whether one is stored; what is typed lives in its field
+alone (a secure field, given no value, its text in a ref out of React's state) and goes with the form or the dialog it
+was typed in.
+It reaches only `setTokenRpc`, in a call of its own, never the messages document and never a text the tab shows or says.
+Its state is read again after a secret was stored.
 
 **Test:**
 
-- "the token form shows only Stored or Not stored, never a token; Store Token or Replace Token"
+- "of the secret Settings say only whether one is stored, never the secret; Set… or Replace… opens the dialog"
+- "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
+- "what became of a write stands where it was asked for, never in a toast; the secret's text leaves its field only in
+  its own call"
 - the lint rule `invariant/mt4-token-form` ([lint-rules/mt4-token-form.mjs](../../lint-rules/mt4-token-form.mjs)): the
-  token form never shows or echoes a token: the field hides it, is given no value, and the typed token reaches only
-  setToken
+  field hides the secret, is given no value, and what is typed reaches only `setToken`
 
 ### MT5
 
 A save of the listener's fields writes only the changed, valid fields over the document as saved by then (a value saved
 elsewhere meanwhile stays); a refused field keeps its text and its problem, the others stay unsaved until saved or
-discarded; Advanced can't be hidden while something is unsaved.
-While the job is turned off nothing is written and one sentence says so; the switch, the push language and the
-messages service are refused the same way.
+discarded, also after a write that failed or was not run (`saveTyped`).
+What is typed stays while *Settings* is closed, and its row says *Not saved yet* then.
+Only then does the save line (L20) stand among what *Settings* opens; why a save failed goes with the next edit or the
+discard.
+While the job is turned off nothing is written and one sentence says so; the push language and the messages service are
+refused the same way, while the switch and the form turn the job on with messages (`switchMessages`, `turnOnMessages`).
 
 **Test:**
 
@@ -246,13 +259,18 @@ messages service are refused the same way.
 - "the checks: port 1 to 65535 or empty, rate 1 to 1000, the address for agents a plain origin or empty, at most 255
   characters"
 - "after a save, the other edits and a refused value stay unsaved; a discard shows the values saved now"
+- "a save drops from what is typed only what was written: a write that fails, one refused and one not run keep all of
+  it, and a refused value stays typed"
+- "what is typed in Settings stays while its row is closed, and the row says that it is not saved; the save line stands
+  there only then, and why a save failed goes with the next edit or the discard"
 - "an empty address or port saves as not set; the address is trimmed and not checked here"
-- "lock: while the job is turned off a save writes nothing and says so in one sentence; Advanced can't be hidden while
-  something is unsaved"
+- "lock: while the job is turned off a save writes nothing and says so in one sentence"
 - "every save is safe on any document: it reads back as written, changes only the listener's fields, and nothing while
   the job is turned off"
 - "the switch, the push language and the messages service: each a change of the document as saved, refused while the job
   is turned off"
+- "the switch turns messages on and off, and where the whole job is off it turns that on too; where the job is stays
+  unset on a new host"
 - the lint rule `invariant/mt5-one-write` ([lint-rules/mt5-one-write.mjs](../../lint-rules/mt5-one-write.mjs)): every
   write of the document runs inside the tab's one runner, so no control writes beside another
 
@@ -263,7 +281,7 @@ plugin's then, as after Turn On (`jobAssigned` in `shared/switchboard/settings.t
 Off (`not-here`) gives it up, and nothing else on the host, another program's files included, decides it.
 The client follows the document the same way: `phaseView` (`client/sb-phase.ts`, through `jobHere` inside it) lets
 every surface (the one table: the other tabs, Connections and its sheet) change the job on a new host, also while the
-part's status is read or can't be read, and offers nothing but Turn On where it was turned off.
+part's status is read or can't be read, and offers nothing but turning it on where it was turned off.
 The writes guard by the same rule (`jobAssigned`: only `not-here` refuses), so a change on a new host is written as
 asked and leaves where the job is unset: the job stays here, and only Turn On or Turn Off set it.
 
@@ -277,8 +295,8 @@ asked and leaves where the job is unset: the job stays here, and only Turn On or
   turned off, nothing but Turn On"
 - "MT6: on a new host a change is written as asked and where the job is stays unset, so the job stays here; turned off
   it is refused and nothing is written"
-- "the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set,
-  each of them not read" (`test/sb-messages-view.test.ts`)
+- "the whole job's button follows the status RPC: a table over every state and where the job is set, each of them not
+  read; Turn Off in every one in which the job is here" (`test/sb-messages-view.test.ts`)
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible" (`test/connections.sheet.test.ts`)
 
@@ -313,12 +331,80 @@ test, and with the server's notes, a list the RPC does not cap, far past them.
 
 ### MT8
 
-The card of where the job is (`jobCardView` in `client/sb-messages-view.ts`) reads none of the document's lists. The
-reading again of the listener (`listenerPollMs`) takes only the document's single fields it reads (`activeIn`,
-`stage2Enabled`, `listenAddress`, `listenPort`), no list, and so is no view over one; `listenerFit` and `phaseView`,
-which it calls, take only theirs too.
+The switch and the whole job (`messagesSwitchView` and `wholeJobView` in `client/sb-messages-view.ts`) read none of the
+document's lists: their types take only its single fields. The reading again of the listener (`listenerPollMs`) takes
+only the document's single fields it reads (`activeIn`, `stage2Enabled`, `listenAddress`, `listenPort`), no list, and so
+is no view over one; `listenerFit` and `phaseView`, which it calls, take only theirs too.
 
 **Test:**
 
 - "MT8: the reading again of the listener takes only the document's single fields it reads, no list, and answers as
   for the whole document" (`test/sb-messages-view.test.ts`)
+
+### MT9
+
+While the listen address, the listen port, the secret or the messages service is missing (`needsTurnOnForm`), the tab is
+one form with exactly these four fields and one main button, *Turn On*; a secret that is still read or can't be read is
+not called missing.
+*Turn On* checks all four (`turnOnProblems`). Either something is wrong, then it stands at the field it belongs to and
+nothing is written, or all of it is written and messages are on (`turnOnMessages`).
+The address, the port and the service go in one write, which leaves messages off while a secret is typed; the secret
+follows in its own call, and only once it is stored a second write turns messages on. So they are never on with a secret
+that was not kept, and one that can't be stored says so at its field.
+What was typed stays after a refusal, and the form stays until messages are on.
+The listen address is taken exactly where the listener takes it (one IP address of one interface).
+The messages service is chosen from Agent Vault's list alone (`serviceNames`): while there is nothing to choose from,
+the field says why and leads to Agent Vault.
+
+**Test:**
+
+- "the form to turn messages on shows while the address, the port, the secret or the service is missing, and a secret
+  not read yet is not called missing"
+- "the form asks for exactly what messages can't do without, each with what is wrong with it at its own field, and has
+  one main button"
+- "the form names each field that keeps messages off, and a stored secret need not be typed again"
+- "the service comes from Agent Vault's list: one that is gone, or no list at all, keeps messages off, and the field
+  says why"
+- "the form takes a listen address exactly where the listener does: one IP address, no name, none that stands for every
+  interface"
+- "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
+- "a secret that can't be stored leaves messages off, also where they were on, and says so at its field"
+- "a first write that fails sends no secret and turns nothing on; a stored secret needs one write alone"
+- "either all of it is written and messages are on, or a field is named and nothing is switched on: for any typed form,
+  saved document and answer of the secret's call"
+
+### MT10
+
+Once the form is not needed, the tab's list holds the switch *Messages between projects* and under it only what is open
+(`needRows`): each point once, in the checklist's order, with one button that does what the row says, by its own label:
+a dialog of the tab (*Set…*, *Choose…*), the tab where it goes on (then the whole row leads there), turning the job off,
+or reading again.
+Once nothing is open exactly one row says *Everything works* and opens what each point stands at; while nothing is open
+but something is still read, one row says that it is read.
+Nothing of it is asked for while messages are off.
+The main button is that of the first row that asks for something to be set (`nextNeed`).
+Every dialog of the tab closes at any time, also while its write runs; what that write answers then changes nothing.
+What became of a write stands where it was asked for: that it runs in that row's line, or on the button of the form or
+the dialog, and why it failed under it, never in a toast.
+No text sends anyone to a place that is gone (*Advanced*).
+
+**Test:**
+
+- "MS1: everything fine is exactly one row that opens, and an open point exactly that one with its button: Everything
+  works stands only where the checklist is done and the Overview says Active, and a step left is counted there"
+- "whatever messages lack, are being read or can't be read at once, the tab says it: every step to do and every read
+  that failed shows as its own row or behind the one it follows from, each with one button, and Checking only while
+  something is read"
+- "with Messages between projects off, the switch says what that means and nothing is asked for; on, who may message
+  whom"
+- "MT2: an open point's button does what the point says, by its own label: its dialog, its tab, turning off or reading
+  again; one that leads to a tab leads there as a whole row (F11)"
+- "the main button is the first row's that asks for something to be set, never one that reads again or turns off"
+- "the dialogs of an open point name what keeps them from saving at its field: listening takes both an address and a
+  port, the address for agents may be empty"
+- "every dialog of the tab is left at any time: its Cancel closes it also while its write runs, and what that write
+  answers then does nothing"
+- "every row under the switch is short enough to read at a glance: a title of at most 40 characters, a line of at most
+  80 with a full stop only between two sentences, and no text speaks of Advanced or of a place on the page"
+- "no text of Messages, Scheduled runs and Threads sends anyone to Advanced, which is gone"
+  (`test/sb-messages-view.test.ts`)

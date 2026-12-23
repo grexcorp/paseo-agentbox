@@ -55,5 +55,5 @@ line (SM4).
   its one log line names the sender and the reason" (`test/sb-message.test.ts`)
 - TK5: "TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the
   job" (`test/sb-job.test.ts`)
-- MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card,
+- MT1: "C-4: a status that says the part could not read the document is failed, not off: nothing offered for the job,
   and it is read again" (`test/sb-messages-view.test.ts`)

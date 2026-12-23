@@ -14,7 +14,7 @@ import type { PillWord } from "./ui-texts";
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
  * keyed by the phase of the job (plus the status still read or not readable), read through `phaseView`. The
- * Messages tab (its switch, Advanced and the token form), Scheduled runs, the Overview's tiles, Connections (its
+ * Messages tab (its switch, its form and its Settings), Scheduled runs, the Overview's tiles, Connections (its
  * sentence above the list and the map, every route's pill, its sheet's notice) and every refused write of the
  * messages document (`phaseWorded`) take their piece of the one record and decide nothing of the phase themselves:
  * no other client file says where the job is (MT1).
@@ -94,9 +94,9 @@ export const PHASE_TEXTS = {
   routesLater: "Routes can be changed once it is read.",
   unreadShort: `${UNREAD}.`,
   logSaysWhy: `The ${LOG_SAYS_WHY}.`,
-  /** The token form's, where the document's controls can be used but the part does not take a token yet. */
-  tokenLater: "The service token can be stored once Agentbox does this job.",
-  tokenUnread: "Whether Agentbox does this job isn't known yet, so the service token can't be stored now.",
+  /** The secret's quiet line, where the document's controls can be used but the part does not take a secret yet. */
+  tokenLater: "It can be stored once Agentbox does this job",
+  tokenUnread: "It can be stored once it is known where this job is",
 } as const;
 
 /** A tile's pill and line while this plugin does not do the job. */
@@ -124,7 +124,7 @@ export interface PhaseView {
   tiles: { runs: PhaseTile; messages: PhaseTile } | null;
   /** The one sentence above the document's controls while they can't be used; null while they can. */
   locked: string | null;
-  /** The token form's one sentence while it can't be used and the controls above it can; else null. */
+  /** The secret's one sentence while none can be stored and the controls beside it can be used; else null. */
   tokenLocked: string | null;
   /** Whether the document's writes of the part are taken (`jobHere`): they are refused on the document as saved otherwise. */
   settingsWritable: boolean;
@@ -132,11 +132,11 @@ export interface PhaseView {
   routes: PhaseRoute | null;
   /** Connections' one sentence above its list and map, with the way on, while the document's writes are not taken; else null. */
   connections: { text: string; hint: string } | null;
-  /** Whether the token form can be used: the server takes a token only while the part does the job (`doesTheJob`). */
+  /** Whether a secret can be stored: the server takes one only while the part does the job (`doesTheJob`). */
   tokenWritable: boolean;
   /**
-   * Whether Messages between projects are switched on in the document: read here alone, so the job card, its pill,
-   * the switch and every other surface say the same (B3).
+   * Whether Messages between projects are switched on in the document: read here alone, so the switch and every other
+   * surface say the same (B3).
    */
   messagesOn: boolean;
 }

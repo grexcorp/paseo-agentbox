@@ -5,18 +5,26 @@ import {
   setMessagesOn,
   setMessagesService,
   switchTo,
+  turnOff,
   type MessagesChange,
   type Refusal,
   type Settings,
 } from "../shared/switchboard/settings";
 import type { Known } from "./known";
-import { MESSAGES_TEXTS, type TokenStatus } from "./sb-messages-view";
+import {
+  MESSAGES_TEXTS,
+  noServices,
+  type JobAction,
+  type MessagesReads,
+  type NeedDoes,
+  type TokenStatus,
+} from "./sb-messages-view";
 import { notHereRefusal } from "./sb-phase";
 
 /*
  * What the Messages tab (client/sb-messages-screen.tsx) writes into the messages document, without React: the listener's
- * typed fields (Switchboard's draft, its `client/draft.ts`, its listener part) with Advanced,
- * which hides them only with nothing unsaved. What the tab shows: client/sb-messages-view.ts.
+ * typed fields (Switchboard's draft, its `client/draft.ts`, its listener part), and the form and the switch that turn
+ * messages on. What the tab shows: client/sb-messages-view.ts.
  */
 
 // ---- the listener's typed fields (Switchboard's draft, its listener part) ----------------------------------------
@@ -65,15 +73,15 @@ export function problemOf(field: ListenerField, text: string): string | null {
   if (field === "listenPort") {
     return text.trim() === "" || wholeWithin(text, { min: 1, max: LISTEN_PORT_MAX })
       ? null
-      : `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty.`;
+      : `A whole number from 1 to ${LISTEN_PORT_MAX}, or empty`;
   }
   if (field === "rateLimitPerHour")
-    return wholeWithin(text, { min: 1, max: RATE_LIMIT_MAX }) ? null : `A whole number from 1 to ${RATE_LIMIT_MAX}.`;
-  if (text.trim().length > ADDRESS_MAX) return `At most ${ADDRESS_MAX} characters.`;
+    return wholeWithin(text, { min: 1, max: RATE_LIMIT_MAX }) ? null : `A whole number from 1 to ${RATE_LIMIT_MAX}`;
+  if (text.trim().length > ADDRESS_MAX) return `At most ${ADDRESS_MAX} characters`;
   if (field === "agentAddress")
     return text.trim() === "" || agentOrigin(text) !== null
       ? null
-      : "An http or https address with a host and at most a port, or empty.";
+      : "An http or https address with a host and at most a port, or empty";
   return null;
 }
 
@@ -117,25 +125,27 @@ function without(draft: Draft, fields: readonly ListenerField[]): Draft {
 /** After the `saved` fields were saved: they show the saved values, the other edits stay unsaved. */
 export const afterSave = (draft: Draft, saved: readonly ListenerField[]): Draft => without(draft, saved);
 
+/**
+ * Saves `fields` of `draft` with `write` (null once saved, else why not, undefined while another write runs), and answers
+ * what is typed and not saved then: a value refused at its field too, and all of it where nothing was written.
+ */
+export async function saveTyped(
+  draft: Draft,
+  fields: readonly ListenerField[],
+  write: (change: (doc: Settings) => MessagesChange) => Promise<string | null | undefined>,
+): Promise<Draft> {
+  // As of the last time it was applied: a change is applied again after another app saved in between.
+  const last: { saved: ListenerField[] } = { saved: [] };
+  const said = await write((doc) => {
+    const { next, saved, problem } = saveDraft(doc, draft, fields);
+    last.saved = saved;
+    return { values: next, problem };
+  });
+  return said === null ? afterSave(draft, last.saved) : draft;
+}
+
 /** Drops the edits to `fields`: they show the values saved now again, the other edits stay. */
 export const afterDiscard = (draft: Draft, fields: readonly ListenerField[]): Draft => without(draft, fields);
-
-/**
- * Whether Advanced can be hidden (Switchboard's `setupView`, its lock): only with nothing unsaved, neither a typed field
- * nor a typed token, so a typed value is never folded away.
- */
-export function advancedView(state: { open: boolean; changed: readonly ListenerField[]; tokenTyped: boolean }): {
-  open: boolean;
-  canClose: boolean;
-  hint: string | null;
-} {
-  const unsaved = state.changed.length > 0 || state.tokenTyped;
-  return {
-    open: state.open,
-    canClose: !(state.open && unsaved),
-    hint: state.open && unsaved ? MESSAGES_TEXTS.advancedLocked : null,
-  };
-}
 
 // ---- turning messages on -------------------------------------------------------------------------------------------
 
@@ -172,40 +182,106 @@ export function needsTurnOnForm(
   );
 }
 
-/** Whether `text` reads as one IP address other than those that stand for every interface; the listener decides for good. */
+const IPV4_PART = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const IPV4 = new RegExp(`^${IPV4_PART}(?:\\.${IPV4_PART}){3}$`);
+
+/**
+ * Whether `text` is an address as the listener takes it (`listenTarget`): one IP address, no name, and none that stands
+ * for every interface. An IPv6 one is read as agents get it, in brackets (`agentOrigin`).
+ */
 function oneAddress(text: string): boolean {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
-  if (parts !== null) return parts.slice(1).every((part) => Number(part) <= 255) && !/^[0.]+$/.test(text);
-  return text.includes(":") && /^[\da-f:.]+$/i.test(text) && !/^[0:.]+$/.test(text);
+  if (IPV4.test(text)) return text !== "0.0.0.0";
+  const origin = /^[\w:.]+$/.test(text) ? agentOrigin(`http://[${text}]`) : null;
+  return origin !== null && origin !== "http://[::]" && origin !== "http://[::ffff:0:0]";
+}
+
+/** What is wrong with a listen address and port that both have to be set, at its field; empty when nothing is. */
+export function listenProblems(
+  form: Pick<TurnOnForm, "listenAddress" | "listenPort">,
+): Partial<Record<"listenAddress" | "listenPort", string>> {
+  const T = MESSAGES_TEXTS.turnOn.missing;
+  return {
+    ...(oneAddress(form.listenAddress.trim()) ? {} : { listenAddress: T.listenAddress }),
+    ...(wholeWithin(form.listenPort, { min: 1, max: LISTEN_PORT_MAX }) ? {} : { listenPort: T.listenPort }),
+  };
+}
+
+/** The fields of the dialog that an open point's *Set…* opens, by what it sets. */
+export const SET_FIELDS = {
+  listen: ["listenAddress", "listenPort"],
+  agents: ["agentAddress"],
+} as const satisfies Partial<Record<Extract<NeedDoes, { kind: "set" }>["what"], readonly ListenerField[]>>;
+
+/** What keeps that dialog from saving, at its field; empty when nothing does. Listening takes an address and a port. */
+export function setProblems(
+  what: keyof typeof SET_FIELDS,
+  draft: Draft,
+  values: Settings,
+): Partial<Record<ListenerField, string>> {
+  const text = (field: ListenerField) => shownText(draft, values, field);
+  if (what === "listen")
+    return listenProblems({ listenAddress: text("listenAddress"), listenPort: text("listenPort") });
+  const problem = problemOf("agentAddress", text("agentAddress"));
+  return problem === null ? {} : { agentAddress: problem };
+}
+
+/** Why messages can't go through the service `name`: there is no list it is in, none is chosen, or it is gone from the list. */
+function serviceProblem(name: string | null, services: Known<readonly string[]>): string | null {
+  const none = noServices(services);
+  if (none !== null) return none;
+  if (name === null) return MESSAGES_TEXTS.turnOn.missing.messagesService;
+  return services.state !== "read" || services.value.includes(name)
+    ? null
+    : MESSAGES_TEXTS.check.service.gone.line(name);
 }
 
 /** What keeps the form from turning messages on, at the field it belongs to; empty when nothing does. */
-export function turnOnProblems(form: TurnOnForm, stored: boolean): Partial<Record<TurnOnField, string>> {
-  const T = MESSAGES_TEXTS.turnOn.missing;
-  const address = form.listenAddress.trim();
-  const port = form.listenPort.trim() === "" ? T.listenPort : problemOf("listenPort", form.listenPort);
+export function turnOnProblems(
+  form: TurnOnForm,
+  { token, services }: Pick<MessagesReads, "token" | "services">,
+): Partial<Record<TurnOnField, string>> {
+  const service = serviceProblem(form.messagesService, services);
   return {
-    ...(address === "" || !oneAddress(address) ? { listenAddress: T.listenAddress } : {}),
-    ...(port === null ? {} : { listenPort: port }),
-    ...(form.secretTyped || stored ? {} : { secret: T.secret }),
-    ...(form.messagesService === null ? { messagesService: T.messagesService } : {}),
+    ...listenProblems(form),
+    ...(form.secretTyped || secretStored(token) ? {} : { secret: MESSAGES_TEXTS.turnOn.missing.secret }),
+    ...(service === null ? {} : { messagesService: service }),
   };
+}
+
+/** `doc` with the job here: turned on where it was turned off, else as it is, so where the job is stays unset (MT6). */
+const withJobHere = (doc: Settings): Settings => (notHereRefusal(doc) === null ? doc : switchTo(doc));
+
+/** What the switch Messages between projects writes: switched on where the whole job is off, it turns that on too. */
+export function switchMessages(doc: Settings, on: boolean): MessagesChange {
+  return setMessagesOn(on ? withJobHere(doc) : doc, on);
+}
+
+/** What the whole job's button writes: messages, scheduled runs and threads, all turned on or off. */
+export const switchJob = (doc: Settings, action: JobAction): MessagesChange => ({
+  values: action === "turn-on" ? switchTo(doc) : turnOff(doc),
+  problem: null,
+});
+
+/** Why the form did not turn messages on: the sentence, and the field it belongs to (null: the write itself failed). */
+export interface TurnOnRefusal {
+  field: TurnOnField | null;
+  said: string;
 }
 
 /**
  * Turns messages on with a `form` without problems (`turnOnProblems`): the address, the port and the service, and with
  * them the job. Where a secret is typed the switch stays off in that write, then the secret goes in its own call
  * (`sendSecret`; null where none is typed), and only once it is stored the switch goes on: messages are never on with a
- * secret that was not kept. Answers null once on, else the sentence and the field it belongs to (null: the write
- * itself failed). `write` answers as the tab's writes do: null once saved, else why not.
+ * secret that was not kept. Answers null once on, else why not. `write` answers as the tab's writes do: null once saved,
+ * else the sentence.
  */
 export async function turnOnMessages(
   form: TurnOnForm,
   write: (change: (doc: Settings) => MessagesChange) => Promise<string | null>,
   sendSecret: (() => Promise<string | null>) | null,
-): Promise<{ field: TurnOnField | null; said: string } | null> {
+): Promise<TurnOnRefusal | null> {
   const fields = (doc: Settings): MessagesChange => {
-    const here = written(written(switchTo(doc), "listenAddress", form.listenAddress), "listenPort", form.listenPort);
+    const here = written(written(withJobHere(doc), "listenAddress", form.listenAddress), "listenPort", form.listenPort);
     const chosen = setMessagesService(here, form.messagesService);
     return chosen.problem === null
       ? setMessagesOn(chosen.values, sendSecret === null)
