@@ -23,6 +23,33 @@ Or install *Agentbox* from the plugin store in Paseo.
 Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
 unexpectedly stops the whole daemon, and with it every agent on the host.
 
+## Coming from the old plugin
+
+Agentbox takes the place of *Agent Vault for Infisical* (package `paseo-infisical-agent-vault`). Paseo treats it as
+another plugin, so it takes over no settings, and the two should not run side by side. Two things are new: every agent,
+terminal and command now runs in a box, so [rootless Podman](#built-in-boxes) must be there; and a program of your own
+that managed boxes (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
+
+1. **Write down what is set**, in *Settings → Plugins → Agent Vault*: the Infisical URL, project ID and proxy URL, what
+   you changed in its other settings, the services of each project, and your Claude accounts with their gateway. Keep
+   the client ID and secret at hand; Paseo does not show the secret, but Infisical can make a new one.
+2. **Remove the old plugin** on the daemon host. Its sessions end with it:
+
+   ```bash
+   paseo plugin remove agent-vault
+   ```
+
+3. **Install Agentbox** ([above](#before-you-start-and-install)).
+4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
+   bundles in Infisical stay as they are), choose the services per project, enter the [Claude
+   accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In its box an agent signs
+   in once.
+5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
+   (`~/.paseo/plugin-data/agent-vault` by default) still holds the client ID and secret.
+
+Chats from before stay on the computer, but an agent in a box does not have them: it begins with a home of its own
+([Chat history](#built-in-boxes)).
+
 ## In Infisical and Paseo
 
 The labels below follow Infisical's web app as of December 2026. Agent Vault is in preview, so some of them may

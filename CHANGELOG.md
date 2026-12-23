@@ -5,7 +5,10 @@
 ### New package
 
 `paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
-folder `$PASEO_HOME/plugin-data/agentbox`.
+folder `$PASEO_HOME/plugin-data/agentbox`. It takes the place of `paseo-infisical-agent-vault` and takes over no settings:
+[Coming from the old plugin](docs/setup.md#coming-from-the-old-plugin).
+
+The docs have a new README and a [guide](docs/guide/README.md) in small steps, and the plugin a logo and pictures of its own.
 
 ### Changed
 
