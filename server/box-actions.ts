@@ -123,7 +123,8 @@ export class BoxActions {
    * For a start in built-in mode whose box `name` is missing (spec S5, "Own starter", Nachtrag 2026-12-20): the same
    * creation job as *Create Box*, for the Paseo project `projectId`, or for none the neutral box (`NO_BOX`). The job
    * per box is the lock: a creation of the box under way is joined, never a second one started. Resolves once the
-   * job's creation mark is written (server/box-lock.ts) or the box is found there, which needs none, so the own starter that comes next waits for the job; `busy`
+   * job's creation mark is written (server/box-lock.ts) or the box is found there, which needs none, so the own
+   * starter that comes next waits for the job; `busy`
    * while another job runs on the box, and why else no job could start. Never throws.
    */
   async ensure(

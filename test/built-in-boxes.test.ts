@@ -72,6 +72,7 @@ import {
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
+  STOPPED_WITH_PLUGIN,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
@@ -3167,6 +3168,11 @@ for (const boxMode of [false, true]) {
     assert.equal((await w.act(create)).state, "failed");
     assert.equal(existsSync(mark), false, "not known whether the box is there: nothing marked");
     rmSync(join(w.run, "podman-ps"));
+    const podman = w.command.podman.bind(w.command);
+    w.command.podman = async () => ({ ok: false, kind: "stopped", reason: logLine`planted` });
+    assert.equal((await w.act(create)).reason, STOPPED_WITH_PLUGIN, "the reason of a list that fails stays");
+    w.command.podman = podman;
+    assert.equal(existsSync(mark), false);
     assert.equal(readFileSync(w.record("web"), "utf8"), record);
 
     containerThere(w.run, "web", true);

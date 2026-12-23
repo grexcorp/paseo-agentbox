@@ -675,7 +675,8 @@ export class BuiltInBoxes {
   /**
    * How a creation of the box `name` for the project `projectId` ends when the box is there already, before anything of
    * it is marked or changed: null when it is not (no record, or no container Podman's list gives as the box; one that
-   * only has its name is not the box; `source` is the one reader of that list). `nameTaken` for the box's own project, `otherProjectData` for another, and
+   * only has its name is not the box; `source` is the one reader of that list). `nameTaken` for the box's own
+   * project, `otherProjectData` for another, and
    * failed when the list or the project cannot be told. Never throws.
    */
   async alreadyThere(
@@ -686,8 +687,14 @@ export class BuiltInBoxes {
   ): Promise<Failed | null> {
     if (!(await this.hasRecord(name))) return null;
     const list = await source.read();
-    if (!list.available)
+    if (!list.available) {
+      // The list does not say why: a stop, a refused Podman (B16, B26) or none there ends the next step alike.
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+      const why = await this.containerThere(name, left);
+      left.release();
+      if (typeof why !== "boolean" && why.kind === "failed") return why;
       return { kind: "failed", failure: "cannotStart", reason: outside("the box list could not be read") };
+    }
     if (!list.boxes.some((box) => box.name === name)) return null;
     let project: string | null = null;
     if (projectId !== null) {
