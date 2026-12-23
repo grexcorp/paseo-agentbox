@@ -1300,6 +1300,63 @@ test("C7: automatic switching turned off while a waiting agent's account is chec
   await run.stop();
 });
 
+test("C16: automatic switching turned off by a change whose settings read fails sets no waiting agent going", async () => {
+  const run = start({ autoSwitch: true });
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  gateway.answers = { a: usage(0.4, 0.6, 200, wall()), b: usage(0.2, 0.3, 200, wall()) };
+  h.agent("agent-1").model = FABLE;
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429, wall());
+  gateway.answers.b = usage(1, 0.9, 429, wall());
+  gateway.modelAnswers[`b ${FABLE}`] = { status: 529 };
+  await h.rpc("agentbox.claude.check", { account: "b" });
+  await h.runHook("agent.turn.after", failedTurn());
+  await changeSettings(run, { activeAccount: "b" });
+  // b has room by its general check; its check with the agent's model still fails, so the agent waits on.
+  run.clock.advance(2 * HOUR + MINUTE);
+  gateway.answers.b = usage(0.01, 0.9, 200, wall());
+  await h.rpc("agentbox.claude.check", { account: "b" });
+  assert.deepEqual(h.reloaded, []);
+  // Later a check with the model would find room, and the change that turns switching off cannot be read.
+  run.clock.advance(20 * MINUTE);
+  gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.9, 200, wall());
+  h.fail["settings.read"] = true;
+  await changeSettings(run, { autoSwitch: false });
+  await settle(150);
+  assert.deepEqual(h.reloaded, [], "not opened again");
+  h.fail["settings.read"] = false;
+  run.clock.advance(10_001);
+  await settle(150);
+  assert.deepEqual(h.reloaded, [], "nor once the settings are read");
+  assert.deepEqual(h.sent, []);
+  await run.stop();
+});
+
+test("C16: after a restart whose first settings read fails, a waiting agent goes on at its account's reset all the same", async () => {
+  const first = start({ autoSwitch: true });
+  await leaveWaiting(first.h);
+  await first.stop();
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  // Right at the start, with no await before: the plugin has not read its settings yet.
+  second.h.fail["settings.read"] = true;
+  second.h.agent("agent-1");
+  await second.h.rpc("agentbox.claude.status", {});
+  second.h.fail["settings.read"] = false;
+  second.clock.advance(10_001);
+  await settle(100);
+  gateway.answers.a = usage(0, 0.7);
+  gateway.answers.b = usage(0, 0.9);
+  second.clock.advance(2 * HOUR + MINUTE);
+  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again after its account's reset", {
+    timeoutMs: 3_000,
+  });
+  assert.deepEqual(second.h.reloaded, ["agent-1"]);
+  await second.stop();
+});
+
 test("C10: a waiting agent goes on with the account its log names, also when it opens with no model known: its move is kept for that open", async () => {
   gateway.answers.a = usage(0.15, 0.54);
   gateway.answers.b = usage(1, 0.9, 429);

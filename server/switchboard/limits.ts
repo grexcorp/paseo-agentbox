@@ -1,6 +1,7 @@
 // Every limit of the Switchboard part with its default, in one place. Tests set any of them through
 // the part's deps; each module takes the ones it needs. The CLI's two come from the CLI's runner. The port
-// retry's default is `PORT_RETRY_MS` in shared/switchboard/rpc.ts, because the tab's wait text shows it too.
+// retry's default is `PORT_RETRY_MS` in shared/switchboard/rpc.ts, because the tab's wait text shows it too, and the
+// settings retry's `SETTINGS_RETRY_MS` in server/apply-retries.ts, which every part that applies settings uses.
 
 import { PORT_RETRY_MS } from "../../shared/switchboard/rpc";
 import { SETTINGS_RETRY_MS } from "../apply-retries";

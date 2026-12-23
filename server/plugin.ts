@@ -194,6 +194,13 @@ interface WorkspaceInfo {
   at: number;
 }
 
+/** The settings document could not be read to be applied (`cause`); a retry is set. */
+class SettingsUnreadError extends Error {
+  constructor(cause: unknown) {
+    super("the settings could not be read", { cause });
+  }
+}
+
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const time = deps.time ?? REAL_CLOCK;
   /** The wall clock in epoch ms, of `time`. */
@@ -427,19 +434,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /** The next read of settings that could not be read. */
-  const retries = new ApplyRetries(() => void applySaved());
+  const retries = new ApplyRetries(() => void applySaved(true));
 
   /**
    * The settings document as saved, to be applied. A read that fails is thrown and sets the next one: the settings
    * applied last go on until then (S8).
    */
-  async function readToApply(): ReturnType<typeof settingsHandle.read> {
-    const applying = retries.begin();
+  async function readToApply(applying = retries.begin()): ReturnType<typeof settingsHandle.read> {
     try {
       return await settingsHandle.read();
     } catch (error) {
       retries.later(settingsPart, SETTINGS_RETRY_MS, applying);
-      throw error;
+      throw new SettingsUnreadError(error);
     }
   }
 
@@ -472,7 +478,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         );
       }
     }
-    const next = await savedOr(fallback);
+    const next = await savedOr(fallback).catch((error: unknown) => {
+      // The retired client gives no lasting connection: no settings have this key, so whatever is applied next connects
+      // anew, also the settings it was made from.
+      if (connection) connection = makeConnection(connection.settings, connection.vault, "");
+      throw error;
+    });
     // Nothing new after a stop began; the stop revokes what is left.
     if (stop.begun) return;
     refreshCaIfDue(next);
@@ -613,29 +624,29 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const changes = new SerialQueue();
   let applyQueued: Promise<void> | null = null;
 
-  /** Applies the settings as saved, in the next turn; calls while that turn waits share it. */
-  function applySaved(): Promise<void> {
+  /**
+   * Applies the settings as saved, in the next turn; calls while that turn waits share it. The turn of a `retry` applies
+   * nothing once a change was saved after its read began: that change has a turn of its own, whose read may fail.
+   */
+  function applySaved(retry = false): Promise<void> {
     if (!applyQueued) {
       const queued: Promise<void> = changes
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
-          let state: Awaited<ReturnType<typeof readToApply>>;
-          try {
-            state = await readToApply();
-          } catch (error) {
-            if (retries.readEnded(true))
-              log(logLine`could not read the settings, trying again until they can be read: ${failure(error)}`);
-            return;
-          }
+          const applying = retries.begin();
+          const state = await readToApply(applying);
+          if (retry && applying.superseded()) return;
+          if (state.status === "ready") await apply(state.values as Settings);
+          else log(logLine`the settings document is invalid; fix it in the plugin settings`);
+          // Only now every read of this turn has answered.
           retries.readEnded(false);
-          if (state.status !== "ready") {
-            log(logLine`the settings document is invalid; fix it in the plugin settings`);
-            return;
-          }
-          await apply(state.values as Settings);
         })
-        .catch((error: unknown) => log(logLine`could not apply settings: ${failure(error)}`));
+        .catch((error: unknown) => {
+          if (!(error instanceof SettingsUnreadError)) log(logLine`could not apply settings: ${failure(error)}`);
+          else if (retries.readEnded(true))
+            log(logLine`could not read the settings, trying again until they can be read: ${failure(error.cause)}`);
+        });
       applyQueued = queued;
     }
     return applyQueued;

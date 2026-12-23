@@ -54,8 +54,8 @@ function start({ unread }: { unread: boolean }, prepare: (h: ReturnType<typeof c
     pruneIntervalMs: 60_000_000,
     dataDir: join(h.dir, "data"),
   });
-  /** What a new start gets: whether it has a session, and its Claude account. */
   let starts = 0;
+  /** What a new start gets: whether it has a session, and its Claude account. */
   const open = async () => {
     const request = openRequest({ agentId: `agent-${++starts}`, provider: "claude", cwd: "/projects/prj-a" });
     const env = (await h.runHook("agent.open.before", { request }))?.env ?? {};
@@ -126,37 +126,100 @@ test("C16: another active account chosen while the settings could not be read co
   }
 });
 
-test("S8: a connection change whose read fails after the old sessions were revoked connects by a retry", async () => {
+/**
+ * The plugin with a session given out, its client ID file moved (a new connection) while each apply's third settings
+ * read fails: the one after the old connection's sessions were revoked. `works` ends that.
+ */
+async function startCutConnection() {
   let reads = 0;
   let failing = false;
-  const { h, open, advance, stop } = start({ unread: false }, (harness) =>
+  const run = start({ unread: false }, (harness) =>
     replaceSettingsRead(harness, async (real) => {
       reads++;
-      if (failing && reads > 2) throw new Error("settings.read failed");
+      if (failing && reads % 3 === 0) throw new Error("settings.read failed");
       return real();
     }),
   );
+  assert.equal((await run.open()).session, true);
+  const original = join(run.h.dir, "client-id");
+  const moved = join(run.h.dir, "client-id-moved");
+  copyFileSync(original, moved);
+  reads = 0;
+  failing = true;
+  run.h.setSettings({ clientIdFile: moved });
+  await until(() => reads === 3, "the read before it connects");
+  await settle();
+  assert.ok(
+    mock.sessions.every((s) => s.revokedAt !== null),
+    "the old connection's sessions are revoked",
+  );
+  return { ...run, original, works: () => (failing = false), reads: () => reads };
+}
+
+// In both, the old connection's client never logs in again: a new login is a new connection's.
+test("S8: a connection change whose read fails after the old sessions were revoked connects by a retry", async () => {
+  const { logs, open, advance, stop, works, reads } = await startCutConnection();
   try {
-    assert.equal((await open()).session, true);
-    // Another path for the same client ID: a new connection. Its first two reads answer, the one before it connects fails.
-    const moved = join(h.dir, "client-id-moved");
-    copyFileSync(join(h.dir, "client-id"), moved);
-    reads = 0;
-    failing = true;
-    h.setSettings({ clientIdFile: moved });
-    await until(() => reads === 3, "the read before it connects");
-    await settle();
-    assert.ok(
-      mock.sessions.every((s) => s.revokedAt !== null),
-      "the old connection's sessions are revoked",
-    );
-    failing = false;
-    // The old connection's client never logs in again: a new login is the new connection's.
+    for (const read of [6, 9]) {
+      advance(PAST_RETRY_MS);
+      await until(() => reads() === read, "the retry failed at the same read");
+      await settle();
+    }
+    assert.equal(logs.filter((l) => /settings/.test(l)).length, 1, `one line per outage: ${logs.join(" | ")}`);
+    works();
     const logins = mock.loginCount;
     advance(PAST_RETRY_MS);
     await settle();
     assert.equal((await open()).session, true);
     assert.ok(mock.loginCount > logins, "connected anew");
+  } finally {
+    await stop();
+  }
+});
+
+test("S8: a connection change taken back after its read failed connects anew, not with the client it set aside", async () => {
+  const { h, open, stop, original, works } = await startCutConnection();
+  try {
+    works();
+    const logins = mock.loginCount;
+    h.setSettings({ clientIdFile: original });
+    await settle();
+    assert.equal((await open()).session, true);
+    assert.ok(mock.loginCount > logins, "connected anew");
+  } finally {
+    await stop();
+  }
+});
+
+test("S8: a retry whose read still answers from before a change does not undo that change", async () => {
+  let holding = false;
+  let failing = false;
+  const held: Array<() => void> = [];
+  const { h, open, advance, stop } = start({ unread: false }, (harness) => {
+    harness.setSettings({ defaultServices: [] });
+    replaceSettingsRead(harness, async (real) => {
+      if (failing) throw new Error("settings.read failed");
+      const state = await real();
+      if (holding) await new Promise<void>((resolve) => held.push(resolve));
+      return state;
+    });
+  });
+  try {
+    await settle();
+    failing = true;
+    h.setSettings({ defaultServices: ["test-b"] });
+    await settle();
+    failing = false;
+    holding = true;
+    advance(PAST_RETRY_MS);
+    await until(() => held.length === 1, "the retry reads the settings");
+    // The service is taken away again, and the read of that change fails.
+    h.setSettings({ defaultServices: [] });
+    holding = false;
+    failing = true;
+    held[0]!();
+    await settle();
+    assert.equal((await open()).session, false, "the retry's older answer does not count");
   } finally {
     await stop();
   }

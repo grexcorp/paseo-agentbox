@@ -406,7 +406,9 @@ Claude account settings that cannot be read (a read that fails) are read again a
 until they can be; an agent's start by itself reads nothing again.
 Until then the settings applied last go on; after a daemon start there are none, so new starts get no account.
 A retry never undoes a saved change: once one came after the retry was set, also while it reads, the retry applies
-nothing.
+nothing; and a read that fails sets no waiting agent going, as the settings applied last may be the ones just changed.
+The checks that follow a start (after a reset still to come, and the first round) begin with the first settings applied.
+*Rest window:* as S8's.
 
 **Test:**
 
@@ -414,3 +416,6 @@ nothing.
   again once the settings can be read", "C16: another active account chosen while the settings could not be read counts
   once they can", "C16: a retry whose read still answers from before a change does not undo that change", "S8, C16:
   while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"
+- In `test/claude.plugin.test.ts`: "C16: automatic switching turned off by a change whose settings read fails sets no
+  waiting agent going", "C16: after a restart whose first settings read fails, a waiting agent goes on at its account's
+  reset all the same"

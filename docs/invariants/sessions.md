@@ -266,14 +266,15 @@ per outage, until it can, and applies them: neither starts without a session nor
 until the next saved change. An agent's start by itself reads nothing again.
 Until then the settings applied last go on, as with an invalid document; after a daemon start there are none, so new
 starts get no session.
-That holds for each read a connection is made from, also the one after the old connection's sessions were revoked.
-The settings are read and applied one turn after another, so a change saved meanwhile is applied last. The stop ends the
-retries.
+That holds for each read a connection is made from, also the one after the old connection's sessions were revoked: the
+client set aside there is never taken up again, also when the change is taken back.
+A retry never undoes a saved change: once one came after its read began, it applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
 
 **Test:**
 
 - In `test/settings-retry.test.ts`: "S8: after a start whose settings read failed, new starts get their session again
   once the settings can be read", "S8: a service taken away while the settings could not be read leaves the sessions once
-  they can", "S8: a connection change whose read fails after the old sessions were revoked connects by a retry", "S8,
-  C16: while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"
+  they can", "S8: a connection change whose read fails after the old sessions were revoked connects by a retry", "S8: a
+  connection change taken back after its read failed connects anew, not with the client it set aside", "S8: a retry whose
+  read still answers from before a change does not undo that change", "S8, C16: while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"

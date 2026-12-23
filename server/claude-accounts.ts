@@ -347,46 +347,59 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /** The next read of settings that could not be read. */
-  const retries = new ApplyRetries((of) => void ready.then(() => applySaved(of)).then(resumeWaiting, () => undefined));
+  const retries = new ApplyRetries((of) => void applyAndGoOn(of));
 
   /**
    * Applies the settings as saved. A read that fails leaves the settings applied last in place and sets the next one
    * (C16); that retry gives the apply it is `of`, and applies nothing once a change was saved since.
+   * Whether it applied them.
    */
-  async function applySaved(of?: Apply): Promise<void> {
-    if (of?.superseded()) return;
+  async function applySaved(of?: Apply): Promise<boolean> {
+    if (of?.superseded()) return false;
     const applying = retries.begin();
     let state: Awaited<ReturnType<typeof handle.read>>;
     try {
       state = await handle.read();
     } catch (error) {
-      if (retries.readEnded(true))
+      // The reads of two changes may overlap: only the last change's counts.
+      if (!applying.superseded() && retries.readEnded(true))
         log(
           logLine`could not read the Claude accounts settings, trying again until they can be read: ${failure(error)}`,
         );
       retries.later(lifetime, SETTINGS_RETRY_MS, applying);
-      return;
+      return false;
     }
-    retries.readEnded(false);
-    if (of?.superseded()) return;
+    if (!applying.superseded()) retries.readEnded(false);
+    if (of?.superseded()) return false;
     if (state.status !== "ready") {
       log(logLine`the Claude accounts settings are invalid; fix them in the plugin settings`);
-      return;
+      return false;
     }
     settings = state.values as ClaudeSettings;
     await store.keepAccounts(settings.accounts.map((a) => a.name));
+    return true;
   }
+  /** Whether the checks that follow the first settings applied were begun (`beginChecks`). */
+  let checksBegun = false;
   const ready: Promise<void> = store
     .load()
-    .then(() => applySaved())
+    .then(async () => {
+      if (await applySaved()) beginChecks();
+    })
     .catch((error: unknown) => log(logLine`could not load the Claude accounts settings: ${failure(error)}`));
-  // Switching on again may let waiting agents go on with an account that has room already.
+  /**
+   * Applies the settings after a change, or as a retry, and only once they were applied goes on from them: switching on
+   * again may let waiting agents go on with an account that has room already.
+   */
+  async function applyAndGoOn(of?: Apply): Promise<void> {
+    await ready;
+    if (!(await applySaved(of).catch(() => false))) return;
+    beginChecks();
+    resumeWaiting();
+  }
   const unsubscribe = handle.subscribe(() => {
     retries.changed();
-    void ready
-      .then(() => applySaved())
-      .then(resumeWaiting)
-      .catch(() => undefined);
+    void applyAndGoOn();
   });
 
   const known = (name: string) => settings.accounts.some((a) => a.name === name);
@@ -504,13 +517,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   lifetime.every(CHECK_EVERY_MS, () => {
     if (settings.probe && settings.gatewayUrl) void runRound();
   });
-  void ready.then(() => {
+  /** Once, after the first settings applied: plans the checks after a reset still to come, and checks every account. */
+  function beginChecks(): void {
+    if (checksBegun) return;
+    checksBegun = true;
     for (const account of settings.accounts) {
       planResetCheck(account.name);
       for (const model of Object.keys(store.modelChecks()[account.name] ?? {})) planResetCheck(account.name, model);
     }
     if (settings.probe && settings.gatewayUrl) void runRound();
-  });
+  }
 
   /**
    * Plans one check of `account` just after the reset that ends its limit, so it is known to have
