@@ -1,17 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
-import { Boxes } from "../server/boxes";
+import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
+import { BUILT_IN_REFUSED, OwnStarter } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import {
@@ -26,7 +27,15 @@ import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
+import {
+  builtInBoxesFor,
+  IN_UNIT,
+  NO_UNIT,
+  nodeFolder,
+  podmanFolder,
+  SCOPE_OPTIONS,
+  systemdRunFolder,
+} from "./box-fixtures";
 import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
@@ -90,7 +99,7 @@ const container = (box: string, fields: Record<string, unknown> = {}) => ({
 });
 
 /** The interface on `daemonEnv`, with a data folder of its own, no CA, and its log lines. */
-function boxesWith(daemonEnv: NodeJS.ProcessEnv) {
+function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
   const logs: string[] = [];
   const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
   const boxes = new Boxes({
@@ -100,8 +109,9 @@ function boxesWith(daemonEnv: NodeJS.ProcessEnv) {
     lifetime: new Lifetime(),
     caFile: async () => "",
     log: (m) => logs.push(m),
+    cgroup: async () => cgroup,
   });
-  return { boxes, logs };
+  return { boxes, logs, data };
 }
 
 /** The jobs listed once every one under way has ended. */
@@ -773,6 +783,77 @@ test("B27: the list is Podman's boxes in the box list's form, with no log line",
   );
   assert.equal(seen[0]?.cwd, "/");
   assert.deepEqual(seen[0]?.env, { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" });
+});
+
+test("B154: the list names a running box the own starter found without a network; one that stopped is not named", async () => {
+  const dir = runDir();
+  writeFileSync(
+    join(dir, "podman-ps.json"),
+    JSON.stringify([container("web"), container("api"), container("old", { State: "exited" })]),
+  );
+  const { boxes, data } = boxesWith(env(dir));
+  for (const name of ["web", "old"]) {
+    mkdirSync(boxStateFolder(data, name), { recursive: true });
+    writeFileSync(join(boxStateFolder(data, name), NO_NETWORK_FILE), "");
+  }
+  const answer = await boxes.answer();
+  assert.deepEqual(
+    answer.boxes.map((b) => [b.name, b.noNetwork]),
+    [
+      ["web", true],
+      ["api", undefined],
+      ["old", undefined],
+    ],
+  );
+});
+
+test("B154: a start in a systemd user unit gets its scope in the wrap, elsewhere none; in a unit without systemd-run it is refused with the sentence and nothing is created", async () => {
+  const scopes = systemdRunFolder();
+  for (const [cgroup, systemdRun] of [
+    [IN_UNIT, true],
+    [NO_UNIT, true],
+    [NO_UNIT, false],
+    [IN_UNIT, false],
+  ] as const) {
+    const dir = runDir();
+    writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+    const home = tempDir("av-boxes-home-");
+    const daemonEnv = {
+      ...env(dir),
+      PATH: systemdRun ? `${scopes}:${PATH}` : PATH,
+      HOME: home,
+      PASEO_HOME: join(home, ".paseo"),
+    };
+    const { boxes, data, logs } = boxesWith(daemonEnv, cgroup);
+    const starter = new OwnStarter({
+      data,
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      boxes,
+      log: (m) => logs.push(m),
+    });
+    const folder = join(home, "code", "web");
+    mkdirSync(folder, { recursive: true });
+    const project = { id: "prj_web", rootPath: folder };
+    const prepared = starter.prepare("hook", {
+      cwd: folder,
+      project: async () => project,
+      projects: async () => [project],
+    });
+    if (cgroup === IN_UNIT && !systemdRun) {
+      await assert.rejects(prepared, (error: Error) => error.message === String(BUILT_IN_REFUSED.systemdRun));
+      assert.ok(
+        logs.some((line) => line.includes("systemd-run is not on the daemon's PATH")),
+        logs.join("\n"),
+      );
+      assert.deepEqual(podmanRuns(dir), []);
+      continue;
+    }
+    const wrap = (await prepared)({});
+    const words = wrap.filter((_, i) => wrap[i - 1] === "--start-through");
+    assert.deepEqual(words, cgroup === IN_UNIT ? [join(scopes, "systemd-run"), ...SCOPE_OPTIONS] : []);
+    await boxes.settled();
+  }
 });
 
 test("B27: without Podman on the PATH there is no box list and no log line; a Podman that fails gives one without its output", async () => {

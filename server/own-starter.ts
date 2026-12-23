@@ -15,6 +15,7 @@ import {
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
   JOB_FILE,
+  NO_NETWORK_FILE,
   SESSIONS_FOLDER,
   transcriptsInBox,
   type Boxes,
@@ -50,6 +51,9 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
  *    nothing.
+ * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
+ *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
+ *    in it. A check that gives no answer refuses nothing.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
  *    variables its environment holds (a named `TZ` it lacks: the host's zone), each taken by Podman from the
@@ -112,6 +116,8 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
     node: given.node,
     script,
     podman: given.podman,
+    // In box mode the network belongs to the host user's Podman service.
+    startThrough: [],
     box: NO_BOX,
     state: boxStateFolder({ dir }, NO_BOX),
     workdir: BOX_HOME,
@@ -206,6 +212,8 @@ export interface OwnStarterStart {
   script: string;
   /** Podman as the program check found it on the daemon's PATH. */
   podman: string;
+  /** The words `podman start` runs through, none for as it is (`podmanScope`, server/podman-scope.ts). */
+  startThrough: readonly string[];
   /** The box name (of the box name pattern). */
   box: string;
   /** The box's state folder (`boxStateFolder`). */
@@ -241,6 +249,7 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
     start.script,
     "--podman",
     start.podman,
+    ...start.startThrough.flatMap((word) => ["--start-through", word]),
     "--container",
     containerName(start.box),
     "--state",
@@ -280,6 +289,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   lock: "the box's lock could not be taken, so nothing starts.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
+  noNetwork: "the box has no network, so nothing starts. Stop and start it in the Boxes tab.",
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:
@@ -312,6 +322,7 @@ const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
 const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
 const JOB_FILE = ${JSON.stringify(JOB_FILE)};
 const CREATING_FILE = ${JSON.stringify(CREATING_FILE)};
+const NO_NETWORK_FILE = ${JSON.stringify(NO_NETWORK_FILE)};
 const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
 const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
@@ -334,7 +345,7 @@ function fail(key, code = 1) {
 }
 
 function parse(argv) {
-  const options = { env: [], transcripts: null, containerHost: false, netGuard: null };
+  const options = { env: [], startThrough: [], transcripts: null, containerHost: false, netGuard: null };
   const netGuard = {};
   let i = 0;
   for (; i < argv.length; i++) {
@@ -347,6 +358,7 @@ function parse(argv) {
     const value = argv[++i];
     if (value === undefined) return null;
     if (arg === "--podman") options.podman = value;
+    else if (arg === "--start-through") options.startThrough.push(value);
     else if (arg === "--container") options.container = value;
     else if (arg === "--state") options.state = value;
     else if (arg === "--workdir") options.workdir = value;
@@ -370,7 +382,7 @@ function parse(argv) {
   if (i >= argv.length || command.length === 0) return null;
   if (!podman || !state || !workdir || !container || !CONTAINER.test(container))
     return null;
-  for (const path of [podman, state, workdir, ...(transcripts === null ? [] : [transcripts])])
+  for (const path of [podman, state, workdir, ...options.startThrough.slice(0, 1), ...(transcripts === null ? [] : [transcripts])])
     if (!isAbsolute(path)) return null;
   return options;
 }
@@ -483,9 +495,31 @@ const parentGone = () => {
 }
 
 // 2. The box runs, or is started; a box that does not start starts nothing.
-const started = spawnSync(podman, ["start", container], { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
+// Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
+const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
+const started = spawnSync(starter, startArgs, { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
 if (started.error !== undefined && started.error.code === "ENOENT") fail("podman");
 if (started.status !== 0) fail("start");
+
+// 2b. The box's network, by its routes: pasta gone leaves none but the loopback's (/proc/net/route names the interface
+// first, /proc/net/ipv6_route last).
+const ROUTES_SCRIPT = 'cat /proc/net/route && { cat /proc/net/ipv6_route 2>/dev/null || :; }';
+const routes = spawnSync(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", ROUTES_SCRIPT], {
+  env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: STEP_MS, encoding: "utf8",
+});
+if (routes.status === 0) {
+  const lost = !routes.stdout.split("\\n").some((line) => {
+    const fields = line.trim().split(/\\s+/);
+    if (fields.length < 10 || fields[0] === "Iface") return false;
+    return (fields.length === 10 ? fields[9] : fields[0]) !== "lo";
+  });
+  const mark = join(state, NO_NETWORK_FILE);
+  try {
+    if (lost) writeFileSync(mark, "", { mode: 0o600 });
+    else rmSync(mark, { force: true });
+  } catch {}
+  if (lost) fail("noNetwork");
+}
 
 // 3. The session in the box. Paseo looks the provider's program up on the host and hands over that absolute path; only
 // the box knows what lies there, so its shell runs the program of that name on the box's PATH when it is no program.
@@ -601,6 +635,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
   outside: logLine`Agentbox: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
+  systemdRun: logLine`Agentbox: systemd-run is missing or did not pass the check, so the box would lose its network when Paseo restarts and nothing starts. The daemon log says why.`,
   account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
   boxMode: logLine`Agentbox: box mode runs without a usable box homes' folder, so nothing starts. The daemon log says why.`,
@@ -756,6 +791,7 @@ export class OwnStarter {
       node: this.options.node ?? process.execPath,
       script,
       podman: prepared.podman,
+      startThrough: prepared.startThrough,
       box,
       state,
       workdir,

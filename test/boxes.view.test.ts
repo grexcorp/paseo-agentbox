@@ -216,6 +216,19 @@ test("entries of the list left out are counted in a quiet note; none, no note", 
   assert.equal(note(3), "3 entries of the box list were not readable");
 });
 
+test("B154: a box without a network has a row notice that says to stop and start it, and Stop as its button", () => {
+  const row = (noNetwork: boolean) =>
+    boxesView(PROJECTS, answer([box("worker", noNetwork ? { noNetwork: true } : {})]), NOW).others[0]!;
+  assert.deepEqual(row(true).state, { word: "No network", dot: "bad" });
+  assert.deepEqual(
+    row(true).notices.map(({ tone, text }) => [tone, text]),
+    [["danger", BOX_TEXTS.noNetworkNotice("worker")]],
+  );
+  assert.equal(row(true).main?.label, BOX_TEXTS.stop);
+  assert.deepEqual(row(false).state, { word: "Running", dot: "on" });
+  assert.deepEqual(row(false).notices, []);
+});
+
 test("a row's state in plain words with a dot: Running, Stopped for every state but running and dead, Not working", () => {
   const state = (s: string) => boxesView(PROJECTS, answer([box("worker", { state: s })]), NOW).others[0]!.state;
   assert.deepEqual(state("running"), { word: "Running", dot: "on" });

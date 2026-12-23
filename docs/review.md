@@ -104,7 +104,8 @@ Severity:
 - blocker: an agent gets access it should not have, a session stays active after revoke/stop/
   connection change/credential change without the log saying so, a token or secret leaves the
   process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
-  overview and actions: the daemon runs a program other than the `podman` on its PATH, or with
+  overview and actions: the daemon runs a program other than the `podman` on its PATH (through `systemd-run` only as
+  invariant OS9 says), or with
   arguments other than its fixed ones (invariants B27 to B30) built from what the plan builder
   (shared/box-actions.ts) gives (action, name, data only for `rm`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in

@@ -87,6 +87,8 @@ export const boxSchema = z.object({
    * the boxes answer holds each preview to its own `previewBase` (`shared/rpc.ts`).
    */
   preview: z.string().max(MAX_PREVIEW_LENGTH).nullable(),
+  /** Set by the daemon, never read from Podman: the box runs, but the last start found it without a network (B154). */
+  noNetwork: z.literal(true).optional(),
 });
 export type Box = z.output<typeof boxSchema>;
 

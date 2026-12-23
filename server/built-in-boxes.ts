@@ -22,7 +22,16 @@ import {
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
-import { boxRuns, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
+import {
+  boxRuns,
+  CREATE_PASTA_TOO_OLD,
+  CREATING_FILE,
+  JOB_FILE,
+  markMissing,
+  networkRenewed,
+  NO_NETWORK_FILE,
+  SESSIONS_FOLDER,
+} from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -629,6 +638,9 @@ export class BuiltInBoxes {
     if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
     // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
     if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
+    // Without the scope the box's network needs nothing is run or handed over (B154).
+    const refusal = await this.options.command.networkRefusal();
+    if (refusal !== null) return failedRun(refusal);
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -809,6 +821,9 @@ export class BuiltInBoxes {
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
 
+    // The scope the new box's network needs, before any step: without it the box is left as it was (B154).
+    const refusal = await this.options.command.networkRefusal();
+    if (refusal !== null) return failedRun(refusal);
     // The profile before any step: without it the box is left as it was (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -968,7 +983,12 @@ export class BuiltInBoxes {
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
-      await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE), join(state, ATTACHMENTS_FILE));
+      await data.remove(
+        join(state, CREATING_FILE),
+        join(state, NO_NETWORK_FILE),
+        join(state, RIGHTS_FILE),
+        join(state, ATTACHMENTS_FILE),
+      );
       // In box mode the home the box had outside it may lie here still, which the move left (docs/setup.md, "Box mode:
       // set up and back"): it stays, and its folder with it.
       if (!this.boxMode || !(await exists(join(state, "home")))) await data.removeFolder(state);
@@ -1078,7 +1098,10 @@ export class BuiltInBoxes {
   async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      return (await this.step(action, podmanStateArgv(action, name), left)) ?? done();
+      const ended = await this.step(action, podmanStateArgv(action, name), left);
+      if (ended !== null) return ended;
+      networkRenewed(boxStateFolder(this.options.data, name));
+      return done();
     } finally {
       left.release();
     }

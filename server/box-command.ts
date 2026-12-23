@@ -5,7 +5,9 @@ import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { type HostProfile, podmanVariablesOf } from "./host-profile";
-import { PODMAN, podmanOnPath, type PodmanArgv } from "./podman-boxes";
+import { PODMAN, podmanOnPath, startsNetwork, type PodmanArgv } from "./podman-boxes";
+import { podmanScope, type PodmanScope } from "./podman-scope";
+import { checkProgram } from "./program-check";
 import type { ProgramCheck } from "./program-check";
 
 /**
@@ -60,6 +62,8 @@ export type RunFailure =
   | "ownRules"
   /** Built-in way: Podman's pasta is too old for the box's network (`pastaTooOld` in `server/podman-boxes.ts`). */
   | "pastaTooOld"
+  /** The daemon runs in a systemd user unit and has no `systemd-run` for the box's network (server/podman-scope.ts). */
+  | "noSystemdRun"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -139,6 +143,8 @@ export interface BoxCommandOptions {
    * starts); each run's deadline is one of its own.
    */
   lifetime: Registrar;
+  /** `/proc/self/cgroup`'s text, for the scope of a box's network; read by default. */
+  cgroup?: (() => Promise<string>) | undefined;
 }
 
 /**
@@ -184,7 +190,8 @@ export class BoxCommand {
 
   /**
    * Runs Podman with `argv` (the steps of `server/built-in-boxes.ts` too): never after the stop; Podman not on the PATH
-   * is `unavailable`. Its output as read, for the caller only.
+   * is `unavailable`. An argv that starts a box's network runs in a scope of its own where the daemon's restart would
+   * end it (`podmanScope`), never without one that is needed. Its output as read, for the caller only.
    */
   async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
     if (this.stopped) return STOPPED;
@@ -199,9 +206,37 @@ export class BoxCommand {
     if (this.stopped) return STOPPED;
     // In box mode Podman reaches the host user's service only over the socket.
     const allowed = [...ALLOWED_ENV, ...podmanVariablesOf(this.options.profile)];
-    const end = await this.start(PODMAN, argv, allowed, limits);
+    const asked = startsNetwork(argv) ? await this.scoped(argv) : { program: PODMAN, argv };
+    if ("ok" in asked) return asked;
+    if (this.stopped) return STOPPED;
+    const end = await this.start(asked.program, asked.argv, allowed, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
+  }
+
+  /**
+   * Why a box's `run` or `start` could not run now for the scope its network needs (`podmanScope`), else null: asked
+   * before a job changes anything, as the run itself would only say so after.
+   */
+  async networkRefusal(): Promise<Extract<RunResult, { ok: false }> | null> {
+    return noScope(await podmanScope(this.options));
+  }
+
+  /** `argv` for Podman through the scope its network needs, Podman then by its checked path; or why it cannot run. */
+  private async scoped(argv: PodmanArgv): Promise<{ program: string; argv: readonly string[] } | FailedRun> {
+    const scope = await podmanScope(this.options);
+    if (!scope.ok) return noScope(scope);
+    const [program, ...options] = scope.through;
+    if (program === undefined) return { program: PODMAN, argv };
+    // systemd-run starts Podman itself, so the program check of the run would see only systemd-run.
+    const podman = await checkProgram({
+      program: PODMAN,
+      pathValue: this.options.daemonEnv.PATH,
+      uid: process.getuid?.(),
+    });
+    if (podman.ok) return { program, argv: [...options, podman.path, ...argv] };
+    if (podman.kind === "refused") return { ok: false, kind: "refused", reason: refusalReason(podman) };
+    return { ok: false, kind: "cannotStart", reason: cannotStartReason(podman.code) };
   }
 
   /**
@@ -277,6 +312,14 @@ type FailedRun = Extract<RunResult, { ok: false }>;
 
 /** A run the stop kept from starting. */
 const STOPPED: FailedRun = Object.freeze({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
+
+/** A scope that is needed and can't be had, as the run that did not start. */
+function noScope(scope: Extract<PodmanScope, { ok: false }>): FailedRun;
+function noScope(scope: PodmanScope): FailedRun | null;
+function noScope(scope: PodmanScope): FailedRun | null {
+  if (scope.ok) return null;
+  return { ok: false, kind: scope.kind === "missing" ? "noSystemdRun" : "refused", reason: scope.reason };
+}
 
 /** A run without an exit code as its reader gets it: refused, or failed. */
 const unanswered = (run: FailedRun): Answered<never> => ({

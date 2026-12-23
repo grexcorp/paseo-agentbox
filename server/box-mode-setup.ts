@@ -2,6 +2,7 @@ import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
+import { daemonUnit, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -9,7 +10,7 @@ import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
+import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, Refused, SetupUnitState } from "./setup-checklist";
 import type { PaseoCalls } from "./stop";
 
@@ -45,21 +46,6 @@ const SHORT_RUN: RunLimits = Object.freeze({
   whenOver: "fail",
   stderr: false,
 });
-
-/** The systemd user unit the daemon runs in, from `/proc/self/cgroup`'s text; null outside one. Pure. */
-export function daemonUnit(cgroup: string): string | null {
-  for (const line of cgroup.split("\n")) {
-    // cgroup v2 (`0::<path>`), or the systemd hierarchy of v1.
-    const match = /^(?:0::|\d+:name=systemd:)(\/.*)$/.exec(line.trim());
-    if (!match?.[1]) continue;
-    const parts = match[1].split("/");
-    const manager = parts.findIndex((part) => /^user@\d+\.service$/.test(part));
-    const unit = parts.at(-1) ?? "";
-    // The unit's name goes into setup.sh's state file: its characters only (setup.sh, `--old-unit`).
-    if (manager >= 0 && manager < parts.length - 1 && SERVICE_NAME.test(unit)) return unit;
-  }
-  return null;
-}
 
 /** What the setup's argv is made of, besides the daemon's environment. */
 export interface PlanFacts {
@@ -284,7 +270,7 @@ export class BoxModeSetup {
    * service as the daemon's. `refused` when the program check refused `systemctl`, which tells the main process.
    */
   private async ownUnit(refuse: Refuse): Promise<string | Refused | null> {
-    const cgroup = await (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().catch(() => "");
+    const cgroup = await (this.options.cgroup ?? ownCgroup)().catch(() => "");
     const unit = daemonUnit(cgroup);
     if (unit === null) return null;
     const argv = ["--user", "show", unit, "--property=MainPID", "--value"];

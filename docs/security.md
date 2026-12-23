@@ -41,7 +41,8 @@ No Claude token goes into the box; what is kept out stands at invariant OS8.
 
 The program behind the *Boxes* tab is `podman` (the [built-in boxes](setup.md#built-in-boxes)), found on the `PATH`
 it hands on and held to the check below, never named by a plugin setting: settings can be changed from every
-connected app, and a setting would let whoever changes them make the daemon run a program of their choice. It runs as
+connected app, and a setting would let whoever changes them make the daemon run a program of their choice. Where a
+box needs a scope of its own, `systemd-run` from the same `PATH`, held to the same check, starts it (invariant OS9). It runs as
 the daemon user, without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
 (invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
@@ -124,7 +125,7 @@ daemon controls Podman over its socket anyway ([Box mode: Podman socket](#box-mo
 
 <a id="box-check"></a>
 
-Before each run, for the list and for every action, the plugin checks who can change `podman`, so that no other
+Before each run, for the list and for every action, the plugin checks who can change `podman` (and `systemd-run` where it is used), so that no other
 user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
 not be writable by group or others. The exact rule is invariant B26. A program that
 fails is not started: the tab shows *No box overview on this host* as for a missing program, an action fails as one

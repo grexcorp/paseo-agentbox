@@ -439,7 +439,8 @@ The tests start the Podman stand-in and the stand-in for Paseo's CLI from copies
 
 The built-in Podman way (`server/podman-boxes.ts`) answers through the one runner (`server/box-command.ts`), and the
 jobs, their limits, B14's outcomes and B16's stop hold for it. The program is `podman`, a bare name looked up on the `PATH` of B4's
-variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
+variables and checked by B26 before each start, never named by a setting (a box's `run` and `start` in a systemd user
+unit go through `systemd-run`, checked alike, with Podman's checked path: OS9); no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
 that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the

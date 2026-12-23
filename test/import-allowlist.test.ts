@@ -744,6 +744,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxCounts",
       "boxLine",
       "boxListState",
+      "boxNoNetwork",
       "boxRuns",
       "boxStateFact",
       "boxStates",
@@ -1972,7 +1973,7 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
     {
       file: "shared/boxes.ts",
       holder: "boxSchema",
-      fields: ["state"],
+      fields: ["state", "noNetwork"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
     // The setup lines, the Podman and image lines among them: shown through `setupView`, which turns them red
