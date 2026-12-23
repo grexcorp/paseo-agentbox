@@ -43,6 +43,7 @@ import {
   type BoxSection,
   type CallRefusal,
   type GroupsState,
+  type PreviewLink,
   type RowAct,
   type RowButton,
   type SaidRow,
@@ -178,7 +179,11 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     const name = request.name;
     const action: BoxAction = request.action;
     boxSent(host.id, name, action);
-    setTab((t) => ({ ...t, refusals: withEntry<string, CallRefusal>(t.refusals, name, null) }));
+    setTab((t) => ({
+      ...t,
+      refusals: withEntry<string, CallRefusal>(t.refusals, name, null),
+      unopened: withEntry(t.unopened, name, null),
+    }));
     let result: BoxActionAnswer | Error;
     try {
       result = await act(request);
@@ -190,6 +195,16 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
     boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
+  }
+  /** Opens a box's preview; one that did not open says so under its row until the next press there. */
+  async function showPreview(name: string, link: PreviewLink) {
+    const note = (failed: number | null) => setTab((t) => ({ ...t, unopened: withEntry(t.unopened, name, failed) }));
+    note(null);
+    try {
+      await openPreview(link, openExternalUrl);
+    } catch {
+      note(++calls.current);
+    }
   }
   /** Notes one of the setup's requests as sent (`true`) or answered; a refusal stands under its row until dismissed. */
   const noteAsked = (of: SetupRequest, sent: boolean, refusal?: string) =>
@@ -259,8 +274,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const press = (does: RowAct) => {
     if (does.kind === "send") return void send(does.request);
     if (does.kind === "readGroups") return void readGroups();
-    if (does.kind === "preview")
-      return void openPreview(does.link, openExternalUrl)?.catch(() => toast.error(BOX_TEXTS.previewFailed));
+    if (does.kind === "preview") return void showPreview(does.name, does.link);
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({

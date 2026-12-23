@@ -288,7 +288,7 @@ until a list read that began after the job ended, so the state never jumps back.
 tab reads the list every 2 seconds, else every minute. How a job ended shows as one sentence under its row until it is
 closed or the box's next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure,
 whose fixed reason stands in the opened row (*Last error*). A call the daemon refuses (the box busy, too many boxes
-changing at once) says so in one sentence under the row. A
+changing at once) says so in one sentence under the row, and so does a preview that didn't open. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") in the opened row.
 

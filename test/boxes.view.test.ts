@@ -650,6 +650,21 @@ test("a refused call says in one sentence why, on its row, until closed; its err
   assert.equal(refusalOf({ ok: true }, 8), null);
 });
 
+test("a preview that did not open says so under its box's row, until closed; the press knows its box", () => {
+  const boxes = answer([box("web-shop", { preview: "http://127.0.0.1:47100/" }), box("worker")]);
+  const shop = (patch: Partial<TabState>) => row(boxesView(PROJECTS, boxes, tab(patch)), "Web shop");
+  const act = shop({}).button?.act;
+  assert.deepEqual([act?.kind, act?.kind === "preview" && act.name], ["preview", "web-shop"]);
+  const failed = shop({ unopened: new Map([["web-shop", 3]]) });
+  const key = "preview:web-shop:3";
+  assert.deepEqual(failed.notices, [{ key, tone: "danger", text: "The preview didn't open. Try again." }]);
+  // Closed, it stays closed; the next one that does not open says so again.
+  const dismissed = new Set([key]);
+  assert.deepEqual(shop({ unopened: new Map([["web-shop", 3]]), dismissed }).notices, []);
+  assert.equal(shop({ unopened: new Map([["web-shop", 4]]), dismissed }).notices.length, 1);
+  assert.deepEqual(shop({ unopened: new Map([["worker", 5]]) }).notices, []);
+});
+
 test("a job or a refusal for a name no row shows gets a row of its own among the other boxes, until its notice is closed", () => {
   const creating = boxesView(
     PROJECTS,
@@ -832,6 +847,7 @@ const anyTab = fc.record({
       { maxLength: 3 },
     )
     .map((e) => new Map(e.map(([n, reason], i) => [n, refusalOf({ ok: false, reason }, i)!]))),
+  unopened: fc.array(fc.tuple(fc.constantFrom(...NAMES), fc.nat(9)), { maxLength: 2 }).map((e) => new Map(e)),
   dismissed: fc.constant(new Set<string>()),
 });
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });

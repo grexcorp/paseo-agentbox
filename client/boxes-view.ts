@@ -73,11 +73,18 @@ export interface TabState {
   pending: ReadonlyMap<string, BoxAction>;
   /** The latest refused call per box name. */
   refusals: ReadonlyMap<string, CallRefusal>;
+  /** The preview that did not open last, per box name until the next press there; its number tells it from the next. */
+  unopened: ReadonlyMap<string, number>;
   /** Keys of the notices closed with ✕. */
   dismissed: ReadonlySet<string>;
 }
 
-export const NO_TAB_STATE: TabState = { pending: new Map(), refusals: new Map(), dismissed: new Set() };
+export const NO_TAB_STATE: TabState = {
+  pending: new Map(),
+  refusals: new Map(),
+  unopened: new Map(),
+  dismissed: new Set(),
+};
 
 /** The refusal an action call's answer (or its error) stands for, or null when the job started. */
 export function refusalOf(result: BoxActionAnswer | Error, id: number): CallRefusal | null {
@@ -107,7 +114,7 @@ export interface RowNotice {
 /** What a press on a button of a row does: sends a request, opens a preview, opens a dialog, or reads the groups again. */
 export type RowAct =
   | { kind: "send"; request: TabRequest }
-  | { kind: "preview"; link: PreviewLink }
+  | { kind: "preview"; name: string; link: PreviewLink }
   | { kind: "setUp" | "delete"; name: string }
   | { kind: "move"; group: string; title: string }
   | { kind: "clearGroups" }
@@ -286,6 +293,9 @@ function activityOf(
       if (known === null) error ??= job.reason;
     }
   }
+  const unopened = tab.unopened.get(name);
+  if (unopened !== undefined)
+    notices.push({ key: `preview:${name}:${unopened}`, tone: "danger", text: BOX_TEXTS.previewFailed });
   if (box !== null && boxNoNetwork(box))
     notices.push({ key: `network:${name}`, tone: "danger", text: BOX_TEXTS.noNetworkNotice(called(name)) });
   if (attachmentsOld.has(name))
@@ -332,7 +342,7 @@ function nextButton(
     return projectId === null ? null : sends({ label: BOX_TEXTS.create }, { action: "new", name, project: projectId });
   if (stops) return sends({ label: BOX_TEXTS.stop }, { action: "stop", name });
   if (!boxRuns(box)) return sends({ label: BOX_TEXTS.start }, { action: "start", name });
-  return preview === null ? null : { label: BOX_TEXTS.preview, act: { kind: "preview", link: preview } };
+  return preview === null ? null : { label: BOX_TEXTS.preview, act: { kind: "preview", name, link: preview } };
 }
 
 /** A row without a box to act on: `line` says why. */
