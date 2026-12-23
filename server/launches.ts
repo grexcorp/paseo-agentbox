@@ -121,6 +121,8 @@ export interface AppGitReady {
   env: Record<string, string>;
   /** Null without a session: `workspace` is untrusted or not told, or the project has no services. */
   session: LiveSession | null;
+  /** Whether that is because the connection to Infisical is not set up. */
+  notSetUp?: true;
   /** Ends the session; every caller calls it, however the command ended. */
   end: () => Promise<void>;
 }
@@ -199,7 +201,8 @@ export class Launches {
       try {
         const current = vault.current();
         if (!current) throw new VaultUnavailableError(logLine`Agent Vault's settings are not loaded`);
-        const granted = current.vault ? await vault.manager.once(start.project.id, workspace.projectName, lease) : null;
+        if (!current.vault) return { wrap: wrap({}), env: {}, session: null, notSetUp: true, end };
+        const granted = await vault.manager.once(start.project.id, workspace.projectName, lease);
         if (!granted) return { wrap: wrap({}), env: {}, session: null, end };
         session = granted.session;
         const { env } = await this.sessionEnv(granted, {}, true);

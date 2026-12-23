@@ -522,6 +522,18 @@ git config remote.origin.url http://git.example.com/app.git`);
   const pushed = await c().checkoutPush(worktree);
   assert.equal(pushed.success, true, `${JSON.stringify(pushed)} || ${await diagnosis()}`);
   assert.equal(inTree(`git -C ~/remote/app.git log -1 --format=%s ${branch}`), "theirs");
+  const aheadBehind = async (cwd: string) => {
+    const now = await c().getCheckoutStatus(cwd);
+    return now.isGit ? [now.aheadOfOrigin, now.behindOfOrigin] : null;
+  };
+  for (const cwd of [tree, worktree]) assert.deepEqual(await aheadBehind(cwd), [0, 0], cwd);
+  inTree(
+    `cd ~/other && git fetch -q && git checkout -q ${branch} && echo x > more.txt && git add . && git commit -qm more && git push -q`,
+  );
+  const pulledThere = await c().checkoutPull(worktree);
+  assert.equal(pulledThere.success, true, `${JSON.stringify(pulledThere)} || ${await diagnosis()}`);
+  assert.deepEqual(await aheadBehind(worktree), [0, 0]);
+  assert.equal(inTree(`ls ${worktree}/more.txt`), `${worktree}/more.txt`);
 
   // The hooks ran, in the box alone; and the log holds no token.
   assert.deepEqual([...new Set(inTree("cat .git/ran").split("\n"))], ["box"]);

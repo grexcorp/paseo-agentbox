@@ -6,9 +6,10 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { APP_GIT_MS, APP_GIT_REFUSED, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
-import type { GroupRunEnd, GroupRunner, GroupRunSpec } from "../server/child-run";
+import type { WrappedCommand, WrappedRunner } from "../server/box-command";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, GIT_SOCKET_VAR } from "../server/host-profile";
 import { forgetRefusedLogins } from "../server/infisical";
+import { OWN_STARTER_SENTENCES } from "../server/own-starter";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
@@ -41,41 +42,53 @@ beforeEach(() => {
 const BACKGROUND = "fetch --dry-run --porcelain --prune --no-recurse-submodules origin".split(" ");
 const PUSH = ["push", "-u", "origin", "HEAD:refs/heads/main"];
 
-/** How a run ends: git's own exit, 0 without output but for what is given, or another end. */
-type Ending = Partial<Extract<GroupRunEnd, { kind: "exit" }>> | Exclude<GroupRunEnd, { kind: "exit" }>;
+type RunEnd = Awaited<ReturnType<WrappedRunner>>;
 
-/** One start of git in the box, as `runInGroup` would get it. */
+/** How a run ends: git's own exit, 0 without output but for what is given, or another end. */
+type Ending = Partial<Extract<RunEnd, { kind: "exit" }>> | Exclude<RunEnd, { kind: "exit" }>;
+
+/** One start of git in the box, as `BoxCommand.wrapped` would get it. */
 interface Run {
-  spec: GroupRunSpec;
+  spec: WrappedCommand;
   end: (over?: Ending) => void;
   ended: boolean;
 }
 
-/** A stand-in for `runInGroup`: each run stays until the test or its deadline ends it. */
+/** A stand-in for `BoxCommand.wrapped`: each run stays until the test or its deadline ends it. */
 function runner(auto: { end: Ending | null }) {
   const runs: Run[] = [];
-  const start: GroupRunner = (spec) => {
-    let settle: (end: GroupRunEnd) => void = () => undefined;
-    const result = new Promise<GroupRunEnd>((resolve) => (settle = resolve));
+  const start: WrappedRunner = (spec) => {
+    let settle: (end: RunEnd) => void = () => undefined;
+    const result = new Promise<RunEnd>((resolve) => (settle = resolve));
     const run: Run = {
       spec,
       ended: false,
       end: (over = {}) => {
         run.ended = true;
-        settle({ kind: "exit", code: 0, signal: null, stdout: "", stderr: "", ...over } as GroupRunEnd);
+        settle({ kind: "exit", code: 0, signal: null, stdout: "", stderr: "", ...over } as RunEnd);
       },
     };
-    const late = () => {
-      run.ended = true;
-      settle({ kind: "timeout" });
-    };
-    spec.deadline.run(Infinity, () => result).catch(late);
+    spec.deadline.run(Infinity, () => result).catch(() => run.end({ kind: "timeout" }));
     runs.push(run);
     if (auto.end) run.end(auto.end);
-    return { result, cancel: () => settle({ kind: "cancelled" }) };
+    return result;
   };
   return { runs, start };
 }
+
+/** Runs the starter for real, without the program check, which refuses a Node in a folder others may write (CI's). */
+const realStart: WrappedRunner = ({ program, argv, env }) =>
+  new Promise((resolve) => {
+    const { PATH, XDG_RUNTIME_DIR } = realStartEnv;
+    const child = spawn(program, argv, { env: { PATH, XDG_RUNTIME_DIR, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += String(chunk)));
+    child.stderr.on("data", (chunk) => (stderr += String(chunk)));
+    child.on("close", (code, signal) => resolve({ kind: "exit", code, signal, stdout, stderr }));
+  });
+/** The daemon's variables `realStart` hands on, those of the plugin the test last made. */
+let realStartEnv: NodeJS.ProcessEnv = {};
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-C", cwd, "-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
@@ -108,13 +121,14 @@ async function boxMode(
   symlinkSync("/usr/bin/git", at("bin", "git"));
   const base = builtInEnv();
   const socket = at("git.sock");
-  const daemonEnv = {
+  const daemonEnv: NodeJS.ProcessEnv = {
     ...base,
     PATH: `${at("bin")}:${base.PATH}`,
     [DATA_ROOTS_VAR]: `${at("projects")}\n${at("worktrees")}\n`,
     [BOX_HOMES_VAR]: at("homes"),
     [GIT_SOCKET_VAR]: socket,
   };
+  realStartEnv = daemonEnv;
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.projects.set("prj-b", { projectId: "prj-b", name: "Beta", rootPath: at("projects", "b") });
@@ -142,7 +156,7 @@ async function boxMode(
     time: manual.clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     netGuardPaths: netGuardFixture(netGuard),
-    ...(real ? {} : { appGitRunner: start }),
+    appGitRunner: real ? realStart : start,
   });
   t.after(() => stopOnManualClock(stop, manual.advance));
   if (seen) await h.rpc("agentbox.boxes", {});
@@ -200,7 +214,7 @@ test("the app's git: the session's token is only in the starter's variables, nev
   const [run] = m.runs;
   assert.ok(run && token);
   assert.ok(
-    run.spec.allowedEnv.some((name) => run.spec.daemonEnv[name]?.includes(token)),
+    Object.values(run.spec.env).some((value) => value.includes(token)),
     "git has it",
   );
   assert.ok(!run.spec.argv.join("\n").includes(token));
@@ -281,6 +295,12 @@ test("the app's git: a click that cannot run says why, and nothing starts", asyn
     assert.match(stderr, /^Agentbox: .*Infisical /);
     assert.equal(m.runs.length, 0, "whatever 'block on failure' says");
   });
+  await t.test("the box does not start", async (t) => {
+    const m = await boxMode(t, { real: true });
+    writeFileSync(join(m.daemonEnv.XDG_RUNTIME_DIR ?? "", "podman-fail"), "start\n");
+    assert.deepEqual(await m.click(), { ...said(OWN_STARTER_SENTENCES.start), code: 1 });
+    await revoked();
+  });
   await t.test("git cannot start", async (t) => {
     const m = await boxMode(t, { auto: { end: { kind: "cannotStart", code: "ENOENT" } } });
     assert.deepEqual(await m.click(), said(APP_GIT_REFUSED.cannotRun));
@@ -302,6 +322,17 @@ test("the app's git: git's failure without access starts with what kept it from 
     assert.equal(await sentence(m), `Agentbox: ${APP_GIT_REFUSED.noBundle}`);
     assert.equal(mock.sessions.length, 0);
   });
+  await t.test("Infisical is not set up", async (t) => {
+    const m = await boxMode(t, { settings: { infisicalUrl: "" }, auto: fails("git.example.com") });
+    assert.equal(await sentence(m), `Agentbox: ${APP_GIT_REFUSED.notSetUp}`);
+  });
+  await t.test("after the wait for the box, and whatever a hook in the box prints", async (t) => {
+    const { code, stderr } = fails("other.example.com").end;
+    for (const first of [OWN_STARTER_SENTENCES.creating, "from a hook"]) {
+      const m = await boxMode(t, { auto: { end: { code, stderr: `Agentbox: ${first}\n${stderr}` } } });
+      assert.match((await sentence(m)) ?? "", /^Agentbox: other\.example\.com is in none/);
+    }
+  });
   await t.test("the address is in no bundle", async (t) => {
     const m = await boxMode(t, { auto: fails("other.example.com") });
     assert.match((await sentence(m)) ?? "", /^Agentbox: other\.example\.com is in none of this project's bundles/);
@@ -321,6 +352,20 @@ test("the app's git: an untrusted workspace, or a folder without one, gets no se
     assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.untrusted}\n`));
     assert.equal(mock.sessions.length, 0);
     assert.equal(m.runs.length, 1, "git runs, without access");
+  });
+  await t.test("untrusted in the background, of another project or around the folder", async (t) => {
+    const metadata = { [UNTRUSTED_KEY]: true };
+    for (const [projectId, up, background] of [
+      ["prj-a", false, true],
+      ["prj-b", false, false],
+      ["prj-b", true, false],
+    ] as const) {
+      const m = await boxMode(t, { auto: failing });
+      const cwd = up ? m.at("projects") : m.project;
+      m.h.workspaces.set("ws-u", workspace("ws-u", projectId, "Other", { cwd, metadata, background }));
+      assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.untrusted}\n`));
+      assert.equal(mock.sessions.length, 0);
+    }
   });
   await t.test("no workspace", async (t) => {
     const m = await boxMode(t, { auto: failing });
@@ -438,6 +483,21 @@ test("one git command of the app at a time per project, a click before the backg
   await until(() => m.runs.length === 3, "the second click starts");
   m.runs[2]?.end();
   assert.equal((await push.answer)?.code, 0);
+  // The fetch that was cut comes with Paseo's next round.
+  m.manual.advance(3 * 60_000);
+  m.call(BACKGROUND);
+  await until(() => m.runs.length === 4, "the next round fetches");
+});
+
+test("a box action ends the background fetch in its box first, which nobody could close", async (t) => {
+  const m = await boxMode(t, { auto: { end: null } });
+  const { answer } = m.call(BACKGROUND);
+  await until(() => m.runs.length === 1, "the background fetch starts");
+  await m.h.rpc("agentbox.boxes.action", { action: "stop", name: "b" });
+  assert.equal(m.runs[0]?.ended, false, "another box's action leaves it");
+  await m.h.rpc("agentbox.boxes.action", { action: "stop", name: "a" });
+  assert.equal(m.runs[0]?.ended, true);
+  assert.deepEqual(await answer, { code: 0, stdout: "", stderr: "" });
 });
 
 test("the git client of box mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token", async (t) => {

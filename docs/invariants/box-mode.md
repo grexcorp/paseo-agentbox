@@ -114,7 +114,8 @@ links or belongs to the host user itself.
 
 ### BM6
 
-Nothing a box writes into a repository's configuration runs when Paseo uses Git: no filter, `fsmonitor`, textconv,
+Nothing a box writes into a repository's configuration runs on the host when Paseo uses Git (its fetch, pull and push
+run in the project's box, BM8, and there hooks and helpers run as for an agent): no filter, `fsmonitor`, textconv,
 pager, external diff, hook, `core.sshCommand` or credential helper, and no program the box wrote, also not through
 the loader named as textconv or external diff. Status, diff, commits and a commit from the app still work.
 Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run;
@@ -149,7 +150,8 @@ Paseo's fetch, pull and push never run git on the host: only the forms Paseo use
 folder or worktree the call comes from, never in one a link or a `gitdir:` names. Each has a session of its own that
 ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
 client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
-new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote.
+new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
+a click or a box action ends it first.
 
 **Test:**
 
@@ -177,7 +179,8 @@ new" and really fetches at most every 15 minutes per repository, only in a runni
   minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
   failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts
   as a failure", "the background fetch starts nothing for a stopped or missing box or a repository without a remote",
-  "one git command of the app at a time per project, a click before the background fetch", "the git client of box
+  "one git command of the app at a time per project, a click before the background fetch", "a box
+  action ends the background fetch in its box first, which nobody could close", "the git client of box
   mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in
   `test/app-git.test.ts`
 

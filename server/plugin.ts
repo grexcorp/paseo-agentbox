@@ -57,7 +57,7 @@ import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-check
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
 import { AppGit } from "./app-git";
-import type { GroupRunner } from "./child-run";
+import type { WrappedRunner } from "./box-command";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
@@ -130,8 +130,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
-  /** Replaces what starts the app's git commands (`runInGroup`), for tests. */
-  appGitRunner?: GroupRunner;
+  /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
+  appGitRunner?: WrappedRunner;
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
   netGuardPaths?: NetGuardPaths;
 }
@@ -348,12 +348,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   if (inBoxMode) keepNeutral();
   // In box mode, Paseo's own fetch, pull and push run in the project's box (server/app-git.ts).
+  let appGit: AppGit | null = null;
   if (profile.kind === "boxMode" && profile.gitSocket !== null) {
-    new AppGit({
+    appGit = new AppGit({
       socket: profile.gitSocket,
       lifetime: stop,
-      daemonEnv,
-      podmanVariables: profile.podmanVariables,
       boxes,
       launches,
       paseo: () => stop.paseoSeen,
@@ -361,7 +360,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       workspace: resolveWorkspace,
       log,
       ...(deps.appGitRunner ? { runner: deps.appGitRunner } : {}),
-    }).listen();
+    });
+    appGit.listen();
   }
 
   const createApi =
@@ -856,7 +856,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the plan builder as it came,
   // so the builder's check holds whether Paseo checked it or not.
-  host.handle(boxActionRpc, (input, { paseo }) => boxes.act(input, () => projectFolders(paseo)));
+  host.handle(boxActionRpc, async (input, { paseo }) => {
+    // The app's background fetch holds its box as a chat does, but nobody sees one to close.
+    await appGit?.endBackground(input.name);
+    return boxes.act(input, () => projectFolders(paseo));
+  });
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxes.buildImage());

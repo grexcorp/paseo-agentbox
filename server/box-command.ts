@@ -1,6 +1,6 @@
 import { STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { PreviewBase } from "../shared/preview-base";
-import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
+import { allowedVariables, runInGroup, type GroupRunEnd, type GroupRunSpec } from "./child-run";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
@@ -26,6 +26,21 @@ const GIT_OUTPUT_BYTES = 4 * 1024;
 export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, string> {
   return allowedVariables(daemonEnv, ALLOWED_ENV);
 }
+
+/** A command in a box, wrapped by the own starter (`BoxCommand.wrapped`). */
+export interface WrappedCommand {
+  /** The starter's program, an absolute path. */
+  program: string;
+  argv: readonly string[];
+  /** The start's own variables, beside those Podman gets. */
+  env: Readonly<Record<string, string>>;
+  deadline: Deadline;
+  /** The most bytes kept of each output; the rest is dropped. */
+  maxBytes: number;
+}
+
+/** What runs a wrapped command and says how it ended: `BoxCommand.wrapped`, or a test's stand-in. */
+export type WrappedRunner = (command: WrappedCommand) => Promise<GroupRunEnd>;
 
 /** What a run may take and read. */
 export interface RunLimits {
@@ -294,6 +309,23 @@ export class BoxCommand {
   }
 
   /**
+   * Runs a command in a box through the own starter (`Launches.appGit`), with Podman's variables and the start's own.
+   * Its process group is killed at its deadline and at the stop; the starter's watcher then ends it in the box.
+   */
+  async wrapped(command: WrappedCommand): Promise<GroupRunEnd> {
+    if (this.stopped) return { kind: "cancelled" };
+    const { env, ...rest } = command;
+    const allowedEnv = [...ALLOWED_ENV, ...podmanVariablesOf(this.options.profile), ...Object.keys(env)];
+    const { end, gone } = await this.run(
+      { ...rest, allowedEnv, stderr: true, whenOver: "cut" },
+      { ...this.options.daemonEnv, ...env },
+    );
+    // Until the killed starter is gone, its session file still holds the box (server/box-lock.ts).
+    await gone;
+    return end;
+  }
+
+  /**
    * Runs one of the host's own programs that is not Podman (box mode's setup: `setpriv`, `systemctl`,
    * `systemd-run`, `server/box-mode-setup.ts`), a bare name from the daemon's PATH through the program check, no shell,
    * with only `allowedEnv`; never after the stop, never throws.
@@ -315,25 +347,29 @@ export class BoxCommand {
     allowedEnv: readonly string[],
     limits: RunLimits,
   ): Promise<GroupRunEnd> {
-    // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
-    // stop, at too much output of a list and at an error of the run, never after a normal end (B23).
-    const deadline = this.lifetime.deadline(limits.timeoutMs);
-    const run = runInGroup({
-      program,
-      argv,
-      daemonEnv: this.options.daemonEnv,
-      allowedEnv,
-      stderr: limits.stderr,
-      deadline,
-      maxBytes: limits.maxBytes,
-      whenOver: limits.whenOver,
-      killGroup: "abnormal",
-    });
+    const { timeoutMs, stderr, maxBytes, whenOver } = limits;
+    const deadline = this.lifetime.deadline(timeoutMs);
+    const { end } = await this.run(
+      { program, argv, allowedEnv, stderr, deadline, maxBytes, whenOver },
+      this.options.daemonEnv,
+    );
+    deadline.release();
+    return end;
+  }
+
+  /**
+   * The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the stop, at
+   * too much output of a list and at an error of the run, never after a normal end (B23).
+   */
+  private async run(
+    spec: Omit<GroupRunSpec, "daemonEnv" | "killGroup">,
+    daemonEnv: NodeJS.ProcessEnv,
+  ): Promise<{ end: GroupRunEnd; gone: Promise<void> }> {
+    const run = runInGroup({ ...spec, daemonEnv, killGroup: "abnormal" });
     this.running.add(run.cancel);
     const end = await run.result;
     this.running.delete(run.cancel);
-    deadline.release();
-    return end;
+    return { end, gone: run.gone };
   }
 }
 

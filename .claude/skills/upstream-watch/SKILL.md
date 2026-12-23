@@ -160,8 +160,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
   with those two options, is a finding. The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
   before them, that `server/app-git-form.ts` lists (from `checkout-git.ts`, `worktree.ts`, `worktree-base-ref.ts` and
-  `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them before Paseo's time limit for them (120
-  seconds): a new form, a new pair or a shorter limit is a finding.
+  `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them after 110
+  seconds, before Paseo kills a pull or push (120 seconds; `fetchRemoteRef` waits only 15 and then takes the ref it has):
+  a new form, a new pair or a shorter limit for a pull or push is a finding.
   Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
   `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
   on it running the script only through `prepareLifecycleCommand` (`command.run.before`, purpose `port`, as

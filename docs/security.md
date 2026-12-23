@@ -363,7 +363,8 @@ with what it allows fixed by the starter once at the start, never by a setting:
     What `.git` says never counts, so a `gitdir:` into another project reaches neither its box nor its session.
   - Hooks, credential helpers and `core.sshCommand` of the repository run in the box, as they do for an agent there.
   - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. Without
-    Infisical it does not start. An untrusted workspace, or a folder Paseo lists no workspace for, gets no session.
+    Infisical it does not start. A folder of or inside an untrusted workspace, of whatever
+    project, and one Paseo lists no workspace for get no session.
   - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
     wrapper, an argument, the log or an answer.
 - **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) goes the same

@@ -186,7 +186,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
   }
 });
 
-test("server/child-run.ts hands out a run's result and a cancel, nothing that starts a process", async () => {
+test("server/child-run.ts hands out a run's result, its process's end and a cancel, nothing that starts a process", async () => {
   const childRun = await import("../server/child-run");
   assert.deepEqual(Object.keys(childRun).sort(), ["NODE_IMPLICIT_ENV", "allowedVariables", "childEnv", "runInGroup"]);
   const run = childRun.runInGroup({
@@ -200,13 +200,35 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
     whenOver: "fail",
     killGroup: "always",
   });
-  assert.deepEqual(Object.keys(run).sort(), ["cancel", "result"]);
+  assert.deepEqual(Object.keys(run).sort(), ["cancel", "gone", "result"]);
   const result = await run.result;
+  assert.equal(await run.gone, undefined);
   // Plain data, nothing of the process: it survives a copy through JSON unchanged.
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
   assert.deepEqual(result, { kind: "exit", code: 0, signal: null, stdout: "out", stderr: "err" });
   run.cancel();
   assert.deepEqual(await run.result, result);
+});
+
+test("server/child-run.ts: a run's `gone` comes once the killed program is no process any more, also without a start", async () => {
+  const dir = runDir();
+  const spec = {
+    argv: ["-c", `echo $$ > ${join(dir, "pid")}; exec sleep 60`],
+    daemonEnv: { PATH: "/usr/bin:/bin" },
+    allowedEnv: ["PATH"],
+    stderr: true,
+    deadline: new Lifetime().deadline(60_000),
+    maxBytes: 1 << 20,
+    whenOver: "cut",
+    killGroup: "abnormal",
+  } as const;
+  const run = runInGroup({ ...spec, program: "/bin/sh" });
+  const pid = () => (existsSync(join(dir, "pid")) ? readFileSync(join(dir, "pid"), "utf8").trim() : "");
+  await until(() => pid() !== "", "the program runs");
+  run.cancel();
+  await run.gone;
+  assert.equal(existsSync(`/proc/${pid()}`), false);
+  await runInGroup({ ...spec, program: join(dir, "not-there") }).gone;
 });
 
 test("B26: a stop that begins while the program check runs starts nothing: Podman", async () => {
