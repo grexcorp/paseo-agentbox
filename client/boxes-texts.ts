@@ -8,7 +8,6 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
-import { SETUP_SENTENCES } from "../shared/setup-checklist";
 import { count, listOf } from "./count";
 import { quoted, SUMMARY_TEXTS } from "./ui-texts";
 
@@ -33,8 +32,6 @@ export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"
 
 export const BOX_TEXTS = {
   noOverview: "No box overview on this host",
-  /** Why, which the setup's step for it says short (`noBoxOverview` in shared/setup-checklist.ts). */
-  noOverviewHint: SETUP_SENTENCES.noBoxOverview,
   /**
    * What the boxes protect on this computer (`BoxesResult.starter`, LW4): short in the last row of the setup, off box
    * mode and in it, and what that means in the opened row, with the note on a plugin that has a wrapper of its own

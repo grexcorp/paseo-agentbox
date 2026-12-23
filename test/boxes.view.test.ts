@@ -2422,7 +2422,10 @@ test("while the box list has no overview (Podman did not answer), Podman and the
   );
   // The report says it of both checks, with why.
   for (const check of ["podman", "image"] as const)
-    assert.ok(view.report?.includes(`- ${SETUP_TITLES[check]}: Problem. ${BOX_TEXTS.noOverviewHint}`), view.report!);
+    assert.ok(
+      view.report?.includes(`- ${SETUP_TITLES[check]}: Problem. ${SETUP_SENTENCES.noBoxOverview}`),
+      view.report!,
+    );
   // Read with an overview, or still being read: as the daemon judged them.
   for (const list of [LISTED, READING]) {
     const fine = setupView(setupRead(ALL_GREEN), list);
