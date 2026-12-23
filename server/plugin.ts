@@ -1,3 +1,4 @@
+import { ApplyRetries, SETTINGS_RETRY_MS } from "./apply-retries";
 import { anySignal, Lifetime, type Registration } from "./lifetime";
 import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
@@ -425,9 +426,26 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${failure(error)}`));
   }
 
+  /** The next read of settings that could not be read. */
+  const retries = new ApplyRetries(() => void applySaved());
+
+  /**
+   * The settings document as saved, to be applied. A read that fails is thrown and sets the next one: the settings
+   * applied last go on until then (S8).
+   */
+  async function readToApply(): ReturnType<typeof settingsHandle.read> {
+    const applying = retries.begin();
+    try {
+      return await settingsHandle.read();
+    } catch (error) {
+      retries.later(settingsPart, SETTINGS_RETRY_MS, applying);
+      throw error;
+    }
+  }
+
   /** The settings as saved, or `fallback` while the document is invalid. */
   async function savedOr(fallback: Settings): Promise<Settings> {
-    const state = await settingsHandle.read();
+    const state = await readToApply();
     return state.status === "ready" ? (state.values as Settings) : fallback;
   }
 
@@ -602,7 +620,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
-          const state = await settingsHandle.read();
+          let state: Awaited<ReturnType<typeof readToApply>>;
+          try {
+            state = await readToApply();
+          } catch (error) {
+            if (retries.readEnded(true))
+              log(logLine`could not read the settings, trying again until they can be read: ${failure(error)}`);
+            return;
+          }
+          retries.readEnded(false);
           if (state.status !== "ready") {
             log(logLine`the settings document is invalid; fix it in the plugin settings`);
             return;
@@ -620,7 +646,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Paseo reruns the open hook of every live agent when the plugin starts. Hooks wait for the
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
-  const unsubscribe = settingsHandle.subscribe(() => void applySaved());
+  const unsubscribe = settingsHandle.subscribe(() => {
+    retries.changed();
+    void applySaved();
+  });
   // Not waited for: the stop's revocations do not wait for it. The plugin's own hooks hand their work on through this
   // registration.
   const settingsPart = stop.own("begin", () =>

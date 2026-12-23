@@ -1,3 +1,4 @@
+import { ApplyRetries, SETTINGS_RETRY_MS, type Apply } from "./apply-retries";
 import type { UsageAccount, UsageScope } from "@getpaseo/plugin/server/usage";
 import { z } from "zod";
 import {
@@ -345,8 +346,29 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (first) resumeWaiting();
   }
 
-  async function applySaved(): Promise<void> {
-    const state = await handle.read();
+  /** The next read of settings that could not be read. */
+  const retries = new ApplyRetries((of) => void ready.then(() => applySaved(of)).then(resumeWaiting, () => undefined));
+
+  /**
+   * Applies the settings as saved. A read that fails leaves the settings applied last in place and sets the next one
+   * (C16); that retry gives the apply it is `of`, and applies nothing once a change was saved since.
+   */
+  async function applySaved(of?: Apply): Promise<void> {
+    if (of?.superseded()) return;
+    const applying = retries.begin();
+    let state: Awaited<ReturnType<typeof handle.read>>;
+    try {
+      state = await handle.read();
+    } catch (error) {
+      if (retries.readEnded(true))
+        log(
+          logLine`could not read the Claude accounts settings, trying again until they can be read: ${failure(error)}`,
+        );
+      retries.later(lifetime, SETTINGS_RETRY_MS, applying);
+      return;
+    }
+    retries.readEnded(false);
+    if (of?.superseded()) return;
     if (state.status !== "ready") {
       log(logLine`the Claude accounts settings are invalid; fix them in the plugin settings`);
       return;
@@ -356,16 +378,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
   const ready: Promise<void> = store
     .load()
-    .then(applySaved)
+    .then(() => applySaved())
     .catch((error: unknown) => log(logLine`could not load the Claude accounts settings: ${failure(error)}`));
   // Switching on again may let waiting agents go on with an account that has room already.
-  const unsubscribe = handle.subscribe(
-    () =>
-      void ready
-        .then(applySaved)
-        .then(resumeWaiting)
-        .catch(() => undefined),
-  );
+  const unsubscribe = handle.subscribe(() => {
+    retries.changed();
+    void ready
+      .then(() => applySaved())
+      .then(resumeWaiting)
+      .catch(() => undefined);
+  });
 
   const known = (name: string) => settings.accounts.some((a) => a.name === name);
   const label = (name: string) => accountLabel(settings, name);

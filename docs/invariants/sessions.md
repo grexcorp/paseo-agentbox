@@ -257,3 +257,23 @@ What one connection's fetch found dropped is not shown for the next connection.
 - "example: a session kept for entries written another way is revoked when a service leaves the bundle"
 - `test/plugin.test.ts`: "final review: a session kept for entries written another way is revoked when a service leaves
   the bundle", "final review: an older session agents still use is checked against the assignment as it is now"
+
+### S8
+
+After a read of the Agent Vault settings that fails, the plugin reads them again every `SETTINGS_RETRY_MS` (10 s,
+`server/apply-retries.ts`, the building block Messages (SL9) and the Claude accounts (C16) use too), with one log line
+per outage, until it can, and applies them: neither starts without a session nor an assignment from before a change last
+until the next saved change. An agent's start by itself reads nothing again.
+Until then the settings applied last go on, as with an invalid document; after a daemon start there are none, so new
+starts get no session.
+That holds for each read a connection is made from, also the one after the old connection's sessions were revoked.
+The settings are read and applied one turn after another, so a change saved meanwhile is applied last. The stop ends the
+retries.
+*Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
+
+**Test:**
+
+- In `test/settings-retry.test.ts`: "S8: after a start whose settings read failed, new starts get their session again
+  once the settings can be read", "S8: a service taken away while the settings could not be read leaves the sessions once
+  they can", "S8: a connection change whose read fails after the old sessions were revoked connects by a retry", "S8,
+  C16: while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"
