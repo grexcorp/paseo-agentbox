@@ -450,6 +450,16 @@ test("L2: Agent Vault says how old its services are and reads them again once, i
   assert.deepEqual(initializers(source, "again").map(printed), ["useReadAgain(STATUS_KEYS)"]);
   assert.deepEqual(initializers(source, "STATUS_KEYS").map(printed), ["[CATALOG_KEY, ...TEST_READS]"]);
   assert.deepEqual(initializers(source, "TEST_READS").map(printed), ["[CREDENTIALS_KEY, PROXY_CA_KEY]"]);
+  // A test that passed reads the services anew too, never the plugin's answer of the last minute: that one still names a
+  // failure that is over, so the row would stay red after a Try Again that worked.
+  assert.deepEqual(
+    nodesIn(functionIn("client/connection-test.tsx", "useConnectionTest"))
+      .filter((n) => ts.isIfStatement(n) && printed(n.expression).includes("testPassed"))
+      .map(printed),
+    [
+      "if (show(result) && testPassed(result)) await readAgain(queryClient, [CATALOG_KEY], () => getCatalog({ refresh: true }));",
+    ],
+  );
   assert.deepEqual(
     nodesIn(source).filter((n) => ts.isIdentifier(n) && n.text === "SUMMARY_TEXTS"),
     [],

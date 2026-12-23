@@ -719,7 +719,7 @@ export function forgetTest(client: QueryClient): void {
   client.setQueryData(CONNECTION_TEST_KEY, null);
 }
 
-/** Whether the last test passed: then the service list is read again. */
+/** Whether the last test passed: then the service list is read anew. */
 export function testPassed(test: ConnectionTestResult): boolean {
   return test.ok;
 }

@@ -1041,7 +1041,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
     "client/proxy-ca.tsx": ["PROXY_CA_KEY", "useProxyCaRows"],
-    "client/read-again.ts": ["ReadAgainView", "readAgainHead", "readCatalogAnew", "useReadAgain"],
+    "client/read-again.ts": ["ReadAgainView", "readAgain", "readAgainHead", "readCatalogAnew", "useReadAgain"],
     "client/remove-row.tsx": ["RemoveDialog", "RemoveRow"],
     "client/removed-projects.ts": ["goneProjects", "removedProjectsView"],
     "client/route-pill.tsx": ["RoutePill"],

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import {
+  catalogRpc,
   testConnectionRpc,
   type CatalogResult,
   type ConnectionTestResult,
@@ -10,6 +11,7 @@ import {
 import { CATALOG_KEY, CONNECTION_TEST_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
 import { testBegins, testPassed, unanswered } from "./connection-state";
+import { readAgain } from "./read-again";
 import { useVaultSettings } from "./settings-store";
 import { testedSettings, type Settings } from "../shared/settings";
 
@@ -20,6 +22,7 @@ import { testedSettings, type Settings } from "../shared/settings";
 export function useConnectionTest() {
   const queryClient = useQueryClient();
   const invoke = useRpc(testConnectionRpc);
+  const getCatalog = useRpc(catalogRpc);
   const settings = useVaultSettings();
   const values = settings.status === "ready" ? ((settings.values as Settings | undefined) ?? null) : null;
   // The saved settings as of the last render, for a test the plugin could not answer.
@@ -44,7 +47,9 @@ export function useConnectionTest() {
     setRunning((n) => n + 1);
     try {
       const result = await invoke({});
-      if (show(result) && testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+      // Anew from Infisical: the plugin's answer of the last minute can still name a failure that is over by now.
+      if (show(result) && testPassed(result))
+        await readAgain(queryClient, [CATALOG_KEY], () => getCatalog({ refresh: true }));
       return result;
     } catch (error) {
       // The saved settings as the call ended, which a save just before the run has reached.
@@ -55,7 +60,7 @@ export function useConnectionTest() {
     } finally {
       setRunning((n) => n - 1);
     }
-  }, [invoke, queryClient]);
+  }, [getCatalog, invoke, queryClient]);
 
   return { run, running: running > 0, result: last.data ?? null, settings: values };
 }

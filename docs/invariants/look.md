@@ -59,7 +59,8 @@ In Boxes that is the head of its first section of boxes, *Projects* or a group, 
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
 In Agent Vault it is the head of *Status*: a press reads all the tab asks the plugin for (the services, where the client
 ID and secret are, and the proxy's CA) and runs a connection test that failed again, since what it found may have been
-put right outside Paseo.
+put right outside Paseo. A test that passed reads the services anew from Infisical too (`useConnectionTest` in
+`client/connection-test.tsx`): the plugin's answer of the last minute can still name a failure that is over.
 Scheduled runs and the threads screen have a summary line above their cards, one piece (`SummaryLine`,
 `client/visuals.tsx`), drawn once by each, which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh*
 right after it as a side button (L13: 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link; the
