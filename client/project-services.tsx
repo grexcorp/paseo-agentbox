@@ -3,15 +3,7 @@ import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useProject, useProjects, type ProjectRef } from "@getpaseo/plugin/client";
-import {
-  Icon,
-  SettingsAction,
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { CatalogIndex, changeProjectList, describeAssignment, entryLabel, type Catalog } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import {
@@ -305,12 +297,9 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
   return (
     <>
       <SettingsCard>
-        <SettingsAction
-          label={DEFAULTS}
-          hint={`${defaults}. For every project without its own list.`}
-          actionLabel="Edit"
-          onPress={() => edit({ kind: "defaults" })}
-        />
+        <SettingsRow label={DEFAULTS} hint={`${defaults}. For every project without its own list.`}>
+          <Button label="Edit" onPress={() => edit({ kind: "defaults" })} theme={shared.theme} />
+        </SettingsRow>
         {refs.length === 0 ? (
           <SettingsRow
             label="No projects on this host yet"
