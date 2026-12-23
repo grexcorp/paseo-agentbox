@@ -45,8 +45,7 @@ export const BOX_TEXTS = {
     boxMode: "Stage 1, in box mode",
     means:
       "Agents start in boxes. A program that runs as Paseo's own user could still change the box starter; keys stay in the Agent Vault proxy either way.",
-    otherWrapper:
-      "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.",
+    otherWrapper: "No agent or terminal opens while another plugin starts them in its own wrapper: turn that one off.",
     about: "Recommended hardening",
   },
   /** What the setup's image step says by the box list (`BoxesResult.image`), and its build dialog. */
