@@ -569,8 +569,8 @@ it, Agentbox turned off for example, each is refused in box mode, with the error
 
 A Paseo patched by an older version of the patch does not take the new one ("already patched"), and the starter
 refuses it, as its allocator's sha256 is no longer on the allowlist: install Paseo anew
-(`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`. With box mode on, run `setup.sh off`
-with the setup that turned it on before you install Paseo anew: the files it keeps fit only that Paseo.
+(`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`. With box mode on,
+[`setup.sh update`](#box-mode-update) patches Paseo anew itself.
 
 ## Box mode: Paseo's update button
 
@@ -606,8 +606,10 @@ its limits: [Limits](limits.md#boxes-what-paseo-runs-on-the-host); what the daem
 The updater refuses to start (exit 78, in the unit's journal) when its own files, the install or a folder above them
 can be changed by anyone but root and you, and when it is not started by its socket unit. A stage left by a stop in
 between is removed at its next start. systemd keeps the socket while the updater restarts; after a restart of the
-socket unit, restart the daemon, as for the Podman socket. `--allow-nightly` in the unit's `ExecStart` lets it take
-nightlies; `--registry <url>` takes another registry.
+socket unit, restart the daemon, as for the Podman socket. `--allow-nightly` at the end of the unit's `ExecStart` lets
+it take nightlies; `--registry <url>` takes another registry. Set either in a drop-in, which an
+[update](#box-mode-update) keeps: `systemctl --user edit paseo-box-updater.service`, there `[Service]`, an empty
+`ExecStart=` and the changed one. A change in the unit itself makes `setup.sh update` refuse.
 
 ## Box mode: Podman over its socket
 
@@ -838,8 +840,11 @@ root and without other steps. It needs:
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
   --paseo "$(command -v paseo)" --old-unit paseo.service \
   [--preview-base https://host.example] [--provider claude --provider codex]
+~/.local/lib/paseo-box/box-mode/setup.sh update
 ~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
+
+`update` brings box mode and the plugin to a new version ([Box mode: update](#box-mode-update)).
 
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
@@ -847,7 +852,8 @@ of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, t
 `shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
-missing). An `on` run from the plugin's
+missing). `on` also refuses when the plugin's `package.json`, whose version it notes for `update`, is missing, a link,
+anyone else's to change or without a version. An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
 so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. After `off` the plugin's folder
 in `PASEO_HOME` is the one `on` copied, and `on` runs from it again. **A plugin folder box mode handed over**, in the
@@ -960,9 +966,8 @@ from that install. Paseo's usage of OpenCode Go and omp still calls `opencode` a
 ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
 What it keeps for `off` lies in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
-mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run
-`on` from that install to take its new files (the update was written by the boxes' user, so its folder is refused).
-The boxes of box mode, but for the shared one, do not keep their chats and logins then ("Boxes made in box mode" below).
+mode is set up already and changes nothing; a new version comes with [`update`](#box-mode-update). One of `on`, `off`
+and `update` runs at a time.
 **A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
@@ -991,7 +996,7 @@ shared box `none` press *Set Up Again* instead.
 starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
 worker's too), and starts the old
-unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update
+unit (enabled again if it was). The files go back only while all of them are as `on` or `update` patched them: after an update
 of Paseo (patched anew by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo
 installed anew, not patched, keeps its files.
 
@@ -1008,6 +1013,40 @@ of the credential files `on` made, `off` says so too: delete the folder aside on
 each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.
+
+## Box mode: update
+
+```bash
+~/.local/lib/paseo-box/box-mode/setup.sh update [--version <x.y.z>]
+```
+
+One command, as you, without root, brings box mode's files on the host and the plugin to a new version. Projects,
+chats, settings, boxes and their homes stay. The daemon starts anew, so running agents and terminals end; the boxes run
+on. Updating the plugin in the app alone leaves the host's files at the old version, as they run as you and the app
+runs as the boxes' user: run `update` after it too.
+
+- **The version:** npm's `latest`, or the one after `--version`, also a prerelease. For a plugin installed from
+  Paseo's plugin directory it is the one the directory offers now, and `--version` is refused, as Paseo takes no other
+  there. Never one older than the host's files.
+- **First the checks,** while the daemon runs on: the download from npm (no script of it runs), what `on` checks of the
+  host, the Paseo the new version needs, the providers in Paseo's config, a Paseo patched anew where the new version
+  has another patch, and Paseo's own preview of the plugin's update.
+  A check that fails is one sentence, exit 78, "nothing was changed".
+- **Then the change:** the daemon stops, the files, the units and where needed Paseo are swapped, the daemon starts, and
+  Paseo updates the plugin. Drop-ins of the units stay.
+- **A step that fails,** the plugin's too, or a signal, puts the host's files, the units and Paseo back, and the old
+  daemon runs. The plugin itself is Paseo's: it may have the new version already, the message says so, and the next
+  `update` goes on from there. After a power loss the next `update` or `off` puts everything back first.
+- When the network guard's script changed, `update` ends with the `sudo` command that loads it. When a new image comes
+  with the version, the *Boxes* tab offers *Set Up Again*.
+
+`off` still goes back to before `on`, also to the plugin of that time.
+
+**What `update` refuses,** naming this way: a plugin from a Git source or a folder, and a box mode set up by a version
+that did not note `on`'s arguments. There run `off`, install the new version and run `on` from that install. This loses
+what box mode made: its chats, projects and settings lie only in the folder `off` moves aside, and its boxes but the shared
+one do not keep their chats and logins ([Box mode: set up and back](#box-mode-set-up-and-back)). `update` needs `mv --exchange`
+(GNU coreutils 9.5 or later), as Paseo's update button does.
 
 ## Box mode: the network guard
 
