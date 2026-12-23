@@ -203,7 +203,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   }, [host.id]);
 
   const values = settings.status === "ready" ? (settings.values as Settings) : null;
-  // The view changes only once a write has ended: one that stores a new client ID and secret first clears other paths.
+  // The view changes only once a write has ended, so the form that began it stands until it can say how it went.
   const asks = values !== null && asksToConnect(values);
   const [form, setForm] = useState(asks);
   if (!saving && form !== asks) setForm(asks);

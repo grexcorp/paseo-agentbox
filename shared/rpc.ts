@@ -208,7 +208,7 @@ export const credentialsStatusSchema = z.object({
   clientSecretFile: z.string(),
   /** The settings point at the stored files. */
   inUse: z.boolean(),
-  /** The settings name other files; the form then writes nothing. */
+  /** The settings name other files, the user's own: they stay in use until the settings name the stored ones. */
   setByHand: z.boolean(),
 });
 
