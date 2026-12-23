@@ -43,7 +43,9 @@ if (args[0] === "ps") {
     .slice(i + 1)
     .map((a) => (a.startsWith(PID_PREFIX) ? join(dir, a.slice("/tmp/".length)) : a))
     .map((a) =>
-      a.replace(/(?<=\nserviceRelayInBox\()\d+(?=, process\);$)/, () => readFileSync(join(dir, "podman-port"), "utf8")),
+      a.replace(/(?<=\nserviceRelayInBox\()\d+(?=, process, setInterval\);$)/, () =>
+        readFileSync(join(dir, "podman-port"), "utf8"),
+      ),
     );
   if (program === "find") process.exit(0);
   const stubborn = join(dir, "podman-node");

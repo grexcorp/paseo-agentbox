@@ -613,6 +613,12 @@ test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of t
     assert.equal(await page(port, next.terminalId), `again ${port} http://localhost:${port}`, `after ${what}`);
     await c().stopWorkspaceScript(wsId, "again");
     await until(() => portFree(port), `after ${what}: the port is free`, { timeoutMs: 10_000, everyMs: 50 });
-    await until(() => helpers() === "", `after ${what}: no helper in the box`, { timeoutMs: 20_000, everyMs: 250 });
+    await until(() => helpers() === "", `after ${what}: no helper in the box`, {
+      timeoutMs: 20_000,
+      everyMs: 250,
+    }).catch((error: unknown) => {
+      const look = `ps -o pid,ppid,stat,etime,args | cut -c1-120; for d in ${helpers().replace(/\n/g, " ")}; do grep State $d/status; cat $d/wchan; ls -l $d/fd; done; true`;
+      throw new Error(`${String(error)}: ${inBuiltInBox(look).replace(/\n/g, " | ")}`);
+    });
   }
 });

@@ -22,6 +22,17 @@ export const SERVICE_CONNECTIONS_MAX = 64;
 /** A frame: its type, its connection's number, its data's length, then the data. */
 const FRAME_HEAD = 9;
 const FRAME_DATA_MAX = 65_536;
+/**
+ * `parts` as one buffer of its own: Node cuts small buffers out of blocks they share, so one that waits would keep a
+ * whole block and count only itself.
+ */
+function ownBuffer(...parts) {
+  const all = Buffer.allocUnsafeSlow(parts.reduce((sum, { length }) => sum + length, 0));
+  let at = 0;
+  for (const part of parts) at += part.copy(all, at);
+  return all;
+}
+
 /** What a frame counts beside its data, for the memory it takes where it waits: many small ones are bounded too. */
 const FRAME_COST = 256;
 /**
@@ -33,9 +44,12 @@ const RELAY_WINDOW = 262_144;
 const RELAY_QUEUE_MAX = 4 * SERVICE_CONNECTIONS_MAX * RELAY_WINDOW;
 /** `quit` and `beat` go to the helper alone, for no connection (number 0). */
 const FRAME = Object.freeze({ open: 1, data: 2, end: 3, close: 4, room: 5, quit: 6, beat: 7 });
-/** The starter's sign of life, and how long the helper goes on without one: Podman may not pass on its input's end. */
+/**
+ * How often the starter gives a sign of life, and after how many of these times without one the helper ends: Podman may
+ * not pass on its input's end.
+ */
 const BEAT_MS = 4000;
-const SILENCE_MS = 12_000;
+const SILENT_BEATS = 3;
 
 /**
  * One end of the frames, read from `input` and written to `output`. `opened` hands over the socket of a connection the
@@ -54,7 +68,7 @@ function serviceRelay(input, output, opened, ended) {
     head[0] = type;
     head.writeUInt32BE(id, 1);
     head.writeUInt32BE(data.length, 5);
-    return Buffer.concat([head, data]);
+    return ownBuffer(head, data);
   };
   const send = (type, id, data) => {
     if (over) return;
@@ -160,7 +174,7 @@ function serviceRelay(input, output, opened, ended) {
       parts = [all.subarray(FRAME_HEAD + length)];
       size = parts[0].length;
       // A copy: a slice kept by a slow connection would keep all that was read with it.
-      take(all[0], all.readUInt32BE(1), Buffer.from(all.subarray(FRAME_HEAD, FRAME_HEAD + length)));
+      take(all[0], all.readUInt32BE(1), ownBuffer(all.subarray(FRAME_HEAD, FRAME_HEAD + length)));
     }
   });
   for (const what of ["end", "close", "error"]) input.on(what, end);
@@ -178,9 +192,9 @@ function serviceRelay(input, output, opened, ended) {
 /**
  * The helper in the box: connects each connection the starter opens to `port` over the box's loopback, 127.0.0.1 or
  * else ::1. A connection nothing takes is closed. It ends when the starter says so, with its input, or once the starter
- * is silent. `own` is the helper's `process`.
+ * is silent. `own` is the helper's `process`, `every` its `setInterval`.
  */
-export function serviceRelayInBox(port, own) {
+export function serviceRelayInBox(port, own, every) {
   const opened = (done, [host, ...others] = ["127.0.0.1", "::1"]) => {
     const socket = connect({ host, port, allowHalfOpen: true });
     const failed = () => (others.length > 0 ? opened(done, others) : done(null));
@@ -190,13 +204,11 @@ export function serviceRelayInBox(port, own) {
       done(socket);
     });
   };
-  let silence;
-  const alive = () => {
-    clearTimeout(silence);
-    silence = setTimeout(() => own.exit(0), SILENCE_MS);
-  };
-  alive();
-  own.stdin.on("data", alive);
+  let silent = 0;
+  own.stdin.on("data", () => (silent = 0));
+  every(() => {
+    if (++silent >= SILENT_BEATS) own.exit(0);
+  }, BEAT_MS);
   serviceRelay(own.stdin, own.stdout, opened, () => own.exit(0));
 }
 
@@ -204,19 +216,20 @@ export function serviceRelayInBox(port, own) {
  * Listens on 127.0.0.1:`port` of the host and forwards each connection through the helper `start` starts in the box (a
  * child process with its input, its output and a fourth descriptor as pipes, which must end once the fourth closes): one
  * for all, started at the first connection, and again at the next one after it ended. Null when the port cannot be had; `close` frees it at once, with every connection.
+ * `every` is the caller's `setInterval`.
  */
-export function forwardService(port, start) {
+export function forwardService(port, start, every) {
   let relay = null;
   let last = 0;
   const run = () => {
     const child = start();
     const mine = serviceRelay(child.stdout, child.stdin, null, () => {
       if (relay === mine) relay = null;
-      clearInterval(beats);
+      beats.close();
       child.stdin.destroy();
       child.stdio[3].destroy();
     });
-    const beats = setInterval(mine.beat, BEAT_MS);
+    const beats = every(mine.beat, BEAT_MS);
     child.stdio[3].on("error", () => {});
     child.on("error", mine.end);
     return mine;

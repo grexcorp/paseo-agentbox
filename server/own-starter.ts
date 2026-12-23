@@ -542,6 +542,9 @@ if (routes.status === 0) {
   if (lost) fail("noNetwork");
 }
 
+// Where the session's shell in the box notes its pid.
+const pidFile = SESSION_PID_PREFIX + randomBytes(8).toString("hex");
+
 // 2c. A service's port, by the label the box's preview port stands in: that one Podman publishes already, which reaches no
 // 127.0.0.1 in the box. The others of that range stay free for the boxes: one is kept for a box also while it has no
 // container, and the next box made takes its port without a look whether it is free.
@@ -561,22 +564,33 @@ if (options.servicePort !== null) {
   else if (own === String(port)) sessionEnv.HOST = "0.0.0.0";
   else {
     if (port >= PREVIEW_PORTS.first && port <= PREVIEW_PORTS.last) fail("previewPort");
-    const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process);";
-    const helper = ["exec", "-i", "--user=" + BOX_USER, "--workdir=/", container, "node", "--input-type=module", "-e", program];
+    const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process, setInterval);";
+    const NOTE_SCRIPT = 'echo $$ > "$1"; shift; exec "$@"';
+    // Only while the noted pid is still the helper's.
+    const KILL_HELPER_SCRIPT =
+      'p=$(cat -- "$1" 2>/dev/null) || exit 0; rm -f -- "$1"; grep -q serviceRelayInBox "/proc/$p/cmdline" 2>/dev/null && kill -KILL "$p"; exit 0';
+    const helperPid = pidFile + "-forward";
+    const inBox = ["--user=" + BOX_USER, "--workdir=/", container, "sh", "-c"];
+    const helper = ["exec", "-i", ...inBox, NOTE_SCRIPT, "sh", helperPid, "node", "--input-type=module", "-e", program];
     // Through a shell in a session of its own that reads a pipe only the starter holds (3), as the watcher does: once that
-    // ends, also by the starter's SIGKILL, it ends Podman's exec, whatever runs in the box then.
+    // ends, also by the starter's SIGKILL, it gives the helper a second to end by itself, then ends it in the box and
+    // Podman's exec here, whatever runs in the box then.
     const HELPER_SCRIPT = [
+      'podman=$1 script=$2 file=$3 user=$4 box=$5; shift 5',
       'exec 4<&0',
-      '"$@" <&4 3<&- 4<&- &',
+      '"$podman" "$@" <&4 3<&- 4<&- &',
       'exec </dev/null >/dev/null 4<&-',
       'read -r _ <&3 || :',
+      'exec 3<&-',
       'sleep 1',
+      '"$podman" exec "$user" "$box" sh -c "$script" sh "$file" 2>/dev/null',
       'kill -KILL "$!" 2>/dev/null',
     ].join("\\n");
     forward = await forwardService(port, () =>
-      spawn("/bin/sh", ["-c", HELPER_SCRIPT, "sh", podman, ...helper], {
+      spawn("/bin/sh", ["-c", HELPER_SCRIPT, "sh", podman, KILL_HELPER_SCRIPT, helperPid, "--user=" + BOX_USER, container, ...helper], {
         env: podmanEnv, stdio: ["pipe", "pipe", "ignore", "pipe"], detached: true,
       }),
+      setInterval,
     );
     if (forward === null) fail("portTaken");
   }
@@ -589,7 +603,6 @@ const SESSION_SCRIPT = [
   'case "$1" in /*) if ! { [ -f "$1" ] && [ -x "$1" ]; }; then name=\${1##*/}; shift; set -- "$name" "$@"; fi ;; esac',
   'exec "$@"',
 ].join("\\n");
-const pidFile = SESSION_PID_PREFIX + randomBytes(8).toString("hex");
 const child = spawn(
   podman,
   [

@@ -5,8 +5,10 @@ export interface RelayChild {
   readonly stdout: NodeJS.ReadableStream | null;
   readonly stdio: readonly unknown[];
 }
+/** `setInterval`, handed in: the module keeps no time of its own. */
+type Every = (work: () => void, ms: number) => { close(): unknown };
 export const SERVICE_PORTS: Readonly<{ first: number; last: number }>;
 export const SERVICE_CONNECTIONS_MAX: number;
 export function servicePort(value: unknown): number | null;
-export function serviceRelayInBox(port: number, own: NodeJS.Process): void;
-export function forwardService(port: number, start: () => RelayChild): Promise<{ close(): void } | null>;
+export function serviceRelayInBox(port: number, own: NodeJS.Process, every: Every): void;
+export function forwardService(port: number, start: () => RelayChild, every: Every): Promise<{ close(): void } | null>;

@@ -477,9 +477,9 @@ cannot be reached.
 Both are read from the box's preview port label once the box runs; a list that cannot be read starts nothing.
 At any end of the starter, a SIGKILL too, the port is free and its connections are gone, as the kernel closes them; at a
 signal or a lost parent the port is freed first, before the session is ended.
-The helper ends when the starter says so, with its input, or once it has had no sign of life for 12 s; Podman's exec on the
-host is ended a second after the starter or the helper's connections end, whatever the program in the box does, by a
-shell that reads a pipe only the starter holds.
+The helper ends when the starter says so, with its input, or after at most 12 s without a sign of life.
+A second after the starter or the helper's connections end, a shell that reads a pipe only the starter holds ends it hard
+in the box, by the pid it noted there, and Podman's exec on the host, whatever the program in the box does.
 Known limits: a program in the box that puts itself in `node`'s place answers for the service and may run on in the box;
 it is the box's own code either way, and reaches nothing the service could not.
 Paseo's health check only connects to the port, which the starter holds, so the app shows a service as healthy also while
@@ -499,7 +499,9 @@ nothing listens in the box.
   signal at once, before the session has ended", "OS12 B160: a helper that breaks the frames' rules loses its
   connections, never the port or the starter, and connections past the limit are closed", "OS12 B160: what a helper makes
   the starter keep is bounded: empty frames, many small ones for a slow client, and grants it never reads the data of end
-  its connections", "OS12 B160: the helper in the box ends when the starter says so, at its input's end, or once the
+  its connections", "OS12 B160: small pieces keep no more memory than they count: many of one
+  byte for a client that does not take them, and the answers to a helper that does not read", "OS12 B160: the helper in the
+  box ends when the starter says so, at its input's end, or once the
   starter is silent", "OS12 B160: no process of the forwarding stays on the host, whatever the helper does: after a broken
   frame, and after the starter's SIGKILL", "OS12 B160: the own starter
   holds server/service-forward.mjs as it is, and defines none of its names again" (`test/own-starter.test.ts`)

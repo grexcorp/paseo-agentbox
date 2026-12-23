@@ -18,6 +18,8 @@ import { createServer as createHttpServer } from "node:http";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
@@ -1165,7 +1167,9 @@ const helping = (inBox: number) =>
     .filter((name) => /^[0-9]+$/.test(name))
     .some((pid) => {
       try {
-        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`\nserviceRelayInBox(${inBox}, process);`);
+        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(
+          `\nserviceRelayInBox(${inBox}, process, setInterval);`,
+        );
       } catch {
         return false;
       }
@@ -1395,10 +1399,14 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
   ]) {
     let starts = 0;
     const port = await unusedPort();
-    const forward = await forwardService(port, () => {
-      starts++;
-      return spawn(process.execPath, ["-e", brokenHelper(frames)], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
-    });
+    const forward = await forwardService(
+      port,
+      () => {
+        starts++;
+        return spawn(process.execPath, ["-e", brokenHelper(frames)], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
+      },
+      setInterval,
+    );
     assert.ok(forward);
     for (const _ of [1, 2]) await exchange(port, Buffer.from("hi"));
     assert.equal(starts, 2, frames);
@@ -1407,7 +1415,7 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
   }
   const port = await unusedPort();
   const silent = () => spawn(process.execPath, ["-e", brokenHelper("")], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
-  const forward = await forwardService(port, silent);
+  const forward = await forwardService(port, silent, setInterval);
   assert.ok(forward);
   let closed = 0;
   const sockets = Array.from({ length: SERVICE_CONNECTIONS_MAX + 3 }, () =>
@@ -1435,12 +1443,15 @@ async function byHand() {
   const port = await unusedPort();
   const input = new PassThrough();
   const output = new PassThrough();
-  const forward = await forwardService(port, () =>
-    Object.assign(new EventEmitter(), {
-      stdin: input,
-      stdout: output,
-      stdio: [input, output, null, new PassThrough()],
-    }),
+  const forward = await forwardService(
+    port,
+    () =>
+      Object.assign(new EventEmitter(), {
+        stdin: input,
+        stdout: output,
+        stdio: [input, output, null, new PassThrough()],
+      }),
+    setInterval,
   );
   assert.ok(forward);
   const client = connect({ port, host: "127.0.0.1" }).on("error", () => {});
@@ -1492,8 +1503,62 @@ test("OS12 B160: what a helper makes the starter keep is bounded: empty frames, 
   grants.client.destroy();
 });
 
+test("OS12 B160: small pieces keep no more memory than they count: many of one byte for a client that does not take them, and the answers to a helper that does not read", async () => {
+  // The flag for this process alone, so what is kept is measured and not what waits for a collection.
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const kept = async () => {
+    for (let i = 0; i < 3; i++) {
+      collect();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return process.memoryUsage().arrayBuffers;
+  };
+  // Beside each piece a frame for a connection that is not there, which costs nothing and uses up what Node shares
+  // among small buffers.
+  const pieces = (n: number) =>
+    Buffer.concat(
+      Array.from({ length: n }, () => [frame(2, 1, Buffer.alloc(1)), frame(2, 9, Buffer.alloc(4000))]).flat(),
+    );
+
+  const slow = await byHand();
+  slow.client.pause();
+  let answers = 0;
+  slow.input.on("data", () => answers++);
+  // Until the system's buffers to the client are full: from then on nothing more is taken.
+  for (let before = -1; before !== answers;) {
+    before = answers;
+    slow.output.write(frame(2, 1, Buffer.alloc(65_536)));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  let base = await kept();
+  for (let i = 0; i < 10; i++) {
+    slow.output.write(pieces(80));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  let grown = (await kept()) - base;
+  assert.ok(!slow.cut(), "within what one connection may keep");
+  assert.ok(grown < 1_000_000, `800 pieces of one byte keep ${grown} bytes`);
+  slow.forward.close();
+  slow.client.destroy();
+
+  const deaf = await byHand();
+  let taken = 0;
+  deaf.client.on("data", (data: Buffer) => (taken += data.length));
+  base = await kept();
+  for (let i = 1; i <= 30; i++) {
+    deaf.output.write(pieces(100));
+    await until(() => taken === i * 100, "the client has them");
+  }
+  grown = (await kept()) - base;
+  assert.ok(!deaf.cut(), "within what may wait for the helper");
+  assert.ok(grown < 1_000_000, `3000 answers keep ${grown} bytes`);
+  deaf.forward.close();
+  deaf.client.destroy();
+});
+
 test("OS12 B160: the helper in the box ends when the starter says so, at its input's end, or once the starter is silent", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const helper = () => {
     const own = {
       stdin: new PassThrough(),
@@ -1501,7 +1566,7 @@ test("OS12 B160: the helper in the box ends when the starter says so, at its inp
       ended: false,
       exit: () => void (own.ended = true),
     };
-    serviceRelayInBox(4711, own as unknown as NodeJS.Process);
+    serviceRelayInBox(4711, own as unknown as NodeJS.Process, setInterval);
     return own;
   };
   const told = helper();
@@ -1511,8 +1576,8 @@ test("OS12 B160: the helper in the box ends when the starter says so, at its inp
   closed.stdin.emit("end");
   assert.ok(closed.ended, "the input's end");
   const silent = helper();
-  for (let i = 0; i < 5; i++) {
-    t.mock.timers.tick(10_000);
+  for (let i = 0; i < 10; i++) {
+    t.mock.timers.tick(8000);
     silent.stdin.emit("data", frame(7, 0));
     assert.ok(!silent.ended, "a sign of life keeps it");
   }
