@@ -2139,6 +2139,45 @@ test("B166 box mode: a Create Box without a record that fails at the new home ke
   assert.ok(existsSync(old));
 });
 
+test("B166 box mode: a Delete Box with data cut off while it removes the old home leaves nothing the next Create Box takes over, and the next one removes the rest", async () => {
+  let removed = "";
+  let begun = false;
+  const now = () => {
+    begun ||= removed !== "" && existsSync(removed);
+    return REAL_CLOCK.now() + (begun ? 1e9 : 0);
+  };
+  const w = world(undefined, undefined, true, { clock: { ...REAL_CLOCK, now } });
+  const old = oldBox(w, "web", w.project("web"));
+  removed = `${old}-removed`;
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
+  assert.ok(!existsSync(old));
+  removed = "";
+  begun = false;
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"]);
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(dirname(old)));
+});
+
+test("B166 box mode: a copy of the neutral box's old home that failed says so, for the upkeep ticks not to try it again, until a try succeeds", async () => {
+  const w = world(undefined, undefined, true);
+  const closed = join(oldBox(w, NO_BOX, null), "closed");
+  writeFileSync(closed, "x", { mode: 0 });
+  rmSync(join(w.run, "podman-containers"));
+  const create = async () => {
+    assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    return w.actions.list().at(-1)?.state;
+  };
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), false);
+  assert.equal(await create(), "failed");
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), true);
+  chmodSync(closed, 0o600);
+  assert.equal(await create(), "done");
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), false);
+});
+
 test("B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's data folder too, and every history link into it", async () => {
   const w = world(undefined, undefined, true);
   w.project("web");

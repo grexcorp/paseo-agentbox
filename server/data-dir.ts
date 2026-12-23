@@ -122,16 +122,17 @@ export class DataFolder {
    * (a link is copied as one, its target as written), modes and times kept, sockets, pipes and devices left out. `from`
    * must be one nothing else writes meanwhile: a folder in it put aside for a link would be followed. Rejects with
    * `ETIMEDOUT` once `goesOn` says false, checked before each entry and each piece of a file. A copy that fails leaves
-   * nothing at `to`; `from` never changes.
+   * nothing at `to`, but what `cleans`, checked before each entry it removes, leaves once it says false (the plugin's stop
+   * waits for the whole call); `from` never changes.
    */
-  copyTree(from: string, to: string, goesOn: () => boolean): Promise<void> {
+  copyTree(from: string, to: string, goesOn: () => boolean, cleans: () => boolean): Promise<void> {
     return this.landing.land(async () => {
       if (!(await lstat(from)).isDirectory()) throw Object.assign(new Error("no folder"), { code: "ENOTDIR" });
       await mkdir(to, { mode: 0o700 });
       try {
         await copyInto(Buffer.from(from), Buffer.from(to), goesOn, Buffer.allocUnsafe(COPY_PIECE));
       } catch (error) {
-        await removeAll(Buffer.from(to), () => true).catch(() => undefined);
+        await removeAll(Buffer.from(to), cleans).catch(() => undefined);
         throw error;
       }
     });

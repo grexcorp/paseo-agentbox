@@ -51,7 +51,12 @@ test("B166: a copied tree keeps modes, times, bytes and names, copies links as l
   chmodSync(join(from, "read-only"), 0o555);
   utimesSync(join(from, "read-only"), 1_000_000, 1_000_002);
   try {
-    await data.copyTree(from, to, () => true);
+    await data.copyTree(
+      from,
+      to,
+      () => true,
+      () => true,
+    );
     assert.deepEqual(
       readdirSync(to, { encoding: "buffer" })
         .map((name) => name.toString("latin1"))
@@ -80,15 +85,38 @@ test("B166: a copy that may not go on, also in the middle of a file, rejects wit
   for (const checks of [0, 1, 2]) {
     let left = checks;
     await assert.rejects(
-      data.copyTree(from, to, () => left-- > 0),
+      data.copyTree(
+        from,
+        to,
+        () => left-- > 0,
+        () => true,
+      ),
       { code: "ETIMEDOUT" },
     );
     assert.ok(!existsSync(to), String(checks));
   }
+  // The clean-up goes on only while it may: the plugin's stop waits for it.
+  let copied = 1;
+  await assert.rejects(
+    data.copyTree(
+      from,
+      to,
+      () => copied-- > 0,
+      () => false,
+    ),
+    { code: "ETIMEDOUT" },
+  );
+  assert.ok(existsSync(to));
+  await data.removeTree(to, () => true);
   mkdirSync(to);
   writeFileSync(join(to, "kept"), "");
   await assert.rejects(
-    data.copyTree(from, to, () => true),
+    data.copyTree(
+      from,
+      to,
+      () => true,
+      () => true,
+    ),
     { code: "EEXIST" },
   );
   assert.deepEqual(readdirSync(to), ["kept"]);

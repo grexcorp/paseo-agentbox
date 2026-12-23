@@ -1005,10 +1005,12 @@ before you start anything in it: the plugin stops the box, copies its old home i
 makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
 *Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
 in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
-up), nothing of it stays and the old box starts again at its next use. The old home stays where it was,
+up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box starts again at its next use. The old home stays where it was,
 `PASEO_HOME/plugin-data/agentbox/boxes/<name>/home`, and takes its space until *Delete Box* with its chats and settings
 removes both homes; a line in the daemon log names each box whose home was taken over. A home of its name that lies in
-the `--box-homes` folder already, from an earlier box mode, is never replaced: the box gets that one. Until then a
+the `--box-homes` folder already, from an earlier box mode, is never replaced: the box `none` gets that one, and for a
+project's box *Create Box* refuses (see below); once you have renamed that home, the new box begins empty, without
+the old home. Until then a
 start in the box still uses its old home, and `off` puts what is written there aside; while the `--box-homes` folder
 holds a home of its name from an earlier box mode, it does not start (see below). After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next

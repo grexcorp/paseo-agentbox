@@ -1099,6 +1099,33 @@ test("LW3 B150: in box mode a failed image build is not tried again by the upkee
   assert.equal(existsSync(mark), false);
 });
 
+test("B166: in box mode a copy of the neutral box's old home that failed is not tried again by the upkeep ticks", async (t) => {
+  const root = tempDir("av-lw-copy-");
+  const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
+  const { launches, boxes, data, logs } = launchesIn(t, { box: false, env });
+  // The neutral box as made outside box mode, its container gone, with a file in its home that cannot be read.
+  const state = join(data, "boxes", "none");
+  mkdirSync(join(state, "home"), { recursive: true });
+  writeFileSync(join(state, "box.json"), JSON.stringify({ port: 47150, project: null, worktrees: null }));
+  writeFileSync(join(state, "creating"), "missing");
+  writeFileSync(join(state, "home", "closed"), "x", { mode: 0 });
+  for (let n = 0; n < 3; n++) {
+    await launches.keepNeutral();
+    await boxes.settled();
+  }
+  assert.deepEqual(
+    logs.filter((l) => l.startsWith("box action: new none")),
+    ["box action: new none: failed (the copy of the box's old home: EACCES)"],
+  );
+  assert.deepEqual(readdirSync(homes), []);
+});
+
 test("LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again", async (t) => {
   const runtime = tempDir("av-lw-build-run-");
   writeFileSync(join(runtime, "podman-build"), "fail\n");

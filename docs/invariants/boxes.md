@@ -678,9 +678,12 @@ links with their targets as written and follows none, keeps modes and times, lea
 and ends with the job's time or the plugin's stop; it needs the old home's space again. It becomes the home by one
 rename, at *Set Up Again* after the old box's `rm`. A copy that fails ends the job `failed` with a fixed reason (the log
 adds the error's code, never a file's name), with nothing left of it, the old home as it was and the old box still
-there; what an end of the daemon left goes with the next try. The old home stays; a log line names the box taken over.
+there; the plugin's stop waits at most half a second for that clean-up, and what it or an end of the daemon left goes
+with the next try. After a copy of the neutral box's home that failed no upkeep tick tries again, only a start without a project, *Set Up Again* or a
+new start of the plugin. The old home stays; a log line names the box taken over.
 Then every history link of the daemon user into the old home points to the same place in the new one. *Delete Box* with data
-removes the old home, first, and the links into it too. A *Create Box* that wrote a new record and could not make the
+removes the old home, first renamed to `home-removed` in one step, so one cut off leaves nothing to take over, and the links
+into it too. A *Create Box* that wrote a new record and could not make the
 home removes that record, so the next one takes no old home of an unknown project for this project's.
 
 The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
@@ -829,7 +832,13 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   no rest, the old home as it was and the old box; an rm that fails leaves no copy", "B166 box mode: a new home that
   is there is never copied over, and a record that is gone or another project's, or a link for an old home, takes
   nothing over", "B166 box mode: a Create Box without a record that fails at the new home keeps no record, so the next
-  one takes no old home of an unknown project over" (`test/built-in-boxes.test.ts`)
+  one takes no old home of an unknown project over", "B166 box mode: a Delete Box with data cut off while it removes
+  the old home leaves nothing the next Create Box takes over, and the next one removes the rest", "B166 box mode: a
+  copy of the neutral box's old home that failed says so, for the upkeep ticks not to try it again, until a try
+  succeeds", "B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's
+  data folder too, and every history link into it" (`test/built-in-boxes.test.ts`)
+- "B166: in box mode a copy of the neutral box's old home that failed is not tried again by the upkeep ticks"
+  (`test/launch-wrap.test.ts`)
 - "B166: a copied tree keeps modes, times, bytes and names, copies links as links and leaves sockets and pipes out",
   "B166: a copy that may not go on, also in the middle of a file, rejects with ETIMEDOUT and leaves nothing; one onto
   something that is there leaves that", "B166: a folder is moved only to where nothing is, also not over an empty

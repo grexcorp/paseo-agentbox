@@ -182,6 +182,10 @@ export const ATTACHMENTS_FILE = "attachments.json";
 
 /** The home of a box in its state folder: its home outside box mode, in box mode the one it had before. */
 const OLD_HOME = "home";
+/** Where *Delete Box* with data puts `OLD_HOME` before it removes it: one cut off leaves nothing to take over. */
+const REMOVED_HOME = "home-removed";
+/** How long the plugin's stop may wait for a copy to be cleaned up, in ms; the next try removes the rest. */
+const STOP_CLEAN_MS = 500;
 
 /** The folder of all boxes' state folders. */
 function boxesFolder(data: Pick<DataFolder, "dir">): string {
@@ -284,6 +288,9 @@ export class BuiltInBoxes {
    * already (`remake`), until the old box is gone; `othersFolders` counts it as the record's.
    */
   private readonly renewing = new Map<string, string>();
+
+  /** The boxes whose old home could not be copied at the last try (`copyOldHome`). */
+  private readonly copyFailed = new Set<string>();
 
   private readonly own: Pick<OwnFiles, "read">;
   private readonly projectRules: Pick<ProjectRules, "read" | "prune">;
@@ -760,9 +767,11 @@ export class BuiltInBoxes {
     const goesOn = () => !left.passed && !command.stopping;
     try {
       await data.removeTree(copy, goesOn);
-      await data.copyTree(old, copy, goesOn);
+      await this.cleaning((cleans) => data.copyTree(old, copy, goesOn, cleans));
+      this.copyFailed.delete(name);
       return null;
     } catch (error) {
+      if (!command.stopping) this.copyFailed.add(name);
       if (command.stopping) return { kind: "failed", failure: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
       if (left.passed) return timedOut(left);
       return {
@@ -770,6 +779,27 @@ export class BuiltInBoxes {
         failure: "cannotStart",
         reason: logLine`the copy of the box's old home: ${outside(errorCode(error))}`,
       };
+    }
+  }
+
+  /** Whether the last copy of the box `name`'s old home failed, since the plugin's start (`copyOldHome`). */
+  takeOverFailed(name: string): boolean {
+    return this.copyFailed.has(name);
+  }
+
+  /** Runs `work` with the check its clean-up goes on by: without a limit, but `STOP_CLEAN_MS` from the plugin's stop on. */
+  private async cleaning(work: (cleans: () => boolean) => Promise<void>): Promise<void> {
+    const { command } = this.options;
+    let limit: Deadline | null = null;
+    const cleans = () => {
+      if (!command.stopping) return true;
+      limit ??= command.deadline(STOP_CLEAN_MS);
+      return !limit.passed;
+    };
+    try {
+      await work(cleans);
+    } finally {
+      (limit as Deadline | null)?.release();
     }
   }
 
@@ -791,7 +821,8 @@ export class BuiltInBoxes {
   /** Removes the copy of `copyOldHome`, for a job that ends before it is the home; one that stays goes with the next try. */
   private async dropHomeCopy(name: string): Promise<void> {
     const copy = this.homeCopyPath(name);
-    if (copy !== null) await this.options.data.removeTree(copy, () => true).catch(() => undefined);
+    if (copy === null) return;
+    await this.cleaning((cleans) => this.options.data.removeTree(copy, cleans)).catch(() => undefined);
   }
 
   /**
@@ -829,7 +860,7 @@ export class BuiltInBoxes {
       fresh = this.boxMode ? await data.newFolderOutside(home) : await data.newFolder(home);
     } catch (error) {
       // A record this creation wrote names this project: the next one would take an old home of no known project for its own.
-      if (own.record === null) await data.remove(this.recordPath(name)).catch(() => undefined);
+      if (this.boxMode && own.record === null) await data.remove(this.recordPath(name)).catch(() => undefined);
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
     // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
@@ -1130,10 +1161,16 @@ export class BuiltInBoxes {
     const home = this.homePath(name);
     if (this.boxMode) {
       // The daemon owns the home: it removes it itself, following no link (and the data root follows none either). The
-      // home the box had outside box mode goes too, and first: while the other is there, nothing takes the old one over.
+      // home the box had outside box mode goes too, first out of its place in one step: a removal cut off after that
+      // leaves nothing the next Create Box takes over.
+      const old = this.oldHomePath(name);
+      const removed = join(boxStateFolder(data, name), REMOVED_HOME);
+      const inTime = () => !left.passed;
       try {
-        for (const path of [this.oldHomePath(name), this.homeCopyPath(name), home])
-          if (path !== null) await data.removeTree(path, () => !left.passed);
+        await data.removeTree(removed, inTime);
+        if (await exists(old)) await data.moveFolder(old, removed);
+        for (const path of [removed, this.homeCopyPath(name), home])
+          if (path !== null) await data.removeTree(path, inTime);
       } catch (error) {
         if (left.passed) return timedOut(left);
         return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
