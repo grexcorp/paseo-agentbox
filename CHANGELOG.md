@@ -549,8 +549,8 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 
 - A file that could not be written once, as on a full disk, no longer leaves the plugin at odds with what it keeps: an
   agent told to go on after a limit is not told again after a restart of the plugin (invariant C7); a changed proxy CA is
-  handed to new starts only together with the notice of the change; and a workspace whose *Allow* failed stays blocked
-  until it is allowed again, which then holds after a restart (invariant S4).
+  handed to new starts only together with the notice of the change; and an *Allow* of a
+  workspace that failed can be tried again, which then holds after a restart (invariant S4).
 - An older answer no longer takes the place of a newer one. Of two quick changes of the Claude accounts the last one saved
   counts. A check of an account counts only for the gateway address it ran for. *Check Again* on the service list keeps
   what it read when an earlier read answers late; it waits longer for Infisical, and says so when no answer came,
