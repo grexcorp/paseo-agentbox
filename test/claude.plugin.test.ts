@@ -307,10 +307,14 @@ test("C1: a check counts only for the gateway address it ran for: with another o
   try {
     const first = check();
     await until(() => asked.length === 1, "the old gateway is asked");
-    await changeSettings(run, { gatewayUrl: "https://new.example.com/{account}" });
-    await settle();
+    run.h.setClaudeSettings({
+      gatewayUrl: "https://new.example.com/{account}",
+      accounts: [{ name: "a", label: "Personal", tokenCreated: "", autoSelect: true }],
+    });
+    const listed = async () => Object.keys((await run.h.rpc("agentbox.claude.status", {})).histories);
+    await until(async () => (await listed()).length === 1, "the change is applied");
     const second = check();
-    await settle();
+    await until(() => asked.length === 2, "the new gateway is asked");
     answerOld();
     await first;
     const { histories } = await second;
