@@ -33,6 +33,11 @@ that tab is the way on) and change nothing.
 
 ## Scheduled runs
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-runs-dark.png">
+  <img alt="The Scheduled runs tab: the schedules whose runs are tidied up, each with its last run" src="images/screenshot-runs.png">
+</picture>
+
 ### Set up a schedule
 
 The *Scheduled runs* tab lists every schedule Paseo has once, by name, with its project, its rhythm in words and its

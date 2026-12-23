@@ -4,11 +4,10 @@
   "description": "Boxes, services and Claude accounts for your projects",
   "icon": "assets/icon.png",
   "media": [
-    "assets/screenshot-overview.png",
-    "assets/screenshot-claude.png",
-    "assets/screenshot-usage.png",
-    "assets/screenshot-settings.png",
-    "assets/screenshot-project.png"
+    "assets/screenshot-connections.png",
+    "assets/screenshot-boxes.png",
+    "assets/screenshot-vault.png",
+    "assets/screenshot-claude.png"
   ],
   "requirements": {
     "paseo": ">=0.21.0"

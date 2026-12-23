@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <title id="t">Container and virtual machine</title>
+  <desc id="d">Containers share the kernel of the computer. In a microVM each sandbox has a kernel of its own on top of a hypervisor.</desc>
+  <style>
+    .bg{fill:#fff;stroke:#d0d7de}.card{fill:#f6f8fa;stroke:#8c959f}.in{fill:#fff;stroke:#afb8c1}.zone{fill:none;stroke:#8c959f;stroke-dasharray:6 6}
+    .t{fill:#1f2328}.m{fill:#59636e}.b{fill:#0b5fd1}.g{fill:#1a7f37}.a{fill:#9a5b00}
+    .lb{stroke:#0b5fd1}.lg{stroke:#1a7f37}.la{stroke:#9a5b00}.lt{stroke:#1f2328}.hb{fill:#0b5fd1}.ht{fill:#1f2328}.hg{fill:#1a7f37}.ha{fill:#9a5b00}
+    .cb{fill:#ddebff;stroke:#0b5fd1}.cg{fill:#dcf5e3;stroke:#1a7f37}.ca{fill:#fff1d6;stroke:#9a5b00}
+    @media (prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#3d444d}.card{fill:#151b23;stroke:#656c76}.in{fill:#0d1117;stroke:#3d444d}.zone{stroke:#656c76}
+    .t{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#79b0ff}.g{fill:#56d364}.a{fill:#e3b341}
+    .lb{stroke:#79b0ff}.lg{stroke:#56d364}.la{stroke:#e3b341}.lt{stroke:#f0f6fc}.hb{fill:#79b0ff}.ht{fill:#f0f6fc}.hg{fill:#56d364}.ha{fill:#e3b341}
+    .cb{fill:#12294a;stroke:#79b0ff}.cg{fill:#0f2f1a;stroke:#56d364}.ca{fill:#362704;stroke:#e3b341}}
+  </style>
+  <defs><marker id="b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hb"/></marker><marker id="k" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ht"/></marker><marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hg"/></marker><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ha"/></marker></defs>
+  <rect x="0.75" y="0.75" width="958.5" height="328.5" rx="16" class="bg" stroke-width="1.5"/>
+  <text x="28" y="46" class="t" font-size="17" font-weight="600">Agentbox: containers</text>
+  <text x="496" y="46" class="t" font-size="17" font-weight="600">Docker Sandboxes: microVMs</text>
+  <rect x="24" y="62" width="142" height="104" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="95" y="120" class="t" font-size="15" font-weight="600" text-anchor="middle">Box</text>
+  <rect x="492" y="62" width="142" height="58" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="563" y="97" class="t" font-size="15" font-weight="600" text-anchor="middle">Sandbox</text>
+  <rect x="492" y="126" width="142" height="40" rx="10" class="ca" stroke-width="1.5"/>
+  <text x="563" y="151" class="t" font-size="14" text-anchor="middle">own kernel</text>
+  <rect x="175" y="62" width="142" height="104" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="246" y="120" class="t" font-size="15" font-weight="600" text-anchor="middle">Box</text>
+  <rect x="643" y="62" width="142" height="58" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="714" y="97" class="t" font-size="15" font-weight="600" text-anchor="middle">Sandbox</text>
+  <rect x="643" y="126" width="142" height="40" rx="10" class="ca" stroke-width="1.5"/>
+  <text x="714" y="151" class="t" font-size="14" text-anchor="middle">own kernel</text>
+  <rect x="326" y="62" width="142" height="104" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="397" y="120" class="t" font-size="15" font-weight="600" text-anchor="middle">Box</text>
+  <rect x="794" y="62" width="142" height="58" rx="10" class="cb" stroke-width="1.5"/>
+  <text x="865" y="97" class="t" font-size="15" font-weight="600" text-anchor="middle">Sandbox</text>
+  <rect x="794" y="126" width="142" height="40" rx="10" class="ca" stroke-width="1.5"/>
+  <text x="865" y="151" class="t" font-size="14" text-anchor="middle">own kernel</text>
+  <rect x="24" y="176" width="444" height="44" rx="10" class="ca" stroke-width="1.5"/>
+  <text x="246" y="203" class="t" font-size="15" text-anchor="middle">one kernel for all, the computer&#x27;s</text>
+  <rect x="492" y="176" width="444" height="44" rx="10" class="card" stroke-width="1.5"/>
+  <text x="714" y="203" class="t" font-size="15" text-anchor="middle">hypervisor (needs virtualization)</text>
+  <text x="28" y="256" class="m" font-size="14">Runs on Linux with rootless Podman,</text>
+  <text x="28" y="276" class="m" font-size="14">also in a rented VM without virtualization.</text>
+  <text x="28" y="300" class="a" font-size="14" font-weight="600">A hole in the kernel would concern all boxes.</text>
+  <text x="496" y="256" class="m" font-size="14">Needs hardware virtualization, in a VM the</text>
+  <text x="496" y="276" class="m" font-size="14">nested kind. It also has a cloud variant.</text>
+  <text x="496" y="300" class="g" font-size="14" font-weight="600">A hole in a guest kernel still meets the hypervisor.</text>
+</svg>

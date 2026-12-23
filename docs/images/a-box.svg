@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" width="960" height="380" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <title id="t">Without and with boxes</title>
+  <desc id="d">Left: without boxes all agents work in one room, beside your own files and keys. Right: with boxes each project has a room of its own and your files and keys stay outside.</desc>
+  <style>
+    .bg{fill:#fff;stroke:#d0d7de}.card{fill:#f6f8fa;stroke:#8c959f}.in{fill:#fff;stroke:#afb8c1}.zone{fill:none;stroke:#8c959f;stroke-dasharray:6 6}
+    .t{fill:#1f2328}.m{fill:#59636e}.b{fill:#0b5fd1}.g{fill:#1a7f37}.a{fill:#9a5b00}
+    .lb{stroke:#0b5fd1}.lg{stroke:#1a7f37}.la{stroke:#9a5b00}.lt{stroke:#1f2328}.hb{fill:#0b5fd1}.ht{fill:#1f2328}.hg{fill:#1a7f37}.ha{fill:#9a5b00}
+    .cb{fill:#ddebff;stroke:#0b5fd1}.cg{fill:#dcf5e3;stroke:#1a7f37}.ca{fill:#fff1d6;stroke:#9a5b00}
+    @media (prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#3d444d}.card{fill:#151b23;stroke:#656c76}.in{fill:#0d1117;stroke:#3d444d}.zone{stroke:#656c76}
+    .t{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#79b0ff}.g{fill:#56d364}.a{fill:#e3b341}
+    .lb{stroke:#79b0ff}.lg{stroke:#56d364}.la{stroke:#e3b341}.lt{stroke:#f0f6fc}.hb{fill:#79b0ff}.ht{fill:#f0f6fc}.hg{fill:#56d364}.ha{fill:#e3b341}
+    .cb{fill:#12294a;stroke:#79b0ff}.cg{fill:#0f2f1a;stroke:#56d364}.ca{fill:#362704;stroke:#e3b341}}
+  </style>
+  <defs><marker id="b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hb"/></marker><marker id="k" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ht"/></marker><marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hg"/></marker><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ha"/></marker></defs>
+  <rect x="0.75" y="0.75" width="958.5" height="378.5" rx="16" class="bg" stroke-width="1.5"/>
+  <text x="28" y="46" class="t" font-size="17" font-weight="600">Without boxes: one room for all</text>
+  <text x="496" y="46" class="t" font-size="17" font-weight="600">With boxes: a room per project</text>
+  <rect x="24" y="62" width="444" height="294" rx="12" class="card" stroke-width="1.5"/>
+  <rect x="492" y="62" width="444" height="294" rx="12" class="zone" stroke-width="1.5"/>
+  <rect x="44" y="82" width="200" height="44" rx="8" class="in" stroke-width="1.5"/>
+  <text x="60" y="110" class="t" font-size="14">Agent of project-a</text>
+  <rect x="512" y="82" width="200" height="44" rx="8" class="cb" stroke-width="1.75"/>
+  <text x="528" y="110" class="t" font-size="14">Agent of project-a</text>
+  <rect x="44" y="140" width="200" height="44" rx="8" class="in" stroke-width="1.5"/>
+  <text x="60" y="168" class="t" font-size="14">Agent of project-b</text>
+  <rect x="512" y="140" width="200" height="44" rx="8" class="cb" stroke-width="1.75"/>
+  <text x="528" y="168" class="t" font-size="14">Agent of project-b</text>
+  <rect x="44" y="198" width="200" height="44" rx="8" class="in" stroke-width="1.5"/>
+  <text x="60" y="226" class="t" font-size="14">Agent of project-c</text>
+  <rect x="512" y="198" width="200" height="44" rx="8" class="cb" stroke-width="1.75"/>
+  <text x="528" y="226" class="t" font-size="14">Agent of project-c</text>
+  <path transform="translate(272 92)" d="M1 1h9l5 5v13H1zM10 1v5h5" fill="none" class="lt" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="300" y="107" class="t" font-size="14">your own files</text>
+  <g class="la" fill="none" stroke-width="2.5" stroke-linecap="round" transform="translate(270 134)"><circle cx="6" cy="6" r="5"/><path d="M11 6h14M20 6v5M25 6v4"/></g>
+  <text x="306" y="146" class="t" font-size="14">your keys and logins</text>
+  <path transform="translate(272 170)" d="M1 1h9l5 5v13H1zM10 1v5h5" fill="none" class="lt" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="300" y="185" class="t" font-size="14">other projects</text>
+  <path transform="translate(740 92)" d="M1 1h9l5 5v13H1zM10 1v5h5" fill="none" class="lt" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="768" y="107" class="t" font-size="14">your own files</text>
+  <g class="la" fill="none" stroke-width="2.5" stroke-linecap="round" transform="translate(738 134)"><circle cx="6" cy="6" r="5"/><path d="M11 6h14M20 6v5M25 6v4"/></g>
+  <text x="774" y="146" class="t" font-size="14">your keys and logins</text>
+  <path transform="translate(740 170)" d="M1 1h9l5 5v13H1zM10 1v5h5" fill="none" class="lt" stroke-width="1.6" stroke-linejoin="round"/>
+  <text x="768" y="185" class="t" font-size="14">other projects</text>
+  <text x="44" y="292" class="a" font-size="15" font-weight="600">Every agent can read everything</text>
+  <text x="44" y="316" class="m" font-size="14">Paseo&#x27;s user can read: the other projects,</text>
+  <text x="44" y="336" class="m" font-size="14">your home, your keys.</text>
+  <text x="512" y="292" class="g" font-size="15" font-weight="600">An agent sees its own project</text>
+  <text x="512" y="316" class="m" font-size="14">and the tools in its box. What it</text>
+  <text x="512" y="336" class="m" font-size="14">installs stays in there.</text>
+</svg>

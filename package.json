@@ -1,7 +1,7 @@
 {
   "name": "paseo-agentbox",
   "version": "1.5.0",
-  "description": "Paseo plugin: per-project, short-lived Infisical Agent Vault sessions for agents and terminals, the Claude account each agent uses, messages between projects and tidy scheduled runs",
+  "description": "Paseo plugin that gives each project a box of its own for its coding agents, and services without tokens in the box",
   "license": "MIT",
   "repository": {
     "type": "git",
