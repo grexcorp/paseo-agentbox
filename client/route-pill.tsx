@@ -5,8 +5,8 @@ import { StatusPill, WordSlot } from "./visuals";
 
 /**
  * A route's state on its pill, in a slot as wide as the widest of the route words, so a pill that changes moves nothing
- * beside it: the one route pill of the Connections tab, in More's lines, the list by routes and the sheet's ticks. A
- * slot without a pill (a route not set) keeps its width.
+ * beside it: a project's sheet shows it at each project it may message. A slot without a pill (a route not set) keeps
+ * its width.
  */
 export function RoutePill({
   pill,

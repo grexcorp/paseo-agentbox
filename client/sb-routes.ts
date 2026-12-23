@@ -10,10 +10,11 @@ import type { Known } from "./known";
 import type { PillWord } from "./ui-texts";
 
 /*
- * The route module: a route's state, in one place for every tab that shows a route. The Messages tab counts the
- * routes, the Connections tab shows each with its pill; both hand it the same inputs as they read them (`RouteInputs`)
- * and take every route with its state (`routes`), so no tab puts a route's inputs together on its own. Pure, for the
- * tests; names and fixed words only, never an address or a port of the listener.
+ * The route module: a route's state, in one place for every surface that shows a route. The Messages tab counts the
+ * routes, the Connections page draws each and says why one does not work, a project's sheet shows its pill; all hand it
+ * the same inputs as they read them (`RouteInputs`) and take every route with its state (`routes`), so none puts a
+ * route's inputs together on its own. Pure, for the tests; names and fixed words only, never an address or a port of
+ * the listener.
  */
 
 export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;

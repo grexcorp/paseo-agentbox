@@ -56,7 +56,7 @@ import { Field, grow, Words } from "./words";
 import { Button, Dialog, DialogButtons, DialogFacts, DialogText, usePhone } from "./visuals";
 
 /*
- * A project's sheet "Change" in the Connections tab: the one place the tab writes. It changes only the project's routes
+ * A project's sheet, opened by *Change…* at *Can message* on the Connections page. It changes only the project's routes
  * out, its messages within it, its rules for schedules set by agents and, with Add the Service, its service list, each
  * through its named function (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
  * `withoutProject` on the messages document; `addSingleService` on the Agent Vault settings), applied to the document
@@ -80,7 +80,7 @@ interface SheetWrites {
   forget(change: (doc: MessagesSettings) => MessagesChange): void;
 }
 
-/** The one place the Connections tab writes: the sheet's two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
+/** The one place the sheet writes: its two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
 function useSheetWrites(
   document: Updatable<MessagesSettings>,
   jobStatus: Known<JobRead>,
