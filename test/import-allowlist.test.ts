@@ -370,7 +370,7 @@ function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): st
  *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
  * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
  *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
- *   phase of the job, a route's state and a Claude account's standing, and the device settings (`nav`, `collapsed`,
+ *   app's word that it is connected, the phase of the job, a route's state and a Claude account's standing, and the device settings (`nav`, `collapsed`,
  *   `connections-choice`).
  * - screens: the screens and their view models, texts and layouts: the rest.
  */
@@ -397,6 +397,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "box-state.ts",
     "claude-account.ts",
     "collapsed.ts",
+    "connected.ts",
     "connection-state.ts",
     "connections-choice.ts",
     "connections-sheet-reads.ts",
@@ -599,7 +600,14 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   },
   state: {
     "@getpaseo/plugin": ["defineSettings"],
-    "@getpaseo/plugin/client": ["ProjectRef", "SettingsState", "useProjects", "useRpc", "useSettings"],
+    "@getpaseo/plugin/client": [
+      "PluginClientContext",
+      "ProjectRef",
+      "SettingsState",
+      "useProjects",
+      "useRpc",
+      "useSettings",
+    ],
     "@getpaseo/plugin/client/ui": ["useToast"],
     "@tanstack/react-query": [
       "QueryClient",
@@ -684,6 +692,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ConnectionTestResult",
       "boxesRpc",
       "catalogRpc",
+      "connectedSubscription",
       "setupRpc",
     ],
     "shared/settings.ts": [

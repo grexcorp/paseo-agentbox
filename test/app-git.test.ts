@@ -204,7 +204,8 @@ test("the app's pull and push run in the project's box, each with a session of i
   const [pull, push] = m.runs.map((r) => r.spec);
   assert.ok(pull && push);
   assert.equal(pull.argv[pull.argv.indexOf("--container") + 1], containerName("a"));
-  assert.deepEqual(pull.argv.slice(-4), ["env", "GIT_TERMINAL_PROMPT=0", "git", "pull"]);
+  // In English whatever the box's language is, as the sentences are told from git's text, and still in UTF-8.
+  assert.deepEqual(pull.argv.slice(-6), ["env", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C.UTF-8", "LANGUAGE=", "git", "pull"]);
   assert.deepEqual(push.argv.slice(-5), ["git", ...PUSH]);
   assert.ok(pull.argv.includes(m.project) && push.argv.includes(m.worktrees), "each in its folder");
 });
@@ -454,6 +455,9 @@ test("the app's git: a remote over SSH without access gets the sentence that the
       for (const stderr of [
         "remote: git@git.example.com: Permission denied (publickey).\nfatal: the remote end hung up unexpectedly\n",
         "fatal: '/nope' does not appear to be a git repository\nfatal: Could not read from remote repository.\n",
+        // A hook's own ssh, whatever the remote is.
+        ".git/hooks/pre-push: 2: ssh: not found\nerror: failed to push some refs to 'https://git.example.com/a.git'\n",
+        "git@h.example.com: Permission denied (publickey).\r\nerror: failed to push some refs to 'https://git.example.com/a.git'\n",
       ]) {
         m.auto.end = { code: 128, stderr };
         assert.equal((await m.click()).stderr, `Agentbox: ${APP_GIT_REFUSED.failed}\n${stderr}`);

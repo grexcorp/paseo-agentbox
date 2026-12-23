@@ -26,6 +26,11 @@ export const FETCH_EVERY_MS = 15 * 60_000;
 export const FETCH_PAUSE_MAX_MS = 60 * 60_000;
 /** The longest a call takes, its wait for its turn included: below the 120 s after which Paseo kills a pull or push. */
 export const APP_GIT_MS = 110_000;
+/**
+ * Git's own variables for a call: it never asks for a login, and it speaks English whatever the box's language is, as
+ * `failedBecause` reads its text. UTF-8, as the hooks get it too.
+ */
+const GIT_IN_BOX = ["GIT_TERMINAL_PROMPT=0", "LC_ALL=C.UTF-8", "LANGUAGE="];
 /** The most of a call's line, and of each output of git, kept. */
 const LINE_MAX = 64 * 1024;
 const OUTPUT_MAX = 1024 * 1024;
@@ -41,7 +46,7 @@ const STARTER_REFUSALS: ReadonlySet<string> = new Set(
 export const APP_GIT_REFUSED = Object.freeze({
   form: "this Git command is not one the app may run in a box. Run it in a terminal of the project.",
   starting:
-    "the plugin has just started and does not know the projects yet. Try again in a moment; if it stays so, open the Boxes tab first.",
+    "the plugin has just started and doesn't know the projects yet. Try again in a moment; if it stays so, open the Boxes tab first.",
   noProject: "this folder belongs to no project with a box, so nothing was fetched or sent.",
   noBox: "this project has no box yet. Press Create Box in the Boxes tab, then try again.",
   late: "Git took too long and was ended. Try again; if it happens again, run it in a terminal of the project.",
@@ -53,7 +58,7 @@ export const APP_GIT_REFUSED = Object.freeze({
   untrusted: "this workspace is not trusted, so Git ran without access.",
   noWorkspace:
     "Paseo lists no workspace for this folder, so Git ran without access. Open the folder in Paseo, then try again.",
-  ssh: "this remote is reached over SSH, where the project's access does not apply. Give the remote its https:// address in a terminal of the project (git remote set-url), then try again.",
+  ssh: "Git went to a remote over SSH, where the project's access doesn't apply. Give that remote its https:// address in a terminal of the project (git remote set-url), then try again.",
   failed: "Git reported an error in the box:",
 } as const);
 
@@ -345,7 +350,7 @@ export class AppGit {
     if (program === undefined) throw new Error("an empty wrap");
     return runner({
       program,
-      argv: [...wrap, "env", "GIT_TERMINAL_PROMPT=0", "git", ...form.argv],
+      argv: [...wrap, "env", ...GIT_IN_BOX, "git", ...form.argv],
       env: ready.env,
       deadline: limit,
       maxBytes: OUTPUT_MAX,
@@ -425,7 +430,8 @@ const HTTP_REFUSED = [
 /**
  * The lines of a remote over SSH without access: ssh's own, and those of git and the shell in a box without ssh, as the
  * built-in image is. A connection ssh cannot make is none, nor git's "Could not read from remote repository.", which
- * comes for a wrong path too.
+ * comes for a wrong path too. They count only with git's own end of a failed connection (`SSH_ENDED`), as a hook that
+ * calls ssh prints them too.
  */
 const SSH_REFUSED = [
   /^\S+: Permission denied \([a-z0-9,-]+\)\.$/m,
@@ -433,10 +439,11 @@ const SSH_REFUSED = [
   /^error: cannot run ssh: /m,
   /: ssh: (?:command )?not found$/m,
 ];
+const SSH_ENDED = /^fatal: (?:Could not read from remote repository\.|unable to fork)$/m;
 
 /** Why git failed: what kept it without access when it failed at the access, else that it is git's own error. */
 function failedBecause(stderr: string, ready: AppGitReady, workspace: LaunchWorkspace | null): string {
-  if (SSH_REFUSED.some((line) => line.test(stderr))) return APP_GIT_REFUSED.ssh;
+  if (SSH_ENDED.test(stderr) && SSH_REFUSED.some((line) => line.test(stderr))) return APP_GIT_REFUSED.ssh;
   const refusal = HTTP_REFUSED.map((line) => line.exec(stderr)).find((found) => found !== null);
   if (!refusal) return APP_GIT_REFUSED.failed;
   if (workspace === null) return APP_GIT_REFUSED.noWorkspace;
