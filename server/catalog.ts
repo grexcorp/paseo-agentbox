@@ -1,5 +1,6 @@
 import { timeoutSignal } from "./lifetime";
 import type { CatalogFailure, CatalogService } from "../shared/rpc";
+import { OtherAddressError } from "./credential-store";
 import { InfisicalError, untrusted } from "./infisical";
 import { SharedRead } from "./shared-read";
 import type { LogText } from "./log-text";
@@ -17,6 +18,7 @@ export interface CatalogSnapshot {
 
 /** The kind of a failed read, from Infisical's status and code; `other` for an error that is not Infisical's. */
 export function failureOf(error: unknown): CatalogFailure {
+  if (error instanceof OtherAddressError) return { kind: "other-address", status: null };
   if (!(error instanceof InfisicalError)) return { kind: "other", status: null };
   const status = error.status;
   // No answer at all: a certificate not trusted, not reachable, or no answer in time.

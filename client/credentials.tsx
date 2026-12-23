@@ -419,9 +419,10 @@ function useConnect({
     ? pair.filled
     : { clientId: pair.files.clientIdFile !== "", clientSecret: pair.files.clientSecretFile !== "" };
 
-  const store = async (typed: TypedPair): Promise<CredentialFiles> => {
+  const store = async (typed: TypedPair, infisicalUrl: string): Promise<CredentialFiles> => {
     const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({
       ...typed,
+      infisicalUrl,
       ...(pair.own ? { besideOwnFiles: true } : {}),
     });
     // Also when the settings can't be saved after this: sessions come from the replaced pair from here on. Files of the

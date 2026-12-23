@@ -66,7 +66,7 @@ function capture(stream: NodeJS.WriteStream): void {
 }
 
 const mock = new MockInfisical();
-const wrongSecret = "wrong-client-secret-for-the-smoke-test-only-9876543210";
+const wrongSecret = "9876543210abcdef".repeat(4);
 
 /** Every access token the fake handed out, also those it has forgotten since. */
 const accessTokens = new Set<string>();

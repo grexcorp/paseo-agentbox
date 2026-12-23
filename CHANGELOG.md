@@ -18,6 +18,10 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
   further ports are 27100 to 27499, on `127.0.0.1` alone; a service of `paseo.json` that gets a port there, fixed, from
   `servicePorts.range` or from a `portScript`, no longer starts
   (docs/setup.md, "Built-in boxes"; invariant B39).
+- The client ID and secret stored in the app are sent only to the Infisical they were entered for. After a change of the
+  Infisical URL to another address the app asks for both again; changed back, they work again. Credential files you
+  manage yourself are read only when they hold an Infisical client ID or client secret and nothing else (docs/security.md,
+  "Client ID and secret"; invariant S9).
 - Built-in boxes: the plugin downloads nothing for the box image before you agreed once. The first start of an agent, and
   in box mode the start of the plugin, built the image by itself. Until you agree, a start is refused with the way to
   *Build Image* in the *Boxes* tab, and *Create Box…* opens the same dialog, which now says what is loaded from where. Setting up

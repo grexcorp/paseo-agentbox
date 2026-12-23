@@ -18,6 +18,9 @@ import { testedSettings } from "../shared/settings";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
+/** Of a client secret's form, and not the one that logs in. */
+const WRONG_SECRET = "0".repeat(64);
+
 let mock: MockInfisical;
 
 before(async () => {
@@ -130,7 +133,7 @@ test("connection test: unreadable or empty credential files name the file, never
 test("connection test: a wrong secret fails the login once, with a hint", async () => {
   const { h, stop, test } = start();
   await startedUp();
-  writeFileSync(join(h.dir, "client-secret"), "wrong-secret\n");
+  writeFileSync(join(h.dir, "client-secret"), WRONG_SECRET + "\n");
   mock.loginAttempts = 0;
   const result = await test();
   assert.equal(failed(result).id, "login");
@@ -143,7 +146,7 @@ test("connection test: a wrong secret fails the login once, with a hint", async 
 test("connection test: refused credentials are not tried again within a minute", async () => {
   const { h, stop, test } = start();
   await startedUp();
-  writeFileSync(join(h.dir, "client-secret"), "wrong-secret\n");
+  writeFileSync(join(h.dir, "client-secret"), WRONG_SECRET + "\n");
   mock.loginAttempts = 0;
   await test();
   const again = await test();
@@ -394,9 +397,9 @@ test("a pair typed in place of files the user manages: tested, stored beside the
   const steps: ConnectSteps = {
     test: (entered) => h.rpc("agentbox.test-connection", { entered }),
     passed: () => {},
-    store: (typed) => {
+    store: (typed, infisicalUrl) => {
       namedAtStore.push(named());
-      return h.rpc("agentbox.credentials.save", { ...typed, besideOwnFiles: true });
+      return h.rpc("agentbox.credentials.save", { ...typed, infisicalUrl, besideOwnFiles: true });
     },
     write: async ({ clientIdFile, clientSecretFile }) => {
       h.setSettings({ clientIdFile, clientSecretFile });

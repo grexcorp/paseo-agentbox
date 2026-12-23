@@ -32,7 +32,7 @@ export interface MockSession {
 }
 
 export const CLIENT_ID = "11111111-2222-3333-4444-555555555555";
-export const CLIENT_SECRET = "s3cr3t-client-secret-value-for-tests-only-0123456789abcdef";
+export const CLIENT_SECRET = "5ec2e7".padEnd(64, "0123456789abcdef");
 export const PROJECT_ID = "00000000-0000-4000-8000-000000000001";
 /** Another machine identity in the same project, which tests never log in as. */
 export const FOREIGN_CLIENT_ID = "99999999-8888-7777-6666-555555555555";
