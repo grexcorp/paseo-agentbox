@@ -1009,14 +1009,6 @@ refuses(
   },
 );
 refuses(
-  "another file in the CLI wrapper's folder",
-  /^Box mode setup: \S+\/\.local\/lib\/paseo-box\/cli\/notes\.txt is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own; nothing was changed\.$/m,
-  (m) => {
-    mkdirSync(cliFolder(m), { recursive: true });
-    writeFileSync(join(cliFolder(m), "notes.txt"), "mine\n");
-  },
-);
-refuses(
   "an old unit with a backslash",
   /^Box mode setup: the unit name a\\x2db\.service holds a character other than letters, digits and @ \. _ : -; nothing was changed\.$/m,
   (_m, args) => args.map((arg) => (arg === OLD_UNIT ? "a\\x2db.service" : arg)),

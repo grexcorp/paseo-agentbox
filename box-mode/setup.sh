@@ -669,13 +669,12 @@ STAT
     [ "$path" != / ] || break
     path=$(dirname -- "$path")
   done
-  # The CLI wrapper's folder holds its link and nothing of yours.
-  if [ -d "$bin" ]; then
-    other=$(find "$bin" -mindepth 1 -maxdepth 1 ! \( -name paseo -lname "$lib/box-mode/paseo-cli.sh" \) -print -quit)
-    [ -z "$other" ] ||
-      no "$other is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
+  # The CLI wrapper's link takes the place of nothing of yours.
+  if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
+    [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
+      no "$bin/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
   fi
-  # That folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
+  # Its folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
   # from an older `on` does not count: the link step removes it.
   found_bin=0
   before=

@@ -851,7 +851,7 @@ process that left the daemon, such as a tmux server started in one of its termin
 unit's cgroup counts as the daemon's when it, or a process above it in that cgroup, runs a file of Paseo's CLI or
 server, or is the supervisor `PASEO_HOME/paseo.pid` names, or is Paseo's terminal worker: it runs detached from the
 daemon, from its copy in `PASEO_HOME/terminal-worker/`, and counts as the daemon's only while its record there,
-`PASEO_HOME/terminal-worker/<pid>.json`, names it, the record id on its command line and that copy); when `~/.local/lib/paseo-box/cli` holds anything but box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
+`PASEO_HOME/terminal-worker/<pid>.json`, names it, the record id on its command line and that copy); when `~/.local/lib/paseo-box/cli/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
