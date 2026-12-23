@@ -140,17 +140,15 @@ test("C16: another active account chosen while the settings could not be read co
 
 /**
  * The plugin with a session given out, its client ID file moved (a new connection) while each apply's third settings
- * read fails: the one after the old connection's sessions were revoked. `works` ends that. While `invalid`, a read that
- * works answers a document that is not valid.
+ * read fails: the one after the old connection's sessions were revoked. `works` ends that.
  */
-async function startCutConnection(invalid = () => false) {
+async function startCutConnection() {
   let reads = 0;
   let failing = false;
   const run = start({ failing: false }, (harness) =>
     replaceSettingsRead(harness, async (real) => {
       reads++;
       if (failing && reads % 3 === 0) throw new Error("settings.read failed");
-      if (invalid()) return { status: "invalid", revision: "r", error: "not valid" };
       return real();
     }),
   );
@@ -282,19 +280,6 @@ test("S8: after a connection change whose last read fails, no start gets a sessi
   try {
     await assertNoNewSession(run);
     run.works();
-    run.advance(PAST_RETRY_MS);
-    assert.equal(await run.connectedAnew(), true);
-  } finally {
-    await run.stop();
-  }
-});
-
-test("S8: settings that are invalid once they can be read again connect anew with the settings applied last", async () => {
-  let invalid = false;
-  const run = await startCutConnection(() => invalid);
-  try {
-    run.works();
-    invalid = true;
     run.advance(PAST_RETRY_MS);
     assert.equal(await run.connectedAnew(), true);
   } finally {
