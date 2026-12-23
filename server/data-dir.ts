@@ -145,7 +145,7 @@ export class DataFolder {
    * Makes every regular file in the folder `path` that has more than one link a file of its own (`ownCopy`), so nothing
    * done to the folder's files reaches one outside it. Follows no link: each folder is opened without following one
    * and its entries are reached through that open folder, so one swapped meanwhile leads nowhere else. Goes over the
-   * folder again until nothing was left to copy, at most `OWN_PASSES` times. A folder or linked file of another user that the
+   * folder again until nothing was left to copy or had gone away meanwhile, at most `OWN_PASSES` times. A folder or linked file of another user that the
    * daemon cannot read is skipped, and its path given back (a rootless database's data). Throws `NotOwnFile` at what cannot get
    * a copy, with that file as it was; the copies made until then stay, as each has the content of its file. Rejects
    * with `ETIMEDOUT` once `goesOn` says false, checked before each entry and each piece of a file.
@@ -154,13 +154,13 @@ export class DataFolder {
     return this.landing.land(async () => {
       const piece = Buffer.allocUnsafe(COPY_PIECE);
       for (let pass = 0; pass < OWN_PASSES; pass++) {
-        const over: Pass = { goesOn, piece, uid: this.uid, skipped: [] };
+        const over: Pass = { goesOn, piece, uid: this.uid, skipped: [], gone: false };
         const root = await openEntry(Buffer.from(path), Buffer.from(path), constants.O_DIRECTORY);
         if (root === null) throw new NotOwnFile(path, "changed meanwhile");
         try {
           // A folder above it was put aside for a link.
           if ((await readlink(throughFd(root))) !== path) throw new NotOwnFile(path, "changed meanwhile");
-          if ((await ownFilesIn(root, Buffer.from(path), over, 0)) === 0) return over.skipped;
+          if ((await ownFilesIn(root, Buffer.from(path), over, 0)) === 0 && !over.gone) return over.skipped;
         } finally {
           await root.close();
         }
@@ -257,6 +257,8 @@ interface Pass {
   piece: Buffer;
   uid: number | undefined;
   skipped: string[];
+  /** An entry went away since its folder was read: it may be where this pass looked already, so another one follows. */
+  gone: boolean;
 }
 
 /** Rethrows `error` unless it says that the entry `shown`, another user's, cannot be read: that one is skipped. */
@@ -307,7 +309,10 @@ async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass, depth: 
       const st = looks[n];
       const path = below(at, name);
       const entry = below(shown, name);
-      if (!st) continue;
+      if (!st) {
+        over.gone = true;
+        continue;
+      }
       const linked = st.nlink > 1n && !st.isSymbolicLink();
       if (!st.isDirectory() && !linked) continue;
       // A socket, pipe or device has no content to copy. A link's own owner opens nothing.
@@ -333,7 +338,10 @@ async function ownEntry(
 ): Promise<number> {
   const kind = st.isDirectory() ? constants.O_DIRECTORY : constants.O_NONBLOCK;
   const handle = await openEntry(below(at, name), shown, kind);
-  if (handle === null) return 0;
+  if (handle === null) {
+    over.gone = true;
+    return 0;
+  }
   try {
     if (st.isDirectory()) return await ownFilesIn(handle, shown, over, depth + 1);
     return (await ownCopy(at, name, handle, st, over)) ? 1 : 0;

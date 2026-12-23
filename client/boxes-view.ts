@@ -265,7 +265,7 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
     case LINKED_FILES:
-      return BOX_TEXTS.linkedFiles(called(name));
+      return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
     default:
       return null;
   }

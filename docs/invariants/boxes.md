@@ -1134,7 +1134,7 @@ The copy is written beside the file (mode 0600 until it is whole), gets its cont
 over it only when the file at its name is still the one copied, with the same size and time.
 No link is followed: each folder is opened without following one and its entries are reached through the open folder, so
 a file or folder swapped meanwhile leads to nothing outside and ends the job.
-The folder is gone over again until nothing was left to copy, at most five times.
+The folder is gone over again until nothing was left to copy and nothing had gone away meanwhile, at most five times.
 A folder, or a file with more than one link, that belongs to another user and that the daemon cannot read (a rootless
 database's data, what a cut off `chown` gave the box's user already) is skipped: the job goes on, and the log names up
 to ten of them and counts the rest.
@@ -1165,5 +1165,6 @@ What stays open is in docs/security.md, "Box overview and actions".
   pipe with two links and a folder that cannot be read say which and why; one out of time ends as ETIMEDOUT; each
   leaves the file as it was", "B188: what another user owns and the daemon cannot read is skipped and named, and the
   rest still gets its copies; one of the daemon's own is refused", "B188: a folder that goes away while the links are
-  replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open" (`test/data-dir.test.ts`; the other user is one the
+  replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open", "B188: a folder with a hard link that is moved while the links
+  are replaced, also to where was looked already, gets its copies all the same" (`test/data-dir.test.ts`; the other user is one the
   test names, as it has only its own)

@@ -14,7 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DataFolder, NotOwnFile } from "../server/data-dir";
@@ -317,4 +317,20 @@ test("B188: a folder that goes away while the links are replaced is no fault, an
     (error) => error instanceof NotOwnFile && error.why === "too deep",
   );
   assert.ok(open < 280, String(open));
+});
+
+test("B188: a folder with a hard link that is moved while the links are replaced, also to where was looked already, gets its copies all the same", async () => {
+  let ended = false;
+  for (let turn = 1; !ended; turn++) {
+    const { from, file, data } = linkedTree();
+    mkdirSync(join(from, "a"));
+    let checks = 0;
+    await data.ownFiles(from, () => {
+      if (++checks === turn) renameSync(dirname(file), join(from, "a", "sub"));
+      return true;
+    });
+    ended = checks < turn;
+    assert.equal(lstatSync(ended ? file : join(from, "a", "sub", "f")).nlink, 1, `moved before check ${turn}`);
+    assert.ok(turn < 50);
+  }
 });
