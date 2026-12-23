@@ -27,8 +27,8 @@ A prerelease of the first version, to try out. In short:
 - **The first start in a project makes its box.** Outside box mode the project's files then belong to the box's user:
   outside the box you can no longer change them, and read only those every user may read (not a `.env` with mode 600,
   for example) ([Setup](docs/setup.md#built-in-boxes)).
-- **Boxes made before this version** keep the files they were given through hard links, also after *Set Up Again*, and can
-  still change them outside their project. For boxes made without box mode, the `find` command in
+- **Boxes made before this version** keep the files they were given through hard links, also after *Set Up Again*, and
+  can still change them outside their project. For boxes made without box mode, the `find` command in
   [Security](docs/security.md#box-overview-and-actions) names such files.
 
 ### New package
