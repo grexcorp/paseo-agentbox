@@ -135,6 +135,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
 
   const title = [RUNS_TEXTS.listTitle, ...(view.counts === null ? [] : [view.counts])].join(" · ");
   const rows = view.entries.map((entry) => (entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)));
+  const says = view.reading ?? view.empty;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       {view.phase !== null ? (
@@ -169,9 +170,9 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
               <Notice text={notice.text} theme={theme} />
             </AttentionCard>
           ))}
-          {view.empty !== null ? (
+          {says !== null ? (
             <AttentionCard theme={theme} lines="strong">
-              <SettingsRow label={view.empty} />
+              <SettingsRow label={says} />
             </AttentionCard>
           ) : null}
           {rows.length > 0 ? (

@@ -1533,7 +1533,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
       assert.deepEqual({ tone: runs.tone, pill: runs.pill, line: runs.line }, view.tiles.runs, label);
       assert.deepEqual({ tone: messages.tone, pill: messages.pill, line: messages.line }, view.tiles.messages, label);
     }
-    const tab = runsView({ values, list: null, failed: null, updatedAt: null, now: NOW, zone: "UTC", status });
+    const tab = runsView({ values, list: null, failed: null, now: NOW, zone: "UTC", status });
     assert.deepEqual([tab.phase, tab.active], [view.note, view.settingsWritable], label);
     const token = tokenView(read({ set: false, usable: true }), view);
     assert.deepEqual([token.writable, token.note], [view.tokenWritable, view.tokenLocked], label);

@@ -524,13 +524,14 @@ test("RT5: a run row says the same of its runs when Tidy up is switched on or of
       for (const on of [true, false])
         assert.equal(hint(setSchedule(values, row.id, on, NOW).values, row, runsRead), now);
       if (row.lastRun !== null) assert.equal(scheduleWaiting(row, runsDoc(values), runsRead), false);
-      assert.equal(now.includes("no run yet"), row.lastRun === null);
+      // With the runs unread none is told as never run.
+      assert.equal(now.includes("no run yet"), runsRead && row.lastRun === null);
     }),
     params,
   );
 });
 
-test("with only the runs unread, the summary line says so and claims no count that needs them", () => {
+test("with only the runs unread, a notice says so and the head claims no count that needs them", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -543,8 +544,11 @@ test("with only the runs unread, the summary line says so and claims no count th
     list: { listed: true, runsRead: false, schedules: [{ ...ROW, id: "a", lastRun: null, recent: [] }] },
   });
   const view = runsView(read);
-  assert.equal(view.counts, "1 tidied up · the runs can't be read");
-  assert.doesNotMatch(view.counts, /waits for first run|need/);
+  assert.equal(view.counts, "1 tidied up");
+  assert.deepEqual(
+    view.notices.map((n) => n.text),
+    ["The runs can't be read right now, so projects and results are missing; the plugin log says why."],
+  );
 });
 
 test("A-N6: a schedule whose mark could not be checked is neither an agent's nor the owner's: not You, in Paseo, its Tidy up locked, tidied up only as the document says", () => {
@@ -557,7 +561,7 @@ test("A-N6: a schedule whose mark could not be checked is neither an agent's nor
   assert.equal(scheduleEnabled(runsDoc(VALUES), unchecked), false);
 });
 
-test("with Paseo's schedule list unread, the summary line says so and claims no counts or time", () => {
+test("with Paseo's schedule list unread, a notice says so and the head claims no counts", () => {
   const values: Settings = {
     ...VALUES,
     schedules: [
@@ -566,7 +570,10 @@ test("with Paseo's schedule list unread, the summary line says so and claims no 
     ],
   };
   const view = runsView(input({ values, list: { listed: false, runsRead: false, schedules: [] } }));
-  assert.deepEqual([view.counts, view.entries], ["Paseo's schedules can't be read", []]);
+  assert.deepEqual(
+    [view.counts, view.entries, view.notices.map((n) => n.text)],
+    [null, [], ["Paseo's schedule list can't be read right now; the plugin log says why."]],
+  );
 });
 
 test("Tidy up: an owner's schedule switches, an agent's is always tidied up and locked; Push for reports only while it is tidied up", () => {
@@ -646,13 +653,13 @@ test("RT2: the tab's one sentence is the phase's, as in every tab: off where it 
 test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {
   const reading = runsView(input({ list: null }));
   assert.deepEqual(
-    [reading.counts, reading.notices, reading.runs, reading.empty],
-    ["Reading Paseo's schedules…", [], [], null],
+    [reading.reading, reading.counts, reading.notices, reading.runs, reading.empty],
+    ["Reading Paseo's schedules…", null, [], [], null],
   );
   const failed = runsView(input({ list: null, failed: "The schedules could not be read" }));
   assert.deepEqual(
-    [failed.counts, failed.notices.map((n) => n.text)],
-    ["Paseo's schedules can't be read", ["The schedules could not be read"]],
+    [failed.reading, failed.counts, failed.notices.map((n) => n.text)],
+    [null, null, ["The schedules could not be read"]],
   );
   const unlisted = runsView(input({ list: { listed: false, runsRead: false, schedules: [] } }));
   assert.deepEqual(
@@ -668,14 +675,14 @@ test("the list: still reading, unread, Paseo's list unread, runs unread, empty; 
     ["The runs can't be read right now, so projects and results are missing; the plugin log says why."],
   );
   // Without the runs no schedule counts as waiting, and none says it had no run: whether it ran is not known.
-  assert.equal(noRuns.counts, "1 tidied up · the runs can't be read");
+  assert.equal(noRuns.counts, "1 tidied up");
   assert.ok(!noRuns.runs[0]!.hint.includes("no run yet"));
   assert.equal(
     runsView(input({ list: { listed: true, runsRead: true, schedules: [] } })).empty,
     "Paseo lists no schedules.",
   );
   const again = runsView(input({ failed: "The schedules could not be read" }));
-  assert.deepEqual([again.runs.length, again.notices.length], [1, 1]);
+  assert.deepEqual([again.reading, again.runs.length, again.notices.length], [null, 1, 1]);
 });
 
 // ---- stage-rows and guide: the stage and its setup, as the tab explains them -----------------------------------
@@ -1008,5 +1015,5 @@ test("the head counts only what there is: no count of zero, and nothing at all w
   assert.equal(runsView(input({ values: OFF })).counts, null);
   assert.equal(runsView(input()).counts, "1 tidied up");
   const unread = input({ values: OFF, list: { listed: true, runsRead: false, schedules: [ROW] } });
-  assert.equal(runsView(unread).counts, "the runs can't be read");
+  assert.equal(runsView(unread).counts, null);
 });

@@ -49,7 +49,6 @@ export const RUNS_TEXTS = {
   reload: "Reload",
   noProject: "None",
   unreadSummary: "Paseo's schedules can't be read",
-  runsUnreadSummary: "the runs can't be read",
   unlisted: "Paseo's schedule list can't be read right now; the plugin log says why.",
   runsUnread: "The runs can't be read right now, so projects and results are missing; the plugin log says why.",
   none: "Paseo lists no schedules.",
@@ -475,6 +474,8 @@ export interface RunsView {
   runs: RunRow[];
   /** Every schedule once: those that need a look, those that are gone, then the others, each group in Paseo's order. */
   entries: RunEntry[];
+  /** What stands in the list's place while Paseo's schedules are read the first time. */
+  reading: string | null;
   /** What the list says when Paseo lists no schedules. */
   empty: string | null;
   /** Every schedule ID Paseo lists now, for Hide Question. */
@@ -499,24 +500,20 @@ const projectOf = (row: ScheduleListRow): RunProject | null =>
   row.project === null ? null : { id: row.project.id, name: row.project.name ?? row.project.id };
 
 /**
- * What the list's head may claim from what was read (`list`, or the read that `failed`): while nothing was read, that
- * it is read or can't be read; with Paseo's list unread, only that; with only its runs unread, the schedules tidied up
- * and that the runs can't be read, no count that needs them; else every count. A count of none is left out, and null
- * where nothing is left to say.
+ * What the list's head may count from what was read (`list`): nothing until Paseo's list was, and with only its runs
+ * unread no count that needs them; the notices under the head say what can't be read. A count of none is left out, and
+ * null where none is left.
  */
 export function summaryClaim(
   list: ScheduleList | null,
-  failed: string | null,
   count: () => { tidied: number; waiting: number; looks: number },
 ): string | null {
-  if (list === null) return failed === null ? RUNS_TEXTS.reading : RUNS_TEXTS.unreadSummary;
-  if (!list.listed) return RUNS_TEXTS.unreadSummary;
+  if (list === null || !list.listed) return null;
   const { tidied, waiting, looks } = count();
   const said = [
     ...(tidied > 0 ? [RUNS_TEXTS.tidied(tidied)] : []),
-    ...(list.runsRead
-      ? [...(waiting > 0 ? [RUNS_TEXTS.waiting(waiting)] : []), ...(looks > 0 ? [RUNS_TEXTS.looks(looks)] : [])]
-      : [RUNS_TEXTS.runsUnreadSummary]),
+    ...(list.runsRead && waiting > 0 ? [RUNS_TEXTS.waiting(waiting)] : []),
+    ...(list.runsRead && looks > 0 ? [RUNS_TEXTS.looks(looks)] : []),
   ];
   return said.length === 0 ? null : said.join(" · ");
 }
@@ -604,7 +601,7 @@ export function runsView({ values, list, failed, now, zone, status }: RunsInput)
     };
   });
 
-  const counts = summaryClaim(list, failed, () => ({
+  const counts = summaryClaim(list, () => ({
     tidied: rows.filter((row) => scheduleEnabled(doc, row)).length,
     waiting: rows.filter((row) => scheduleWaiting(row, doc, runsRead)).length,
     looks: looks.length,
@@ -624,6 +621,7 @@ export function runsView({ values, list, failed, now, zone, status }: RunsInput)
       ...looks.filter((look) => look.kind === "gone").map((look) => ({ run: null, look })),
       ...entries.filter(({ look }) => look === null),
     ],
+    reading: list === null && failed === null ? RUNS_TEXTS.reading : null,
     empty,
     listed: rows.map((row) => row.id),
   };
