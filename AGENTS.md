@@ -65,7 +65,14 @@ Paseo plugin "Agentbox".
   after that mark the pull request ready. No second review round.
 - A ticket built in a pull request becomes resolved only after that pull request is merged; until then it stays
   ready-for-agent.
-- Wait for CI and for the merge with one background command each, then end the turn: its end wakes the chat.
+- Wait for CI and for the merge with one background command each, then end the turn: the chat wakes when the command
+  ends or reaches its time limit, and waiting costs no tokens. No polling turn by turn.
+  - CI: `for i in $(seq 60); do gh pr checks <n> -R grexcorp/paseo-agentbox 2>&1 | grep -q 'no checks reported' ||
+    break; sleep 5; done; gh pr checks <n> -R grexcorp/paseo-agentbox --watch --fail-fast --interval 60`. The loop comes
+    first because in the first seconds after a push there are no checks, and `--watch` then ends at once with exit 0,
+    as if green. Green is exit 0 with the checks listed as `pass`.
+  - Merge, after the merge word: `until gh pr view <n> -R grexcorp/paseo-agentbox --json state --jq .state | grep -E
+    'MERGED|CLOSED'; do sleep 60; done`. At the time limit the pull request is still open: look why, then wait again.
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.
