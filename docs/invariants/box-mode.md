@@ -787,14 +787,14 @@ loaded, a hook that answers without a wrap). That holds for a terminal of the ap
 teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
 reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
 patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
-code, when anything changes in the function that starts a worktree command up to and with that start and its `catch`
-(`execLifecycleCommand`), or in the one that puts the command behind the wrap, when Paseo's `utils/worktree.js` names
-what builds or starts a shell command a second time, or when setup or teardown no longer hands on the wrap it got
-(`LIFECYCLE_RUN`). The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
+code, when anything changes in how setup and teardown run a command (from the hook's answer through the start), in the
+function that starts it (`execLifecycleCommand`) or in the one that puts it behind the wrap, or when Paseo's
+`utils/worktree.js` takes what these start with from another module, names it a second time, or names `execCommand` or
+`child_process` at all (`LIFECYCLE_RUN`). The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
 `@getpaseo/plugin`, not only those the patch changes (an unpatched file the patched code imports could undo it), and the
 folders above them, as the allocator's (BM14). The patch writes the allocator last, and its one added line carries a
-digest of every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the
-patch, does not start.
+digest of every edit and rule, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version
+of the patch, does not start.
 
 **Test:**
 
@@ -804,8 +804,9 @@ patch, does not start.
 - "apply-patch: patched, a terminal no plugin gave a wrap for is refused, and one with a wrap starts behind it",
   "apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they
   do", "apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing
-  written", "apply-patch: a Paseo that changes how a worktree command starts, up to its start, is a misfit, nothing
-  written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
+  written", "apply-patch: a Paseo that changes how a worktree command starts is a misfit, nothing written",
+  "apply-patch: a patch that only allows a name more often gives the allocator another sha256", "apply-patch: a Paseo
+  patched already, or one whose anchors do not fit, is refused, nothing written",
   "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo",
   "apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing
   written", "apply-patch: it fits a terminal hook with or without the caller handed to the hook (0.21.6 had none)",

@@ -36,7 +36,7 @@ const root = join(dist, "server");
 const MARKER = "BOX-MODE PATCH";
 /**
  * The starter and the updater check only the patched allocator's sha256 (allocator-sha256.txt), so it stands for the
- * whole patch: the allocator's text carries a digest of every edit (DIGEST, filled in below), and a Paseo patched by
+ * whole patch: the allocator's text carries a digest of every edit and rule (DIGEST, filled in below), and a Paseo patched by
  * another version of the patch is not taken for one patched by this one. The allocator itself is not changed beyond
  * that line, so its sha256 also pins how Paseo runs the port script.
  */
@@ -246,9 +246,9 @@ import { applyLaunchWrap } from "../utils/launch-wrap.js";
 import { prepareLifecycleCommand, } from "../utils/worktree.js";`;
 
 /**
- * How Paseo starts a worktree command, `execLifecycleCommand` from its first line through its one start and the `catch`
- * of that start, as 0.22.4 has it: nothing in it may start the command another way, or change the wrap or what was
- * built from it. The rest of the function only follows the started child.
+ * How Paseo starts a worktree command, the whole function, as 0.22.4 has it: nothing in it may start the command another
+ * way, or change the wrap, what was built from it or the function that builds it (one declared below the start counts
+ * above it too).
  */
 const LIFECYCLE_START = `async function execLifecycleCommand(options) {
     return new Promise((resolvePromise) => {
@@ -330,16 +330,90 @@ const LIFECYCLE_START = `async function execLifecycleCommand(options) {
             emitOutput("stderr", error instanceof Error ? error.message : String(error));
             void finish(null);
             return;
-        }`;
+        }
+        function abort() {
+            termination ?? (termination = terminateWithTreeKill(child, {
+                gracefulTimeoutMs: 1000,
+                forceTimeoutMs: 1000,
+            }));
+            void finish(null);
+        }
+        if (options.signal?.aborted) {
+            abort();
+        }
+        else {
+            options.signal?.addEventListener("abort", abort, { once: true });
+        }
+        child.stdout?.on("data", (chunk) => {
+            emitOutput("stdout", chunk.toString());
+        });
+        child.stderr?.on("data", (chunk) => {
+            emitOutput("stderr", chunk.toString());
+        });
+        child.on("error", (error) => {
+            emitOutput("stderr", error instanceof Error ? error.message : String(error));
+            void finish(null);
+        });
+        child.on("close", (code) => {
+            void finish(typeof code === "number" ? code : null);
+        });
+    });
+}`;
+
+/** Setup's run of its commands and teardown's, each from its loop's head through the start: the wrap the hook gave is
+ * the one handed on. */
+const SETUP_RUN = `    for (const [index, cmd] of setupCommands.entries()) {
+        const prepared = await prepareLifecycleCommand({
+            prepare: options.prepareCommand,
+            command: { command: cmd, env: { ...runtimeEnv } },
+            signal: options.signal,
+            fail: (message) => new WorktreeSetupError(\`Worktree setup command refused: \${cmd}\\n\${message}\`, results),
+        });
+        if (!prepared) {
+            throw new WorktreeSetupError(\`Worktree setup canceled before: \${cmd}\`, results);
+        }
+        const setupEnv = createStringCommandShellEnv(createExternalProcessEnv(process.env, prepared.env));
+        const result = await execLifecycleCommand({
+            command: cmd,
+            wrap: prepared.wrap,
+            cwd: options.worktreePath,
+            env: setupEnv,
+            index: index + 1,
+            total: setupCommands.length,
+            signal: options.signal,
+            onEvent: options.onEvent,
+        });`;
+const TEARDOWN_RUN = `    for (const [index, cmd] of teardownCommands.entries()) {
+        const prepared = await prepareLifecycleCommand({
+            prepare: options.prepareCommand,
+            command: { command: cmd, env: { ...runtimeEnv } },
+            signal: deadline,
+            fail: (message) => new WorktreeTeardownError(\`Worktree teardown command refused: \${cmd}\\n\${message}\`, results),
+        });
+        if (!prepared) {
+            throw new WorktreeTeardownError(\`Worktree teardown command failed: \${cmd}\\nTimed out after \${timeoutMs / 1000}s\`, results);
+        }
+        const result = await execLifecycleCommand({
+            command: cmd,
+            wrap: prepared.wrap,
+            cwd: teardownCwd,
+            env: createStringCommandShellEnv(createExternalProcessEnv(process.env, prepared.env)),
+            index: index + 1,
+            total: teardownCommands.length,
+            signal: deadline,
+        });`;
 
 /**
  * What holds each worktree command behind the wrap `prepareLifecycleCommand` gave: only read, each text as often as the
- * number says. Whole are the function that puts a command behind the wrap and the start (LIFECYCLE_START); of setup's
- * and teardown's own functions only the call that hands the wrap on. The two counts leave no second use, in the whole
- * file, of what builds a shell command and what starts one (each its import and one use).
+ * number says. Whole are setup's and teardown's runs, the start, the function that puts a command behind the wrap, and
+ * the imports these take. The numbers leave the file no second use of `applyLaunchWrap`, `lifecycleCommandInvocation`,
+ * `buildStringCommandShellInvocation` and `spawnProcess`, and none of `execCommand` and node's `child_process`. Not
+ * checked: a start of another name, outside these texts.
  */
 const LIFECYCLE_RUN = [
   [`import { applyLaunchWrap } from "./launch-wrap.js";`, 1],
+  [`import { spawnProcess } from "./spawn.js";`, 1],
+  [`import { buildStringCommandShellInvocation, createStringCommandShellEnv, } from "./string-command-shell.js";`, 1],
   [
     `function lifecycleCommandInvocation(command, wrap) {
     const invocation = buildStringCommandShellInvocation({ command });
@@ -348,18 +422,15 @@ const LIFECYCLE_RUN = [
 }`,
     1,
   ],
-  ["applyLaunchWrap", 2],
   [LIFECYCLE_START, 1],
+  [SETUP_RUN, 1],
+  [TEARDOWN_RUN, 1],
+  ["applyLaunchWrap", 2],
+  ["lifecycleCommandInvocation", 2],
   ["buildStringCommandShellInvocation", 2],
   ["spawnProcess", 2],
-  // Setup's run and teardown's (ONLY: no third).
-  [
-    `await execLifecycleCommand({
-            command: cmd,
-            wrap: prepared.wrap,
-`,
-    2,
-  ],
+  ["execCommand", 0],
+  ["child_process", 0],
 ];
 
 const edits = {
@@ -483,8 +554,8 @@ const HOLDS = {
   "server/session/workspace-scripts/workspace-scripts-service.js": [`                purpose: "port",`],
 };
 
-// The digest of every edit (and of HOLDS) goes into the allocator's text, where DIGEST stands.
-const digest = createHash("sha256").update(JSON.stringify({ edits, HOLDS })).digest("hex").slice(0, 16);
+// The digest of every edit (and of HOLDS and ONLY, so a stricter rule is another patch too) goes into the allocator's text, where DIGEST stands.
+const digest = createHash("sha256").update(JSON.stringify({ edits, HOLDS, ONLY })).digest("hex").slice(0, 16);
 for (const list of Object.values(edits)) for (const edit of list) edit[1] = edit[1].split(DIGEST).join(digest);
 if (listFiles) {
   for (const file of Object.keys(edits)) console.log(file);
