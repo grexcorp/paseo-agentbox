@@ -16,7 +16,14 @@ import {
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
-import { boxRecordText, BOXES_FOLDER, parseBoxRecord, RECORD_FILE, type BoxRecord } from "../shared/box-record";
+import {
+  boxRecordText,
+  BOXES_FOLDER,
+  parseBoxRecord,
+  previewPorts,
+  RECORD_FILE,
+  type BoxRecord,
+} from "../shared/box-record";
 import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import type { HomeWithoutRecord } from "../shared/rpc";
@@ -67,6 +74,7 @@ import {
   podmanMadeByArgv,
   podmanRmMadeArgv,
   runRefusal,
+  takenPort,
   type BoxSetup,
   type PodmanArgv,
   type ReadOnlyMount,
@@ -148,6 +156,8 @@ export interface BuiltInBoxesOptions {
   profile: HostProfile;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
   caFile: () => Promise<string>;
+  /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
+  previews?: (() => Promise<number>) | undefined;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
@@ -1426,13 +1436,15 @@ export class BuiltInBoxes {
   /**
    * The box's own `podman run` as a step: its error output is only searched for the refusals the plugin knows
    * (`runRefusal`), each with a fixed reason of its own; never passed on (B27). The container a refused run left goes
-   * (`removeMade`), so the next try does not meet its name; a name taken left none.
+   * (`removeMade`), so the next try does not meet its name; a name taken left none. How many previews the box gets is
+   * read here, for a new box and for one set up again alike.
    */
-  private async runStep(setup: Omit<BoxSetup, "run">, left: Deadline): Promise<BoxOutcome | null> {
+  private async runStep(setup: Omit<BoxSetup, "run" | "previews">, left: Deadline): Promise<BoxOutcome | null> {
     if (left.passed) return timedOut(left);
+    const previews = (await this.options.previews?.()) ?? 1;
     const run = randomUUID();
     const limits = { ...STEP_LIMITS, stderr: true, timeoutMs: left.limit(left.ms) };
-    const result = await this.options.command.podman(podmanRunArgv({ ...setup, run }), limits);
+    const result = await this.options.command.podman(podmanRunArgv({ ...setup, run, previews }), limits);
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
     const why = runRefusal(result.stderr);
@@ -1441,7 +1453,7 @@ export class BuiltInBoxes {
     if (why === "pastaTooOld")
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
     if (why === "portTaken") {
-      const { port } = setup;
+      const port = takenPort(result.stderr, previewPorts(setup.port, previews));
       return { kind: "failed", failure: why, reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`, port };
     }
     return refused("run", result.code);

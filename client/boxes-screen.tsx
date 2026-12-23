@@ -28,6 +28,7 @@ import {
   type MoveChoice,
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
+import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
@@ -40,6 +41,7 @@ import {
   refusalOf,
   setUpDialog,
   vaultView,
+  type BoxFact,
   type BoxRow,
   type BoxSection,
   type CallRefusal,
@@ -168,7 +170,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
-  const view = boxesView(projects, answer, tab, groups);
+  const boxSettings = useBoxSettings();
+  const view = boxesView(projects, answer, tab, groups, boxSettings.values?.previews ?? null);
   const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
@@ -283,6 +286,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     disabled: does === null,
     onPress: () => (does === null ? undefined : press(does)),
   });
+  const factOf = ({ label, value, button }: BoxFact): Fact => {
+    if (button === undefined) return { label, value };
+    const { spoken, ...rest } = button;
+    const { outside = false, onPress } = actionOf(rest);
+    const opens = { label: rest.label, accessibilityLabel: spoken, outside, onPress };
+    return { label, value, action: <Button size="small" {...opens} theme={theme} /> };
+  };
   const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
     key,
     ...(tone === null ? {} : { lead: { tone } }),
@@ -300,7 +310,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     notes: row.notices.map((notice) => ({ ...notice, onDismiss: () => dismiss(notice.key) })),
     ...(row.projectId === null && row.facts.length + row.buttons.length === 0
       ? {}
-      : { more: <Opened row={row} actions={row.buttons.map(actionOf)} {...shared} /> }),
+      : { more: <Opened row={row} facts={row.facts.map(factOf)} actions={row.buttons.map(actionOf)} {...shared} /> }),
   });
   const head = readAgainHead(again);
   const foldOf = (section: BoxSection) => {
@@ -344,6 +354,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
+      <BoxSettingsSection {...boxSettings} theme={theme} />
       {dialog?.kind === "create" ? (
         <CreateModal
           key={dialog.home.name}
@@ -401,13 +412,18 @@ interface Shared {
 }
 
 /** An opened row: its facts, for a project with its services and its Claude account, then what can be done with the box. */
-function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
+function Opened({
+  row,
+  facts,
+  actions,
+  ...shared
+}: Shared & { row: BoxRow; facts: readonly Fact[]; actions: readonly RowAction[] }) {
   return (
     <RowMore actions={actions} theme={shared.theme}>
       {row.projectId !== null ? (
-        <ProjectFacts projectId={row.projectId} facts={row.facts} {...shared} />
-      ) : row.facts.length > 0 ? (
-        <Facts facts={row.facts} theme={shared.theme} />
+        <ProjectFacts projectId={row.projectId} facts={facts} {...shared} />
+      ) : facts.length > 0 ? (
+        <Facts facts={facts} theme={shared.theme} />
       ) : null}
     </RowMore>
   );
@@ -421,7 +437,7 @@ function ProjectFacts({
   settings,
   usage,
   now,
-}: Shared & { projectId: string; facts: BoxRow["facts"] }) {
+}: Shared & { projectId: string; facts: readonly Fact[] }) {
   const getStatus = useRpc(statusRpc);
   const status = useQuery({
     queryKey: statusKey(projectId),

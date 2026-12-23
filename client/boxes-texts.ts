@@ -137,12 +137,24 @@ export const BOX_TEXTS = {
   create: "Create Box",
   preview: "Preview",
   previewFailed: "The preview didn't open. Try again.",
+  /** An opened row's line for the box's preview `nth`, the first one's without a number. */
+  previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
+  /** What a screen reader reads for the button on such a line. */
+  previewSpoken: (nth: number) => `Preview ${nth}`,
+  /** The box was made with another number of previews than set now. */
+  previewsDiffer: (has: number, set: number) => `Has ${has}, set is ${set}. Choose Set Up Again… to change it`,
+  settings: {
+    title: "Settings",
+    previews: "Preview addresses per box",
+    previewsHint: "For new boxes; a box you have gets it with Set Up Again…",
+    notSaved: "The setting wasn't saved. Try again.",
+  },
 
   facts: {
     folder: "Project folder",
     name: "Box name",
     update: "Update",
-    preview: "Preview address",
+    previews: "Preview addresses",
     state: "Reported state",
     error: "Last error",
     services: "Agent Vault services",

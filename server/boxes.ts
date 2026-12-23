@@ -51,6 +51,7 @@ export {
   PODMAN_LIST_ARGV,
   podmanOnPath,
   podmanOnPathNow,
+  MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
 } from "./podman-boxes";
 
@@ -63,6 +64,8 @@ export interface BoxesOptions {
   lifetime: Registrar;
   /** The CA file a new box gets: the one launches get now. */
   caFile: () => Promise<string>;
+  /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
+  previews?: (() => Promise<number>) | undefined;
   log: (line: LogText) => void;
   now?: () => number;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
@@ -126,7 +129,7 @@ export class Boxes {
   private readonly actions: BoxActions;
 
   constructor(private readonly options: BoxesOptions) {
-    const { data, daemonEnv, profile, lifetime, caFile, log, now } = options;
+    const { data, daemonEnv, profile, lifetime, caFile, previews, log, now } = options;
     const timing = now === undefined ? {} : { now };
     this.command = new BoxCommand({ daemonEnv, profile, lifetime, cgroup: options.cgroup });
     const command = this.command;
@@ -136,7 +139,17 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
     this.source = new BoxSource({ command, currentImage: () => this.image.listImage(), log, ...timing });
     // Set Up Again builds the image through the image line's build.
-    this.builtIn = new BuiltInBoxes({ command, data, image: this.image, daemonEnv, profile, caFile, log, own });
+    this.builtIn = new BuiltInBoxes({
+      command,
+      data,
+      image: this.image,
+      daemonEnv,
+      profile,
+      caFile,
+      previews,
+      log,
+      own,
+    });
     this.actions = new BoxActions({
       command,
       builtIn: this.builtIn,

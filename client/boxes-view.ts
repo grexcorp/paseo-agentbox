@@ -17,7 +17,7 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
-import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -134,6 +134,13 @@ export interface RowButton {
   act: RowAct | null;
 }
 
+/** A line of an opened row; `button`: a further preview's, which opens it as the row's own button opens the first. */
+export interface BoxFact {
+  label: string;
+  value: string;
+  button?: RowButton & { spoken: string };
+}
+
 /** A project or a box: one row, with at most one button, and what the row opens. */
 export interface BoxRow {
   /** The project's ID, or `box:NAME` for a box no project maps to (`box:NAME/2` and on for a name the list has twice). */
@@ -150,7 +157,7 @@ export interface BoxRow {
   button: RowButton | null;
   notices: RowNotice[];
   /** In the opened row: only what the row does not say already. */
-  facts: Array<{ label: string; value: string }>;
+  facts: BoxFact[];
   /** In the opened row: what else can be done with the box. */
   buttons: RowButton[];
 }
@@ -392,13 +399,15 @@ function boxRow(
   home: HomeWithoutRecord | null = null,
   asked = false,
   askFirst = false,
+  previewsSet: number | null = null,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const update = box !== null && boxUpdate(box);
   const running = box !== null && boxRuns(box);
-  const address = box === null ? null : safePreview(box.preview, previewBase);
+  const addresses = (box === null ? [] : previewsOf(box)).flatMap((value) => safePreview(value, previewBase) ?? []);
   const reported = box === null ? null : boxStateFact(box);
-  const preview = running && address !== null ? { address, base: previewBase } : null;
+  const [preview = null, ...more] = running ? addresses.map((address) => ({ address, base: previewBase })) : [];
+  const opens = busy === null && !(box !== null && boxNoNetwork(box));
   const button = nextButton(base, name, box, busy, preview, home, asked, askFirst);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
@@ -419,7 +428,16 @@ function boxRow(
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
       ...(update ? [{ label: BOX_TEXTS.facts.update, value: BOX_TEXTS.updateHow }] : []),
-      ...(address === null ? [] : [{ label: BOX_TEXTS.facts.preview, value: address }]),
+      ...addresses.map((value, index): BoxFact => {
+        const link = index === 0 || !opens ? undefined : more[index - 1];
+        const fact = { label: BOX_TEXTS.previewLine(index + 1), value };
+        if (link === undefined) return fact;
+        const act: RowAct = { kind: "preview", name, link };
+        return { ...fact, button: { label: BOX_TEXTS.preview, spoken: BOX_TEXTS.previewSpoken(index + 1), act } };
+      }),
+      ...(previewsSet === null || addresses.length === 0 || addresses.length === previewsSet
+        ? []
+        : [{ label: BOX_TEXTS.facts.previews, value: BOX_TEXTS.previewsDiffer(addresses.length, previewsSet) }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
@@ -544,6 +562,8 @@ export function boxesView(
   answer: Known<BoxesResult>,
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
+  /** How many previews a box made now gets (`shared/box-settings.ts`); null while that is not read. */
+  previewsSet: number | null = null,
 ): BoxesView {
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
   const twice =
@@ -612,6 +632,7 @@ export function boxesView(
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
       list.image?.askFirst === true,
+      previewsSet,
     );
   });
   const others = read.others.map((box) =>
@@ -622,6 +643,10 @@ export function boxesView(
       box,
       activityOf(box.name, read, tab, attachmentsOld, box),
       list.previewBase,
+      null,
+      false,
+      false,
+      previewsSet,
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).

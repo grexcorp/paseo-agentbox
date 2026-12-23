@@ -20,8 +20,34 @@ export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX 
  * remove it.
  */
 export const NO_BOX = "none";
-/** The ports a box's preview gets, one of its own per box. */
+/** The ports a box's preview gets, one of its own per box; its record keeps it. */
 export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
+/** The most preview addresses one box has (`shared/box-settings.ts`). */
+export const PREVIEWS_MAX = 5;
+/**
+ * The ports of a box's further previews: `PREVIEWS_MAX - 1` for each port of `PREVIEW_PORTS`. Below the ports Linux hands
+ * out by itself (from 32768), so no service or connection with a port of the system's choosing sits on one.
+ */
+export const MORE_PREVIEW_PORTS = Object.freeze({ first: 27100, last: 27499 });
+
+/** Whether `port` is one of the previews' ports, a box's first or a further one. Pure. */
+export function isPreviewPort(port: number): boolean {
+  if (!Number.isInteger(port)) return false;
+  return [PREVIEW_PORTS, MORE_PREVIEW_PORTS].some(({ first, last }) => port >= first && port <= last);
+}
+
+/**
+ * The preview ports of a box whose record keeps `port`, when it has `count` of them: that port, then the first of the
+ * further ones, which follow from it alone. So they need no record, no other box has them, and a box gets the same ones
+ * back whenever the number goes down and up again. Throws for a port or a number that is none. Pure.
+ */
+export function previewPorts(port: number, count: number): number[] {
+  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last)
+    throw new Error("not a preview port");
+  if (!Number.isInteger(count) || count < 1 || count > PREVIEWS_MAX) throw new Error("not a number of previews");
+  const more = MORE_PREVIEW_PORTS.first + (port - PREVIEW_PORTS.first) * (PREVIEWS_MAX - 1);
+  return [port, ...Array.from({ length: count - 1 }, (_, i) => more + i)];
+}
 
 /** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
 export const CONTAINER_PREFIX = "paseo-agentbox-";

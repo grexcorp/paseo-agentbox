@@ -37,6 +37,7 @@ import {
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
+import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
@@ -247,6 +248,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
+  const boxSettings = host.registerSettings(boxSettingsDefinition);
+  /** How many previews a box made now gets: as saved; the default, with a log line, where that cannot be read. */
+  const previewsNow = async (): Promise<number> => {
+    const state = await boxSettings.read().catch(() => null);
+    if (state?.status === "ready") return (state.values as BoxSettings).previews;
+    log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
+    return DEFAULT_BOX_SETTINGS.previews;
+  };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
@@ -262,6 +271,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     lifetime: stop,
     caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
+    previews: previewsNow,
     log,
     now,
   });
