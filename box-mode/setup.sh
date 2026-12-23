@@ -153,12 +153,15 @@ STAT
   listed=$state/boxes
   # What `off` notes for a run after it that finds it cut off (a kill, a power cut), each before the step it names: the
   # folders PASEO_HOME goes aside to, one per line; the folder beside PASEO_HOME the copy of `on` is copied to first;
-  # that the boxes of box mode went.
+  # which folder that is (`which_folder`); that the boxes of box mode went.
   went_aside=$state/aside
   beside=$state/beside
+  back=$state/back
   boxes_went=$state/boxes-went
   # What $state is called once `off` is through, until it is removed.
   state_went=$lib/state.went
+  # The copies of PASEO_HOME a run after an `off` cut off leaves to you.
+  kept_copies=$lib/kept
 
   # Says $1 on the way back, which a line the terminal does not take any more must not end (`set -e` holds there).
   tell() {
@@ -262,25 +265,32 @@ STAT
     rm -f -- "$probe"
   }
 
-  # Before `off` changes anything: where a cut off one took the copy `on` made out of $state/home, that is whole beside
-  # PASEO_HOME or in its place. Neither is there after a disk that is not connected, or a folder removed by hand.
-  copy_there() {
-    [ ! -d "$state/home" ] && [ -f "$beside" ] && [ ! -d "$home" ] || return 0
-    [ ! -d "$(cat -- "$beside")" ] || return 0
-    [ -d "$state/home.went" ] ||
-      no "PASEO_HOME ($home) is not there, nor its copy ($(cat -- "$beside")); connect the disk it lies on, then run off again"
-    no "PASEO_HOME ($home) is not there, nor its copy beside it; it lies whole in $state/home.went: connect the disk PASEO_HOME lies on, or move $state/home.went to $state/home, then run off again"
+  # Which folder $1 is, by its number and its birth: both stay when it is renamed.
+  which_folder() {
+    stat -c '%i %.9W' -- "$1"
   }
 
-  # Before `off` changes anything: the room for the copy beside PASEO_HOME, where the copy `on` made cannot be renamed.
-  room_to_go_back() {
-    [ -d "$state/home" ] && ! one_mount || return 0
-    # What a cut off `off` copied there is made anew.
+  # Whether PASEO_HOME is the folder an `off` made from the copy in $state, noted before it went to its place.
+  is_back() {
+    [ -f "$back" ] && [ -d "$home" ] && [ "$(which_folder "$home")" = "$(cat -- "$back")" ]
+  }
+
+  # Before `off` changes anything: whether PASEO_HOME can come back.
+  can_go_back() {
+    ! is_back || return 0
+    # An `off` had put PASEO_HOME back and was cut off while it removed the copy, which may not be whole any more.
+    [ ! -d "$state/home.went" ] ||
+      no "PASEO_HOME ($home) is not the folder an earlier off put back; connect the disk it lies on, or move $state/home.went (what is left of the copy it came from) to another place, then run off again"
+    [ -d "$state/home" ] || return 0
+    path=$(dirname -- "$home")
+    [ -d "$path" ] || no "the folder PASEO_HOME lies in ($path) is not there; connect its disk, then run off again"
+    ! one_mount || return 0
+    # The room for the copy beside PASEO_HOME, where the one `on` made cannot be renamed. What an `off` cut off copied
+    # there is made anew.
     drop_beside
     size=$(podman unshare du -s -B1 -- "$state/home" 2>/dev/null) || :
     size=${size%%[!0-9]*}
     [ -n "$size" ] || no "cannot measure the copy of PASEO_HOME in $state/home"
-    path=$(dirname -- "$home")
     free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')
     [ "$size" -lt "$free" ] || no "there is no room to put PASEO_HOME back ($size bytes) in $path ($free bytes free)"
   }
@@ -290,33 +300,22 @@ STAT
     rm -f -- "$beside"
   }
 
-  # Moves PASEO_HOME as box mode left it aside and puts the copy `on` made in its place, by renames alone, so a run cut
-  # off anywhere leaves each folder whole or, before anything moved, a rest noted in $beside. A run after it goes on from
-  # what it finds: while $state/home is there, that is the copy, and what lies beside PASEO_HOME is made anew; once it is
-  # not, the copy in $beside is whole and goes to PASEO_HOME, unless it went. Each `sync` holds that order through a
-  # power cut too: a note is on the disk before its step, a copy before the whole one it is made from gives up its name.
+  # Moves PASEO_HOME aside and puts the copy `on` made in its place, by renames alone. $state/home stays whole until
+  # PASEO_HOME is there, so a run after one cut off anywhere begins anew from it, unless `is_back` knows PASEO_HOME.
+  # Each `sync` holds that through a power cut: a note and a copy are on the disk before the step that relies on them.
   put_home_back() {
-    copy=
-    if [ -d "$state/home" ]; then
-      drop_beside
-      if ! one_mount; then
-        copy=$(mktemp -u -- "$home-box-mode-back-XXXXXX")
-        printf '%s\n' "$copy" >"$beside"
-        sync -f "$state"
-        # In the namespace, whose root alone reads files of other owners and keeps those.
-        podman unshare cp -a -- "$state/home" "$copy"
-        sync -f "$(dirname -- "$home")"
-      fi
-    elif [ -f "$beside" ]; then
-      copy=$(cat -- "$beside")
-      if [ ! -d "$copy" ]; then
-        # It went to its place, or `copy_there` refused.
-        [ -d "$home" ] || return 1
-        home_is_back
-        return 0
-      fi
-    else
-      return 0
+    # Started by hand after an `off` cut off, the old daemon would write into the PASEO_HOME put back.
+    [ ! -f "$went_aside" ] || systemctl --user stop "$old_unit" || :
+    drop_beside
+    copy=$state/home
+    if ! one_mount; then
+      copy=$(mktemp -u -- "$home-box-mode-back-XXXXXX")
+      printf '%s\n' "$copy" >"$beside"
+      sync -f "$state"
+      # In the namespace, whose root alone reads files of other owners and keeps those.
+      podman unshare cp -a -- "$state/home" "$copy"
+      which_folder "$copy" >"$back"
+      sync -f "$(dirname -- "$home")" "$state"
     fi
     if [ -d "$home" ]; then
       # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
@@ -326,20 +325,30 @@ STAT
       sync -f "$state"
       mv -T -- "$home" "$aside"
     fi
-    if [ -z "$copy" ]; then
-      podman unshare mv -T -- "$state/home" "$home"
-    else
-      # Out of the way in one step: a removal cut off would leave a part under the name of the whole.
-      [ ! -d "$state/home" ] || podman unshare mv -T -- "$state/home" "$state/home.went"
-      podman unshare mv -T -- "$copy" "$home"
-    fi
-    home_is_back
+    podman unshare mv -T -- "$copy" "$home"
+    sync -f "$(dirname -- "$home")" "$state"
+    put_back_now=1
   }
 
-  # PASEO_HOME is in its place: on the disk first, then a run after this one has nothing to put back.
-  home_is_back() {
-    sync -f "$(dirname -- "$home")" "$state"
-    rm -f -- "$beside"
+  # Removes the copy PASEO_HOME came from, but only in the run that put PASEO_HOME back from it. A later one cannot be
+  # sure of that: it keeps what there is, out of $state, which goes, and names it.
+  remove_copy() {
+    if [ "$put_back_now" = 1 ] && [ -d "$state/home" ]; then
+      # A name of its own first: a removal cut off would leave a part under the name of the whole.
+      podman unshare mv -T -- "$state/home" "$state/home.went"
+      podman unshare rm -rf -- "$state/home.went"
+    fi
+    for rest in "$state/home" "$state/home.went"; do
+      [ -d "$rest" ] || continue
+      # Closed: the boxes' user passes LIB.
+      mkdir -p -- "$kept_copies"
+      chmod 700 -- "$kept_copies"
+      podman unshare mv -T -- "$rest" "$(mktemp -u -- "$kept_copies/paseo-home-XXXXXX")"
+    done
+    for rest in "$kept_copies"/*; do
+      [ ! -d "$rest" ] ||
+        tell "A copy of PASEO_HOME from before box mode stays in $rest: an off was cut off before it had removed it, and parts of it may be gone. Delete it once you see that PASEO_HOME is complete."
+    done
   }
 
   # The folders PASEO_HOME went aside to, those of an `off` cut off too.
@@ -393,7 +402,8 @@ STAT
     # you; nothing in it runs, and only box-records.mjs reads its records (`left`). Without the copy (`on` stopped before it, or an `off` before this one put it back)
     # PASEO_HOME is as it was, also the homes of boxes made outside box mode, which are the box's user's: no owner
     # changes there.
-    if [ -d "$state/home" ] || [ -f "$beside" ]; then
+    put_back_now=0
+    if [ -d "$state/home" ] && ! is_back; then
       stop_boxes ||
         tell "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
       put_home_back
@@ -441,9 +451,8 @@ ASIDE
 $gone
 ASIDE
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
-    for rest in "$state/home.new" "$state/home.went"; do
-      [ ! -d "$rest" ] || podman unshare rm -rf -- "$rest"
-    done
+    [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
+    remove_copy
     # Out of the way in one step: a part of it would have the next run take boxes made since for box mode's.
     rm -rf -- "$state_went"
     mv -T -- "$state" "$state_went"
@@ -460,8 +469,7 @@ ASIDE
     after_cut_off
     # shellcheck disable=SC1091
     . "$state/setup.env"
-    copy_there
-    room_to_go_back
+    can_go_back
     do_off
     printf '%s\n' "Box mode is off; the daemon runs as $old_unit again."
     exit 0
