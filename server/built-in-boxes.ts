@@ -950,8 +950,6 @@ export class BuiltInBoxes {
       return chosen;
     }
     const { port, worktrees } = chosen;
-    // The old box's history links would lead into the new, empty home.
-    if (kept.aside !== null) await this.unlinkHistory(name);
 
     const home = this.homePath(name);
     // The chats the box had outside box mode come along (`own` as it was before the record was written).

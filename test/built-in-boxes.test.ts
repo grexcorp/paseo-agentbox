@@ -2276,7 +2276,7 @@ test("B169 box mode: neither choice touches a home while a container of the box 
   }
 });
 
-test("B169 box mode: a home put aside comes back when no box can be made, is refused once the home is the project's, and takes the history links into it along", async () => {
+test("B169 box mode: a home put aside comes back when no box can be made, and is refused once the home is the project's", async () => {
   const full = world(undefined, undefined, true);
   const { before } = keptHome(full);
   for (let port = PREVIEW_PORTS.first; port <= PREVIEW_PORTS.last; port++) {
@@ -2299,14 +2299,6 @@ test("B169 box mode: a home put aside comes back when no box can be made, is ref
   const no = await said.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
   assert.deepEqual([no.state, no.reason], ["failed", "could not start"]);
   assert.deepEqual([readdirSync(said.boxHomes), treeOf(said.boxHome("web"))], [["web"], saidBefore]);
-
-  const linked = world(undefined, undefined, true);
-  keptHome(linked);
-  const other = linked.historyLink("/other/web");
-  mkdirSync(dirname(other), { recursive: true });
-  symlinkSync(join(linked.boxHome("web"), ".claude", "projects", "-other-web"), other);
-  const empty = await linked.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
-  assert.deepEqual([empty.state, isLink(other)], ["done", false]);
 });
 
 test("B169 box mode: without a choice a home that appears while the image is looked at is not taken either, and one that is no folder is not asked about", async () => {
