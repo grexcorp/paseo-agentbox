@@ -1,12 +1,11 @@
 import type { JobRead } from "./sb-job-reads";
 import { REPLY_LIMIT, THREAD_DAYS, THREAD_STATES, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
-import { clock } from "./clock";
 import type { Tone } from "./colors";
 import { PHASE_TEXTS, phaseView } from "./sb-phase";
 import type { Known } from "./known";
 import { agoText } from "./sb-runs-view";
-import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import type { PillWord } from "./ui-texts";
 
 /*
  * What the threads screen (client/sb-threads-screen.tsx) and the Messages tab's Threads card show, without React:
@@ -19,15 +18,15 @@ import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 export const THREADS_TEXTS = {
   /** The sidebar footer row and the command center entry that open the screen, named as its title. */
   entry: "Threads",
-  /** The screen's title. */
+  /** The screen's title, which Paseo writes over it; the page doesn't say it again. */
   title: "Threads",
   intro: `Each message between projects starts a thread. Here are those of the last ${THREAD_DAYS} days.`,
   open: "Open",
   finished: "Finished",
-  sectionLabel: (title: string, count: number) => `${title}, ${count}`,
-  counts: (open: number, finished: number) => `${open} open · ${finished} finished`,
+  /** The head while there is no thread to group: none read, or none in the last days. */
+  recent: `Last ${THREAD_DAYS} days`,
+  section: (title: string, count: number) => (count === 0 ? title : `${title} · ${count}`),
   reading: "Reading the threads…",
-  unreadSummary: "The threads can't be read",
   unread: "The threads can't be read right now; the plugin log says why.",
   none: `No threads in the last ${THREAD_DAYS} days. One appears when an agent messages another project.`,
   noneOpen: `No open threads in the last ${THREAD_DAYS} days.`,
@@ -36,7 +35,7 @@ export const THREADS_TEXTS = {
   noReplies: "takes no more replies",
   markedDone: "marked done",
   sender: { archived: "sender archived", gone: "sender gone", unknown: "sender unknown" },
-  states: { working: "Busy", waiting: "Needs a look", done: "Done", error: "Failed", archived: "Archived" },
+  states: { working: "Busy", waiting: "Needs a look", done: "Done", error: "Not working", archived: "Archived" },
   meaning: {
     working: "The agent is working on the message or a reply.",
     waiting: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
@@ -44,14 +43,10 @@ export const THREADS_TEXTS = {
     error: "The agent's last turn failed. Open it to see why.",
     archived: "The agent is archived; it can still be opened.",
   },
-  /** What a screen reader reads for a row, which opens the thread's agent. */
-  spoken: (title: string, from: string, to: string, word: string, hint: string) =>
-    `Open the chat of ${title}: ${from} to ${to}, ${word}, ${hint}`,
-  /** The route's words for a screen reader, where the arrow between the two names is not read. */
+  /** The two projects of a thread, the first words of its row's second line. */
   route: (from: string, to: string) => `${from} to ${to}`,
   about: {
-    title: "What a thread is",
-    hint: "How threads start and end, and what each state means.",
+    label: "What a Thread Is",
     what:
       "A thread starts when an agent in one project sends a message to another project. A new agent starts there, with " +
       `the provider, model and mode set for that route in Connections, and may answer up to ${REPLY_LIMIT} times.`,
@@ -59,37 +54,31 @@ export const THREADS_TEXTS = {
       `Threads stay here for ${THREAD_DAYS} days; after that they take no more replies. A thread's agent is archived once ` +
       'it marks its answer done, if its route has "Archive when done" on.',
     senders:
-      'A thread\'s hint says "sender archived" or "sender gone" when the agent that sent the message is archived or no ' +
+      'A thread\'s line says "sender archived" or "sender gone" when the agent that sent the message is archived or no ' +
       'longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
   },
   /** The Messages tab's Threads card. */
   card: {
     title: "Threads",
-    counts: (open: number, finished: number) => `${open} open · ${finished} finished in the last ${THREAD_DAYS} days`,
+    counts: (open: number, finished: number) =>
+      `${[...(open > 0 ? [`${open} open`] : []), ...(finished > 0 ? [`${finished} finished`] : [])].join(" · ")} in the last ${THREAD_DAYS} days`,
     none: `No threads in the last ${THREAD_DAYS} days`,
     unread: "The threads can't be read right now.",
-    open: "Open Threads",
   },
 } as const;
 
-const TONES: Record<ThreadRow["state"], Tone> = {
-  working: "active",
-  waiting: "warning",
-  done: "success",
-  error: "danger",
-  archived: "muted",
+/** Each state's pill; a thread that is done is as it should be and has none. */
+const PILLS: Record<ThreadRow["state"], { tone: Tone; word: PillWord } | null> = {
+  working: { tone: "active", word: THREADS_TEXTS.states.working },
+  waiting: { tone: "warning", word: THREADS_TEXTS.states.waiting },
+  done: null,
+  error: { tone: "danger", word: THREADS_TEXTS.states.error },
+  archived: { tone: "muted", word: THREADS_TEXTS.states.archived },
 };
 
-/** Every state's word, in the order of a thread's life: the sizers of a row's pill slot. */
-export const THREAD_WORDS: readonly PillWord[] = THREAD_STATES.map((state) => THREADS_TEXTS.states[state]);
-
-/** The legend of the thread states, in the order of a thread's life: each state's pill and what it means. */
-export function threadLegend(): { tone: Tone; word: PillWord; meaning: string }[] {
-  return THREAD_STATES.map((state) => ({
-    tone: TONES[state],
-    word: THREADS_TEXTS.states[state],
-    meaning: THREADS_TEXTS.meaning[state],
-  }));
+/** What each thread state means, in the order of a thread's life. */
+export function threadLegend(): { word: string; meaning: string }[] {
+  return THREAD_STATES.map((state) => ({ word: THREADS_TEXTS.states[state], meaning: THREADS_TEXTS.meaning[state] }));
 }
 
 /** A thread is finished once its message agent is archived, or at rest with its record done; else it is open. */
@@ -116,11 +105,10 @@ export interface ThreadLine {
   agentId: string;
   title: string;
   from: ThreadProject;
+  /** Where the thread's agent works, whose mark stands before the row. */
   to: ThreadProject;
   hint: string;
-  pill: { tone: Tone; word: PillWord };
-  /** What a screen reader reads for the row. */
-  spoken: string;
+  pill: { tone: Tone; word: PillWord } | null;
 }
 
 const projectOf = (project: ThreadRow["fromProject"]): ThreadProject => ({
@@ -130,27 +118,25 @@ const projectOf = (project: ThreadRow["fromProject"]): ThreadProject => ({
 
 /**
  * One thread: its title, its two projects (by name, else by ID), the pill of its message agent's state, and a hint
- * with its age, the replies left, done unless the pill says it, and the origin agent unless open.
+ * with its age, the replies left, that it is done, and the origin agent unless open.
  */
 export function threadLine(row: ThreadRow, now: Date): ThreadLine {
   const hint = [
     agoText(Date.parse(row.created), now),
     row.repliesLeft > 0 ? THREADS_TEXTS.repliesLeft(row.repliesLeft) : THREADS_TEXTS.noReplies,
   ];
-  if (row.done && row.state !== "done") hint.push(THREADS_TEXTS.markedDone);
+  if (row.done || row.state === "done") hint.push(THREADS_TEXTS.markedDone);
   if (row.origin !== "open") hint.push(THREADS_TEXTS.sender[row.origin]);
   const title = row.title ?? THREADS_TEXTS.untitled;
   const from = projectOf(row.fromProject);
   const to = projectOf(row.toProject);
-  const word = THREADS_TEXTS.states[row.state];
   return {
     agentId: row.agentId,
     title,
     from,
     to,
-    hint: hint.join(" · "),
-    pill: { tone: TONES[row.state], word },
-    spoken: THREADS_TEXTS.spoken(title, from.name, to.name, word, hint.join(" · ")),
+    hint: [THREADS_TEXTS.route(from.name, to.name), ...hint].join(" · "),
+    pill: PILLS[row.state],
   };
 }
 
@@ -191,8 +177,6 @@ export interface ThreadsInput {
   status: Known<JobRead>;
   /** The threads as read (`threadsRead`). */
   read: Known<readonly ThreadRow[]>;
-  /** When the threads shown were read (the query's `dataUpdatedAt`); said only while they are read. */
-  at: number;
   now: Date;
 }
 
@@ -202,11 +186,12 @@ export interface ThreadsView {
    * do the job (`phaseView`, as in every tab), that messages are off once it does; null while they are on.
    */
   note: string | null;
-  counts: string;
-  updated: string | null;
+  /** The first section's title: the open threads with their count, or the last days while there is none to group. */
+  title: string;
+  finishedTitle: string;
   /** Why the threads can't be read; then no thread is shown. */
   notice: string | null;
-  /** What the screen says when there is no thread in the last 7 days. */
+  /** What the screen says when there is no thread in the last 7 days, or while they are read. */
   empty: string | null;
   open: ThreadLine[];
   finished: ThreadLine[];
@@ -224,15 +209,15 @@ function noteOf(document: Known<Settings>, status: Known<JobRead>): ThreadsView[
 }
 
 /** The threads screen as `input` shows it. It only reads, so it shows the same whoever does the job. */
-export function threadsView({ document, status, read, at, now }: ThreadsInput): ThreadsView {
+export function threadsView({ document, status, read, now }: ThreadsInput): ThreadsView {
   const note = noteOf(document, status);
   if (read.state !== "read") {
     return {
       note,
-      counts: read.state === "reading" ? THREADS_TEXTS.reading : THREADS_TEXTS.unreadSummary,
-      updated: null,
+      title: THREADS_TEXTS.recent,
+      finishedTitle: THREADS_TEXTS.finished,
       notice: read.state === "failed" ? (read.error ?? THREADS_TEXTS.unread) : null,
-      empty: null,
+      empty: read.state === "reading" ? THREADS_TEXTS.reading : null,
       open: [],
       finished: [],
       noneOpen: null,
@@ -241,8 +226,9 @@ export function threadsView({ document, status, read, at, now }: ThreadsInput): 
   const groups = threadGroups(read.value);
   return {
     note,
-    counts: THREADS_TEXTS.counts(groups.open.length, groups.finished.length),
-    updated: SUMMARY_TEXTS.updated(clock(at, now.getTime())),
+    title:
+      read.value.length === 0 ? THREADS_TEXTS.recent : THREADS_TEXTS.section(THREADS_TEXTS.open, groups.open.length),
+    finishedTitle: THREADS_TEXTS.section(THREADS_TEXTS.finished, groups.finished.length),
     notice: null,
     empty: read.value.length === 0 ? THREADS_TEXTS.none : null,
     open: groups.open.map((row) => threadLine(row, now)),
