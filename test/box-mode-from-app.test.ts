@@ -310,7 +310,8 @@ const KERNEL_READY: KernelFacts = {
 
 /**
  * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run --pipe` (the login shell)
- * notes a start in $XDG_RUNTIME_DIR/login and runs the command after `--` with the HOME it is given; any other
+ * notes a start in $XDG_RUNTIME_DIR/login and runs the command after `--` with the HOME it is given and, as the user
+ * manager does, without the daemon's PATH; any other
  * `systemd-run` notes its arguments, one per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
  * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `--user show` of `MainPID` with
  * $XDG_RUNTIME_DIR/main-pid (else 0), any other `--user show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
@@ -323,7 +324,7 @@ function hostPrograms(): string {
   };
   script(
     "systemd-run",
-    'if [ "$2" = --pipe ]; then echo x >> "$XDG_RUNTIME_DIR/login"; while [ "$1" != -- ]; do case "$1" in --setenv=HOME=*) HOME=${1#--setenv=HOME=}; export HOME ;; esac; shift; done; shift; exec "$@"; fi\nprintf "%s\\n" "$@" > "$XDG_RUNTIME_DIR/systemd-run"\n[ -f "$XDG_RUNTIME_DIR/systemd-run-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/systemd-run-exit")"\nexit 0',
+    'if [ "$2" = --pipe ]; then echo x >> "$XDG_RUNTIME_DIR/login"; while [ "$1" != -- ]; do case "$1" in --setenv=HOME=*) HOME=${1#--setenv=HOME=}; export HOME ;; esac; shift; done; shift; PATH=/usr/bin:/bin; exec "$@"; fi\nprintf "%s\\n" "$@" > "$XDG_RUNTIME_DIR/systemd-run"\n[ -f "$XDG_RUNTIME_DIR/systemd-run-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/systemd-run-exit")"\nexit 0',
   );
   script(
     "systemctl",

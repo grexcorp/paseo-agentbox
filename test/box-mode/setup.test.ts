@@ -213,12 +213,13 @@ const commandOf = (daemonEnv: NodeJS.ProcessEnv) =>
 
 test("B175: with a real systemd the setup's refusal is read from its ended unit, a new try replaces it, and dollar and percent signs reach the setup unchanged", async () => {
   const daemonEnv = pluginEnv();
-  const command = commandOf(daemonEnv);
   const log: string[] = [];
+  // The plugin reads with systemd's own programs: the program check refuses the test host's PATH on CI's runners.
+  const readEnv = { ...daemonEnv, PATH: "/usr/bin:/bin" };
   const setupFromApp = new BoxModeSetup({
-    daemonEnv,
-    profile: hostProfile(daemonEnv),
-    command,
+    daemonEnv: readEnv,
+    profile: hostProfile(readEnv),
+    command: commandOf(readEnv),
     log: (line) => void log.push(String(line)),
     hostUser: () => ({ shell: null, home: user }),
   });
