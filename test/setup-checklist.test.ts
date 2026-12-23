@@ -708,7 +708,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     unit: null,
     runtimeDir: /XDG_RUNTIME_DIR/,
     systemdRun: /systemd-run/,
-    paseo: /paseo is not on the daemon's PATH/,
+    paseo: /paseo isn't on the daemon's PATH/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     ownFile: /own file or a rules folder .* not an absolute path a box can mount/,

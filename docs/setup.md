@@ -311,8 +311,9 @@ The *Boxes* tab says in its section *Setup* what is left to do on this host, one
 each with its light, why it matters and at most one button that does it or leads to it: *Show How* opens the step's
 topic of [Recommended hardening](hardening.md#standard), whose paragraph *To put it right* has the commands. The steps
 come in the order they matter: first those without which no agent starts, then what does not work, then what is worth
-doing. While one of the first two is open the section stands above the projects, and its first step has the green
-button; else it stands below them. What asks for nothing is one last row (*Everything is set up*), which opens every
+doing. Once an answer says that one of the first two is open, the section stands above the projects and the first of
+these steps with a button has the green one; else it stands below them. A read that fails moves nothing. What asks for
+nothing is one last row (*Everything is set up*, or *Everything else is set up* while steps are left), which opens every
 other check with its sentence, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
 the same.
 
@@ -347,7 +348,7 @@ identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so
 write ([umask 002](#boxes)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", and its step says *Agents can't start until this is fixed*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable); Paseo's agent tools,
+what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
@@ -731,20 +732,21 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
 ## Box mode: set up from the app
 
 The setup's check *Box mode* says whether the daemon runs in box mode and, while it does not, whether this host can take
-it, without a step on the command line. It stands in the opened last row of the setup; only what does not work in box
-mode, a setup under way and one that failed are steps of their own.
+it, without a step on the command line. It stands in the opened last row of the setup, with its sentence and, where
+there is something to do, its button; only what does not work in box mode, a setup under way and one that failed are
+steps of their own.
 
-- **Green** in box mode. The way back is `off` ([below](#box-mode-set-up-and-back)); *Learn More ↗* in the opened row
-  leads to it through [Recommended hardening](hardening.md#simple-box-mode).
-- **Red** while the kernel lacks a feature box mode needs: `setpriv` from util-linux 2.40 or later, Landlock, Landlock
-  ABI 2, user namespaces or `nosymfollow` (Linux 5.10). The sentence names the first one missing; there is no button
-  ([Limits](limits.md#box-mode-what-the-kernel-must-offer)).
-- **Yellow with *Set Up Box Mode…*** while everything the setup needs is there. Its sentence says that box mode runs
+- **In box mode** the button *How to Go Back ↗* leads to the way back, `off` ([below](#box-mode-set-up-and-back)).
+- **This host can't run it** while the kernel lacks a feature box mode needs: `setpriv` from util-linux 2.40 or later,
+  Landlock, Landlock ABI 2, user namespaces or `nosymfollow` (Linux 5.10). The sentence names the first one missing;
+  there is no button ([Limits](limits.md#box-mode-what-the-kernel-must-offer)).
+- **Everything the setup needs is there:** the button *Set Up Box Mode…*. The sentence says that box mode runs
   only Claude and Codex and that the setup turns every other provider off in Paseo's config. The button asks first
   (what box mode is, that it runs only Claude and Codex, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
   how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so; when
-  it failed, the step says so and offers the button again.
-- **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while one of the own files'
+  it failed, the step says so, opened also where the reason stands (the journal, see below), and offers the button
+  again. A request that did not start the setup says so under its row.
+- **A value the setup needs is missing:** the sentence names it, without a button. So too while one of the own files'
   variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
   the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the check
   names that variable. The setup never leaves such a value out, or box mode would run without it and nothing would

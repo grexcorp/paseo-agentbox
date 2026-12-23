@@ -72,8 +72,10 @@ import {
   imageBuildDialog,
   openDocs,
   SETUP_GUIDE_URL,
+  setupLeads,
   setupView,
 } from "../client/setup-view";
+import { tabTitle } from "../client/nav";
 import { boxesPart } from "../client/overview-view";
 import {
   BOX_MODE_OFFERED,
@@ -1969,7 +1971,9 @@ const listed = (present: boolean | null, job: NonNullable<BoxesResult["image"]>[
 const imageLine = (light: SetupLine["light"], reason: SetupReason) => setupRead([setupLine("image", light, reason)]);
 const RUNNING = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
 /** The one button that builds the image, wherever it stands. */
-const BUILD = { label: "Build Image…", act: "build", link: null, disabled: false };
+const BUILD = { label: "Build Image…", does: { kind: "build" }, disabled: false };
+/** The button that reads the checks and the boxes again. */
+const AGAIN = { label: "Try Again", does: { kind: "again" }, disabled: false };
 
 test("B28, F13: the image is built from the tab while it is missing, as a step, and anew once it is there, in the opened last row; one word for both", () => {
   const missing = setupView(imageLine("yellow", "imageMissing"), listed(false));
@@ -1983,10 +1987,10 @@ test("B28, F13: the image is built from the tab while it is missing, as a step, 
   assert.deepEqual(built.rest?.facts, [{ label: SETUP_TITLES.image, value: SETUP_SENTENCES.imageReady }]);
   // It can't be built: only the docs are left to open.
   const stuck = setupView(imageLine("red", "imageNotBuildable"), listed(false));
-  assert.deepEqual([stuck.steps.map((s) => s.button?.act), stuck.rest?.buttons], [["docs"], []]);
+  assert.deepEqual([stuck.steps.map((s) => s.button?.does.kind), stuck.rest?.buttons], [["docs"], []]);
   // No other line has the button, also while a build is under way.
   const other = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, SENT.build);
-  assert.deepEqual([other.steps.map((s) => s.button?.act), other.rest?.buttons], [["docs"], []]);
+  assert.deepEqual([other.steps.map((s) => s.button?.does.kind), other.rest?.buttons], [["docs"], []]);
 });
 
 test("B28: while a build runs or its call is under way the step says so with a spinner and its button keeps its word but can't be pressed; the list is read fast meanwhile", () => {
@@ -1997,6 +2001,7 @@ test("B28: while a build runs or its call is under way the step says so with a s
       title: "Build the box image",
       line: { state: { word: "Building…", dot: "busy" }, text: "Boxes and agents keep running" },
       button: { ...BUILD, disabled: true },
+      opens: null,
     },
   ];
   // The daemon's line says so, or the box list before it does, or only this tab knows of its call yet.
@@ -2145,7 +2150,7 @@ test("F23: the overview's Boxes row says Not ready while the setup does, else th
   const list = answer([box("web-shop")]);
   const part = (lines: SetupLine[], boxes = list) => boxesPart(setupView(setupRead(lines), boxes), "read", boxes);
   assert.deepEqual(part(notReady), {
-    line: "1 setup step left, agents can't start until then",
+    line: "1 setup step left, agents can't start yet",
     tone: "danger",
     pill: "Not ready",
   });
@@ -2196,39 +2201,73 @@ test("LW5: while agents start through the box starter, the opened last row says 
   assert.match(BOX_TEXTS.stage.otherWrapper, /another plugin .* its own wrapper/);
 });
 
+/** Podman did not answer the box list; else, `FAILED`, the app could not read the list at all. */
+const NO_PODMAN = answer([], { available: false });
+const ALL_GREEN = [
+  setupLine("wrap", "green", "wrapReady"),
+  setupLine("podman", "green", "podmanReady"),
+  setupLine("image", "green", "imageReady"),
+];
+
 test("while the box list has no overview (Podman did not answer), Podman and the box image are one red step above the projects, and neither counts as fine", () => {
-  const lines = [
-    setupLine("wrap", "green", "wrapReady"),
-    setupLine("podman", "green", "podmanReady"),
-    setupLine("image", "green", "imageReady"),
-  ];
-  for (const list of [answer([], { available: false }), FAILED]) {
-    assert.deepEqual(
-      boxesView(PROJECTS, list).projects.map((r) => r.line),
-      [{ text: BOX_TEXTS.unread }, { text: BOX_TEXTS.unread }],
-    );
-    const view = setupView(setupRead(lines), list);
-    assert.deepEqual(
-      view.steps.map((s) => [s.tone, s.title, s.line.text, s.button?.label, s.button?.act]),
-      [["danger", "Podman doesn't answer", "The daemon log says why", "Try Again", "again"]],
-    );
-    assert.deepEqual(
-      [view.title, view.first, view.next, view.pill],
-      ["Setup · 1 step left", true, "podman", { tone: "danger", label: "Problem" }],
-    );
-    assert.deepEqual(
-      [view.rest?.title, view.rest?.facts.map((f) => f.label), view.rest?.buttons],
-      ["1 check is fine", [SETUP_TITLES.wrap], []],
-    );
-    // The report says it of both checks, with why.
-    for (const check of ["podman", "image"] as const)
-      assert.ok(view.report?.includes(`- ${SETUP_TITLES[check]}: Problem. ${BOX_TEXTS.noOverviewHint}`), view.report!);
-  }
+  assert.deepEqual(
+    boxesView(PROJECTS, NO_PODMAN).projects.map((r) => r.line),
+    [{ text: BOX_TEXTS.unread }, { text: BOX_TEXTS.unread }],
+  );
+  const view = setupView(setupRead(ALL_GREEN), NO_PODMAN);
+  assert.deepEqual(
+    view.steps.map((s) => [s.tone, s.title, s.line.text, s.button]),
+    [["danger", "Podman doesn't answer", "The daemon log says why", AGAIN]],
+  );
+  assert.deepEqual(
+    [view.title, setupLeads(setupRead(ALL_GREEN), NO_PODMAN), view.next, view.pill],
+    ["Setup · 1 step left", true, "podman", { tone: "danger", label: "Problem" }],
+  );
+  assert.deepEqual(
+    [view.rest?.title, view.rest?.facts.map((f) => f.label), view.rest?.buttons],
+    ["Everything else is set up", [SETUP_TITLES.wrap], []],
+  );
+  // The report says it of both checks, with why.
+  for (const check of ["podman", "image"] as const)
+    assert.ok(view.report?.includes(`- ${SETUP_TITLES[check]}: Problem. ${BOX_TEXTS.noOverviewHint}`), view.report!);
   // Read with an overview, or still being read: as the daemon judged them.
   for (const list of [LISTED, READING]) {
-    const view = setupView(setupRead(lines), list);
-    assert.deepEqual([view.steps, view.first, view.rest?.title], [[], false, "Everything is set up"]);
+    const fine = setupView(setupRead(ALL_GREEN), list);
+    assert.deepEqual([fine.steps, fine.rest?.title], [[], "Everything is set up"]);
+    assert.equal(setupLeads(setupRead(ALL_GREEN), list), false);
   }
+});
+
+test("a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the daemon judged stays", () => {
+  assert.deepEqual(
+    boxesView(PROJECTS, FAILED).projects.map((r) => r.line),
+    [{ text: BOX_TEXTS.unread }, { text: BOX_TEXTS.unread }],
+  );
+  const view = setupView(setupRead(ALL_GREEN), FAILED);
+  assert.deepEqual(
+    view.steps.map((s) => [s.tone, s.title, s.line, s.button]),
+    [["danger", "The boxes couldn't be read", {}, AGAIN]],
+  );
+  assert.deepEqual(
+    [view.title, view.next, view.summary, view.pill],
+    ["Setup · 1 step left", "boxes", "1 setup step left", { tone: "danger", label: "Problem" }],
+  );
+  // The checks are the daemon's, here and in the report.
+  assert.deepEqual(
+    [view.rest?.title, view.rest?.facts.map((f) => f.label)],
+    ["Everything else is set up", [SETUP_TITLES.wrap, SETUP_TITLES.podman, SETUP_TITLES.image]],
+  );
+  assert.equal(view.report, setupReport(ALL_GREEN, PLUGIN_VERSION));
+  // After what closes every start, before what does not work or is only worth doing.
+  const more = [
+    setupLine("proxy", "red", "proxyNotSetUp"),
+    setupLine("gitIdentity", "yellow", "gitIdentityMissing"),
+    setupLine("agentTools", "red", "agentToolsOn", true),
+  ];
+  assert.deepEqual(
+    setupView(setupRead(more), FAILED).steps.map((s) => s.key),
+    ["agentTools", "boxes", "proxy", "gitIdentity"],
+  );
 });
 
 test("while the box list has no overview, what the daemon itself found wrong with Podman stays the one step: Install Podman on a host without it, never that it doesn't answer", () => {
@@ -2242,33 +2281,31 @@ test("while the box list has no overview, what the daemon itself found wrong wit
       setupLine("image", "red", "imageNotBuildable", true),
       setupLine("image", "yellow", "imageMissing"),
       setupLine("image", "green", "imageReady"),
-    ])
-      for (const list of [answer([], { available: false }), FAILED]) {
-        const view = setupView(setupRead([setupLine("podman", "red", reason, true), image]), list);
-        assert.deepEqual(
-          view.steps.map((s) => [s.tone, s.title, s.button?.act]),
-          [["danger", title, "docs"]],
-          `${reason}, ${image.reason}`,
-        );
-        assert.deepEqual([view.title, view.rest?.facts], ["Setup · 1 step left", []]);
-        assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), view.report!);
-      }
+    ]) {
+      const view = setupView(setupRead([setupLine("podman", "red", reason, true), image]), NO_PODMAN);
+      assert.deepEqual(
+        view.steps.map((s) => [s.tone, s.title, s.button?.does.kind]),
+        [["danger", title, "docs"]],
+        `${reason}, ${image.reason}`,
+      );
+      assert.deepEqual([view.title, view.rest?.facts], ["Setup · 1 step left", []]);
+      assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), view.report!);
+    }
 });
 
 test("B149: a Podman or image line that says the program check refused Podman keeps that reason while the box list has no overview: one step, its docs at the program check, no build", () => {
   const lines = [setupLine("podman", "red", "programRefused", true), setupLine("image", "red", "programRefused", true)];
-  for (const list of [answer([], { available: false }), FAILED, LISTED, listed(false)]) {
+  for (const list of [NO_PODMAN, FAILED, LISTED, listed(false)]) {
     const view = setupView(setupRead(lines), list);
     assert.deepEqual(
-      view.steps.map((s) => [s.title, s.line.text, s.button]),
+      view.steps.filter((s) => s.key !== "boxes").map((s) => [s.title, s.line.text, s.button]),
       [
         [
           "A program isn't safe to start",
-          "The daemon log says which and why. Agents can't start until this is fixed.",
+          "The daemon log says which and why. Agents can't start until then.",
           {
             label: "Show How",
-            act: "docs",
-            link: `${HARDENING_PAGE_URL}#${PROGRAM_CHECK_ANCHOR}`,
+            does: { kind: "docs", link: `${HARDENING_PAGE_URL}#${PROGRAM_CHECK_ANCHOR}` },
             disabled: false,
           },
         ],
@@ -2300,58 +2337,87 @@ const anyBoxList = fc.oneof(
   fc.boolean().map((available) => answer([box("web-shop")], { available })),
 );
 
-test("one state of Podman and the box image on the Boxes tab: wherever a project's row says that its box's state is not known, neither counts as fine and a red step says so; elsewhere the setup is as the daemon judged it", () => {
+test("one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the daemon judged it", () => {
   fc.assert(
     fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, build) => {
       const unknown = boxesView(PROJECTS, list).projects.every((r) => r.line.text === BOX_TEXTS.unread);
       const sent = { build, boxMode: false };
       const view = setupView(setupRead(lines), list, sent);
       const both = lines.filter((line) => line.check === "podman" || line.check === "image");
-      if (!unknown || both.length === 0) return assert.deepEqual(view, setupView(setupRead(lines), LISTED, sent));
+      const judged = setupView(setupRead(lines), LISTED, sent);
+      const says = (titles: string[], shown: ReturnType<typeof setupView>) =>
+        assert.ok(shown.steps.some((s) => s.tone === "danger" && titles.includes(s.title)));
+      if (!unknown) return assert.deepEqual(view, judged);
+      // Also while the checks are still read, or can't be.
+      const own = ["The boxes couldn't be read"];
+      if (list.state === "failed") {
+        says(own, view);
+        says(own, setupView({ state: "reading" }, list, sent));
+        return assert.deepEqual(view.rest?.facts, judged.rest?.facts);
+      }
+      const podman = ["Podman doesn't answer", "Install Podman"];
+      for (const unread of ["reading", "failed"] as const) says(podman, setupView({ state: unread }, list, sent));
+      if (both.length === 0) return assert.deepEqual(view, judged);
       const fine = view.rest!.facts.map((f) => f.label);
       for (const line of both) assert.ok(!fine.includes(SETUP_TITLES[line.check]), SETUP_TITLES[line.check]);
-      const says = ["Podman doesn't answer", "Install Podman"];
-      assert.ok(view.first && view.steps.some((s) => s.tone === "danger" && says.includes(s.title)));
+      says(podman, view);
     }),
     params,
   );
 });
 
-test("the setup while its checks are read: one row that says so, below the projects; not readable: one red row with Try Again, above them; no report in either", () => {
+test("the setup while its checks are read: one row that says so, as a project's row does; not readable: one red row with Try Again; no report in either", () => {
   const T = BOX_TEXTS.setup;
-  const unread = { title: "Setup", rest: null, report: null, boxModeUnit: null };
+  const unread = { title: "Setup", rest: null, report: null, boxModeUnit: null, notes: [] };
+  const reading = boxesView(PROJECTS, READING).projects[0]!.line;
+  assert.deepEqual(reading, { text: "Checking…" });
   assert.deepEqual(setupView({ state: "reading" }, LISTED), {
     ...unread,
-    first: false,
-    steps: [
-      {
-        key: "reading",
-        tone: "muted",
-        title: "Setup checks",
-        line: { state: { word: "Checking…", dot: "busy" } },
-        button: null,
-      },
-    ],
+    steps: [{ key: "reading", tone: "muted", title: "Setup checks", line: reading, button: null, opens: null }],
     next: null,
     summary: T.reading,
     pill: null,
   });
+  const failed = {
+    key: "failed",
+    tone: "danger",
+    title: "The setup couldn't be checked",
+    line: {},
+    button: AGAIN,
+    opens: null,
+  };
   assert.deepEqual(setupView({ state: "failed" }, LISTED), {
     ...unread,
-    first: true,
-    steps: [
-      {
-        key: "failed",
-        tone: "danger",
-        title: "The setup couldn't be checked",
-        line: {},
-        button: { label: "Try Again", act: "again", link: null, disabled: false },
-      },
-    ],
+    steps: [failed],
     next: "failed",
     summary: T.failed,
     pill: { tone: "danger", label: "Problem" },
   });
+  // Neither could be read: one row says both, with one button.
+  assert.deepEqual(setupView({ state: "failed" }, FAILED).steps, [
+    { ...failed, line: { text: "The boxes couldn't be read either" } },
+  ]);
+});
+
+test("the setup stays where the last answers that could be read put it: a read that fails moves nothing, also while it is made again; before any, a read that fails puts it above the projects", () => {
+  const good = setupRead(ALL_GREEN);
+  const red = setupRead([...ALL_GREEN, setupLine("proxy", "red", "proxyNotSetUp")]);
+  const none = { state: "reading" } as const;
+  const failed = { state: "failed" } as const;
+  assert.deepEqual([setupLeads(good, LISTED), setupLeads(red, LISTED)], [false, true]);
+  assert.deepEqual(
+    [setupLeads(none, READING), setupLeads(none, LISTED), setupLeads(good, READING)],
+    [false, false, false],
+  );
+  assert.deepEqual(
+    [setupLeads(failed, LISTED), setupLeads(good, FAILED), setupLeads(good, NO_PODMAN)],
+    [true, true, true],
+  );
+  // The screen asks it of the last readable answers, never of the latest read, which a failed poll takes away.
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  assert.match(screen, /setupLeads\(checks\.last, last\)/);
+  for (const hook of ["setup-read.ts", "box-list.ts"])
+    assert.match(readFileSync(join(import.meta.dirname, "..", "client", hook), "utf8"), /last: known\(query\)/, hook);
 });
 
 test("the setup says what is left to do, a row per step: first what keeps agents from starting, then what does not work, then what is worth doing; the rest is one row", () => {
@@ -2370,21 +2436,21 @@ test("the setup says what is left to do, a row per step: first what keeps agents
   assert.deepEqual(
     view.steps.map((s) => [s.tone, s.title, s.line.text, s.button?.label]),
     [
-      ["danger", "Turn off Paseo's agent tools", "Agents can't start until this is fixed", "Show How"],
+      ["danger", "Turn off Paseo's agent tools", "Agents can't start until then", "Show How"],
       // Infisical and the proxy ask for the same: one step.
       ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
       ["warning", "Build the box image", "Takes 10 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
       ["warning", "Set a Git name and e-mail", "Commits have no author yet", "Show How"],
     ],
   );
-  // Above the projects while something does not work; the first step is the one to do next.
-  assert.deepEqual([view.title, view.first, view.next], ["Setup · 4 steps left", true, "agentTools"]);
+  // The first step is the one to do next.
+  assert.deepEqual([view.title, view.next], ["Setup · 4 steps left", "agentTools"]);
   assert.deepEqual(
     [view.summary, view.pill],
-    ["4 setup steps left, agents can't start until then", { tone: "danger", label: SETUP_CLOSES_WORD }],
+    ["4 setup steps left, agents can't start yet", { tone: "danger", label: SETUP_CLOSES_WORD }],
   );
   // What is fine, and what only hardens this computer further, asks for nothing: opened, each with its sentence.
-  assert.equal(view.rest?.title, "2 checks are fine");
+  assert.deepEqual([view.rest?.done, view.rest?.title], [false, "Everything else is set up"]);
   assert.deepEqual(view.rest?.facts, [
     { label: SETUP_TITLES.wrap, value: SETUP_SENTENCES.wrapReady },
     { label: SETUP_TITLES.podman, value: SETUP_SENTENCES.podmanReady },
@@ -2394,26 +2460,71 @@ test("the setup says what is left to do, a row per step: first what keeps agents
   // The report has every line, whether it asks for something or not.
   assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
   // Show How opens the docs at the step's topic.
-  assert.equal(view.steps[0]?.button?.link, `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`);
+  assert.deepEqual(view.steps[0]?.button?.does, {
+    kind: "docs",
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`,
+  });
 });
 
-test("the setup stands above the projects only while something does not work, and only then has a main button; done, it is one row", () => {
+test("the setup leads to the Agent Vault tab where Agent Vault is connected: Connect… opens it, and a connection that does not answer is a row that leads there as a whole; one not answered yet is read again", () => {
+  assert.equal(tabTitle("vault"), "Agent Vault");
+  const step = (check: SetupCheck, light: SetupLine["light"], reason: SetupReason) =>
+    setupView(setupRead([setupLine(check, light, reason)]), LISTED);
+  for (const view of [step("infisical", "red", "infisicalNotSetUp"), step("proxy", "red", "proxyNotSetUp")]) {
+    const connect = { label: "Connect…", does: { kind: "tab", tab: "vault" }, disabled: false };
+    assert.deepEqual(
+      view.steps.map((s) => [s.title, s.button, s.opens]),
+      [["Connect Agent Vault", connect, null]],
+    );
+  }
+  for (const view of [step("infisical", "red", "infisicalFailed"), step("proxy", "red", "proxyFailed")]) {
+    const [row] = view.steps;
+    assert.deepEqual([row?.button, row?.opens], [null, { tab: "vault" }]);
+    assert.ok(row?.line.text?.startsWith(`The ${tabTitle("vault")} tab says why.`), row?.line.text ?? "");
+    // It still is something left to do, only without a button of its own.
+    assert.deepEqual([view.title, view.next], ["Setup · 1 step left", null]);
+  }
+  for (const view of [step("infisical", "yellow", "infisicalUnchecked"), step("proxy", "yellow", "proxyUnchecked")])
+    assert.deepEqual([view.steps[0]?.button, view.steps[0]?.opens], [AGAIN, null]);
+});
+
+test("why the build or box mode's setup did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
+  const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
+  const at = (lines: SetupLine[] | null) =>
+    setupView(lines === null ? { state: "failed" } : setupRead(lines), LISTED, {
+      build: false,
+      boxMode: false,
+      refused,
+    }).notes.map((n) => [n.of, n.at, n.text]);
+  const said = (build: string, boxMode: string) => [
+    ["build", build, refused.build],
+    ["boxMode", boxMode, refused.boxMode],
+  ];
+  const image = setupLine("image", "yellow", "imageMissing");
+  assert.deepEqual(at([image, setupLine("boxMode", "yellow", "boxModeFailed")]), said("image", "boxMode"));
+  assert.deepEqual(at(ALL_GREEN), said("rest", "rest"));
+  assert.deepEqual(at(null), said("failed", "failed"));
+  assert.deepEqual(setupView(setupRead([image]), LISTED, SENT.build).notes, []);
+});
+
+test("the setup stands above the projects only while something does not work, and only then has a main button; done, it is one row without a mark of its own", () => {
   const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
   const view = (...more: SetupLine[]) => setupView(setupRead([...green, ...more]), LISTED);
-  const said = (v: ReturnType<typeof view>) => [v.title, v.first, v.next, v.summary, v.pill];
-  assert.deepEqual(said(view()), ["Setup", false, null, "Everything is set up", null]);
-  assert.deepEqual([view().steps, view().rest?.title], [[], "Everything is set up"]);
-  const look = view(setupLine("gitIdentity", "yellow", "gitIdentityMissing"));
+  const said = (...more: SetupLine[]) => {
+    const v = view(...more);
+    return [v.title, setupLeads(setupRead([...green, ...more]), LISTED), v.next, v.summary, v.pill];
+  };
+  assert.deepEqual(said(), ["Setup", false, null, "Everything is set up", null]);
+  assert.deepEqual([view().steps, view().rest?.done, view().rest?.title], [[], true, "Everything is set up"]);
+  const git = setupLine("gitIdentity", "yellow", "gitIdentityMissing");
   const check = { tone: "warning", label: "Check" };
-  assert.deepEqual(said(look), ["Setup · 1 step left", false, null, "1 setup step left", check]);
+  assert.deepEqual(said(git), ["Setup · 1 step left", false, null, "1 setup step left", check]);
   // Red without closing a start is another word than Not ready, here and in the report.
-  const problem = view(
-    setupLine("proxy", "red", "proxyFailed"),
-    setupLine("gitIdentity", "yellow", "gitIdentityMissing"),
-  );
+  const proxy = setupLine("proxy", "red", "proxyNotSetUp");
   const wrong = { tone: "danger", label: "Problem" };
-  assert.deepEqual(said(problem), ["Setup · 2 steps left", true, "proxy", "2 setup steps left", wrong]);
-  assert.ok(problem.report?.includes(`- ${SETUP_TITLES.proxy}: Problem.`), problem.report!);
+  assert.deepEqual(said(proxy, git), ["Setup · 2 steps left", true, "proxy", "2 setup steps left", wrong]);
+  const { report } = view(proxy, git);
+  assert.ok(report?.includes(`- ${SETUP_TITLES.proxy}: Problem.`), report!);
   assert.deepEqual(view(setupLine("wrap", "red", "wrapMissing", true)).pill, {
     tone: "danger",
     label: SETUP_CLOSES_WORD,
@@ -2422,7 +2533,7 @@ test("the setup stands above the projects only while something does not work, an
 
 test("the setup: Set Up Box Mode is offered while the daemon offers it, in the opened last row, or as a step after a setup that failed; no other line has it", () => {
   const B = BOX_TEXTS.setup.boxMode;
-  const button = { label: B.button, act: "boxMode", link: null, disabled: false };
+  const button = { label: B.button, does: { kind: "boxMode" }, disabled: false };
   const view = (reason: SetupReason, light: SetupLine["light"], sent = false) =>
     setupView(setupRead([setupLine("boxMode", light, reason)]), LISTED, sent ? SENT.boxMode : undefined);
   const buttons = (v: ReturnType<typeof view>) => [v.steps.map((s) => s.button), v.rest?.buttons];
@@ -2438,7 +2549,7 @@ test("the setup: Set Up Box Mode is offered while the daemon offers it, in the o
   }
   for (const reason of SETUP_REASONS_BOX_MODE.filter((r) => !BOX_MODE_OFFERED.includes(r))) {
     const offered = buttons(view(reason, "yellow")).flat();
-    assert.ok(!offered.some((b) => b !== null && b!.act === "boxMode"), reason);
+    assert.ok(!offered.some((b) => b !== null && b!.does.kind === "boxMode"), reason);
   }
   // A kernel feature missing keeps only box mode away: no step, its sentence in the opened last row, no button.
   const kernel = view("boxModeLandlock", "red");
@@ -2446,10 +2557,20 @@ test("the setup: Set Up Box Mode is offered while the daemon offers it, in the o
     [kernel.steps, kernel.pill, kernel.rest?.facts, kernel.rest?.buttons],
     [[], null, [{ label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeLandlock }], []],
   );
-  // In box mode: fine, no button.
-  assert.deepEqual(buttons(view("boxModeOn", "green")), [[], []]);
+  // In box mode: fine, and the way back is one press away.
+  const back = { label: "How to Go Back", does: { kind: "docs", link: BOX_MODE_BACK_URL }, disabled: false };
+  assert.deepEqual(buttons(view("boxModeOn", "green")), [[], [back]]);
+  assert.equal(SETUP_SENTENCES.boxModeOn, "Paseo runs in box mode.");
   const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), LISTED, SENT.boxMode);
   assert.deepEqual(buttons(others), [[BUILD], []], "a setup under way gives no other line its button");
+});
+
+test("after a box mode setup that failed, its opened step says where the reason stands, with the docs", () => {
+  const [step] = setupView(setupRead([setupLine("boxMode", "yellow", "boxModeFailed")]), LISTED).steps;
+  assert.deepEqual(step?.opens, {
+    more: "On this computer, journalctl --user -u agentbox-box-mode-setup.service says why.",
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`,
+  });
 });
 
 test("B106: the setup: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
@@ -2473,7 +2594,7 @@ test("the box mode dialog says what box mode is, that it runs only Claude and Co
   assert.match(B.restart, /stops Paseo/);
   assert.match(B.restart, /starts Paseo again/);
   assert.match(B.restart, /puts everything back/);
-  assert.deepEqual(dialog.back, { label: B.backLink, href: BOX_MODE_BACK_URL });
+  assert.deepEqual(dialog.back, { label: "How to Go Back", href: BOX_MODE_BACK_URL });
   assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
   assert.equal(dialog.confirm, B.confirm);
 });
@@ -2499,7 +2620,7 @@ test("B115: with the setup not readable, the image can still be built while it i
   const steps = (list: Known<BoxesResult>, sent = false) =>
     setupView({ state: "failed" }, list, sent ? SENT.build : undefined).steps.slice(1);
   const words = (list: Known<BoxesResult>, sent = false) =>
-    steps(list, sent).map((s) => [s.title, s.line.state?.word ?? null, s.button?.act, s.button?.disabled]);
+    steps(list, sent).map((s) => [s.title, s.line.state?.word ?? null, s.button?.does.kind, s.button?.disabled]);
   const missing = [["Build the box image", null, "build", false]];
   const building = [["Build the box image", "Building…", "build", true]];
   assert.deepEqual(words(listed(false)), missing);

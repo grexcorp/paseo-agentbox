@@ -5,7 +5,7 @@ import type { BoxAction } from "../shared/box-actions";
 import { boxesRpc, type BoxesResult } from "../shared/rpc";
 import type { Pending } from "./box-state";
 import { NO_TAB_STATE, pollMs } from "./boxes-view";
-import { latest } from "./sb-route-reads";
+import { known, latest } from "./sb-route-reads";
 import { BOXES_KEY } from "./keys";
 
 /*
@@ -48,8 +48,9 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * The box list and the actions sent on the host `hostId`, as the view models take them: the answer still loading, failed, or read, and
- * the actions sent (`pending`), which speed the reads up.
+ * The box list and the actions sent on the host `hostId`, as the view models take them: the answer still loading, failed, or read, the
+ * last one that could be read (`last`), which a read that failed does not take away, and the actions sent (`pending`),
+ * which speed the reads up.
  */
 export function useBoxList(hostId: string) {
   const getBoxes = useRpc(boxesRpc);
@@ -67,5 +68,5 @@ export function useBoxList(hostId: string) {
   const answer = latest(query);
   /** How often the list is read now, for a read that goes with it (the Connections tab's route reads). */
   const pace = paceOf(query.data);
-  return { query, answer, pending, pace };
+  return { query, answer, last: known(query), pending, pace };
 }

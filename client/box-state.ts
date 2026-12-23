@@ -104,19 +104,13 @@ export function boxCounts(boxes: readonly Box[]): string {
   return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
 }
 
-/** How far the box list is known: `none` when the host has no box overview. */
+/**
+ * How far the box list is known: `none` when the host has no box overview, as Podman did not answer. While it is `none`
+ * or `failed` the projects' rows say that their box's state is not known, and the setup says why (`setupView`).
+ */
 export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
   if (answer.state !== "read") return answer.state;
   return answer.value.available ? "read" : "none";
-}
-
-/**
- * Whether the host shows no box overview: the list can't be read, or Podman did not answer. The projects' rows say
- * their box state is unknown and the setup's step for Podman says why (`setupView`), from this one rule.
- */
-export function noBoxOverview(answer: Known<BoxesResult>): boolean {
-  const state = boxListState(answer);
-  return state === "failed" || state === "none";
 }
 
 /**

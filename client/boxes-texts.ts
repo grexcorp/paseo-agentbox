@@ -259,18 +259,21 @@ export const BOX_TEXTS = {
     /** The Overview's sentence while the checks are read. */
     reading: "Checking the setup",
     failed: "The setup couldn't be checked",
-    /** The last row: every check with nothing to do, opened its sentences. */
+    /** The step while the app itself could not read the box list, and what `failed` adds when neither could be read. */
+    boxesFailed: "The boxes couldn't be read",
+    boxesFailedToo: "The boxes couldn't be read either",
+    /** The last row: every check with nothing to do, opened its sentences; with steps left it is the rest. */
     ready: "Everything is set up",
-    fine: (n: number) => (n === 1 ? "1 check is fine" : `${n === 0 ? "No" : n} checks are fine`),
+    rest: "Everything else is set up",
     /** The Overview's sentence while steps are left, or all of them are under way. */
-    left: (n: number, closed: boolean) =>
-      `${count(n, "setup step")} left${closed ? ", agents can't start until then" : ""}`,
+    left: (n: number, closed: boolean) => `${count(n, "setup step")} left${closed ? ", agents can't start yet" : ""}`,
     underWay: "Setup is under way",
     /** The one button of a step, by what it does (`SetupStepAct`); the build's and box mode's open their dialogs. */
     show: "Show How",
     connect: "Connect…",
-    look: "Check…",
     again: "Try Again",
+    /** In box mode, in the opened last row: the docs on the way back, also linked in box mode's dialog. */
+    goBack: "How to Go Back",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
@@ -290,7 +293,6 @@ export const BOX_TEXTS = {
       stops: (unit: string) =>
         `The setup stops and turns off ${unit}, the systemd user service that runs Paseo now, with everything that runs in it. Box mode runs Paseo in a service of its own.`,
       back: "To go back later, run the setup's off step on this computer. It brings Paseo back as it was before.",
-      backLink: "How to go back",
       confirm: "Set Up Box Mode",
       /** Why the request did not start the setup, by its fixed reason. */
       refusals: {

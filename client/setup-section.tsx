@@ -2,10 +2,10 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_TEXTS } from "./boxes-texts";
-import { List, RowMore, Section, type ListRow, type RowAction } from "./list";
+import { List, RowMore, Section, type ListRow, type RowAction, type RowNote } from "./list";
 import { useNav } from "./nav";
 import type { ReadAgainView } from "./read-again";
-import { openDocs, type SetupButton, type SetupView } from "./setup-view";
+import { openDocs, type SetupButton, type SetupDoes, type SetupRequest, type SetupView } from "./setup-view";
 import { Facts } from "./visuals";
 
 /*
@@ -20,6 +20,7 @@ export function SetupSection({
   theme,
   onBuild,
   onSetUpBoxMode,
+  onDismiss,
 }: {
   view: SetupView;
   /** Reads the checks again, with the box list: what *Try Again* does. */
@@ -27,6 +28,8 @@ export function SetupSection({
   theme: PluginTheme;
   onBuild(): void;
   onSetUpBoxMode(): void;
+  /** Puts away why the build or box mode's setup did not start. */
+  onDismiss(of: SetupRequest): void;
 }) {
   const nav = useNav();
   const toast = useToast();
@@ -37,32 +40,47 @@ export function SetupSection({
       () => toast.show(words.copied),
       () => toast.error(words.notCopied),
     );
-  const press = ({ act, link }: SetupButton) => {
-    if (act === "again") return again.press();
-    if (act === "build") return onBuild();
-    if (act === "boxMode") return onSetUpBoxMode();
-    if (act === "docs") return void openDocs(link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));
-    return nav.openTab("settings");
+  const press = (does: SetupDoes) => {
+    if (does.kind === "docs")
+      return void openDocs(does.link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));
+    if (does.kind === "tab") return nav.openTab(does.tab);
+    if (does.kind === "build") return onBuild();
+    if (does.kind === "boxMode") return onSetUpBoxMode();
+    return again.press();
   };
+  /** Whether a button's reading again is under way: its row says so then. */
+  const reading = (button: SetupButton | null) => button?.does.kind === "again" && again.disabled;
   const actionOf = (button: SetupButton): RowAction => ({
     label: button.label,
-    outside: button.act === "docs",
-    disabled: button.disabled || (button.act === "again" && again.disabled),
-    onPress: () => press(button),
+    outside: button.does.kind === "docs",
+    disabled: button.disabled || reading(button),
+    onPress: () => press(button.does),
   });
-  const rows: ListRow[] = view.steps.map(({ key, tone, title, line, button }) => ({
-    key,
-    lead: { tone },
-    title,
-    line: button?.act === "again" && again.disabled ? { state: { word: BOX_TEXTS.checking, dot: "busy" } } : line,
-    action: button === null ? null : actionOf(button),
-  }));
+  const notesAt = (key: string): RowNote[] =>
+    view.notes.flatMap(({ of, at, text }) =>
+      at === key ? [{ key: of, tone: "danger", text, onDismiss: () => onDismiss(of) }] : [],
+    );
+  const rows = view.steps.map(({ key, tone, title, line, button, opens }): ListRow => {
+    const row = {
+      key,
+      lead: { tone },
+      title,
+      line: reading(button) ? { state: { word: BOX_TEXTS.checking, dot: "busy" } as const } : line,
+      action: button === null ? null : actionOf(button),
+      notes: notesAt(key),
+    };
+    if (opens === null) return row;
+    if ("tab" in opens) return { ...row, go: () => nav.openTab(opens.tab) };
+    const { more, link } = opens;
+    return { ...row, more: <RowMore notes={[more]} link={{ href: link, about: title }} actions={[]} theme={theme} /> };
+  });
   if (rest !== null)
     rows.push({
-      key: "rest",
-      lead: { tone: "success" },
+      key: rest.key,
+      ...(rest.done ? {} : { lead: { tone: "success" } }),
       title: rest.title,
       line: { text: rest.stage },
+      notes: notesAt(rest.key),
       more: (
         <RowMore
           notes={rest.means}

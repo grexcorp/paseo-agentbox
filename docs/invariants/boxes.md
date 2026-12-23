@@ -138,8 +138,11 @@ directly).
 ### B10
 
 Without a box overview (`available` false, or the call failed) every project's row says that its box's state is not
-known, with no button and no box data, and a red step of the setup, which stands above the projects then, says why;
-with one, each project shows its box or why it has none, and every box no project maps to is listed apart.
+known, with no button and no box data, and a red step of the setup says why, also while the setup's checks are still
+read or can't be: that Podman didn't answer, or, when the app's own call failed, only that the boxes couldn't be read.
+The setup stands above the projects while something does not work, by the last answers that could be read
+(`setupLeads` in `client/setup-view.ts`), so a poll that fails moves nothing.
+With an overview, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
 (`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`,
@@ -149,8 +152,13 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 
 - "B10: without a box overview on the host: every project says that its box's state is not known, no box data at any
   project"
-- "one state of Podman and the box image on the Boxes tab: wherever a project's row says that its box's state is not
-  known, neither counts as fine and a red step says so; elsewhere the setup is as the daemon judged it"
+- "one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step
+  says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the
+  daemon judged it"
+- "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the
+  daemon judged stays"
+- "the setup stays where the last answers that could be read put it: a read that fails moves nothing, also while it is
+  made again; before any, a read that fails puts it above the projects"
 - "B10: a project whose folder name is no box name, or is shared by two projects: no button, a plain hint"
 - "B10: boxes no project maps to are listed apart, in the list's order, each once; none is the shared box"
 - "B10: the view of the projects at the schema's limits is made within a budget per size: 1000, 3000 and 10000 projects with as

@@ -17,29 +17,35 @@ import {
 } from "../shared/setup-checklist";
 import { DOCS_URL, PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
-import { boxListState, noBoxOverview } from "./box-state";
+import { boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
-import type { RowLine } from "./list";
+import type { LeadTone, RowLine } from "./list";
+import type { TabId } from "./nav";
 import { sentences, type PillWord } from "./ui-texts";
 
 /*
  * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: what is left to do, one row
  * per step with the one button that does it, first what keeps agents from starting, then what does not work, then what
  * is worth doing; and in a last row every check that asks for nothing, with the stage the boxes stand at (LW4). While
- * the box list has no overview (`noBoxOverview`), the Podman and image lines turn red and say so in one step, whatever
- * the daemon judged before, unless the daemon itself found what is wrong with Podman (`PODMAN_FOUND`, the more exact
- * reason, which the box list cannot tell). Every word is one of the fixed texts; nothing read on the host is shown, so
- * the copyable report holds no token, path or host name.
+ * Podman did not answer the box list, the Podman and image lines turn red and say so in one step, whatever the daemon
+ * judged before, unless the daemon itself found what is wrong with Podman (`PODMAN_FOUND`, the more exact reason, which
+ * the box list cannot tell). A box list the app itself could not read is a step of its own, which blames nothing on this
+ * computer. Every word is one of the fixed texts; nothing read on the host is shown, so the copyable report holds no
+ * token, path or host name.
  */
 
-/** A button of the setup: what it does, and where the docs are for the one that opens them. */
+/** What a press in the setup does. The place it leads to stands here, so the screen can't send anyone elsewhere. */
+export type SetupDoes = { kind: "docs"; link: string } | { kind: "tab"; tab: TabId } | { kind: SetupRequest | "again" };
+
+/** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup. */
+export type SetupRequest = "build" | "boxMode";
+
+/** A button of the setup. */
 export interface SetupButton {
   label: string;
-  act: SetupStepAct;
-  /** The topic of "Recommended hardening" a `docs` button opens; else null. */
-  link: string | null;
+  does: SetupDoes;
   /** While what it starts is under way: it keeps its word and can't be pressed. */
   disabled: boolean;
 }
@@ -47,14 +53,19 @@ export interface SetupButton {
 /** One thing left to do. */
 export interface SetupStepView {
   key: string;
-  tone: Tone;
+  tone: LeadTone;
   title: string;
   line: RowLine;
   button: SetupButton | null;
+  /** What a press on the row opens: the tab that says more, or under it where to look further, with the docs; else null. */
+  opens: { tab: TabId } | { more: string; link: string } | null;
 }
 
 /** The last row: everything that asks for nothing. */
 export interface SetupRest {
+  key: string;
+  /** Whether nothing is left to do; then the row is all there is, and needs no mark that sets it apart. */
+  done: boolean;
   title: string;
   /** The stage the boxes stand at; null without a box list. */
   stage: string | null;
@@ -70,10 +81,8 @@ export interface SetupRest {
 
 export interface SetupView {
   title: string;
-  /** Before the projects: something does not work until it is done. */
-  first: boolean;
   steps: SetupStepView[];
-  /** The step to do next, the list's one main button: the first, while it does not work without it; else null. */
+  /** The step to do next, the list's one main button: the first that does not work and has something to press. */
   next: string | null;
   /** Null until the checks are read. */
   rest: SetupRest | null;
@@ -81,22 +90,36 @@ export interface SetupView {
   report: string | null;
   /** The daemon's systemd user service box mode's setup stops, for its dialog; null while the line names none. */
   boxModeUnit: string | null;
+  /** Why what was asked for did not start, each under the row `at` until it is dismissed. */
+  notes: Array<{ of: SetupRequest; at: string; text: string }>;
   /** What the Overview says of the setup, with the worst word of its steps; no pill while none is left. */
   summary: string;
   pill: { tone: Tone; label: PillWord } | null;
 }
 
-/** What this tab sent whose job no answer shows yet: the image's build, box mode's setup. */
-export interface SetupSent {
-  build: boolean;
-  boxMode: boolean;
-}
+/** What this tab sent whose job no answer shows yet, and why what it sent last was refused. */
+export type SetupSent = Readonly<Record<SetupRequest, boolean>> & {
+  refused?: Readonly<Partial<Record<SetupRequest, string>>>;
+};
 
 const NOTHING_SENT: SetupSent = { build: false, boxMode: false };
 
-const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "success", yellow: "warning", red: "danger" });
+/** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
+export const SETUP_GUIDE_URL = `${DOCS_URL}setup.md#in-infisical-and-paseo`;
 
-/** The checks the box list decides too: while it has no overview, neither may be fine. */
+/** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
+export const BOX_MODE_BACK_URL = `${DOCS_URL}setup.md#box-mode-set-up-and-back`;
+
+/** The tab where Agent Vault is connected and says what is wrong with its connection. */
+const VAULT_TAB: TabId = "vault";
+
+const TONES: Readonly<Record<SetupLight, LeadTone>> = Object.freeze({
+  green: "success",
+  yellow: "warning",
+  red: "danger",
+});
+
+/** The checks the box list decides too: while Podman did not answer it, neither may be fine. */
 const LISTED_CHECKS: ReadonlySet<SetupLine["check"]> = new Set(["podman", "image"]);
 
 /** What the daemon finds wrong with Podman itself, each with a step that puts it right. */
@@ -111,12 +134,12 @@ const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
 const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
 
 /**
- * The lines as the tab shows them: the Podman and image lines red while the box list has no overview, those that say
- * what is wrong with Podman as they are; the image being built while the tab's own call is under way or the box list
+ * The lines as the tab shows them: the Podman and image lines red while Podman did not answer the box list, those that
+ * say what is wrong with Podman as they are; the image being built while the tab's own call is under way or the box list
  * shows the build before the daemon's line does.
  */
 function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
-  const unread = noBoxOverview(list);
+  const unread = boxListState(list) === "none";
   const building = imageJob(list, sent) === "running";
   return lines.map((line): SetupLine => {
     const found = line.light === "red" && PODMAN_FOUND.has(line.reason);
@@ -147,36 +170,75 @@ export function setupView(
 ): SetupView {
   const words = BOX_TEXTS.setup;
   if (answer.state === "reading") {
-    const line: RowLine = { state: { word: BOX_TEXTS.checking, dot: "busy" } };
-    const step: SetupStepView = { key: "reading", tone: "muted", title: words.checks, line, button: null };
-    return { ...UNREAD, first: false, steps: [step], summary: words.reading };
+    // What the box list says already is said now: without it the projects' rows know no box's state and nothing says why.
+    const known = stepsOf(linesFromList(list, sent).filter(isRed), list, sent, unreadBoxes(list));
+    const line: RowLine = { text: BOX_TEXTS.checking };
+    const steps: SetupStepView[] = [
+      ...known,
+      { key: "reading", tone: "muted", title: words.checks, line, button: null, opens: null },
+    ];
+    return { ...UNREAD, steps, next: nextOf(steps), notes: notesOf(sent, steps, null), summary: words.reading };
   }
   if (answer.state === "failed") {
-    const again = buttonOf("again", null, false);
-    const step: SetupStepView = { key: "failed", tone: "danger", title: words.failed, line: {}, button: again };
+    const line: RowLine = list.state === "failed" ? { text: words.boxesFailedToo } : {};
     // The image can be built all the same: its step comes from the box list.
-    const image = imageFromList(list, sent);
-    const steps = image === null ? [step] : [step, ...stepsOf([image], list, sent)];
-    return { ...UNREAD, first: true, steps, next: step.key, summary: words.failed, pill: PROBLEM };
+    const steps: SetupStepView[] = [
+      { key: "failed", tone: "danger", title: words.failed, line, button: BUTTONS.again, opens: null },
+      ...stepsOf(linesFromList(list, sent), list, sent),
+    ];
+    const notes = notesOf(sent, steps, null);
+    return { ...UNREAD, steps, next: nextOf(steps), notes, summary: words.failed, pill: PROBLEM };
   }
   const lines = linesShown(answer.value.lines, list, sent);
   const open = lines.filter((line) => line.light !== "green" && setupStep(line) !== null);
-  const steps = stepsOf(open, list, sent);
-  const left = steps.filter((step) => step.button !== null && !step.button.disabled).length;
-  const closed = setupCloses(lines);
-  const worst = open.find((line) => line.closes) ?? open.find((line) => line.light === "red") ?? open[0];
-  const red = open.some((line) => line.light === "red");
+  const steps = stepsOf(open, list, sent, unreadBoxes(list));
+  const left = steps.filter(asks).length;
+  const closes = setupCloses(lines);
+  const light = steps.some((step) => step.tone === "danger") ? "red" : "yellow";
+  const rest = restOf(lines, open, steps.length === 0, list, sent);
   return {
     title: left === 0 ? words.title : words.stepsLeft(left),
-    first: red,
     steps,
-    next: red ? steps[0]!.key : null,
-    rest: restOf(lines, open, list, sent),
+    next: nextOf(steps),
+    rest,
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
-    summary: open.length === 0 ? words.ready : left === 0 ? words.underWay : words.left(left, closed),
-    pill: worst === undefined ? null : { tone: TONES[worst.light], label: setupLineWord(worst) },
+    notes: notesOf(sent, steps, rest),
+    summary: rest.done ? words.ready : left === 0 ? words.underWay : words.left(left, closes),
+    pill: rest.done ? null : { tone: TONES[light], label: setupLineWord({ light, closes }) },
   };
+}
+
+/**
+ * Whether the setup stands above the projects: while something does not work, by the last answers that could be read
+ * (`known`), so neither reading again nor a read that failed moves it; before any, while they can't be read.
+ */
+export function setupLeads(checks: Known<SetupResult>, list: Known<BoxesResult>): boolean {
+  return setupView(checks, list).steps.some((step) => step.tone === "danger");
+}
+
+const isRed = (line: SetupLine) => line.light === "red";
+
+/** Whether a step asks for something: it has a button to press, or leads to the tab where it is put right. */
+const asks = ({ button, opens }: SetupStepView) =>
+  (button !== null && !button.disabled) || (opens !== null && "tab" in opens);
+
+/** The step with the main button (`SetupView.next`). */
+const nextOf = (steps: readonly SetupStepView[]) =>
+  steps.find(({ tone, button }) => tone === "danger" && button !== null && !button.disabled)?.key ?? null;
+
+/**
+ * Where a refusal stands: under the step it was for, else under the last row, which has the same button, else under the
+ * first step (the checks can't be read any more).
+ */
+function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRest | null): SetupView["notes"] {
+  const at = (check: SetupLine["check"]) =>
+    steps.find((step) => step.key === check)?.key ?? rest?.key ?? steps[0]?.key ?? check;
+  const { build, boxMode } = sent.refused ?? {};
+  return [
+    ...(build === undefined ? [] : [{ of: "build", at: at("image"), text: build } as const]),
+    ...(boxMode === undefined ? [] : [{ of: "boxMode", at: at("boxMode"), text: boxMode } as const]),
+  ];
 }
 
 const PROBLEM: SetupView["pill"] = { tone: "danger", label: "Problem" };
@@ -184,7 +246,6 @@ const PROBLEM: SetupView["pill"] = { tone: "danger", label: "Problem" };
 /** What a view says while the checks can't be shown. */
 const UNREAD = {
   title: BOX_TEXTS.setup.title,
-  next: null,
   rest: null,
   report: null,
   boxModeUnit: null,
@@ -192,19 +253,28 @@ const UNREAD = {
 } as const;
 
 /**
- * The steps of the open lines: those that close every start first, then the red ones, then the yellow ones, each in the
- * checks' order. Lines that ask for the same are one step, with the worst of their lights; the image asks for nothing
- * of its own while only Podman keeps it (`FOR_PODMAN`).
+ * The steps of the open lines: those that close every start first, then the red ones (after `others`, red steps no line
+ * stands for), then the yellow ones, each in the checks' order. Lines that ask for the same are one step, with the worst
+ * of their lights; the image asks for nothing of its own while only Podman keeps it (`FOR_PODMAN`).
  */
-function stepsOf(open: readonly SetupLine[], list: Known<BoxesResult>, sent: SetupSent): SetupStepView[] {
+function stepsOf(
+  open: readonly SetupLine[],
+  list: Known<BoxesResult>,
+  sent: SetupSent,
+  others: readonly SetupStepView[] = [],
+): SetupStepView[] {
   const podman = open.some((line) => line.check === "podman");
-  const weight = (line: SetupLine) => (line.closes ? 0 : line.light === "red" ? 1 : 2);
+  const found = [
+    ...others.map((view) => ({ weight: 1, view })),
+    ...open
+      .filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)))
+      .map((line) => ({
+        weight: line.closes ? 0 : isRed(line) ? 1 : 2,
+        view: stepView(line, setupStep(line)!, list, sent),
+      })),
+  ].sort((a, b) => a.weight - b.weight);
   const byTitle = new Map<string, SetupStepView>();
-  for (const line of [...open].sort((a, b) => weight(a) - weight(b))) {
-    if (podman && line.check === "image" && FOR_PODMAN.has(line.reason)) continue;
-    const step = setupStep(line)!;
-    if (!byTitle.has(step.title)) byTitle.set(step.title, stepView(line, step, list, sent));
-  }
+  for (const { view } of found) if (!byTitle.has(view.title)) byTitle.set(view.title, view);
   return [...byTitle.values()];
 }
 
@@ -214,33 +284,57 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
     line.reason === "imageMissing" && job !== null && job !== "running"
       ? job.failed
       : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
+  const link = setupLink(line);
   return {
     key: line.check,
     tone: TONES[line.light],
     title: step.title,
     line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
-    button: step.act === null ? null : buttonOf(step.act, line, step.busy !== undefined),
+    button:
+      step.act === null || step.act === "look"
+        ? null
+        : {
+            ...(step.act === "docs" ? docsButton(BOX_TEXTS.setup.show, link) : BUTTONS[step.act]),
+            disabled: step.busy !== undefined,
+          },
+    opens: step.act === "look" ? { tab: VAULT_TAB } : step.more === undefined ? null : { more: step.more, link },
   };
 }
 
-/** The word of each button of the setup. */
-const LABELS: Readonly<Record<SetupStepAct, string>> = {
-  docs: BOX_TEXTS.setup.show,
-  connect: BOX_TEXTS.setup.connect,
-  check: BOX_TEXTS.setup.look,
-  build: BOX_TEXTS.image.build,
-  boxMode: BOX_TEXTS.setup.boxMode.button,
-  again: BOX_TEXTS.setup.again,
+/** The buttons that do the same wherever they stand. */
+const BUTTONS: Readonly<Record<Exclude<SetupStepAct, "docs" | "look">, SetupButton>> = {
+  connect: { label: BOX_TEXTS.setup.connect, does: { kind: "tab", tab: VAULT_TAB }, disabled: false },
+  build: { label: BOX_TEXTS.image.build, does: { kind: "build" }, disabled: false },
+  boxMode: { label: BOX_TEXTS.setup.boxMode.button, does: { kind: "boxMode" }, disabled: false },
+  again: { label: BOX_TEXTS.setup.again, does: { kind: "again" }, disabled: false },
 };
 
-function buttonOf(act: SetupStepAct, line: SetupLine | null, disabled: boolean): SetupButton {
-  return { label: LABELS[act], act, link: act === "docs" && line !== null ? setupLink(line) : null, disabled };
-}
+const docsButton = (label: string, link: string): SetupButton => ({
+  label,
+  does: { kind: "docs", link },
+  disabled: false,
+});
+
+/** The step of a box list the app itself could not read: the daemon's checks stand, only the boxes are not known. */
+const unreadBoxes = (list: Known<BoxesResult>): SetupStepView[] =>
+  list.state !== "failed"
+    ? []
+    : [
+        {
+          key: "boxes",
+          tone: "danger",
+          title: BOX_TEXTS.setup.boxesFailed,
+          line: {},
+          button: BUTTONS.again,
+          opens: null,
+        },
+      ];
 
 /** The words of the last row: every check that asks for nothing, the stage, and what can be done all the same. */
 function restOf(
   lines: readonly SetupLine[],
   open: readonly SetupLine[],
+  done: boolean,
   list: Known<BoxesResult>,
   sent: SetupSent,
 ): SetupRest {
@@ -254,7 +348,9 @@ function restOf(
   const own = list.state === "read" && list.value.image?.own === true;
   const offered = boxMode !== undefined && BOX_MODE_OFFERED.includes(boxMode.reason) && !open.includes(boxMode);
   return {
-    title: open.length === 0 ? words.ready : words.fine(quiet.filter((line) => line.light === "green").length),
+    key: "rest",
+    done,
+    title: done ? words.ready : words.rest,
     stage: !starter ? null : boxMode?.reason === "boxModeOn" ? stage.boxMode : stage.plain,
     means: starter ? [stage.means, stage.otherWrapper] : [],
     link: HARDENING_NEXT_URL,
@@ -272,22 +368,24 @@ function restOf(
       ].join(" "),
     })),
     buttons: [
-      ...(offered ? [buttonOf("boxMode", boxMode, false)] : []),
+      ...(boxMode?.reason === "boxModeOn" ? [docsButton(words.goBack, BOX_MODE_BACK_URL)] : []),
+      ...(offered ? [BUTTONS.boxMode] : []),
       // Also once built, so the image can be built anew without setting a box up again (F13).
-      ...(built ? [buttonOf("build", null, job === "running")] : []),
+      ...(built ? [{ ...BUTTONS.build, disabled: job === "running" }] : []),
     ],
   };
 }
 
 /**
- * The image line from the box list, judged as the daemon judges it (`judgeImage` in server/setup-checklist.ts): being
- * built (or its call under way), else missing; null while it is there or without an image in a box list read. For when
- * the setup can't be read.
+ * What the box list alone tells while the checks can't be shown: that Podman did not answer it, else that the image is
+ * missing or being built, judged as the daemon judges it (`judgeImage` in server/setup-checklist.ts).
  */
-function imageFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine | null {
-  if (list.state !== "read" || list.value.image === null || list.value.image.present === true) return null;
+function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
+  if (list.state !== "read") return [];
+  if (boxListState(list) === "none") return [{ check: "podman", closes: false, light: "red", reason: "noBoxOverview" }];
+  if (list.value.image === null || list.value.image.present === true) return [];
   const reason: SetupReason = imageJob(list, sent) === "running" ? "imageBuilding" : "imageMissing";
-  return { check: "image", closes: false, light: "yellow", reason };
+  return [{ check: "image", closes: false, light: "yellow", reason }];
 }
 
 /**
@@ -298,12 +396,6 @@ export function imageBuildDialog(own = false): { title: string; text: string; co
   const { what, ownWhat } = BOX_TEXTS.image;
   return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
 }
-
-/** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
-export const SETUP_GUIDE_URL = `${DOCS_URL}setup.md#in-infisical-and-paseo`;
-
-/** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
-export const BOX_MODE_BACK_URL = `${DOCS_URL}setup.md#box-mode-set-up-and-back`;
 
 /** A page of the docs, with or without a place on it. */
 const DOCS_PAGE = /^[a-z-]+\.md(#[a-z0-9-]+)?$/;
@@ -332,7 +424,7 @@ export function boxModeDialog(unit: string | null): BoxModeDialog {
   return {
     title: words.title,
     paragraphs: [words.what, words.providers, words.restart, ...(unit === null ? [] : [words.stops(unit)]), words.back],
-    back: { label: words.backLink, href: BOX_MODE_BACK_URL },
+    back: { label: BOX_TEXTS.setup.goBack, href: BOX_MODE_BACK_URL },
     confirm: words.confirm,
   };
 }

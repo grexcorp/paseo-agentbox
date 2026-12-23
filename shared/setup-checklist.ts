@@ -104,17 +104,20 @@ export const LEAST_NOSYMFOLLOW = Object.freeze([5, 10] as const);
 const orList = (words: readonly string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}` : words.join("");
 
+/** Where the reason stands when box mode's setup did not finish: the log of the unit it runs in. */
+const BOX_MODE_SETUP_LOG = `journalctl --user -u ${BOX_MODE_SETUP_UNIT} says why`;
+
 /** The one fixed sentence of each outcome of a check. */
 export const SETUP_SENTENCES = Object.freeze({
   wrapReady: "Every enabled provider of Paseo applies the plugin's wrap.",
-  wrapMissing: "A provider of Paseo cannot apply a launch wrap: update Paseo, or turn that provider off.",
+  wrapMissing: "A provider of Paseo can't apply a launch wrap: update Paseo, or turn that provider off.",
   wrapNoProvider:
     "Paseo found no provider it can start: install Claude Code or Codex on the host, on the daemon's PATH, or turn it on in Paseo, then refresh Paseo's providers. The host needs it also when your agents run in boxes.",
-  wrapUnknown: "Paseo's provider list could not be read.",
+  wrapUnknown: "Paseo's provider list couldn't be read.",
   wrapOtherProvider: "Box mode runs only Claude and Codex: turn the other providers off in Paseo's config.json.",
   podmanReady: "Podman runs rootless in a version that builds the box image.",
-  podmanMissing: "Podman is not on the daemon's PATH.",
-  podmanUnreadable: "Podman did not say how it runs (podman info).",
+  podmanMissing: "Podman isn't on the daemon's PATH.",
+  podmanUnreadable: "Podman didn't say how it runs (podman info).",
   podmanNotRootless: "Podman runs as root: boxes need rootless Podman.",
   podmanOld: `Podman is older than ${LEAST_PODMAN.join(".")}, which the image build needs.`,
   /**
@@ -125,32 +128,32 @@ export const SETUP_SENTENCES = Object.freeze({
     "The plugin refused to start a program of this check, most often because a folder on the daemon's PATH can be written by group or others: run chmod go-w on that folder; the daemon log names it and why.",
   imageReady: "The box image of this plugin version is there.",
   imageBuilding: "The box image is being built.",
-  imageMissing: "The box image is not built yet: build it here, or the first box builds it.",
-  imageNotBuildable: "The box image is missing and cannot be built.",
+  imageMissing: "The box image isn't built yet: build it here, or the first box builds it.",
+  imageNotBuildable: "The box image is missing and can't be built.",
   /**
-   * The Podman and image lines while the box list has no overview: the app says it from the box list, which the box
-   * card says too, never the daemon (client/setup-view.ts).
+   * The Podman and image lines while Podman did not answer the box list: the app says it from the box list, never the
+   * daemon (client/setup-view.ts).
    */
-  noBoxOverview: "Podman is not on the daemon's PATH, or it did not answer; the daemon log says which.",
+  noBoxOverview: "Podman isn't on the daemon's PATH, or it didn't answer; the daemon log says which.",
   infisicalReady: "The plugin reads its services from Infisical.",
-  infisicalNotSetUp: "The connection to Infisical is not set up.",
-  infisicalFailed: "Infisical did not answer the last read of the services.",
-  infisicalUnchecked: "Infisical has not answered yet.",
+  infisicalNotSetUp: "The connection to Infisical isn't set up.",
+  infisicalFailed: "Infisical didn't answer the last read of the services.",
+  infisicalUnchecked: "Infisical hasn't answered yet.",
   proxyReady: "The Agent Vault proxy and its CA are known.",
-  proxyNotSetUp: "The Agent Vault proxy is not set up.",
-  proxyFailed: "The Agent Vault proxy's CA could not be fetched.",
-  proxyUnchecked: "The proxy's CA has not been fetched yet.",
+  proxyNotSetUp: "The Agent Vault proxy isn't set up.",
+  proxyFailed: "The Agent Vault proxy's CA couldn't be fetched.",
+  proxyUnchecked: "The proxy's CA hasn't been fetched yet.",
   agentToolsOff: "No provider behind the wrap gets Paseo's agent tools.",
   agentToolsOn: "A provider behind the wrap gets Paseo's agent tools: turn them off in Paseo's config.json.",
-  agentToolsUnknown: "Paseo's settings could not be read.",
+  agentToolsUnknown: "Paseo's settings couldn't be read.",
   agentToolsLoading:
     "Paseo is still looking for a provider that would get its agent tools: turn them off in Paseo's config.json, or wait.",
   adminGroupNone: "The daemon user is in no admin group.",
   adminGroupMember: `The daemon user is in an admin group (${orList(ADMIN_GROUPS)}).`,
-  adminGroupUnknown: "The daemon user's groups could not be read.",
+  adminGroupUnknown: "The daemon user's groups couldn't be read.",
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
-  boxModeOn: "Paseo runs in box mode. Learn More says how to go back.",
+  boxModeOn: "Paseo runs in box mode.",
   boxModeRefusedNoBoxHomes:
     "Paseo runs in box mode without a box homes' folder, so nothing starts in a built-in box: start the daemon with --box-homes.",
   boxModeRefusedBadBoxHomes:
@@ -158,36 +161,38 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoNetGuard:
     "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as the setup guide says.",
   boxModeNetGuardUnknown:
-    "Paseo runs in box mode, but whether its network guard is on could not be read, so a box may reach the daemon over an address of the host.",
+    "Paseo runs in box mode, but whether its network guard is on couldn't be read, so a box may reach the daemon over an address of the host.",
   boxModeOff:
-    "Paseo does not run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
+    "Paseo doesn't run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
   boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",
-  boxModeFailed: `The last box mode setup did not finish, and Paseo runs as before; journalctl --user -u ${BOX_MODE_SETUP_UNIT} says why.`,
-  boxModeSetpriv: `Box mode needs setpriv from util-linux ${LEAST_SETPRIV.join(".")} or later.`,
-  boxModeLandlock: "Box mode needs Landlock in the kernel.",
-  boxModeLandlockAbi: "Box mode needs Landlock ABI 2 or later (Linux 5.19).",
-  boxModeUserNamespaces: "Box mode needs user namespaces (user.max_user_namespaces is 0).",
-  boxModeNosymfollow: `Box mode needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
+  boxModeFailed: `The last box mode setup didn't finish, and Paseo runs as before; ${BOX_MODE_SETUP_LOG}.`,
+  boxModeSetpriv: `Can't run here: it needs setpriv from util-linux ${LEAST_SETPRIV.join(".")} or later.`,
+  boxModeLandlock: "Can't run here: it needs Landlock in the kernel.",
+  boxModeLandlockAbi: "Can't run here: it needs Landlock ABI 2 or later (Linux 5.19).",
+  boxModeUserNamespaces: "Can't run here: it needs user namespaces (user.max_user_namespaces is 0).",
+  boxModeNosymfollow: `Can't run here: it needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
   boxModeNoPlugin: "Paseo's config names no folder of this plugin with its box mode setup, so it can't start here.",
   boxModeNoUnit:
     "The plugin can't tell which systemd user service runs the daemon, so box mode setup can't start here.",
-  boxModeNoRuntimeDir: "XDG_RUNTIME_DIR is not set for the daemon, so box mode setup can't start here.",
-  boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
-  boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
+  boxModeNoRuntimeDir: "XDG_RUNTIME_DIR isn't set for the daemon, so box mode setup can't start here.",
+  boxModeNoSystemdRun: "systemd-run isn't on the daemon's PATH, so box mode setup can't start here.",
+  boxModeNoPaseo: "paseo isn't on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
   boxModeOwnFileRefused:
-    "The daemon's unit names an own file or a rules folder for the boxes that is not an absolute path a box can mount: fix it or remove it there to set up box mode here.",
+    "The daemon's unit names an own file or a rules folder for the boxes that isn't an absolute path a box can mount: fix it or remove it there to set up box mode here.",
   boxModePreviewBaseRefused:
-    "The daemon's unit names a preview base box mode does not take: fix it or remove it there to set up box mode here.",
+    "The daemon's unit names a preview base box mode doesn't take: fix it or remove it there to set up box mode here.",
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
 
 /**
- * What the one button of a step does: opens the docs at the step's topic, the Agent Vault tab (to connect it, or to
- * look at a connection that does not answer), the build dialog or the box mode dialog, or reads the checks again.
+ * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
+ * connected), the build dialog or the box mode dialog, or that reads the checks again (Infisical too, the setup's call
+ * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
+ * not answer.
  */
-export type SetupStepAct = "docs" | "connect" | "check" | "build" | "boxMode" | "again";
+export type SetupStepAct = "docs" | "connect" | "look" | "build" | "boxMode" | "again";
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
@@ -197,6 +202,8 @@ export interface SetupStep {
   why?: string;
   /** What it means as long as it is open; not said where the line closes every start (`SETUP_CLOSED` is, there). */
   means?: string;
+  /** Where to look further, for whoever set this computer up: what the opened row says. */
+  more?: string;
   /** The word of what is under way, with a spinner; then nothing is left to do here. */
   busy?: string;
   /** Null where there is nothing to press. */
@@ -204,9 +211,10 @@ export interface SetupStep {
 }
 
 /** Said in the step of a line that closes every start. */
-export const SETUP_CLOSED = "Agents can't start until this is fixed";
+export const SETUP_CLOSED = "Agents can't start until then";
 
 const LOG_SAYS_WHY = "The daemon log says why";
+const VAULT_SAYS_WHY = "The Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
 const NO_ANSWER: SetupStep = { title: "Podman doesn't answer", why: LOG_SAYS_WHY, act: "again" };
 /** Nothing to do: the check is fine, or it only hardens this computer further, which the tab says apart (LW4). */
@@ -257,23 +265,29 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   noBoxOverview: NO_ANSWER,
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
-  infisicalFailed: { title: "Infisical doesn't answer", means: "Agents may get no services", act: "check" },
-  infisicalUnchecked: { title: "Infisical hasn't answered yet", means: "Agents may get no services", act: "check" },
+  infisicalFailed: {
+    title: "Infisical doesn't answer",
+    why: VAULT_SAYS_WHY,
+    means: "Agents may get no services",
+    act: "look",
+  },
+  infisicalUnchecked: { title: "Infisical hasn't answered yet", means: "Agents may get no services", act: "again" },
   proxyReady: NO_STEP,
   proxyNotSetUp: CONNECT,
   proxyFailed: {
     title: "The Agent Vault proxy doesn't answer",
-    why: "Its certificate couldn't be fetched",
+    why: VAULT_SAYS_WHY,
     means: "Services may not work",
-    act: "check",
+    act: "look",
   },
-  proxyUnchecked: { title: "The proxy hasn't answered yet", means: "Services may not work", act: "check" },
+  proxyUnchecked: { title: "The proxy hasn't answered yet", means: "Services may not work", act: "again" },
   agentToolsOff: NO_STEP,
   agentToolsOn: { title: "Turn off Paseo's agent tools", act: "docs" },
   agentToolsUnknown: { title: "Paseo's settings couldn't be read", act: "again" },
+  // Passes by itself once Paseo has looked, unless it finds a provider that gets the tools.
   agentToolsLoading: {
-    title: "Turn off Paseo's agent tools",
-    why: "Paseo is still looking for its providers",
+    title: "Paseo is still looking for its providers",
+    why: "Wait a moment, or turn off Paseo's agent tools",
     act: "docs",
   },
   adminGroupNone: NO_STEP,
@@ -312,6 +326,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeFailed: {
     title: "Box mode wasn't set up",
     why: "The last setup didn't finish, so Paseo runs as before",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     act: "boxMode",
   },
   boxModeSetpriv: NO_STEP,

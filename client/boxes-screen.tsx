@@ -60,7 +60,14 @@ import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { useSetup } from "./setup-read";
 import { SetupSection } from "./setup-section";
-import { boxModeDialog, imageBuildDialog, setupView } from "./setup-view";
+import {
+  boxModeDialog,
+  imageBuildDialog,
+  setupLeads,
+  setupView,
+  type SetupRequest,
+  type SetupSent,
+} from "./setup-view";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import {
@@ -122,15 +129,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const act = useRpc(boxActionRpc);
   const buildImage = useRpc(boxImageBuildRpc);
   const setUpBoxMode = useRpc(boxModeSetupRpc);
-  /** Whether box mode's setup call is under way, so the setup says so until the answer comes. */
-  const [boxModeSent, setBoxModeSent] = useState(false);
-  /** Whether the build call is under way, so the setup says so until an answer shows the build. */
-  const [imageSent, setImageSent] = useState(false);
+  /** The setup's own requests: whether a call is under way, so its row says so until an answer does, and its refusal. */
+  const [asked, setAsked] = useState<SetupSent>({ build: false, boxMode: false });
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
   const calls = useRef(0);
-  const { answer, pending } = useBoxList(host.id);
+  const { answer, last, pending } = useBoxList(host.id);
   const tab: TabState = { ...kept, pending };
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
@@ -158,7 +163,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     collapsed: collapsedIn(folded.value, host.id),
   };
   const view = boxesView(projects, answer, tab, groups);
-  const setup = setupView(checks.answer, answer, { build: imageSent, boxMode: boxModeSent });
+  const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
   const shared: Shared = { theme, settings, usage, now: usage?.now ?? Date.now() };
@@ -181,9 +186,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
-  /** The one place the image build is sent: only from the build dialog's confirm. A refusal shows as a toast. */
+  /** Notes one of the setup's requests as sent (`true`) or answered; a refusal stands under its row until dismissed. */
+  const noteAsked = (of: SetupRequest, sent: boolean, refusal?: string) =>
+    setAsked((a) => ({ ...a, [of]: sent, refused: { ...a.refused, [of]: refusal } }));
+  /** The one place the image build is sent: only from the build dialog's confirm. */
   async function sendBuild() {
-    setImageSent(true);
+    noteAsked("build", true);
     let refusal: CallRefusal | null;
     try {
       refusal = refusalOf(await buildImage({}), ++calls.current);
@@ -196,24 +204,22 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         queryClient.refetchQueries({ queryKey: SETUP_KEY }),
       ]).catch(() => undefined);
     }
-    setImageSent(false);
-    if (refusal !== null) toast.error(BOX_TEXTS.image.refusals[refusal.reason]);
+    noteAsked("build", false, refusal === null ? undefined : BOX_TEXTS.image.refusals[refusal.reason]);
   }
-  /** The one place box mode's setup is sent: only from the box mode dialog's confirm. A refusal shows as a toast. */
+  /** The one place box mode's setup is sent: only from the box mode dialog's confirm. */
   async function sendBoxMode() {
     const refusals = BOX_TEXTS.setup.boxMode.refusals;
-    setBoxModeSent(true);
-    let refusal: string | null;
+    noteAsked("boxMode", true);
+    let refusal: string | undefined;
     try {
       const result = await setUpBoxMode({});
-      refusal = result.ok ? null : refusals[result.reason];
+      refusal = result.ok ? undefined : refusals[result.reason];
     } catch {
       refusal = refusals.error;
     }
     // Also after a refusal or an error: the setup may have started all the same, and the checks then say so.
     await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
-    setBoxModeSent(false);
-    if (refusal !== null) toast.error(refusal);
+    noteAsked("boxMode", false, refusal);
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   /**
@@ -288,6 +294,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       theme={theme}
       onBuild={() => setDialog({ kind: "image" })}
       onSetUpBoxMode={() => setDialog({ kind: "boxMode", unit: setup.boxModeUnit })}
+      onDismiss={(of) => noteAsked(of, asked[of])}
     />
   );
   const boxesPart = (
@@ -313,7 +320,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const close = () => setDialog(null);
   return (
     <>
-      {setup.first ? [setupPart, boxesPart] : [boxesPart, setupPart]}
+      {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
       {dialog?.kind === "setUp" ? (
         <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}

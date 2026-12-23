@@ -33,7 +33,13 @@ import {
  * icon of a thing that has no mark of its own.
  */
 export type RowLead =
-  { project: string; refs: ReadonlyMap<string, ProjectRef> } | { account: Mark } | { tone: Tone } | { icon: string };
+  | { project: string; refs: ReadonlyMap<string, ProjectRef> }
+  | { account: Mark }
+  | { tone: LeadTone }
+  | { icon: string };
+
+/** The states a row's icon can show, each with a word read aloud (`LIST_TEXTS.tones`). */
+export type LeadTone = keyof typeof LIST_TEXTS.tones;
 
 /** The quiet line under a row's name: a state with its dot, what asks for a look, then what else there is to say. */
 export interface RowLine {
@@ -412,7 +418,9 @@ function LeadSlot({ lead, theme }: { lead: RowLead; theme: PluginTheme }) {
   return (
     <View style={{ width: scale.px(ROW.lead), marginRight: SPACE.m, alignItems: "center", flexShrink: 0 }}>
       {"tone" in lead ? (
-        <ToneIcon tone={lead.tone} size={scale.px(ROW.lead)} theme={theme} />
+        <View accessible accessibilityRole="image" accessibilityLabel={LIST_TEXTS.tones[lead.tone]}>
+          <ToneIcon tone={lead.tone} size={scale.px(ROW.lead)} theme={theme} />
+        </View>
       ) : "account" in lead ? (
         <AccountMark mark={lead.account} theme={theme} />
       ) : "icon" in lead ? (
