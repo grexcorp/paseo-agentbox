@@ -22,6 +22,7 @@ import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName, PREVIEW_PORT_LABEL } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { until } from "../harness";
+import { MockInfisical } from "../mock-infisical";
 import {
   NODE_IMAGE,
   nodeFolder,
@@ -29,6 +30,7 @@ import {
   setUpConfig,
   sh,
   startBoxDaemon,
+  writeVaultSettings,
   type BoxDaemon,
   type Client,
 } from "./daemon";
@@ -47,11 +49,14 @@ const TREE_CONTAINER = containerName(TREE);
 const NEUTRAL_CONTAINER = containerName(NO_BOX);
 
 /**
- * The box image of this test. As the plugin's Containerfile: Git, bash, which Paseo runs a worktree's commands with, the
+ * The box image of this test. As the plugin's Containerfile: Git (with its http server, for the app's pull), bash, which Paseo runs a worktree's commands with, the
  * box user, and a first process that runs on (node's own would end at once).
  */
-const IMAGE_TEXT = `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash git\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`;
+const IMAGE_TEXT = `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash git git-daemon\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`;
 
+/** The proxy of the plugin's settings: test/box-mode/git-proxy.mjs in the box of `TREE`, on the box's own loopback. */
+const PROXY_PORT = 47_999;
+let infisical: MockInfisical | undefined;
 let daemon: BoxDaemon | undefined;
 /** The host user's HOME as the starter reads the Git identity from it. */
 let hostHome = "";
@@ -153,6 +158,8 @@ before(async () => {
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
   hostHome = tempDir("pnown-home-");
   hostGit("Ada Example");
+  infisical = await new MockInfisical().start();
+  infisical.services = [{ name: "git", hostPattern: "git.example.com:80" }];
   daemon = await startBoxDaemon("pnown", {
     hostHome,
     config: { pluginsEnabled: true, plugins: { agentbox: { source: "directory", path: plugin } } },
@@ -169,11 +176,17 @@ before(async () => {
         JSON.stringify({ worktree: { setup: ['cp "$PASEO_SOURCE_CHECKOUT_PATH/.env" .env'] } }),
       );
       const git = ["-C", tree, "-c", "user.name=t", "-c", "user.email=t@example.com"];
-      sh("git", [...git, "init", "--quiet"]);
+      sh("git", [...git, "init", "--quiet", "--initial-branch=main"]);
       sh("git", [...git, "add", "."]);
       sh("git", [...git, "commit", "--quiet", "--message", "start"]);
       // Codex as box mode's setup leaves it: the guard before its command, Paseo's agent tools off.
       setUpConfig(layout, ["codex"]);
+      writeVaultSettings(layout, {
+        infisicalUrl: infisical!.url,
+        proxyUrl: `http://127.0.0.1:${PROXY_PORT}`,
+        gitUrls: ["http://git.example.com/"],
+        defaultServices: ["git"],
+      });
     },
     env: {
       // Built-in mode, with Podman on the daemon's PATH.
@@ -190,6 +203,7 @@ before(async () => {
 after(async () => {
   spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER, TREE_CONTAINER, NEUTRAL_CONTAINER]);
   await daemon?.stop();
+  await infisical?.stop();
   if (tagged) spawnSync("podman", ["rmi", BOX_IMAGE]);
   if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
   removeNodeFolder();
@@ -428,6 +442,133 @@ test("OS10 B165 built-in mode in box mode: a worktree's setup copies a file out 
   await c()
     .killTerminal(terminal.terminal.id)
     .catch(() => {});
+});
+
+/** Runs `script` with sh in the box of `TREE`, as the box's user, in the project folder. */
+const inTree = (script: string): string =>
+  sh("podman", ["exec", `--user=${BOX_USER}`, `--workdir=${tree}`, TREE_CONTAINER, "sh", "-ec", script]).trim();
+
+/** Starts the proxy with its Git server in the box of `TREE`, whose own processes end with a stop of the box. */
+async function startGitProxy(): Promise<void> {
+  const script = readFileSync(join(import.meta.dirname, "git-proxy.mjs"), "utf8");
+  inTree(`mkdir -p ~/remote && echo ${Buffer.from(script).toString("base64")} | base64 -d > ~/git-proxy.mjs`);
+  const start = `exec node ~/git-proxy.mjs ~/remote ${PROXY_PORT}`;
+  sh("podman", ["exec", "--detach", `--user=${BOX_USER}`, TREE_CONTAINER, "sh", "-c", start]);
+  const answers = `node -e 'require("net").connect(${PROXY_PORT}, "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(1))'`;
+  await until(() => inTree(`${answers} && echo yes || echo no`) === "yes", "the proxy in the box answers");
+}
+
+/** The tokens the proxy in the box of `TREE` saw. */
+const tokensSeen = (): string[] => [...new Set(inTree("cat ~/remote/tokens 2>/dev/null || true").split("\n"))];
+
+/** Another clone's commit on the remote's main: the file `name`. */
+const commitElsewhere = (name: string) =>
+  inTree(
+    `rm -rf ~/other && git clone -q ~/remote/app.git ~/other && cd ~/other && echo x > ${name} && git add . && git commit -qm ${name} && git push -q`,
+  );
+
+test("BM8 B163 built-in mode in box mode: Paseo's own fetch, then pull and push from the app, run in the project's box with a session each, also in a worktree, and nothing the repository names runs on the host", async () => {
+  // The tree's box is there since the worktree's setup above.
+  inTree(`mkdir -p ~/remote && git clone -q --bare "$PWD" ~/remote/app.git`);
+  await startGitProxy();
+  commitElsewhere("first.txt");
+  // Each program the repository names notes where it ran: Podman puts /run/.containerenv into a box.
+  inTree(`cat > .git/note <<'NOTE'
+#!/bin/sh
+if [ -e /run/.containerenv ]; then echo box; else echo host; fi >> ${tree}/.git/ran
+case "$0" in *note) exit 1 ;; esac
+NOTE
+chmod +x .git/note
+for hook in pre-push post-merge reference-transaction; do cp .git/note .git/hooks/$hook; done
+git config credential.helper "$PWD/.git/note"
+git config core.sshCommand "$PWD/.git/note"
+git config remote.origin.uploadpack "$PWD/.git/note"
+git config branch.main.remote origin
+git config branch.main.merge refs/heads/main
+git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+git config remote.origin.url http://git.example.com/app.git`);
+  let status = "";
+  const behind = async () => {
+    const now = await c().getCheckoutStatus(tree);
+    status = JSON.stringify(now);
+    return now.isGit ? now.behindOfOrigin : null;
+  };
+  const followed = await c().fetchWorkspaces({ subscribe: {} });
+  await c().openProject(tree);
+  // Paseo's fetch comes within 3 minutes, without a click.
+  await until(async () => (await behind()) === 1, "Paseo shows one commit to pull", {
+    timeoutMs: 5 * 60_000,
+    everyMs: 2_000,
+  }).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}; ${status} || ${await diagnosis()}`);
+  });
+  await followed.subscription.release();
+  commitElsewhere("second.txt");
+  const pull = await c().checkoutPull(tree);
+  assert.equal(pull.success, true, `${JSON.stringify(pull)} || ${await diagnosis()}`);
+  assert.equal(await behind(), 0, status);
+  assert.equal(inTree("ls first.txt second.txt"), "first.txt\nsecond.txt");
+
+  inTree("echo x > mine.txt && git add mine.txt && git commit -qm mine");
+  const push = await c().checkoutPush(tree);
+  assert.equal(push.success, true, `${JSON.stringify(push)} || ${await diagnosis()}`);
+  assert.equal(inTree("git -C ~/remote/app.git log -1 --format=%s main"), "mine");
+
+  const created = await c().createPaseoWorktree({ cwd: tree, worktreeSlug: "push" });
+  assert.ok(created.workspace, JSON.stringify(created));
+  const worktree = created.workspace.workspaceDirectory;
+  inTree(`cd ${worktree} && echo x > theirs.txt && git add theirs.txt && git commit -qm theirs`);
+  const branch = inTree(`git -C ${worktree} symbolic-ref --short HEAD`);
+  const pushed = await c().checkoutPush(worktree);
+  assert.equal(pushed.success, true, `${JSON.stringify(pushed)} || ${await diagnosis()}`);
+  assert.equal(inTree(`git -C ~/remote/app.git log -1 --format=%s ${branch}`), "theirs");
+
+  // The hooks ran, in the box alone; and the log holds no token.
+  assert.deepEqual([...new Set(inTree("cat .git/ran").split("\n"))], ["box"]);
+  const tokens = tokensSeen();
+  assert.ok(tokens.length >= 4, `a session for each: ${tokens.length}`);
+  for (const token of tokens) assert.ok(!daemon!.output().includes(token), "a token in the daemon's log");
+  const open = () => infisical!.activeSessions().filter((session) => tokens.includes(session.token)).length;
+  await until(() => open() === 0, "each session has ended");
+});
+
+test("BM8 B163 built-in mode in box mode: Paseo's kill of a pull ends git in the box and the pull's session", async () => {
+  inTree("git config remote.origin.url http://git.example.com/slow.git");
+  const pulled = c().checkoutPull(tree);
+  await until(() => inTree("cat ~/remote/slow 2>/dev/null || true") !== "", "git in the box asks the remote", {
+    timeoutMs: 60_000,
+    everyMs: 250,
+  });
+  const running = () => inTree("ps -o args | grep -E '[g]it.*(pull|fetch|remote-http)' || true");
+  assert.notEqual(running(), "", "git runs in the box");
+  const token = tokensSeen().at(-1);
+  const clients = readdirSync("/proc").filter((pid) => {
+    if (!/^[0-9]+$/.test(pid)) return false;
+    try {
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, "latin1");
+      return cmdline.includes("git-client.mjs\0") && cmdline.endsWith("\0pull\0");
+    } catch {
+      return false;
+    }
+  });
+  assert.equal(clients.length, 1, "the wrapper's client");
+  sh("podman", ["unshare", "kill", "-KILL", ...clients]);
+  assert.equal((await pulled).success, false);
+  await until(() => running() === "", "git in the box ends", { timeoutMs: 30_000, everyMs: 100 });
+  await until(
+    () => infisical!.sessions.some((session) => session.token === token && session.revokedAt !== null),
+    "the pull's session ends",
+  );
+  inTree("git config remote.origin.url http://git.example.com/app.git");
+});
+
+test("BM8 B163 built-in mode in box mode: a pull from the app starts the project's stopped box", async () => {
+  sh("podman", ["stop", "--time=0", TREE_CONTAINER]);
+  const pull = await c().checkoutPull(tree);
+  // The proxy ended with the box, so git itself fails there.
+  assert.equal(pull.success, false);
+  assert.match(JSON.stringify(pull.error), /Agentbox: Git reported an error in the box/, await diagnosis());
+  assert.equal(sh("podman", ["inspect", "--format", "{{.State.Running}}", TREE_CONTAINER]).trim(), "true");
 });
 
 /** The box writes paseo.json with one service `name` and the given portScript. */

@@ -27,6 +27,7 @@ import { DataFolder } from "../../server/data-dir";
 import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
@@ -338,6 +339,31 @@ export function setUpConfig(l: Layout, providers: readonly string[] = []): void 
     join(BOX_MODE, HOST_GUARD_FILE),
     ...providers.flatMap((id) => ["--provider", id]),
   ]);
+}
+
+/**
+ * The plugin's Infisical settings with `values`, and its credential files in PASEO_HOME, as box mode's setup leaves
+ * them, for the fake Infisical (test/mock-infisical.ts). For `Setup.files`.
+ */
+export function writeVaultSettings(l: Layout, values: Record<string, unknown>): void {
+  const creds = join(l.home, "box-mode-credentials");
+  mkdirSync(creds, { recursive: true });
+  writeFileSync(join(creds, "client-id"), `${CLIENT_ID}\n`, { mode: 0o600 });
+  writeFileSync(join(creds, "client-secret"), `${CLIENT_SECRET}\n`, { mode: 0o600 });
+  const settings = join(l.home, "plugin-settings", "agentbox");
+  mkdirSync(settings, { recursive: true });
+  writeFileSync(
+    join(settings, "vault.json"),
+    JSON.stringify({
+      version: 1,
+      values: {
+        projectId: PROJECT_ID,
+        clientIdFile: join(creds, "client-id"),
+        clientSecretFile: join(creds, "client-secret"),
+        ...values,
+      },
+    }),
+  );
 }
 
 export interface Setup {
