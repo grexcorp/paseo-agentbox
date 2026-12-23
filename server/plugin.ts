@@ -12,6 +12,7 @@ import {
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
+  connectedSubscription,
   credentialsRpc,
   deleteCredentialsRpc,
   proxyCaRpc,
@@ -853,6 +854,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
     return testRun.promise;
   });
+
+  host.seeApps(connectedSubscription);
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
   host.handle(boxesRpc, () => boxes.answer());

@@ -7,6 +7,7 @@ import type {
 import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
+import { sayConnected } from "./client/connected";
 import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-page";
 import {
   CONNECTIONS_ICON,
@@ -131,6 +132,7 @@ export default function contribute(client: PluginClientContext) {
       }),
     );
   }
+  removers.push(sayConnected(client));
   // A remover may answer with a promise; Paseo gets them all, so a failed removal is not lost.
   return () => Promise.all(removers.map((remove) => remove())).then(() => undefined);
 }

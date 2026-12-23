@@ -375,7 +375,8 @@ function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): st
  *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
  * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
  *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
- *   phase of the job, a route's state and a Claude account's standing, and the device settings (`nav`, `collapsed`).
+ *   app's word that it is connected, the phase of the job, a route's state and a Claude account's standing, and the
+ *   device settings (`nav`, `collapsed`).
  * - screens: the screens and their view models, texts and layouts: the rest.
  */
 const GROUPS: Readonly<Record<Group, readonly string[]>> = {
@@ -401,6 +402,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "box-state.ts",
     "claude-account.ts",
     "collapsed.ts",
+    "connected.ts",
     "connection-state.ts",
     "connections-sheet-reads.ts",
     "connections-state.ts",
@@ -514,7 +516,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ViewStyle",
       "useWindowDimensions",
     ],
-    "client/claude-view.ts": ["Mark"],
+    "client/claude-view.ts": ["Mark", "badgeView"],
     "client/colors.ts": [
       "ButtonKind",
       "CardLines",
@@ -602,13 +604,19 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useControlSizing",
     ],
     "client/words.tsx": ["Grow"],
-    "shared/assignment.ts": ["entryLabel"],
     "shared/first-by.ts": ["firstBy"],
-    "shared/settings.ts": ["Settings", "assignedServices"],
+    "shared/settings.ts": ["Settings", "UNTRUSTED_KEY"],
   },
   state: {
     "@getpaseo/plugin": ["defineSettings"],
-    "@getpaseo/plugin/client": ["ProjectRef", "SettingsState", "useProjects", "useRpc", "useSettings"],
+    "@getpaseo/plugin/client": [
+      "PluginClientContext",
+      "ProjectRef",
+      "SettingsState",
+      "useProjects",
+      "useRpc",
+      "useSettings",
+    ],
     "@getpaseo/plugin/client/ui": ["useToast"],
     "@tanstack/react-query": [
       "QueryClient",
@@ -692,6 +700,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ConnectionTestResult",
       "boxesRpc",
       "catalogRpc",
+      "connectedSubscription",
       "setupRpc",
     ],
     "shared/settings.ts": [
@@ -834,21 +843,42 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/bundle-picker-view.ts": ["MAX_PREFER_ROWS", "PickerCard", "names", "pickerView"],
     "client/bundle-picker.tsx": ["BundlePicker"],
-    "client/claude-account.ts": ["Standing", "accountJudge", "recommendation"],
+    "client/claude-account.ts": ["Standing", "accountJudge", "gatewaySet", "recommendation"],
     "client/claude-screen.tsx": ["useClaudeStatus"],
     "client/claude-view.ts": [
+      "ACCOUNTS_INFO",
+      "ADD_ROW",
+      "AT_THE_LIMIT_INFO",
+      "AccountRow",
       "AccountView",
+      "FIELDS",
+      "FIRST_ACCOUNT",
+      "GATEWAY_INFO",
       "Mark",
       "MeterView",
+      "PROJECTS_INFO",
+      "PanelRow",
       "RESET_ACCOUNTS",
+      "Typed",
+      "accountEdit",
       "accountMark",
       "accountOptions",
+      "accountRows",
       "accountViews",
+      "checkedLine",
       "claudeTile",
+      "gatewayEdit",
+      "gatewayView",
+      "lastSwitches",
+      "panelRows",
+      "projectRows",
       "recommendationView",
       "removeAccountDialog",
       "switchLine",
+      "typedDone",
+      "usageProblem",
       "usageSwitch",
+      "usedNote",
       "waitingLine",
     ],
     "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "timeOfDay", "utcDay", "yearClock"],
@@ -859,6 +889,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "accountLineColor",
       "dimmedOpacity",
       "mapLineColors",
+      "meterColor",
       "mutedTextColor",
       "quietTextColor",
       "routeLineColor",
@@ -1234,6 +1265,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/claude-rpc.ts": ["ClaudeStatus", "SwitchEvent", "claudeCheckRpc", "claudeReopenRpc", "claudeStatusRpc"],
     "shared/claude-settings.ts": [
       "ACCOUNT_ENV",
+      "ACCOUNT_PLACEHOLDER",
       "ClaudeAccount",
       "ClaudeSettings",
       "DEFAULT_CLAUDE_SETTINGS",
@@ -1296,6 +1328,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "assignedServices",
       "assignmentEntrySchema",
       "canAddProject",
+      "connectionProblems",
       "credentialsUsedWith",
       "gitUrlProblem",
       "infisicalUrlProblem",

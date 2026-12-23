@@ -1,6 +1,6 @@
 // A project's mark before its name (invariant L9): Paseo's project icon, drawn by one component
-// (`ProjectMark` in client/visuals.tsx) in the lists that name a project, hidden from screen readers, keeping its
-// slot without a reference; the references kept by `useTabProjects`; and that no name is cut beside the mark.
+// (`ProjectMark` in client/visuals.tsx) in the lists that name a project, hidden from screen readers, keeping its slot
+// without a reference; the references kept by `useTabProjects`; and that no name is cut beside the mark.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -147,11 +147,11 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-test("L9: ProjectMark stands before a project's name in every list: Connections' list, a row of the one list, Boxes' rows and ProjectName", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects and ProjectName", () => {
   // `ProjectName`, which the places of NAMED below draw: the mark, then the name, in one row.
   const named = functionIn(VISUALS, "ProjectName");
-  const [mark, ...others] = jsxIn(named, "ProjectMark");
-  assert.deepEqual(others, []);
+  const [mark, ...rest] = jsxIn(named, "ProjectMark");
+  assert.deepEqual(rest, []);
   assert.deepEqual(
     [...mark!.attributes],
     [
@@ -177,9 +177,9 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
       ],
     ],
   );
-  const [line] = jsxIn(functionIn(PICKS, "PickLine"), "Line");
-  assert.equal(line!.attributes.get("title"), "pick.title");
-  assert.match(line!.attributes.get("lead")!, /<ProjectMark id=\{pick\.thing\.key\}/);
+  const [pick] = jsxIn(functionIn(PICKS, "PickLine"), "Line");
+  assert.equal(pick!.attributes.get("title"), "pick.title");
+  assert.match(pick!.attributes.get("lead")!, /<ProjectMark id=\{pick\.thing\.key\}/);
   const [press] = returnedJsx(functionIn(PICKS, "Line"));
   assert.deepEqual(
     press!.elements.slice(0, 2).map((e) => [e.tag, e.children]),
@@ -210,19 +210,52 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   const beside = jsx(enclosing(slots[0]!.node));
   assert.equal(enclosing(enclosing(titles[0]!.node)), beside.node);
   assert.equal(objectOf(beside.values.get("style")).get("flexDirection"), '"row"');
-  const leads = nodesIn(functionIn("client/boxes-screen.tsx", "Boxes"))
-    .filter(ts.isPropertyAssignment)
-    .filter((p) => printed(p.name) === "lead")
-    .map((p) => printed(p.initializer));
+  const leadsOf = (file: string, fn: string) =>
+    nodesIn(functionIn(file, fn))
+      .filter(ts.isPropertyAssignment)
+      .filter((p) => printed(p.name) === "lead")
+      .map((p) => printed(p.initializer));
+  const leads = leadsOf("client/boxes-screen.tsx", "Boxes");
   assert.ok(
     leads.includes('row.projectId === null ? { icon: "Box" } : { project: row.projectId, refs }'),
     leads.join(),
+  );
+  // So does the Claude accounts tab with each project that has an account of its own. The others stand in what their one
+  // row opens, each before the choice of its account, which has the project's name as its label, beside it in one row.
+  const tab = functionIn("client/claude-screen.tsx", "Projects");
+  assert.deepEqual(leadsOf("client/claude-screen.tsx", "Projects"), [
+    "{ project: project.id, refs }",
+    '{ icon: "Folders" }',
+  ]);
+  const others = jsxIn(tab, "ProjectMark");
+  assert.deepEqual(
+    others.map((m) => [...m.attributes]),
+    [
+      [
+        ["id", "id"],
+        ["refs", "refs"],
+        ["theme", "theme"],
+      ],
+    ],
+  );
+  const choices = jsxIn(tab, "ProjectAccount").filter((c) => c.attributes.get("label") === "title");
+  assert.deepEqual(
+    choices.map((c) => c.attributes.get("id")),
+    ["id"],
+  );
+  assert.ok(others[0]!.node.getStart() < choices[0]!.node.getStart());
+  const line = jsx(enclosing(others[0]!.node));
+  assert.equal(enclosing(enclosing(choices[0]!.node)), line.node);
+  assert.equal(objectOf(line.values.get("style")).get("flexDirection"), '"row"');
+  assert.equal(
+    printed(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect")[0]!.values.get("label")!),
+    "label",
   );
   // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
   );
-  assert.deepEqual(uses.sort(), [PICKS, "client/list.tsx", VISUALS]);
+  assert.deepEqual(uses.sort(), ["client/claude-screen.tsx", PICKS, "client/list.tsx", VISUALS]);
 });
 
 /** Where a project is named through `ProjectName`, with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Agent Vault's list of projects. */
