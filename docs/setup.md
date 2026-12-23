@@ -7,10 +7,14 @@ You need:
 - **Paseo 0.21.0 or later** with plugins switched on (`"pluginsEnabled": true` in the daemon's `config.json`). Take
   0.22.4 where you can: [box mode](#box-mode-a-paseo-patched-for-it) needs it, and with an older one a port script of
   `paseo.json` runs on the host, outside the box ([why](limits.md#boxes-what-paseo-runs-on-the-host)).
-- **Rootless Podman** on the daemon host, with the version and the pasta that [built-in boxes](#built-in-boxes) need.
-  Without it no agent, terminal or command starts.
+- **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
+  `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
+- **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
+- **Paseo's agent tools off** (*Enable tools* in the host's settings in Paseo). They are on until you turn them off, and
+  nothing starts while they are ([why](hardening.md#paseos-agent-tools-off)); box mode turns them off itself.
 - **For services without tokens in a box:** an Infisical Agent Vault project (Agent Vault is a preview feature) with a
-  running proxy, and access bundles that hold the services you want to hand out.
+  running [proxy](https://infisical.com/docs/documentation/platform/agent-vault/proxies), and access bundles that hold
+  the [services](https://infisical.com/docs/documentation/platform/agent-vault/services) you want to hand out.
 
 Install the plugin on the daemon host:
 
@@ -26,9 +30,9 @@ unexpectedly stops the whole daemon, and with it every agent on the host.
 ## Coming from the old plugin
 
 Agentbox takes the place of *Agent Vault for Infisical* (package `paseo-infisical-agent-vault`). Paseo treats it as
-another plugin, so it takes over no settings, and the two should not run side by side. Two things are new: every agent,
-terminal and command now runs in a box, so [rootless Podman](#built-in-boxes) must be there; and a program of your own
-that managed boxes (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
+another plugin, so it takes over no settings, and the two should not run side by side. What is new: every agent,
+terminal and command now runs in a box, so [more must be there](#before-you-start-and-install); a project's files belong
+to its box; and a program of your own that managed boxes (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
 
 1. **Write down what is set**, in *Settings → Plugins → Agent Vault*: the Infisical URL, project ID and proxy URL, what
    you changed in its other settings, the services of each project, and your Claude accounts with their gateway. Keep
@@ -41,14 +45,14 @@ that managed boxes (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
 
 3. **Install Agentbox** ([above](#before-you-start-and-install)).
 4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
-   bundles in Infisical stay as they are), choose the services per project, enter the [Claude
-   accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In its box an agent signs
-   in once.
+   bundles in Infisical stay as they are; only a proxy or gateway at `localhost` needs another address, as a box does
+   not reach it), choose the services per project, enter the [Claude accounts](claude-accounts.md), and press *Create
+   Box* for each project ([Boxes](#boxes)). In each box you [sign in](#sign-in-in-a-box) once.
 5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
    (`~/.paseo/plugin-data/agent-vault` by default) still holds the client ID and secret.
 
-Chats from before stay on the computer, but an agent in a box does not have them: it begins with a home of its own
-([Chat history](#built-in-boxes)).
+Chats from before stay on the computer, but an agent in a box does not have them: it begins with a home of its own. For
+a project with such chats Paseo does not show the history of the new ones either ([Chat history](#built-in-boxes)).
 
 ## In Infisical and Paseo
 
@@ -87,9 +91,9 @@ have moved since.
      proxy's certificate.
 
 *More settings* under the form holds what rarely needs a change: the session lifetime, the Git addresses, a proxy CA
-file of your own, what a launch does when no session can be fetched, and the paths of [credential files you manage
-yourself](reference.md#files-the-plugin-keeps). While
-such a path is set, the form asks for no client ID and secret.
+file of your own, what a launch does when no session can be fetched, whether the proxy is also the general one, whether
+Infisical gets the project's name, and the paths of [credential files you manage
+yourself](reference.md#files-the-plugin-keeps). While such a path is set, the form asks for no client ID and secret.
 
 **Later.** *Status* says whether the connection works. When it does not, its one button leads on: *Change Address* or
 *Change Project ID* opens the value that is wrong, *Change Credentials* asks for new ones, *Try Again* is for a service
@@ -261,9 +265,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
-- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
-  shown or logged. While an agent, terminal or command runs in the box, *Stop*, *Set Up Again* and *Delete* answer
-  "is in use", and a start while one of them runs is refused (invariant B32).
+- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
+  done, any other exit shows as refused; nothing Podman prints is shown or logged. While an agent, terminal or command
+  runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while one of
+  them runs is refused (invariant B32).
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's
@@ -343,10 +348,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
-- **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
-  it also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and
-  the worktrees') and its record, which frees the preview port.
-  The project folder and its files always stay.
+- **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings* it
+  also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
+  worktrees') and its record, which frees the preview port. The project folder and its files always stay, and stay the
+  box's ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
@@ -365,6 +370,30 @@ Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no lo
 system prompt, when its provider applies appended texts (Claude Code and Codex do): the proxy and its CA, Git without
 credentials, the session's services by name, the preview, files the user attaches, and what does not work in a box.
 They name variables, never their values (invariants AI1 to AI3, `server/agent-instructions.ts`).
+
+### Sign in in a box
+
+A box begins without your logins. Open a terminal of the project in Paseo (it runs in the project's box) and sign in
+once; the login lies in the box's home and stays there with *Set Up Again*:
+
+- **Claude Code:** start `claude` and type `/login`.
+- **Codex:** `codex login --device-auth`, which shows a code to enter in a browser; the plain `codex login` waits for the
+  browser on the box's own `localhost`, which your browser does not reach.
+
+Claude needs no login in the box while it runs through [a gateway of yours](claude-accounts.md#built-in-boxes).
+
+### Take a project back
+
+The plugin gives a project's files to its box and never takes them back by itself, not with *Delete Box* and not when you
+remove the plugin. To own them again, delete the box, then run in a terminal on the computer Paseo runs on, as the user
+Podman runs as:
+
+```bash
+podman unshare chown -R -h 0:0 /path/to/the/project
+```
+
+`0:0` is you, as rootless Podman counts. While the plugin runs, the next start of an agent, a terminal or a command in the
+project makes a box again and gives it the files again.
 
 ### Built-in boxes: own Containerfile and agent rules
 

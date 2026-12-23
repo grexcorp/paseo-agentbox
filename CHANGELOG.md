@@ -89,17 +89,17 @@ The docs have a new README and a [guide](docs/guide/README.md) in small steps, a
 - Box mode: a built-in box no longer reaches the daemon or any other service of the host. Rootless Podman's pasta
   relayed a box's connections to every address of the host, so a daemon listening on `0.0.0.0` answered a box at
   `host.containers.internal` or the host's own address. Box mode now has a network guard, an nftables rule loaded once
-  with `sudo box-mode/net-guard.sh on --user <you>`; the setup checklist's check *Box mode* is red and closes every
-  start until it runs, and the setup names the command. The rule matches your user's processes, so your own programs
-  reach the host only over loopback (docs/limits.md, "Box mode: what the network guard costs"). Built-in boxes also run
-  with pasta mapping no address to the host, which needs a pasta release after 9 April 2025. Boxes made before keep
-  their old network until made anew: the guard covers their way to the host's other addresses, not to its loopback where
-  an older Podman maps their gateway, so press *Set Up Again…* once for each of them, the shared one too (invariant
-  BM36). Boxes no longer reach a service that listens on this host's own LAN or tailnet address either. At Tailscale's
-  service addresses (`100.100.100.100` and `fd7a:115c:a1e0::53`) boxes and your own programs reach only DNS, no longer
-  the host's Tailscale web client nor Taildrive. A host set up before: run `setup.sh off`, install the plugin anew
-  (`off` brings its old folder back), run `setup.sh on` (the guard's command runs the copy `on` makes), then `sudo
-  ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`.
+  with `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`; the setup checklist's check *Box mode* is
+  red and closes every start until it runs, and the setup names the command. The rule matches your user's processes, so
+  your own programs reach the host only over loopback (docs/limits.md, "Box mode: what the network guard costs").
+  Built-in boxes also run with pasta mapping no address to the host, which needs a pasta release after 9 April 2025.
+  Boxes made before keep their old network until made anew: the guard covers their way to the host's other addresses,
+  not to its loopback where an older Podman maps their gateway, so press *Set Up Again…* once for each of them, the
+  shared one too (invariant BM36). Boxes no longer reach a service that listens on this host's own LAN or tailnet
+  address either. At Tailscale's service addresses (`100.100.100.100` and `fd7a:115c:a1e0::53`) boxes and your own
+  programs reach only DNS, no longer the host's Tailscale web client nor Taildrive. A host set up before: run `setup.sh
+  off`, install the plugin anew (`off` brings its old folder back), run `setup.sh on` (the guard's command runs the copy
+  `on` makes), then `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`.
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its
@@ -186,14 +186,14 @@ The docs have a new README and a [guide](docs/guide/README.md) in small steps, a
 - Built-in mode (Podman on the daemon's PATH): every agent, terminal and worktree command of a project runs in the
   project's built-in box, behind the plugin's own starter. It passes the session's variables by name only, starts a
   stopped box, ends the session in the box when it ends itself, and opens new transcripts for reading outside box mode,
-  also when the starter is killed hard. While a session runs, *Set Up Again*, *Stop* and *Delete* answer "is in use",
-  and a start during one of them is refused; a file a process killed hard left there no longer counts once another
-  process has its pid. The first start of a project without its box creates it and waits for it; a start without a
-  project goes into the shared box `none`, made without a project folder. A box also mounts Paseo's worktrees folder of
-  its project, so agents, terminals and setup and teardown commands in a worktree run in the box too; in box mode only
-  when that folder lies in a data root. Each start in a worktree links the chat history of its working folder, so Paseo
-  shows and resumes those chats too (rewinding: only in box mode); *Delete Box* with the chats removes every history
-  link into the box's home. A start from a folder outside the project and that worktrees folder starts nothing
+  also when the starter is killed hard. While a session runs, *Set Up Again*, *Stop* and *Delete* answer that the box is
+  still in use, and a start during one of them is refused; a file a process killed hard left there no longer counts once
+  another process has its pid. The first start of a project without its box creates it and waits for it; a start without
+  a project goes into the shared box `none`, made without a project folder. A box also mounts Paseo's worktrees folder
+  of its project, so agents, terminals and setup and teardown commands in a worktree run in the box too; in box mode
+  only when that folder lies in a data root. Each start in a worktree links the chat history of its working folder, so
+  Paseo shows and resumes those chats too (rewinding: only in box mode); *Delete Box* with the chats removes every
+  history link into the box's home. A start from a folder outside the project and that worktrees folder starts nothing
   (invariants LW3, OS1 to OS7, B29, B30, B32, B33). Without rootless Podman 4.2.0 or later the setup checklist refuses
   every start. The *Boxes* tab shows the Stage 1 boundary in built-in mode, with the note on plugins with a wrapper of
   their own (invariant LW4). Built-in boxes are tested on Linux with rootless Podman only; other systems are untested.
@@ -439,10 +439,10 @@ The docs have a new README and a [guide](docs/guide/README.md) in small steps, a
 - Messages come back by themselves after the plugin could not read its settings for a moment; before, they stayed off
   until the next saved change or a restart, and an open tab said *Not working* until it was opened again (invariant
   SL9).
-- A new *Connections* page, opened from the foot of Paseo's sidebar and from the command center, puts one project,
-  service or Claude account in the middle and shows everything it is connected to: who may message it, its box and its
-  account, what it can use and whom it may message. A press on anything there puts that in the middle. The list beside
-  it holds the projects by account, the services or the accounts, with one search over all three. *8 need a look* opens
+- The *Connections* page, opened from the foot of Paseo's sidebar and from the command center, puts one project, service
+  or Claude account in the middle and shows everything it is connected to: who may message it, its box and its account,
+  what it can use and whom it may message. A press on anything there puts that in the middle. The list beside it holds
+  the projects by account, the services or the accounts, with one search over all three. *8 need a look* opens
   everything that does not work, each with its reason. On a wide window curves join the middle with its lists; on a
   phone the page is the list, then what was chosen from it. *Change…* sets a project's services, its account and its
   routes. The page itself shows names only, never an address, a token or a path; the services editor behind *Change…*,

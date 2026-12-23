@@ -155,7 +155,7 @@ needs a session, as each such launch would fail anyway. A connection that is not
 
 <a id="standard-token-proxy"></a>
 
-### Tokens stay in the Agent Vault proxy
+### Tokens stay outside the boxes
 
 Agents get a session token for the Agent Vault proxy, never a service's own credentials. The proxy's address and its CA
 must be known; with *Refuse the start* chosen as above, a missing proxy URL closes every start that needs a session. A

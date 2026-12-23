@@ -12,7 +12,7 @@ between the rooms go only where you allow it.
 | Box | a room per client | a container per project |
 | Agent Vault | the porter with the keys | a proxy that adds the real token to a request |
 | Bundle | a key ring | a named group of services in Agent Vault |
-| Box mode | a reception that takes no orders from the rooms | what a project brings along no longer runs outside the boxes |
+| Box mode | a reception that takes no orders from the rooms | Paseo itself is fenced off: nothing an agent leaves in a project runs as you |
 | Messages | internal mail | notes from an agent to an agent of another project |
 | Claude accounts | several prepaid cards | several subscriptions, one chosen per agent |
 
@@ -27,12 +27,14 @@ working in Paseo as before.
 <img alt="Without boxes all agents share one room with your files and keys. With boxes each project has a room of its own." src="../images/a-box.svg">
 
 A box is a container: a closed room with its own files, its own programs and its own network. The agents, the terminals
-and the setup commands of a project run in its box. An agent can install packages or break a tool in there, and your
-computer and the other projects stay as they are.
+and the setup commands of a project run in its box. An agent can install npm packages or break a tool in there, and your
+computer and the other projects stay as they are. It has no root rights there; system packages come from [a
+Containerfile of your own](../setup.md#built-in-boxes-own-containerfile-and-agent-rules).
 
-All boxes are furnished from one *box image*, which is built once on your computer. What an agent finds in its box: the
-project, its worktrees, a home of its own for logins and chats, and the tools of the box image. Your own home is not in
-there. A start that belongs to no project uses the *shared box*, which holds none of your projects.
+All boxes are furnished from one *box image*, which is built on your computer, and again for each new version of the
+plugin. What an agent finds in its box: the project, a home of its own for logins and chats, the tools of the box image,
+and the files you attach in Paseo (without box mode also those of other projects). Your own home is not in there. A
+start that belongs to no project uses the *shared box*, which holds none of your projects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/screenshot-boxes-dark.png">
@@ -49,9 +51,9 @@ An agent that pushes a branch or asks an API needs a token. A token that lies in
 and by everything it installs. So it does not lie there.
 
 [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) is a product of its own:
-a proxy that keeps the tokens. The agent gets a **session**, a pass that ends by itself and is good only at the proxy.
-Agentbox fetches the session, hands it to the project's agents, renews it, and has it revoked when you change what the
-project may use.
+Infisical keeps the tokens, and a proxy that you run outside the boxes adds them to the requests. The agent gets a
+**session**, a pass that ends by itself and is good only at the proxy. Agentbox fetches the session, hands it to the
+project's agents, renews it, and has it revoked when you change what the project may use.
 
 What stays true: within its session an agent can **use** a service, with all that the token behind it allows. A session
 keeps the token from being taken away, not from being used wrongly. So give the token itself only the rights it needs.
@@ -70,12 +72,12 @@ tracker. You make bundles in Infisical and switch them on per project in Agentbo
 
 ## Box mode
 
-<img alt="Without box mode Paseo runs as you, and some project scripts can run outside the boxes. With box mode Paseo runs as the boxes' user, project scripts run only in a box, and a network guard closes this computer's network addresses to the boxes." src="../images/box-mode.svg">
+<img alt="Without box mode Paseo runs as you, and what an agent leaves in a project can run outside its box. With box mode Paseo runs as the boxes' user, what an agent leaves runs fenced off, and a network guard closes this computer's network addresses to the boxes." src="../images/box-mode.svg">
 
 The agents sit in boxes, but Paseo itself does not. It runs Git in the project's folder and starts helpers and scripts
 the project names, all as you. Since an agent can write such a script, that is a way around the box. Box mode closes it:
-Paseo runs as the user of the boxes, and what a project brings along runs only in a box. In addition, a network guard
-keeps the boxes away from the network addresses of this computer.
+Paseo runs under the same restricted account as the boxes, and what a project brings along runs fenced off or in a box.
+In addition, a network guard keeps the boxes away from the network addresses of this computer.
 
 Box mode does not lock up Paseo itself: Paseo still starts the boxes through your Podman, and
 [that is a lot of power](../security.md#box-mode-podman-socket).
@@ -101,8 +103,8 @@ More: [Messages and scheduled runs](../messages.md).
 
 ## Connections
 
-One page shows it all together: which box a project has, which account it uses, which services it can reach and which
-projects it can write to.
+The page *Connections*, in Paseo's sidebar, shows it all together: which box a project has, which account it uses, which
+services it can reach and which projects it can write to.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/screenshot-connections-dark.png">

@@ -149,7 +149,9 @@ session the policy `{ enabled: false }` in `prepareSessionConfig`, so `isGeneral
 `resolveSessionToolSupport` delivers the tools neither natively nor over HTTP. One exception holds for either switch: a
 session with voice active gets the tools anyway (`generalEnabled || voiceActive` there).
 
-In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only
+<a id="attachments"></a>
+
+Paseo keeps the files attached in the app in one folder for all projects. Outside box mode every box mounts `uploads` read-only as Paseo made it, so an agent can list and read what was attached in any project, as far as the daemon's umask lets others read. In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only
 with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them apart by project
 (`file-upload/index.js` of `@getpaseo/server`; [Setup: Box mode: built-in boxes](setup.md#box-mode-built-in-boxes)). A box lists neither, but
 two limits stay:

@@ -7,10 +7,10 @@ you, with one exception: messages need Agent Vault.
 
 | You want | Take | Extra work |
 | --- | --- | --- |
-| agents that leave your other projects and files alone | [Boxes](#only-boxes) | little |
+| each project's agents in a room of their own | [Boxes](#only-boxes) | little |
 | agents that use services without holding your tokens | [Boxes and Agent Vault](#boxes-and-agent-vault) | an Infisical project and a proxy |
-| the same on a computer you also use yourself, or that is always on | [and box mode](#with-box-mode) | one command with `sudo`; Claude and Codex only |
-| projects that ask each other | [and messages](#with-messages) | a protected path from the proxy to Paseo's computer |
+| to close the ways around the boxes, on a computer that matters to you | [and box mode](#with-box-mode) | two lines in Paseo's service, one command with `sudo`; Claude and Codex only |
+| projects that ask each other | [and messages](#with-messages) | an encrypted connection from the proxy to Paseo's computer |
 | to use several Claude subscriptions | [and accounts](#with-several-claude-accounts) | a gateway of your own |
 
 [Scheduled runs that tidy up](../messages.md#scheduled-runs) need nothing besides Paseo and work with each of them.
@@ -19,20 +19,26 @@ you, with one exception: messages need Agent Vault.
 
 **For whom:** you try it out, or your agents mostly write and test code.
 
-**What you get:** each project's agents, terminals and setup commands run in a container of their own. They do not see
-your home, your keys or the other projects.
+**What you get:** each project's agents, terminals and setup commands run in a container of their own. Your home, your
+keys and the other projects are not in there.
 
 **What you set up:** Podman, then once *Build Image…*, then *Create Box* per project ([Boxes](../setup.md#boxes)). The
 build says what it downloads from where and starts only when you confirm; later versions of the plugin build their image
-without asking again. In each box the agent signs in once.
+without asking again. Paseo's agent tools have to be off. In each box you [sign in](../setup.md#sign-in-in-a-box) once.
+
+**What it costs:** the project's files belong to its box, so you no longer write them yourself, and Paseo makes no
+commits or worktrees there; the agent does that in the box. You can [take a project
+back](../setup.md#take-a-project-back). Box mode gives Paseo's commits and worktrees back.
 
 **What it does not protect:**
 
 - That login, and every token you put into a box yourself, lies in the box. The agent can read it.
 - A box reaches the internet and your network, also this computer's own network addresses
   ([who reaches what](../security.md#box-mode-the-boundary-between-daemon-and-boxes)).
-- Paseo itself runs as you, and some of its helpers run outside the boxes
-  ([which ones](../limits.md#boxes-what-paseo-runs-on-the-host)).
+- Paseo itself runs as you, and it runs Git and other programs in the project's folder. What an agent leaves there can
+  so run on your computer, outside its box, and reach everything you can ([what runs
+  there](../limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes this.
+- Every box can read the files attached in Paseo, of all projects.
 - An agent can still damage its own project. Keep it in Git, with a copy elsewhere.
 
 ## Boxes and Agent Vault
@@ -42,25 +48,27 @@ without asking again. In each box the agent signs in once.
 **What you get in addition:** the services work, and no token of theirs lies in a box. You choose per project what it
 may use, and see it in one place.
 
-**What you set up:** an Agent Vault project at Infisical with your services in bundles, a running proxy, and the
-connection in Agentbox ([In Infisical and Paseo](../setup.md#in-infisical-and-paseo)).
+**What you set up:** an Agent Vault project at Infisical with your
+[services](https://infisical.com/docs/documentation/platform/agent-vault/services) in bundles, a running
+[proxy](https://infisical.com/docs/documentation/platform/agent-vault/proxies), and the connection in Agentbox ([In
+Infisical and Paseo](../setup.md#in-infisical-and-paseo)). Then press *Set Up Again* once for each box you already have.
 
 **What it does not protect:**
 
 - An agent can use a service wrongly, within what the token behind it allows. Give that token few rights.
 - The login of Claude or Codex itself stays in the box, unless Claude runs [through a
   gateway](#with-several-claude-accounts).
-- Without boxes, or a user of its own per project, the choice per project is no boundary
-  ([Separation](../security.md#separation)).
+- The choice per project holds only as far as the boxes do ([Separation](../security.md#separation)).
 
 ## With box mode
 
-**For whom:** Paseo runs on a computer you also use yourself, or on one that is always on and matters to you.
+**For whom:** the ways around the boxes have to be closed, for example because Paseo runs on a computer you also use yourself,
+or on one that is always on.
 
-**What you get in addition:** what a project names, such as a port script or a program in its Git configuration, no
-longer runs as you outside a box, and the boxes do not reach the network addresses of this computer.
+**What you get in addition:** what an agent leaves in a project, such as a port script or a program in its Git
+configuration, no longer runs as you, and the boxes do not reach the network addresses of this computer.
 
-**What you set up:** *Set Up Box Mode…* in the *Boxes* tab when your computer has all it needs, then one command with
+**What you set up:** two folders named in Paseo's service, *Set Up Box Mode…* in the *Boxes* tab, then one command with
 `sudo` for the network guard ([Box mode: set up from the app](../setup.md#box-mode-set-up-from-the-app)).
 
 **What it costs:**
@@ -86,9 +94,10 @@ split a job: one project reads, another may act.
 **What you get in addition:** agents ask agents of other projects, only along the routes you allow on the *Connections*
 page. You can also let an agent set up scheduled runs for its own project.
 
-**What you set up:** a service in Agent Vault that leads to the plugin's listener, and a protected path between the two
-([Set it up](../messages.md#set-it-up)). With box mode the proxy is on another machine, so the path is an encrypted
-tunnel ([The path to the listener](../messages.md#the-path-to-the-listener)).
+**What you set up:** a service in Agent Vault that leads to the plugin's listener, the address at which it takes
+messages, and a protected path between the two ([Set it up](../messages.md#set-it-up)). With box mode the proxy is on
+another machine, so the path is an encrypted tunnel ([The path to the
+listener](../messages.md#the-path-to-the-listener)).
 
 **What it does not protect:** a message is marked as data, but a model reads it, and a cleverly written text can still
 mislead it. So give the receiving project only the rights you would want such a text to have, and let it ask you before

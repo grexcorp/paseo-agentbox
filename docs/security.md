@@ -7,9 +7,14 @@ each project runs in a box of its own, as with this plugin, or as its own user. 
 agents' environment (and with it their session tokens), the plugin's settings and the credential files, and the
 assignment is a convenience, not a boundary.
 
-The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo
-daemon (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo
-to the host identity's trusted IPs: [Recommended hardening](hardening.md).
+A box keeps its agent in, but Paseo itself runs outside the boxes, as you. Without [box
+mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
+on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
+can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
+are not kept apart by project either ([Limits](limits.md#attachments)).  The plugin is no sandbox. Paseo runs plugins
+unsandboxed as the daemon user. Anyone who can manage the Paseo daemon (everyone with its password) can change the
+assignment. What you can do about it, from an own user for Paseo to the host identity's trusted IPs: [Recommended
+hardening](hardening.md).
 
 <a id="log-lines"></a>
 

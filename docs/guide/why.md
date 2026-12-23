@@ -8,8 +8,8 @@ when something else fits better.
 
 ## Why boxes at all
 
-An agent asks before it does something, until you are tired of saying yes. A box turns this around: inside, the agent
-may do nearly everything, and the limit is the wall of the room, not your attention.
+An agent asks before it does something, until you are tired of saying yes. With a box you can let it ask less (you
+choose its mode in Paseo, as always): the limit is then the wall of the room, not your attention.
 
 ## Why containers without root
 
@@ -62,8 +62,8 @@ A token in a box is a copy you lose sight of: it can end up in a log, a commit o
 until somebody notices. A session works only at the proxy, only for the services of this project, and only for a while.
 If one gets out, you revoke it and the token stays as it is.
 
-Why Infisical Agent Vault and not a proxy of our own: keeping tokens is a job for a product that does only that. The
-plugin never sees them ([Tokens stay in the Agent Vault proxy](../hardening.md#tokens-stay-in-the-agent-vault-proxy)).
+Why Infisical Agent Vault and not a proxy of our own: keeping tokens is a job for a product that does only that. Neither
+the plugin nor a box ever gets them.
 
 **Tokens in the box fit better** when a service cannot be reached through the proxy, or when a token can do so little
 that its loss would not matter. Nothing stops you from putting such a one into a box yourself.
@@ -74,7 +74,8 @@ A message from another project is text that somebody else wrote, perhaps after r
 from your agent. So nothing flows until you allow a route, and each direction is a route of its own.
 
 Paseo has [tools of its own](../limits.md#boxes-what-paseo-runs-on-the-host) with which agents reach each other. They
-are handier when all your projects trust one another. They know no boundary between projects, so they stay off here.
+are handier when all your projects trust one another. They know no boundary between projects, so they have to be off
+here.
 
 ## Why box mode is a choice
 
