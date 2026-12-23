@@ -112,9 +112,9 @@ builds, its document held under a symbol the module does not export) or null, an
 only an offer, so a screen resets only the document it was offered.
 The type checker refuses a document, a screen's settings state or an object made elsewhere: no offer is made outside
 `client/settings-update.ts`.
-A screen shows its reset from the offer alone, by data (the settings and Claude screens' *Reset*, the Boxes tab's *Clear
-Groups…*, whose notice comes from the offer the view model gets, `GroupsState.clear`, and whose dialog takes the offer
-as a prop); the Agent Vault panel's "Invalid settings" label asks `resetOffered` too.
+A screen shows its reset from the offer alone, by data (the settings and Claude screens' *Reset*, the *Reset…* of the
+boxes' setting in `client/box-settings.tsx`, the Boxes tab's *Clear Groups…*, whose notice comes from the offer the view
+model gets, `GroupsState.clear`, and whose dialog takes the offer as a prop); the Agent Vault panel's "Invalid settings" label asks `resetOffered` too.
 A source check, with the type checker and no branch read, finds in `client/` a non-null assertion (`x!`) on an
 expression of type `ResetOffer \| null` (or `\| undefined`), and outside `client/settings-update.ts` a comparison of a
 `status` with "invalid" (`===`, `!==`, `==`, `!=` or a `case`).

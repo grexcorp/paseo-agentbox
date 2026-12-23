@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "./box-record";
+import { BOX_NAME_PATTERN, isPreviewPort, PREVIEW_PORTS, PREVIEWS_MAX } from "./box-record";
 import { withoutTrailing } from "./outside-text";
 import type { PreviewBase } from "./preview-base";
 
@@ -18,7 +18,8 @@ export const MAX_PREVIEW_LENGTH = 2048;
 
 /**
  * The preview ports of built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
- * The one home of the range: the daemon hands a box one of them, and `safePreview` opens http only on one of them.
+ * The daemon hands a box one of them, its further ones follow from it (`previewPorts`), and `safePreview` opens http
+ * only on one of either (`isPreviewPort`).
  */
 export { PREVIEW_PORTS };
 
@@ -27,7 +28,7 @@ export { PREVIEW_PORTS };
  * parsing writes it; null for any other number. `PREVIEW_URL` in the box is the same without the last `/`.
  */
 export function previewAddress(base: PreviewBase, port: number): string | null {
-  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
+  if (!isPreviewPort(port)) return null;
   return `${base}:${port}/`;
 }
 
@@ -86,29 +87,47 @@ export const boxSchema = z.object({
    * the boxes answer holds each preview to its own `previewBase` (`shared/rpc.ts`).
    */
   preview: z.string().max(MAX_PREVIEW_LENGTH).nullable(),
+  /** The box's further previews, each as `preview`; only for a box that has some. */
+  morePreviews: z
+    .array(z.string().max(MAX_PREVIEW_LENGTH))
+    .min(1)
+    .max(PREVIEWS_MAX - 1)
+    .optional(),
   /** Set by the daemon, never read from Podman: the box runs, but the last start found it without a network (B154). */
   noNetwork: z.literal(true).optional(),
 });
 export type Box = z.output<typeof boxSchema>;
 
-/** `boxSchema` with its preview held to `safePreview` at `base`: an unsafe preview skips the entry. */
+/** `boxSchema` with its previews held to `safePreview` at `base`: an unsafe preview skips the entry. */
 export function boxSchemaFor(base: PreviewBase) {
-  return boxSchema.extend({
-    preview: z
-      .string()
-      .nullable()
-      .transform((value, ctx) => {
-        if (value === null) return null;
-        const safe = safePreview(value, base);
-        if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe preview address" });
-        return safe;
-      }),
+  const safe = z.string().transform((value, ctx) => {
+    const address = safePreview(value, base);
+    if (address !== null) return address;
+    ctx.addIssue({ code: "custom", message: "not a safe preview address" });
+    return z.NEVER;
   });
+  return boxSchema.extend({
+    preview: safe.nullable(),
+    morePreviews: z
+      .array(safe)
+      .min(1)
+      .max(PREVIEWS_MAX - 1)
+      .optional(),
+  });
+}
+
+/** A box's preview addresses as the list gives them, its first one first; none for a box without a preview. */
+export function previewsOf({ preview, morePreviews = [] }: Pick<Box, "preview" | "morePreviews">): string[] {
+  return preview === null ? [] : [preview, ...morePreviews];
 }
 
 /** Whether every box's preview is one `safePreview` keeps as it is at `base`. */
 export function previewsSafe(boxes: readonly Box[], base: PreviewBase): boolean {
-  return boxes.every((box) => box.preview === null || safePreview(box.preview, base) === box.preview);
+  return boxes.every(({ preview, morePreviews = [] }) =>
+    [...(preview === null ? [] : [preview]), ...morePreviews].every(
+      (address) => safePreview(address, base) === address,
+    ),
+  );
 }
 
 /** What the overview shows at a project. */

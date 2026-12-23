@@ -32,7 +32,7 @@ JSON to the boxes answer: nothing writes it back to text in between.
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
 characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
 `<base>:<port>/` with the preview base it is checked at (B34, `http://127.0.0.1` by default) and a port of
-`PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other host (`localhost`, IPv6, `127.0.0.2`),
+`PREVIEW_PORTS` or `MORE_PREVIEW_PORTS` (`shared/box-record.ts`, the one home of the ranges), so no other host (`localhost`, IPv6, `127.0.0.2`),
 port, path, query, fragment, user name or password gets through; another spelling of that same address (`127.1`,
 `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
 parsing writes it; checking it again keeps it.
@@ -274,7 +274,8 @@ The screen sends an action only through one function whose parameter is the view
 `client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
 anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
 The screen hands on only the request a view-model object holds (a button's, a dialog's), and it has no select that could
-send one.
+send one: the tab's one select, the boxes' setting, stands in a component of its own (`client/box-settings.tsx`) that
+writes its settings document and knows no request.
 
 **Test:**
 
@@ -477,7 +478,7 @@ every other container is skipped and counted, and output that is not a JSON arra
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
 is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
-(the job and the log line with the port, from the box's own record). After any other refusal than the taken name the
+(the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
@@ -1224,3 +1225,37 @@ Afterwards the plugin builds a missing image by itself, also a new version's.
 - "B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which
   says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too"
   (`test/boxes.view.test.ts`)
+
+### B39
+
+How many previews a box gets is one number for the host (`shared/box-settings.ts`, 1 to `PREVIEWS_MAX`, by default 1), checked by
+the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up Again*, a missing box's start and the
+shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
+The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
+follow from it alone. No two boxes share one, the record keeps only the first, and a number that goes down and up
+gives the same ones back.
+With one preview the argv is B29's, byte for byte. With more, each port is published as B29's is (`127.0.0.1` alone), the label
+`paseo-agentbox.more-preview-ports` names the further ones with a comma between, `PREVIEW_URL` stays the first address and
+`PREVIEW_URLS` holds all with a space between, at the base of B34. `no-preview` (B35) leaves out all of it.
+The box list takes the further ports only as that label is written for the box's own first port, else the box has its first
+preview alone; the answer holds each to `safePreview` (B2), and the tab shows each and opens one only while the box runs and
+is not busy (B9). An opened row says when the box has another number than is set.
+
+**Test:**
+
+- "B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, and each
+  has an address", "B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has
+  its first one alone", "B197 B2: one unsafe further preview skips the box's entry, and the boxes answer refuses it"
+  (`test/boxes.test.ts`)
+- "B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and
+  all on 127.0.0.1", "B197: the shared box gets as many preview addresses as set, too", "B197 B27: a further preview port
+  that is taken is named, the box's first one when Podman names none of its own", "B197: a number that never comes ends
+  Set Up Again as timed out, with the old box as it was" (`test/built-in-boxes.test.ts`)
+- "B197: the setting's number is checked on the daemon: a box gets what is saved and valid, else one preview with a log
+  line, and the answer lists them all" (`test/boxes-interface.test.ts`)
+- "B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label"
+  (`test/own-files.test.ts`)
+- "B197 B9: every preview of a running box shows as a line of the opened row; the row's button opens the first, one of the
+  opened row's each further one", "B197: a box with another number of previews than set says so in its opened row; one
+  without a preview, or while the setting is not read, says nothing", "B197: a further preview port that is taken names
+  the other way out, a lower number; the first one does not" (`test/boxes.view.test.ts`)

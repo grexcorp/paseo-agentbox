@@ -51,7 +51,10 @@ const CLAUDE = '{"permissions":{"deny":["Bash(curl:*)"]}}\n';
 const CODEX = 'approval_policy = "on-request"\n';
 
 /** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
-function world(own: { containerfile?: string; claude?: string; codex?: string; rules?: true } = {}, boxMode = false) {
+function world(
+  own: { containerfile?: string; claude?: string; codex?: string; rules?: true; previews?: number } = {},
+  boxMode = false,
+) {
   const root = tempDir("av-own-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -104,6 +107,7 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     daemonEnv,
     profile: hostProfile(daemonEnv),
     caFile: async () => null,
+    previews: async () => own.previews ?? 1,
     log,
     own: ownFiles,
   });
@@ -631,18 +635,26 @@ test("B95 B35: box a with a subfolder gets its parts read-only after the rules f
 });
 
 test("B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label", async () => {
-  const w = world({ rules: true });
-  rulesOf(w, "quiet", { "no-preview": "" });
-  w.project("quiet");
-  w.podmanRuns();
-  const made = await w.act({ action: "new", name: "quiet", project: "prj_quiet" });
-  assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
-  const run = boxRuns(w.podmanRuns())[0]!;
-  assert.deepEqual(
-    run.filter((a) => /PREVIEW_URL|--publish|preview-port/.test(a)),
-    [],
-  );
-  assert.ok(!volumes(run).some((v) => v.includes(w.rules)), "no-preview is mounted nowhere");
+  // However many it would get (B197).
+  for (const previews of [1, 5]) {
+    const w = world({ rules: true, previews });
+    rulesOf(w, "quiet", { "no-preview": "" });
+    w.project("quiet");
+    w.podmanRuns();
+    for (const request of [
+      { action: "new", name: "quiet", project: "prj_quiet" },
+      { action: "renew", name: "quiet" },
+    ]) {
+      const made = await w.act(request);
+      assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
+      const run = boxRuns(w.podmanRuns())[0]!;
+      assert.deepEqual(
+        run.filter((a) => /PREVIEW_URL|--publish|preview-port/.test(a)),
+        [],
+      );
+      assert.ok(!volumes(run).some((v) => v.includes(w.rules)), "no-preview is mounted nowhere");
+    }
+  }
 });
 
 test("B95 B35: a box name is a path part only as the box's name pattern allows it, never .. or a /", () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NO_BOX, PREVIEW_PORTS } from "./box-record";
+import { isPreviewPort, NO_BOX } from "./box-record";
 import { BOX_NAME_PATTERN } from "./boxes";
 
 /*
@@ -250,8 +250,8 @@ export const boxJobSchema = z.object({
   state: z.enum(BOX_JOB_STATES),
   /** Only for `failed`, and for `refused` the step of Podman (`PODMAN_STEP_REFUSED`). */
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
-  /** Only with `PREVIEW_PORT_TAKEN`: the box's preview port, from the plugin's own record. */
-  port: z.number().int().min(PREVIEW_PORTS.first).max(PREVIEW_PORTS.last).optional(),
+  /** Only with `PREVIEW_PORT_TAKEN`: which of the box's own preview ports (`takenPort`). */
+  port: z.number().refine(isPreviewPort).optional(),
   startedAt: z.string(),
   /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
   asked: z.literal(true).optional(),

@@ -355,6 +355,79 @@ test("B9: a preview shows only as an address safePreview keeps, also when the an
   assert.deepEqual(fact(local, "Preview address"), ["http://127.0.0.1:47100/"]);
 });
 
+test("B197 B9: every preview of a running box shows as a line of the opened row; the row's button opens the first, one of the opened row's each further one", () => {
+  const at = (port: number) => `http://127.0.0.1:${port}/`;
+  const shop = (patch: Partial<Box>, set: number | null = null, list: Partial<BoxesResult> = {}) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop", { preview: at(47100), morePreviews: [at(27100), at(27101)], ...patch })], list),
+      undefined,
+      undefined,
+      set,
+    ).projects[0]!;
+  const lines = (r: BoxRow) =>
+    r.facts.filter((f) => f.label.startsWith("Preview address")).map((f) => [f.label, f.value]);
+  const opens = (r: BoxRow) =>
+    r.buttons.flatMap(({ label, act }) => (act?.kind === "preview" ? [[label, act.name, act.link.address]] : []));
+  const row = shop({}, 3);
+  assert.equal(previewLink(row)?.address, at(47100));
+  const named = [
+    ["Preview address", at(47100)],
+    ["Preview address 2", at(27100)],
+    ["Preview address 3", at(27101)],
+  ];
+  assert.deepEqual(lines(row), named);
+  assert.deepEqual(opens(row), [
+    ["Preview 2", "web-shop", at(27100)],
+    ["Preview 3", "web-shop", at(27101)],
+  ]);
+  // Nothing opens in a box that is stopped, busy or without a network; its addresses stay named.
+  const busy = { jobs: [job("web-shop", { state: "running", endedAt: null })] };
+  for (const [what, quiet] of [
+    ["stopped", shop({ state: "exited" })],
+    ["busy", shop({}, null, busy)],
+    ["no network", shop({ noNetwork: true })],
+  ] as const)
+    assert.deepEqual([previewLink(quiet), opens(quiet), lines(quiet)], [null, [], named], what);
+  // An unsafe one, in an answer that bypassed the schema, is neither shown nor opened.
+  const unsafe = shop({ morePreviews: ["javascript:alert(1)"] });
+  assert.deepEqual([lines(unsafe), opens(unsafe)], [named.slice(0, 1), []]);
+});
+
+test("B197: a box with another number of previews than set says so in its opened row; one without a preview, or while the setting is not read, says nothing", () => {
+  const says = (patch: Partial<Box>, set: number | null) =>
+    fact(
+      boxesView(PROJECTS, answer([box("web-shop", patch)]), undefined, undefined, set).projects[0]!,
+      "Preview addresses",
+    );
+  const preview = "http://127.0.0.1:47100/";
+  assert.deepEqual(says({ preview }, 3), ["Has 1, the setting says 3. Choose Set Up Again… to change it."]);
+  assert.deepEqual(says({ preview, morePreviews: ["http://127.0.0.1:27100/"] }, 1), [
+    "Has 2, the setting says 1. Choose Set Up Again… to change it.",
+  ]);
+  for (const [patch, set] of [
+    [{ preview }, 1],
+    [{ preview }, null],
+    [{}, 5],
+  ] as const)
+    assert.deepEqual(says(patch, set), []);
+});
+
+test("B197: a further preview port that is taken names the other way out, a lower number; the first one does not", () => {
+  const says = (port: number) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  const start = "Couldn't set up “web-shop”: another program or box uses its preview port";
+  assert.deepEqual(says(27101), [
+    `${start} 27101. Stop that one or set fewer preview addresses below, then try again.`,
+  ]);
+  assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
+});
+
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
   const base = previewBase("http://server-a.example.com");
   assert.ok(base);
