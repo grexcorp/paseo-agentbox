@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="The Agentbox logo" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/icon.png" width="160">
+  <img alt="The Agentbox logo" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/assets/icon.png" width="160">
 </p>
 
 <h1 align="center">Agentbox</h1>
@@ -11,14 +11,14 @@
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
-  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md">Guide</a> ·
-  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md">Setup</a> ·
-  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md">Security</a>
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/README.md">Guide</a> ·
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md">Setup</a> ·
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md">Security</a>
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-connections-dark.png">
-  <img alt="The Connections page: the project project-a in the middle with its box and its Claude account, lines to the four services it can use and to the two projects it can message" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-connections.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/docs/images/screenshot-connections-dark.png">
+  <img alt="The Connections page: the project project-a in the middle with its box and its Claude account, lines to the four services it can use and to the two projects it can message" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/assets/screenshot-connections.png">
 </picture>
 
 Coding agents are most useful when they may do things: install packages, run code, push a branch, ask an API. On your
@@ -29,7 +29,7 @@ session instead of your token.
 
 > **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
-> [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md). It is a community plugin, not
+> [security notes](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md). It is a community plugin, not
 > affiliated with or endorsed by Infisical or Paseo.
 
 ## What you get
@@ -44,39 +44,39 @@ session instead of your token.
 | **Clicks, not config files** | Boxes, services, accounts and routes are set in Paseo's settings. The plugin needs no root; only box mode, an optional step up, asks for a command with `sudo`. |
 
 You can start with boxes alone and add the rest when you need it:
-[which setup fits you](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/which-setup.md).
+[which setup fits you](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/which-setup.md).
 
 ## How it works
 
-<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
+<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/docs/images/how-it-works.svg">
 
 - **The boxes are the boundary.** What you assign to a project separates projects only because their agents cannot read
   each other. Without boxes, or a user of its own per project, the assignment is a convenience
-  ([Separation](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
+  ([Separation](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md#separation)).
 - **Containers share your computer's kernel.** That is a choice, with its price: [why no virtual
-  machine](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/why.md).
+  machine](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/why.md).
 - **Paseo's own agent tools have to be off.** They use one token for all agents and know no project boundary. Box mode
   turns them off; otherwise the setup checklist shows them red and refuses every start while they are on.
 
 ## A look inside
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-boxes-dark.png">
-  <img alt="The Boxes tab: five projects with their boxes, four running and one stopped, and the shared box" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-boxes.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/docs/images/screenshot-boxes-dark.png">
+  <img alt="The Boxes tab: five projects with their boxes, four running and one stopped, and the shared box" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/assets/screenshot-boxes.png">
 </picture>
 
 <p align="center"><i>Boxes: one per project, started and stopped with a press.</i></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-vault-dark.png">
-  <img alt="The Agent Vault tab: connected, and for each project the services its agents can use" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-vault.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/docs/images/screenshot-vault-dark.png">
+  <img alt="The Agent Vault tab: connected, and for each project the services its agents can use" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/assets/screenshot-vault.png">
 </picture>
 
 <p align="center"><i>Agent Vault: which project may use which service.</i></p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-claude-dark.png">
-  <img alt="The Claude accounts tab: three accounts, each with the used share of its 5-hour and weekly limit" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-claude.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/docs/images/screenshot-claude-dark.png">
+  <img alt="The Claude accounts tab: three accounts, each with the used share of its 5-hour and weekly limit" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/b190-docs-guide/assets/screenshot-claude.png">
 </picture>
 
 <p align="center"><i>Claude accounts: how much of each limit is used, and which project uses which account.</i></p>
@@ -100,28 +100,28 @@ Then:
    again.
 4. **Press** *Create Box* next to a project. The project's files then belong to the box: you no longer write them
    yourself, and files only their owner may read, such as an `.env`, are closed to you
-   ([Folders](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes)).
+   ([Folders](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md#built-in-boxes)).
 5. **Start an agent** in the project as always. It runs in the box now, and signs in there once.
 
 You used *Agent Vault for Infisical* before? [Coming from the old
-plugin](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#coming-from-the-old-plugin).
+plugin](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md#coming-from-the-old-plugin).
 
 Exact versions, Infisical and everything after the first box:
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md).
 
 ## Read on
 
 | You want to | Read |
 | --- | --- |
-| understand the parts, with pictures | [Guide](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md) |
-| install, connect, set up boxes and box mode | [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md) |
-| know what separates projects, and what does not | [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md), [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md) |
-| make your computer harder to break into | [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md) |
-| look up a setting, a file or a screen | [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md) |
-| let projects message each other, or run on a schedule | [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md) |
-| use several Claude accounts | [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md) |
-| see what changed, or work on the plugin | [Changelog](https://github.com/grexcorp/paseo-agentbox/blob/main/CHANGELOG.md), [Contributing](https://github.com/grexcorp/paseo-agentbox/blob/main/CONTRIBUTING.md) |
+| understand the parts, with pictures | [Guide](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/README.md) |
+| install, connect, set up boxes and box mode | [Setup](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md) |
+| know what separates projects, and what does not | [Security](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md), [Limits](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/limits.md) |
+| make your computer harder to break into | [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/hardening.md) |
+| look up a setting, a file or a screen | [Reference](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/reference.md) |
+| let projects message each other, or run on a schedule | [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/messages.md) |
+| use several Claude accounts | [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/claude-accounts.md) |
+| see what changed, or work on the plugin | [Changelog](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/CHANGELOG.md), [Contributing](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/CONTRIBUTING.md) |
 
 The plugin comes as it is; issues are for bugs
-([Support](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#support)). License:
-[MIT](https://github.com/grexcorp/paseo-agentbox/blob/main/LICENSE).
+([Support](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md#support)). License:
+[MIT](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/LICENSE).

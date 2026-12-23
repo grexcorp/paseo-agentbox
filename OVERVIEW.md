@@ -29,7 +29,7 @@ Sessions are renewed while they are in use, and revoked when you change what the
 *Box mode* is an optional step up on Linux: what a project brings along, such as a port script or a program in its Git
 configuration, then runs only in a box too, and the boxes no longer reach your computer's own network addresses.
 
-[The guide](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md) explains the parts with pictures
+[The guide](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/README.md) explains the parts with pictures
 and says which of them fit you.
 
 ## Setup
@@ -47,7 +47,7 @@ version of the plugin is built from the same sources without asking again.
 
 For services you also need an Infisical Agent Vault project with a running proxy; for several Claude accounts, a gateway
 of your own that holds their logins. Every step:
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md).
 
 ## Access and data
 
@@ -57,7 +57,7 @@ of your own that holds their logins. Every step:
 - **What it keeps.** Settings lie in Paseo; the Infisical client ID and secret and the plugin's records lie in its own
   data folder, readable only by that user. The boxes' homes, with logins and chats, lie there too, in box mode in a
   folder you name ([every
-  file](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md#files-the-plugin-keeps)).
+  file](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/reference.md#files-the-plugin-keeps)).
 - **Where data goes.** To Infisical, when you connect it: the login of the machine identity, and sessions, whose names
   can hold the project's name. To your proxy and, when you use one, your Claude gateway: checks of theirs. There is no
   usage reporting. What an agent sends to its model or to a service is between the agent and that service.
@@ -68,9 +68,9 @@ of your own that holds their logins. Every step:
 - A session keeps a token from being taken, not from being used wrongly. Give the token itself few rights.
 - The login of Claude or Codex lies in the box, unless Claude runs through a gateway.
 - Without box mode some of Paseo's own helpers and a project's port scripts can run outside the boxes
-  ([which ones](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md#boxes-what-paseo-runs-on-the-host)).
+  ([which ones](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/limits.md#boxes-what-paseo-runs-on-the-host)).
 - The choice of services per project is a boundary only because the boxes keep the agents apart
-  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
+  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md#separation)).
 
 This plugin was developed with the help of AI coding agents and has had no independent review or security audit. It is a
 community plugin, not affiliated with or endorsed by Infisical or Paseo.
