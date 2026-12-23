@@ -200,7 +200,13 @@ paseo_side() {
 step() { # name file command...
   name=$1; file=$2; shift 2
   if (cd "$copy" && "$@") > "$run/$file" 2>&1; then echo "GREEN $name"
-  else echo "RED $name (exit $?, $file)"; return 1; fi
+  else
+    code=$?
+    # The full suite refused for too little memory (REFUSED in scripts/many-tests-guard.mjs): not checked, not red.
+    if [ "$name" = tests ] && [ "$code" = 75 ]; then echo "BUILD ERROR: tests not run, too little memory ($file)"
+    else echo "RED $name (exit $code, $file)"; fi
+    return 1
+  fi
 }
 build() {
   audit
