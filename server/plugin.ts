@@ -825,11 +825,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     let unanswered = false;
     if (vault) {
       try {
-        await stop.within(
-          hookBudget,
-          refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
-          timeout(noAnswer),
-        );
+        await stop.within(hookBudget, refresh ? vault.catalog.refresh() : vault.catalog.get(60_000), timeout(noAnswer));
       } catch {
         // The snapshot carries the error, but for a read still under way.
         unanswered = refresh === true;
