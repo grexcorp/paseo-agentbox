@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { createPlugin } from "../server/plugin";
+import { DataFolder } from "../server/data-dir";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
@@ -581,6 +582,30 @@ test("C7: an agent left waiting with every account full goes on once an account 
   await second.h.rpc("agentbox.claude.check", { account: "b" });
   await settle(100);
   assert.deepEqual(second.h.reloaded, ["agent-1"], "once");
+  await second.stop();
+});
+
+test("C7: a resumed agent whose way off the waiting list could not be written once is not told to go on again after a stop and a restart", async (t) => {
+  const first = start({ autoSwitch: true });
+  await leaveWaiting(first.h);
+  let failed = 0;
+  const write = DataFolder.prototype.writeTogether;
+  t.mock.method(DataFolder.prototype, "writeTogether", function (this: DataFolder, files: Parameters<typeof write>[0]) {
+    if (files.some((f) => f.path.endsWith("claude-waiting.json")) && failed++ === 0)
+      return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+    return write.call(this, files);
+  });
+  gateway.answers.b = usage(0.1, 0.9);
+  await first.h.rpc("agentbox.claude.check", { account: "b" });
+  await until(() => failed > 0, "the write after the message failed");
+  assert.equal(first.h.sent.length, 1, "told to go on");
+  await first.stop();
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  second.h.agent("agent-1");
+  // The check answers once the waiting agents have been judged, so nothing is left to wait for.
+  await second.h.rpc("agentbox.claude.check", { account: "b" });
+  assert.deepEqual(second.h.sent, [], "not told a second time");
   await second.stop();
 });
 

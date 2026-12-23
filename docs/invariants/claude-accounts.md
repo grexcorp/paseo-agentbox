@@ -98,6 +98,8 @@ someone writing to it, also in the log (as Paseo 0.21.6 runs agent.turn.before f
 `turn-before-send-answers`; a hook that comes only after finds no wait left to end and says nothing).
 Writing to it (also while the failed turn is still handled) or archiving it ends the wait, also before the plugin has
 read its files after a start (`endWait` waits for that read, which would otherwise put the wait back).
+A write of the waiting list that failed is made once more at the plugin's stop, so the next start does not tell an agent
+again that was told already (`ClaudeStore.idle`).
 
 **Test:**
 
@@ -126,6 +128,8 @@ read its files after a start (`endWait` waits for that read, which would otherwi
   a notification says it could not go on"
 - "C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the
   files hold"
+- "C7: a resumed agent whose way off the waiting list could not be written once is not told to go on again after a stop
+  and a restart"
 
 ### C8
 

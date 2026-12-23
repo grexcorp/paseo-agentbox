@@ -88,6 +88,8 @@ export class ClaudeStore {
   private record: Record_ = { version: 1, readings: {}, overrides: {}, switches: [] };
   private waitingAgents: Record<string, Waiting> = {};
   private modelReadings: Record<string, Record<string, Reading[]>> = {};
+  /** Whether the last write of the waiting agents failed, so the file is older than the record here. */
+  private waitingUnsaved = false;
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -234,12 +236,20 @@ export class ClaudeStore {
     if (next) agents[agentId] = next;
     else delete agents[agentId];
     this.waitingAgents = agents;
-    return this.write(this.waitingPath, () => this.waitingAgents).then(() => true);
+    return this.saveWaiting().then(() => true);
   }
 
-  /** Resolves once every write handed in so far has ended. */
+  /**
+   * Resolves once every write handed in so far has ended. Waiting agents whose last write failed are written once
+   * more: the plugin's stop waits for this, and an agent told to go on must not be found waiting by the next start.
+   */
   async idle(): Promise<void> {
     await this.chain;
+    if (this.waitingUnsaved) await this.saveWaiting();
+  }
+
+  private saveWaiting(): Promise<void> {
+    return this.write(this.waitingPath, () => this.waitingAgents);
   }
 
   private save(): Promise<void> {
@@ -252,7 +262,11 @@ export class ClaudeStore {
 
   /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
   private write(path: string, content: () => unknown): Promise<void> {
-    const next = this.chain.then(() => this.folder.write(path, JSON.stringify(content()) + "\n", 0o600));
+    const next = this.chain.then(async () => {
+      if (path === this.waitingPath) this.waitingUnsaved = true;
+      await this.folder.write(path, JSON.stringify(content()) + "\n", 0o600);
+      if (path === this.waitingPath) this.waitingUnsaved = false;
+    });
     this.chain = next.catch((error: unknown) => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`));
     return this.chain as Promise<void>;
   }
