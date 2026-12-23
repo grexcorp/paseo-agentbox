@@ -7,24 +7,28 @@
 A prerelease of the first version, to try out. In short:
 
 - **What it does:** every project gets a box of its own for its agents, terminals and worktree commands, and the agents
-  use services through Infisical Agent Vault without ever holding a token.
+  use services through Infisical Agent Vault without ever holding a service's real token.
 - **New, boxes:** the plugin builds the box image and makes, starts, stops and deletes the boxes itself, with rootless
   Podman. A setup checklist in the *Boxes* tab says what is still missing on the host.
 - **New, box mode (optional):** Paseo's daemon runs as the boxes' user instead of as you, so the separation is stronger.
-  It needs Linux and Paseo 0.22.4 or later ([Setup](docs/setup.md#box-mode-set-up-and-back)).
+  It needs Linux and Paseo 0.22.4 or later, a newer release only once the plugin supports it
+  ([Setup](docs/setup.md#box-mode-set-up-and-back)).
 - **New, messages and scheduled runs:** agents of different projects message each other, only along routes you allow,
-  and scheduled runs with nothing to say are archived ([Messages and scheduled runs](docs/messages.md)).
+  and runs of the schedules you choose to tidy up are archived when they have nothing new
+  ([Messages and scheduled runs](docs/messages.md)).
 - **New, *Connections* page:** it shows for each project its services, its Claude account, its box and whom it may
   message. Every tab has a new, calmer look.
 - **Coming from `paseo-infisical-agent-vault`:** this is another plugin, not an update. It takes over no settings and no
   stored credentials: remove the old plugin, install this one, connect Agent Vault again and choose each project's
   services and Claude account again. Have a client ID and secret of your Infisical identity at hand.
-- **Needed now:** Paseo 0.21.0 or later (was 0.18.2) and rootless Podman 4.2.0 or later. Without Podman no agent and no
-  terminal starts. A box program of your own (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
+- **Needed now:** Paseo 0.21.0 or later (was 0.18.2), rootless Podman 4.2.0 or later and pasta (the package `passt`) of
+  a release after 9 April 2025, which the setup checklist does not check. Without Podman no agent and no terminal
+  starts. A box program of your own (`AGENT_VAULT_BOX_COMMAND`) is no longer used.
 - **The first start in a project makes its box.** Outside box mode the project's files then belong to the box's user:
-  you can still read them, but no longer change them outside the box ([Setup](docs/setup.md#built-in-boxes)).
-- **Boxes made before this version without box mode** keep the files they were given through hard links, also after *Set
-  Up Again*, and can still change them outside their project. The `find` command in
+  outside the box you can no longer change them, and read only those every user may read (not a `.env` with mode 600,
+  for example) ([Setup](docs/setup.md#built-in-boxes)).
+- **Boxes made before this version** keep the files they were given through hard links, also after *Set Up Again*, and can
+  still change them outside their project. For boxes made without box mode, the `find` command in
   [Security](docs/security.md#box-overview-and-actions) names such files.
 
 ### New package
