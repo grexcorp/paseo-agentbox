@@ -2384,12 +2384,18 @@ test("L26: a list's switch stands at the row's end with its full name read aloud
   );
   const [over] = jsxIn(functionIn("client/list.tsx", "Over"), "View");
   assert.ok(over!.attributes.has("aria-hidden") && over!.attributes.has("accessibilityElementsHidden"));
-  const info = jsxIn(functionIn("client/list.tsx", "Section"), "Pressable").filter(
-    (p) => p.attributes.get("accessibilityLabel") === "info.label",
-  );
+  const head = functionIn("client/list.tsx", "Section");
+  const sign = (within: ReturnType<typeof jsxIn>) =>
+    within.filter((p) => p.tag === "Pressable" && p.attributes.get("accessibilityLabel") === "info.label");
   assert.deepEqual(
-    info.map((p) => [p.attributes.get("aria-expanded"), p.attributes.get("onPress")]),
+    sign(jsxIn(head)).map((p) => [p.attributes.get("aria-expanded"), p.attributes.get("onPress")]),
     [["info.open", "info.onToggle"]],
+  );
+  // The sign and the title share a row that never breaks: on a phone the head's own row does.
+  const beside = jsxIn(head, "View").filter((v) => sign(childrenOf(v.node).elements).length > 0);
+  assert.deepEqual(
+    beside.map((v) => [childrenOf(v.node).children[0], v.attributes.get("style")?.includes("flexWrap")]),
+    [["{name}", false]],
   );
 });
 

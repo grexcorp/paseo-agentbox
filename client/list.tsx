@@ -151,6 +151,26 @@ export function Section({
     minHeight: TARGET[sizing],
     marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
   } as const;
+  // Beside an info sign the title is as wide as its words, so the sign follows them.
+  const flexGrow = info === null ? 1 : 0;
+  const name =
+    fold === null ? (
+      <Text accessibilityRole="header" style={{ flexGrow, flexShrink: 1, ...words }}>
+        {title}
+      </Text>
+    ) : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded: fold.open }}
+        aria-expanded={fold.open}
+        onPress={fold.onToggle}
+        style={{ flexGrow, flexShrink: 1, ...target }}
+      >
+        <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
+        <Chevron down={fold.open} theme={theme} />
+      </Pressable>
+    );
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       <View
@@ -164,39 +184,28 @@ export function Section({
           marginBottom: SPACE.m,
         }}
       >
-        {fold === null ? (
-          <Text accessibilityRole="header" style={{ flexGrow: info === null ? 1 : 0, flexShrink: 1, ...words }}>
-            {title}
-          </Text>
+        {info === null ? (
+          name
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={title}
-            accessibilityState={{ expanded: fold.open }}
-            aria-expanded={fold.open}
-            onPress={fold.onToggle}
-            style={{ flexGrow: info === null ? 1 : 0, flexShrink: 1, ...target }}
-          >
-            <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
-            <Chevron down={fold.open} theme={theme} />
-          </Pressable>
-        )}
-        {info === null ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={info.label}
-            accessibilityState={{ expanded: info.open }}
-            aria-expanded={info.open}
-            onPress={info.onToggle}
-            style={({ pressed }) => ({
-              ...target,
-              minWidth: TARGET[sizing],
-              justifyContent: "center",
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <Icon name="Info" size={scale.px(ROW.chevron)} color={quiet} />
-          </Pressable>
+          // The sign stays beside the title where what `action` says goes under them.
+          <View style={{ flexDirection: "row", alignItems: "center", flexGrow: 1, flexShrink: 1 }}>
+            {name}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={info.label}
+              accessibilityState={{ expanded: info.open }}
+              aria-expanded={info.open}
+              onPress={info.onToggle}
+              style={({ pressed }) => ({
+                ...target,
+                minWidth: TARGET[sizing],
+                justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Icon name="Info" size={scale.px(ROW.chevron)} color={quiet} />
+            </Pressable>
+          </View>
         )}
         {action === null ? null : (
           <Pressable
