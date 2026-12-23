@@ -48,7 +48,7 @@ export function plainLine(text) {
     .split(/[\r\n]+/)
     .map((line) =>
       line
-         
+
         .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
         .replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ")
         .trim(),
