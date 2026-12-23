@@ -33,7 +33,8 @@ are left to CI: on every pull request it runs each part of `npm run check` in on
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
-Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"), `test:box-mode` only
+Podman, a systemd user manager, the npm registry in reach and the kernel features in docs/limits.md ("Box mode: what the
+kernel must offer"), `test:box-mode` only
 with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
 puts a stand-in at Tailscale's addresses). `main` takes pull requests
 through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
@@ -74,6 +75,32 @@ against Infisical Cloud.
 `docs/invariants/`, each with its test, and says how to run the random tests with other seeds.
 [docs/review.md](docs/review.md) says how every change is reviewed and its findings fixed, and holds the prompt
 for an outside review and the rules that decide which findings are fixed before a release.
+
+## Where a fact lives
+
+Each fact stands in one place; every other place links there. What a reader needs to go on may be named in a few words
+beside the link, never its rule, its numbers or its reasons. Before you write a fact, look it up in this table; when it
+stands elsewhere, move it.
+
+| Kind of fact | Its one place |
+| --- | --- |
+| What the plugin is and why, the first steps | [README.md](README.md); in short for Paseo's plugin store, which shows no other page, [OVERVIEW.md](OVERVIEW.md) |
+| How to install, connect, set up and update; what a button of the setup does; the commands | [docs/setup.md](docs/setup.md) |
+| What separates projects, who can change what, what a part never does and what it does not close | [docs/security.md](docs/security.md) |
+| What to add for a harder host, and how to put right what the setup checklist names | [docs/hardening.md](docs/hardening.md) |
+| Each setting, variable, file, screen and state | [docs/reference.md](docs/reference.md) |
+| What Paseo, Infisical, Podman or the kernel do not allow, and what a protection costs | [docs/limits.md](docs/limits.md) |
+| Messages, routes' use, scheduled runs, threads | [docs/messages.md](docs/messages.md) |
+| Claude accounts: checks, limits, switching, what is kept | [docs/claude-accounts.md](docs/claude-accounts.md) |
+| Infisical's API as the plugin uses it | [docs/infisical-api.md](docs/infisical-api.md) |
+| An exact rule and the test that holds it | [docs/invariants.md](docs/invariants.md) |
+| What changed in a version | [CHANGELOG.md](CHANGELOG.md), as it was then |
+| How to work on the plugin | this file; what only agents need, [AGENTS.md](AGENTS.md) |
+
+A security statement may stand in short beside what it is about, but never weaker or wider than in docs/security.md.
+A value the code decides is named by its constant, or held to the code by a test
+([hand-copied-values](docs/classes/hand-copied-values.md)). The links of README.md are absolute, as npm and Paseo show it
+outside this repository.
 
 ## Where tests live
 
@@ -189,7 +216,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      as how old it is and reading it again.
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
      wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
-     (red).
+     (red). Paseo's `SettingsAction` stands only in a card without a button of the plugin's own (L13).
    - **Pills** only where there is something to say: what is fine has none. Each is a tint of its colour without an edge,
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a
@@ -208,7 +235,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Loading:** what is read for the first time shows its section's title and grey rows as high as the rows to come
      (`Section`'s `reading`, L28); what was read once stays shown while it is read again.
    - **Empty, loading, failed and ready** stand in the same place. A press shows at once that it works and then what
-     became of it, both in the row it was made in; a toast says only what leads out of Paseo or was copied.
+     became of it, both in the row it was made in; a toast says only what leads out of Paseo, what was copied, or a write
+     that failed and has no such row in sight.
 
 ## UI texts
 
@@ -229,19 +257,20 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   L17); what is fine has no pill.
 - Every text writes "…", never three dots, and its plurals out (*3 services*, *1 service*), never "(s)".
 - A button that opens a dialog ends with "…"; a jump to another tab names that tab (*Open in Boxes*) and shows a
-  chevron, or ends with "›" in a Paseo settings row (*Open Settings ›*). A line of a More panel that leads to another
+  chevron. A line of a More panel that leads to another
   tab is pressed as a whole and shows only the chevron at its right end; a screen reader reads its label, its value
   and the tab it opens (*Claude account: Studio, the active account. Open in Claude Accounts*, the tab written by
   `openIn`, the whole by `spokenLine`). A button on such a line that does something else keeps its words
   (*Change…*). A disclosure toggle says *More* while closed and *Less* while open; one whose closed word names what it
   opens (*Choose*, *Details*) also says *Less* while open.
 - *Details* opens more text in place (a toggle with a chevron); *Learn More ↗* only opens a page outside Paseo. Both
-  come from `LearnMore` in `client/visuals.tsx`, their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
+  come from `LearnMore` in `client/visuals.tsx` (the project's sheet on the Connections page draws its *Details* as a
+  `Button`), their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
 - Typed values say *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of the fields it
   saves; once saved the line is gone (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
 - A dialog's title is in Title Case, like a label (*Edit Groups*); a name in it stays as written (`quoted`). It ends
-  with a question mark only where something is deleted (*Delete Box “shop”?*, L27).
+  with a question mark only where something is deleted (*Delete “shop”?*, L27).
 - What opens a screen is named as the screen's title (*Threads* in the sidebar, the command center and on the page).
 - A sentence that sends the reader to another control names it as it is written there, and where it stands from here
   (*in the schedule's row below*); a row that leads to a tab names the tab, never a control on it (L25).
@@ -311,8 +340,8 @@ one class meet in a line only when they change the same sentence.
 - [stale-async-read](docs/classes/stale-async-read.md): state read at one point of an async flow and used at a later
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
-  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`, and the lint rules `invariant/c12-decision` and `invariant/c12-waiting`.
+  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts`, and the lint rules
+  `invariant/c12-decision` and `invariant/c12-waiting`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, the owners registered with `Lifetime`
   in `server/lifetime.ts` (`BoxCommand`, `PaseoCli`), and a source check in `test/sb-rules.test.ts`.
@@ -356,7 +385,8 @@ one class meet in a line only when they change the same sentence.
 - [failed-check-as-room](docs/classes/failed-check-as-room.md): a failed check counts as room or hides a limit; enforced
   by `limitChecks`, `accountState` and `keepLimitChecks` in `shared/claude-model.ts` (C8, C10).
 - [daemon-time-zone](docs/classes/daemon-time-zone.md): a time for the reader written on the daemon; enforced by `clock`
-  in `client/clock.ts`, `inTime` in `shared/claude-texts.ts`, and C9's test of `server/` and `shared/`.
+  in `client/clock.ts`, `inTime` in `shared/claude-texts.ts`, and the lint rule `invariant/c9-clock-time` over `server/`
+  and `shared/`.
 - [unbounded-client-keys](docs/classes/unbounded-client-keys.md): bookkeeping keyed by client input without a bound;
   enforced by the caps where an entry is added (`trim` in `server/box-actions.ts`, `canAddGroup` in
   `shared/box-groups.ts`); B20, G1 to G4.

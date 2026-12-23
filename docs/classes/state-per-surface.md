@@ -55,13 +55,13 @@ The document itself names no plugin for a job that is not here: `activeIn` is `a
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
 `messageTargets` in `server/switchboard/targets.ts` (the name Paseo lists for that project alone, and a root path),
-which the request path, the agent instructions and the notes on pair rules take, so every surface that says Working
-(each route's pill, the checklist, the Overview's row, Connections) goes by it through the notes; *Add the Service*
+which the request path, the agent instructions and the notes on pair rules take, so every surface that takes a route as
+working (each route's pill, the checklist, the Overview's row, Connections) goes by it through the notes; *Add the Service*
 says why it can't before it is pressed by trying its write (`addSingleService`) on the document as read, which refuses
 by a code the sheet words once for the button and its toast (`addServiceWorded`).
 A property test fails where the request path refuses a route's target but the route has no note, or the instructions
 name it; another where the write refuses but the button says nothing.
-A Claude account's standing (Not checked, Not working, At limit, Needs a look, Has room) comes from one module,
+A Claude account's standing (Not checked, Not working, At limit, Needs a look, or no pill while it has room) comes from one module,
 `accountJudge` in `client/claude-account.ts`, by `stateFor` and `hasRoom` of the shared model, the rules the
 recommendation and the switch judge by: the accounts tab's row, the overview's row and Boxes show its pill and its
 reason (the row's notice), none decides on its own.

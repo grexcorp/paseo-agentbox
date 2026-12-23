@@ -27,8 +27,8 @@ the login of every account and that your agents already reach Claude through. Th
   same order.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
-  usage list. Opening an agent whose account failed its last check sends a notification (once per account
-  within 30 minutes). A check that fails tells nothing of the limits: a 5-hour or weekly limit found before it
+  usage list. Opening an agent whose account failed its last check sends a notification (once per account and kind of
+  error within 30 minutes). A check that fails tells nothing of the limits: a 5-hour or weekly limit found before it
   still holds until its reset, however many failed checks follow, and the account is checked again just after
   that reset. While the failed check is recent (30 minutes), the row says *Not working* with the limit, when it is free
   again and what went wrong; Paseo's usage card says the same, with how long the limit lasts.
@@ -143,24 +143,26 @@ older than 10 minutes, so opening the list now and then adds no checks while the
 ## Automatic switching
 
 Off by default; *Switch to another account on its own*, under *At the limit* on the tab, switches it on for all accounts.
-An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to.
+An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to, and neither is
+one whose token ends within 7 days.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **A new agent** whose account is at its limit (for its model, see [the check](#the-check)) gets the account
-  that lasts longest instead, among those with room for its model; the accounts it may get are checked with its
+  that lasts longest instead, among those not at their limit for its model, in the order of the *Recommendation*
+  [above](#what-it-does); the accounts it may get are checked with its
   model first, 5 seconds at most. The open decides its account within 12 seconds, its lookups included, with what
   is known by then; what answers later changes nothing.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
-  account with room for that model: the accounts it may move to are checked with its model first (Paseo may
+  account chosen the same way: the accounts it may move to are checked with its model first (Paseo may
   name the model only now), then it sets the new account, opens the agent again and sends it `Continue.`.
   The conversation stays.
-- **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until the one
-  it left has room again by a check (for the model whose limit it was), at the latest until the reset that limit
+- **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until a check shows
+  the one it left below its limit again (for the model whose limit it was), at the latest until the reset that limit
   named (at both the 5-hour or weekly limit and the model's own, the later reset); after that it gets its usual
   account at its next open. An account reset early is so taken back within one round.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until
-  then. The agent **waits**: as soon as a check shows that the account it would get at its next open has room
+  then. The agent **waits**: as soon as a check shows that the account it would get at its next open is below its limit
   (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
   made in the last half hour, which the plugin makes first when there is none), the plugin opens it again and
   sends `Continue.`, and a notification
@@ -174,8 +176,8 @@ An account with *Can be chosen automatically* off is never chosen, neither recom
   that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *At the
   limit*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
-  last five; 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
-  told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
+  last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
+  which, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
   (a settings change, a message to the agent, closing or archiving it) is only in *Recent switches*: no
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
   move off. No text of the agent is kept.
@@ -188,9 +190,9 @@ An account with *Can be chosen automatically* off is never chosen, neither recom
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so
   they say how long (*in 2 h 5 min*) and never a clock time; the usage card's reset times and the tab are written
   in the app, in your time.
-- **Agent on screen:** from Paseo 0.21 on, Paseo does not show a notification about an agent while you have that
-  agent open in Paseo. The plugin counts such a notification as delivered and does not send the same one again
-  within 30 minutes.
+- **Agent on screen:** Paseo does not show a notification about an agent you have on screen
+  ([when exactly](messages.md#the-push)). The plugin counts such a notification as delivered and does not send the same
+  one again within 30 minutes.
 
 ## What is kept
 
@@ -209,12 +211,15 @@ plain JSON sent to every client.
 
 - **The limit is seen after the turn.** Paseo gives plugins no signal while a turn runs, so a stuck agent is only
   moved once its turn has failed. The error text is not read; the fresh check decides.
+- **Only agents opened since the plugin started** are checked and moved when they stop at the limit, and no background
+  agents: after a restart of the plugin an agent counts again once it is opened again.
 - **Subagents' limits** are not seen on their own; they share the account of their agent.
 - **The first answer after a move takes longer:** Claude's prompt cache belongs to an account, so the new account
   reads the conversation in full once.
 - **A check starts an idle account's 5-hour window,** and three accounts take about 430 tiny checks a day. Switch
-  the timer off under *Gateway* if that matters; the plugin then checks only when you ask for it in the head of
-  *Accounts* or open Paseo's usage list.
+  the timer off under *Gateway* if that matters. The plugin then runs no timed checks, but still checks when you ask for
+  it in the head of *Accounts*, when you open Paseo's usage list, as an agent opens (with its model, and an account whose
+  limit has just ended), after a turn that failed and for agents that wait.
 - **The pace** is a straight line through the checks of the last hour (5-hour limit) or six hours (weekly
   limit); a sudden burst shows only at the next check.
 - **Untrusted workspaces** get no account, like they get no session.

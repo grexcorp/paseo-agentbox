@@ -25,7 +25,7 @@ Paseo plugin "Agentbox".
 - Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
   the build check) through `scripts/locked.sh`: a lock shared by every session on this repository,
   so two test runs never share the machine.
-  Before a push, a ticket chat runs locally only the typecheck, the lint and the test files it changed, one at a time:
+  Before a push, a ticket chat runs locally only `npm run format`, the typecheck, the lint and the test files it changed, one at a time:
   `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
   take the memory every session shares; the tree checks and the full suite run in CI. Do not wait at the lock for a
   long local run when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.

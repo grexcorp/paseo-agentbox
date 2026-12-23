@@ -22,7 +22,8 @@ use services without ever holding a token.
   session can be revoked per project. This matters most for tokens that can write.
 - **Rootless Podman, not a microVM.** No KVM needed, a fast start, and nothing extra to maintain. The shared kernel is
   accepted on purpose, because no token lies in a box.
-- **No root, few commands.** The plugin needs no root. Boxes, services, accounts and routes are set up by clicking
+- **No root, few commands.** The plugin needs no root; only box mode asks for a command with `sudo`, for its network
+  guard. Boxes, services, accounts and routes are set up by clicking
   through Paseo's settings rather than on a command line, also by people without infrastructure of their own.
 - **Messages between agents are off by default.** They travel only along routes you allow, each message carries the
   sender's badge, arrives framed as data rather than as an instruction, and is rate limited. For a personal
@@ -31,27 +32,13 @@ use services without ever holding a token.
 - **Paseo's agent tools off.** They use one token for all agents and know no project boundary. Box mode turns them
   off; otherwise the setup checklist shows them red and refuses every box start while they are on.
 
-```mermaid
-flowchart LR
-  subgraph host["Host (Paseo daemon with Agentbox)"]
-    A["Box: project A"]
-    B["Box: project B"]
-  end
-  P["Agent Vault proxy<br/>holds the tokens"]
-  S["Services<br/>(Git, APIs, ...)"]
-  L["Agentbox message listener"]
-  A -- "session, no token" --> P
-  B -- "session, no token" --> P
-  P -- "request with token" --> S
-  P -. "message from A" .-> L
-  L -. "only on an allowed route,<br/>starts an agent in B" .-> B
-```
+<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services. Messages between projects take the same way and arrive only on an allowed route." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
 
 ## Get started
 
-You need Paseo 0.21.0 or later with plugins switched on, and an Infisical Agent Vault project with a running proxy.
-For the built-in boxes, rootless Podman on the host. Install *Agentbox* from the plugin store in Paseo, then
-follow [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
+You need Paseo 0.21.0 or later with plugins switched on, rootless Podman on the host, and for services without tokens in a
+box an Infisical Agent Vault project with a running proxy. Install *Agentbox* from the plugin store in Paseo, then follow
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md), which names the versions.
 
 ## Documentation
 
@@ -70,5 +57,6 @@ follow [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.m
 - [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md): what Infisical, Paseo and the host do
   not allow
 - [Support](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#support): as is, issues for bugs only
-- [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)
-- License: [MIT](LICENSE)
+- [CHANGELOG](https://github.com/grexcorp/paseo-agentbox/blob/main/CHANGELOG.md) and
+  [CONTRIBUTING](https://github.com/grexcorp/paseo-agentbox/blob/main/CONTRIBUTING.md)
+- License: [MIT](https://github.com/grexcorp/paseo-agentbox/blob/main/LICENSE)
