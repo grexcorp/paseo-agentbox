@@ -16,6 +16,8 @@ import {
   CREATING_FILE,
   JOB_FILE,
   NO_NETWORK_FILE,
+  PODMAN_LIST_ARGV,
+  PREVIEW_PORT_LABEL,
   SESSIONS_FOLDER,
   transcriptsInBox,
   type Boxes,
@@ -28,7 +30,9 @@ import { NET_GUARD_READER_SOURCE } from "./net-guard-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
 import { RpcError } from "./stop";
-import { START_ENV, startEnvFits, type StartKind } from "./start-env.mjs";
+import { SERVICE_FORWARD_SOURCE } from "./service-forward-source";
+import { servicePort } from "./service-forward.mjs";
+import { START_ENV, startEnvFits, startEnvRow, type StartKind } from "./start-env.mjs";
 import { START_ENV_SOURCE } from "./start-env-source";
 
 /*
@@ -55,6 +59,11 @@ import { START_ENV_SOURCE } from "./start-env-source";
  * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
  *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
  *    in it. A check that gives no answer refuses nothing.
+ * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the boxes' preview port labels, then listens
+ *    on 127.0.0.1 of the host at the service's port and forwards into this box alone (server/service-forward.mjs, whose
+ *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or another box's preview port,
+ *    starts nothing. The box's own preview port Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
+ *    A box without a preview gets no listener, and the starter says so.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
  *    variables its environment holds in the form the table of server/start-env.mjs asks for (its text is in the
@@ -63,7 +72,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command; a program given as
  *    an absolute path the box cannot run (Paseo found it on the host) is taken by its name from the box's `PATH`.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
- *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
+ *    (TERM to its process group, HUP for a service, KILL after a grace) and exits with the session's code. Its session file goes on
  *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
  *    session in the box and removes the file when the starter ends without doing so (SIGKILL).
  * 5. Outside box mode, while the session runs, it opens the transcripts folder of its working folder (the project
@@ -162,7 +171,7 @@ const NEUTRAL_START: StartOf = Object.freeze({ kind: "neutral", workspace: false
 /**
  * The names `start` passes into the box, in the order of the one table (`START_ENV`, server/start-env.mjs), then Git's
  * entries up to `GIT_CONFIG_COUNT`: of the plugin's own those `env` holds in their form, of Paseo's each of this kind of start, as
- * their values come after the wrap is made, but none without a fixed form that `daemonEnv` holds (the starter would
+ * their values come after the wrap is made (what Paseo sets in the request itself only when `env` holds it), but none without a fixed form that `daemonEnv` holds (the starter would
  * find the daemon's where Paseo set none). Claude's route and token only together, beside an account name and with the
  * placeholder as the token (invariant OS8). Null when the account name in `env` does not pass the account name rule (the
  * open then fails). Pure.
@@ -176,13 +185,15 @@ export function wrapEnvNames(
   if (account !== undefined && !ACCOUNT_NAME.test(account)) return null;
   const routed =
     account !== undefined && env[CLAUDE_URL_ENV] !== undefined && env[CLAUDE_TOKEN_ENV] === TOKEN_PLACEHOLDER;
+  const given = Object.keys(env);
   const names = START_ENV.filter((row) => {
     if (!row.starts.includes(start.kind) || (row.workspace && !start.workspace)) return false;
+    if (row.by === "request") return true;
     if (row.by === "paseo") return row.form !== undefined || daemonEnv[row.name] === undefined;
     const value = env[row.name];
     if (value === undefined || !startEnvFits(row, value)) return false;
     return routed || (row.name !== CLAUDE_URL_ENV && row.name !== CLAUDE_TOKEN_ENV);
-  }).map((row) => row.name);
+  }).flatMap((row) => (row.by === "request" ? given.filter((name) => startEnvRow(name) === row) : [row.name]));
   const count = Number(env.GIT_CONFIG_COUNT);
   if (Number.isInteger(count) && count > 0) {
     for (let i = 0; i < Math.min(count, GIT_ENTRIES_MAX); i++) {
@@ -216,6 +227,8 @@ export interface OwnStarterStart {
    * in a worktree); null otherwise.
    */
   transcripts: string | null;
+  /** For a service of paseo.json: the port the starter forwards into the box (`servicePort`); absent for others. */
+  servicePort?: number;
   /**
    * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets `HOME`
    * (`BOX_MODE_PODMAN_ENV`, the host profile's `podmanVariables`).
@@ -247,6 +260,7 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
     start.workdir,
     ...start.env.flatMap((name) => ["--env", name]),
     ...(start.transcripts === null ? [] : ["--transcripts", start.transcripts]),
+    ...(start.servicePort === undefined ? [] : ["--service-port", String(start.servicePort)]),
     ...(start.containerHost ? ["--container-host"] : []),
     ...(start.netGuard === undefined
       ? []
@@ -271,7 +285,7 @@ export const CREATE_WAIT_MS = BUILT_IN_NEW_TIMEOUT_MS + 60_000;
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
 
-/** The starter's sentences, each after "Agentbox: ". */
+/** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
   busy: "the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.",
@@ -286,6 +300,10 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   imageFailed:
     "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
+  portTaken:
+    'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
+  previewPorts: "the boxes' preview ports could not be read, so the service does not start.",
+  noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
   netGuard:
     "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
 });
@@ -302,6 +320,7 @@ import { isAbsolute, join } from "node:path";
 ${LOCK_READER_SOURCE}
 ${NET_GUARD_READER_SOURCE}
 ${START_ENV_SOURCE}
+${SERVICE_FORWARD_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const CLAUDE_URL_ENV = ${JSON.stringify(CLAUDE_URL_ENV)};
@@ -324,17 +343,21 @@ const GRACE_MS = 5000;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
+const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
+const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
+const RELAY_PROGRAM = ${JSON.stringify(SERVICE_FORWARD_SOURCE)};
 const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
 let leave = () => {};
+const say = (key) => process.stderr.write("Agentbox: " + SAY[key].replace("<port>", String(options?.servicePort)) + "\\n");
 function fail(key, code = 1) {
   leave();
-  process.stderr.write("Agentbox: " + SAY[key] + "\\n");
+  say(key);
   process.exit(code);
 }
 
 function parse(argv) {
-  const options = { env: [], startThrough: [], transcripts: null, containerHost: false, netGuard: null };
+  const options = { env: [], startThrough: [], transcripts: null, containerHost: false, netGuard: null, servicePort: null };
   const netGuard = {};
   let i = 0;
   for (; i < argv.length; i++) {
@@ -353,6 +376,9 @@ function parse(argv) {
     else if (arg === "--workdir") options.workdir = value;
     else if (arg === "--transcripts") options.transcripts = value;
     else if (arg === "--env" && (startEnvRow(value)?.starts.length ?? 0) > 0) options.env.push(value);
+    // Only the port Paseo gave this service: the one in its variables.
+    else if (arg === "--service-port" && servicePort(value) !== null && value === process.env.PASEO_PORT)
+      options.servicePort = Number(value);
     else if (arg === "--net-guard-running") netGuard.running = value;
     else if (arg === "--net-guard-rules") netGuard.rules = value;
     else if (arg === "--net-guard-uid-map") netGuard.uidMap = value;
@@ -478,7 +504,7 @@ const parentGone = () => {
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
-      process.stderr.write("Agentbox: " + SAY.creating + "\\n");
+      say("creating");
       told = true;
     }
     if (parentGone()) quit();
@@ -514,6 +540,36 @@ if (routes.status === 0) {
   if (lost) fail("noNetwork");
 }
 
+// 2c. A service's port, by the labels the boxes' preview ports stand in: the box's own Podman publishes already, which
+// reaches no 127.0.0.1 in the box, and another box's stays free for it, also while that box is stopped.
+let forward = null;
+if (options.servicePort !== null) {
+  const list = spawnSync(podman, LIST, {
+    env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: STEP_MS, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  const ports = new Map();
+  try {
+    for (const { Names, Labels } of JSON.parse(list.stdout)) ports.set(Names[0], Labels[PREVIEW_PORT_LABEL]);
+  } catch {
+    fail("previewPorts");
+  }
+  if (list.status !== 0 || !ports.has(container)) fail("previewPorts");
+  const own = ports.get(container);
+  const port = String(options.servicePort);
+  if (own === undefined) say("noPreview");
+  else if (own === port) sessionEnv.HOST = "0.0.0.0";
+  else {
+    if ([...ports.values()].includes(port)) fail("portTaken");
+    const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ");";
+    const helper = ["exec", "-i", "--user=" + BOX_USER, "--workdir=/", container, "node", "--input-type=module", "-e", program];
+    // A session of its own, so the terminal's end reaches it only as the end of its input.
+    forward = await forwardService(options.servicePort, () =>
+      spawn(podman, helper, { env: podmanEnv, stdio: ["pipe", "pipe", "ignore"], detached: true }),
+    );
+    if (forward === null) fail("portTaken");
+  }
+}
+
 // 3. The session in the box. Paseo looks the provider's program up on the host and hands over that absolute path; only
 // the box knows what lies there, so its shell runs the program of that name on the box's PATH when it is no program.
 const SESSION_SCRIPT = [
@@ -543,7 +599,9 @@ const child = spawn(
 );
 child.on("error", () => fail("podman"));
 
-// 4. Ends the session in the box on any end of its own: a signal, or its parent gone.
+// 4. Ends the session in the box on any end of its own: a signal, or its parent gone. A service's shell gets HUP, as from
+// a terminal that closes: an interactive shell ignores TERM, and its service would hold the port in the box until KILL.
+const END_SIGNAL = options.servicePort === null ? "TERM" : "HUP";
 const KILL_SCRIPT = 'p=$(cat -- "$1" 2>/dev/null) || exit 0; kill -"$2" -- -"$p" 2>/dev/null || kill -"$2" "$p" 2>/dev/null; exit 0';
 const killArgs = (signal, script = KILL_SCRIPT) =>
   ["exec", "--user=" + BOX_USER, container, "sh", "-c", script, "sh", pidFile, signal];
@@ -562,7 +620,7 @@ const WATCH_SCRIPT = [
   'read -r _ || :',
   'mine() { [ "$(cat -- "$f" 2>/dev/null)" = "$me" ]; }',
   'mine || exit 0',
-  '"$podman" "$@" TERM >/dev/null 2>&1',
+  '"$podman" "$@" ' + END_SIGNAL + ' >/dev/null 2>&1',
   'sleep ' + GRACE_MS / 1000,
   '"$podman" "$@" KILL >/dev/null 2>&1',
   'mine && rm -f -- "$f"',
@@ -582,7 +640,9 @@ let ending = false;
 function end() {
   if (ending) return;
   ending = true;
-  killInBox("TERM");
+  // First, so the port is free for the next start at once.
+  forward?.close();
+  killInBox(END_SIGNAL);
   setTimeout(() => {
     killInBox("KILL");
     child.kill("SIGKILL");
@@ -633,6 +693,10 @@ export const BUILT_IN_REFUSED = Object.freeze({
   failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
   boxMode: logLine`Agentbox: box mode runs without a usable box homes' folder, so nothing starts. The daemon log says why.`,
 });
+
+/** The sentence for a service whose port the starter does not forward (`servicePort`). */
+const portRefused = (port: string): LogText =>
+  logLine`Agentbox: port ${outside(port.slice(0, 20))} is no port from 1024 to 65535, so the service does not start. Set another "port" for it in paseo.json.`;
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */
 export interface BuiltInStart {
@@ -804,7 +868,15 @@ export class OwnStarter {
     const finish = (env: Readonly<Record<string, string>>) => {
       const names = wrapEnvNames(env, daemonEnv, startOf);
       if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
-      return ownStarterWrap({ ...fixed, env: names });
+      if (startOf.kind !== "service") return ownStarterWrap({ ...fixed, env: names });
+      const given = env.PASEO_PORT ?? "";
+      const port = servicePort(given);
+      if (port === null)
+        return refuse(
+          portRefused(given),
+          logLine`the service's port ${outside(given.slice(0, 20))} is not one to forward`,
+        );
+      return ownStarterWrap({ ...fixed, env: names, servicePort: port });
     };
     return Object.assign(finish, { inBox: true });
   }

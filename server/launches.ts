@@ -19,7 +19,7 @@ import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
-import type { StartKind } from "./start-env.mjs";
+import { isServiceStart, type StartKind } from "./start-env.mjs";
 
 /*
  * The start of an agent, a terminal or a command (S5, "Launch wrap"): the one module that prepares each start of the
@@ -198,7 +198,12 @@ export class Launches {
   ): Promise<PluginHookResult<"terminal.create.before" | "command.run.before">> {
     // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go on.
     this.options.claude.seen(paseo);
-    const kind = hook === "terminal.create.before" ? "terminal" : "command";
+    const kind =
+      hook === "command.run.before"
+        ? "command"
+        : "source" in request && isServiceStart(request.source, request.env)
+          ? "service"
+          : "terminal";
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
     const given = startEnv(request.env, wrap);
     const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox);

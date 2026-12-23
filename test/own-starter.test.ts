@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomBytes, randomInt } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -12,8 +13,10 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import { containerName } from "../server/podman-boxes";
+import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
   CREATE_IMAGE_FAILED,
@@ -39,6 +42,8 @@ import {
 } from "../server/own-starter";
 import { START_ENV, startEnvRow } from "../server/start-env.mjs";
 import { START_ENV_SOURCE } from "../server/start-env-source";
+import { forwardService, SERVICE_CONNECTIONS_MAX, servicePort } from "../server/service-forward.mjs";
+import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
@@ -117,6 +122,7 @@ function argv(
     containerHost?: boolean;
     netGuard?: { running: string; rules: string; uidMap: string };
     startThrough?: string[];
+    servicePort?: number;
   } = {},
 ): string[] {
   const wrap = ownStarterWrap({
@@ -131,6 +137,7 @@ function argv(
     transcripts: over.transcripts ?? null,
     containerHost: over.containerHost ?? false,
     ...(over.netGuard ? { netGuard: over.netGuard } : {}),
+    ...(over.servicePort === undefined ? {} : { servicePort: over.servicePort }),
   });
   return [...wrap.slice(1), ...command];
 }
@@ -144,7 +151,7 @@ const sessions = (b: Box) => (existsSync(join(b.state, "sessions")) ? readdirSyn
 
 const ended = (child: ChildProcess) =>
   new Promise<number | null>((resolve) => {
-    if (child.exitCode !== null) resolve(child.exitCode);
+    if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode);
     else child.on("exit", (code) => resolve(code));
   });
 
@@ -781,6 +788,7 @@ const CLAUDE = { kind: "claude", workspace: true } as const;
 const AGENT = { kind: "agent", workspace: true } as const;
 const TERMINAL = { kind: "terminal", workspace: true } as const;
 const COMMAND = { kind: "command", workspace: true } as const;
+const SERVICE = { kind: "service", workspace: true } as const;
 const NEUTRAL = { kind: "neutral", workspace: false } as const;
 
 /** What Paseo and the Agent SDK set for Claude once the hook has run, in Paseo 0.22.4-nightly.20261222.5. */
@@ -817,7 +825,7 @@ function reaching(
 test("OS10 B165: what the Agent SDK and Paseo set for Claude after the hook reaches the box, and no other kind of start", () => {
   const got = reaching(CLAUDE, CLAUDE_LATE);
   for (const [name, value] of Object.entries(CLAUDE_LATE)) assert.equal(got[name], value, name);
-  for (const start of [AGENT, TERMINAL, COMMAND, NEUTRAL]) {
+  for (const start of [AGENT, TERMINAL, SERVICE, COMMAND, NEUTRAL]) {
     const other = reaching(start, CLAUDE_LATE);
     for (const name of Object.keys(CLAUDE_LATE)) assert.equal(other[name], undefined, `${start.kind}: ${name}`);
   }
@@ -850,6 +858,7 @@ test("OS10 B165: a path or an id reaches its kind of start, and never the daemon
     [CLAUDE, identity],
     [AGENT, identity],
     [TERMINAL, { ...worktree, ...colors }],
+    [SERVICE, { ...worktree, ...colors }],
     [COMMAND, { ...worktree, ...port }],
   ] as const;
   const all = { ...worktree, ...identity, ...colors, ...port };
@@ -873,10 +882,12 @@ test("OS10 B165: no token, key or omitted name reaches the box at any kind of st
     OPENAI_API_KEY: SECRET,
     CLAUDE_CONFIG_DIR: SECRET,
     CODEX_HOME: SECRET,
-    PASEO_SERVICE_WEB_PORT: "1",
+    PASEO_SERVICE_WEB: SECRET,
+    PASEO_SERVICE_web_PORT: SECRET,
+    PASEO_SERVICE__PORT: SECRET,
     INVENTED: SECRET,
   };
-  for (const start of [CLAUDE, AGENT, TERMINAL, COMMAND, NEUTRAL])
+  for (const start of [CLAUDE, AGENT, TERMINAL, SERVICE, COMMAND, NEUTRAL])
     for (const given of [{ hooked: secret }, { daemon: secret }]) {
       const got = reaching(start, secret, given);
       for (const name of Object.keys(secret)) assert.equal(got[name], undefined, `${start.kind}: ${name}`);
@@ -1056,4 +1067,354 @@ test("OS7: a starter that waits for the box and loses its parent, or gets a sign
   assert.notEqual(await ended(s.child), 0);
   assert.deepEqual(sessions(b), []);
   assert.deepEqual(b.runs(), []);
+});
+
+/** The variables Paseo puts into a service's request, for a service `web` at `port` beside one `api`. */
+const serviceEnv = (port: number | string) => ({
+  HOST: "127.0.0.1",
+  PASEO_PORT: String(port),
+  PASEO_URL: `http://localhost:${port}`,
+  PASEO_SERVICE_WEB_PORT: String(port),
+  PASEO_SERVICE_WEB_URL: `http://localhost:${port}`,
+  PASEO_SERVICE_API_PORT: "4712",
+  PASEO_SERVICE_API_URL: "http://localhost:4712",
+});
+
+const listening = (server: Server, port = 0, host = "127.0.0.1") =>
+  new Promise<number>((done, failed) => {
+    server.once("error", failed);
+    server.listen(port, host, () => done((server.address() as AddressInfo).port));
+  });
+
+const portFree = (port: number) => {
+  const server = createServer();
+  return listening(server, port).then(
+    () => new Promise<boolean>((done) => server.close(() => done(true))),
+    () => false,
+  );
+};
+
+/** A port nothing listens on, below those the kernel gives out by itself, for the starter to listen on. */
+async function unusedPort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(10_000, 32_000);
+    if (await portFree(port)) return port;
+  }
+}
+
+/** Podman's box list: each box with its preview port, null for one without a preview. */
+const boxList = (b: Box, ports: Record<string, number | null>) =>
+  writeFileSync(
+    join(b.dir, "podman-ps"),
+    JSON.stringify(
+      Object.entries(ports).map(([name, port]) => ({
+        Names: [containerName(name)],
+        Labels: port === null ? {} : { [PREVIEW_PORT_LABEL]: String(port) },
+      })),
+    ),
+  );
+
+/** A service's start at `port` that runs `command`; in the box it is reached at `inBox`. */
+async function service(inBox: number, command = (file: string) => waiting(file)) {
+  const b = box();
+  const port = await unusedPort();
+  boxList(b, { shop: 47_100, other: 47_101 });
+  writeFileSync(join(b.dir, "podman-port"), String(inBox));
+  Object.assign(b.env, serviceEnv(port));
+  const pidFile = join(b.dir, "session-pid");
+  const started = background(b, argv(b, command(pidFile), { env: Object.keys(serviceEnv(port)), servicePort: port }));
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), `the session runs`).catch(
+    (error: unknown) => {
+      throw new Error(`${String(error)}: ${started.stderr()}`);
+    },
+  );
+  return { b, port, session: Number(readFileSync(pidFile, "utf8")), ...started };
+}
+
+/** Sends `data` to `port`, ends its side and gives all that comes back; null when the connection breaks. */
+const exchange = (port: number, data: Buffer) =>
+  new Promise<Buffer | null>((done) => {
+    const parts: Buffer[] = [];
+    const socket = connect({ port, host: "127.0.0.1" });
+    socket.on("data", (part: Buffer) => parts.push(part));
+    socket.on("error", () => done(null));
+    socket.on("close", () => done(Buffer.concat(parts)));
+    socket.end(data);
+  });
+
+/** Echoes each connection, and says goodbye once the other side has ended its own. */
+const echo = () =>
+  createServer({ allowHalfOpen: true }, (socket) => {
+    socket.on("error", () => {});
+    socket.on("end", () => socket.end("bye"));
+    socket.pipe(socket, { end: false });
+  });
+
+/** Whether a helper of the forwarding to `inBox` runs. */
+const helping = (inBox: number) =>
+  readdirSync("/proc")
+    .filter((name) => /^[0-9]+$/.test(name))
+    .some((pid) => {
+      try {
+        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`\nserviceRelayInBox(${inBox});`);
+      } catch {
+        return false;
+      }
+    });
+
+test("OS12 B160: a service gets its own names, by the rule and from its request alone; no other start does", () => {
+  const request = serviceEnv(4711);
+  const names = Object.keys(request);
+  const odd = { PASEO_SERVICE_WEB: "x", PASEO_SERVICE_web_PORT: "x", PASEO_SERVICE__PORT: "x", PASEO_PORTS: "x" };
+  const named = (start: Parameters<typeof wrapEnvNames>[2], env = {}, daemon = {}) =>
+    wrapEnvNames(env, daemon, start)!.filter((name) => name in request || name in odd);
+  assert.deepEqual(named(SERVICE, { ...request, ...odd }, request).sort(), [...names].sort());
+  assert.deepEqual(named(SERVICE, { PASEO_PORT: "4711" }, request), ["PASEO_PORT"], "never the daemon's");
+  for (const start of [CLAUDE, AGENT, TERMINAL, COMMAND, NEUTRAL])
+    assert.deepEqual(named(start, request, request), [], start.kind);
+});
+
+test("OS12 B160: a forwarded port is a whole number from 1024 to 65535, and the one in the service's variables", () => {
+  for (const good of ["1024", "4711", "65535"]) assert.equal(servicePort(good), Number(good));
+  for (const bad of [
+    "",
+    "0",
+    "80",
+    "1023",
+    "65536",
+    "99999",
+    "04711",
+    "4711.5",
+    " 4711",
+    "4711\n",
+    "1e4",
+    "x",
+    undefined,
+  ])
+    assert.equal(servicePort(bad), null, String(bad));
+  for (const [option, env] of [
+    ["80", "80"],
+    ["4711", "4712"],
+    ["4711", undefined],
+  ] as const) {
+    const b = box();
+    if (env !== undefined) b.env.PASEO_PORT = env;
+    const out = run(b, argv(b, ["true"], { servicePort: Number(option) }));
+    assert.deepEqual([out.status, b.runs()], [2, []], `${option} ${env}`);
+  }
+});
+
+test("OS12 B160: connections to the service's port reach the service in the box, many at once and large, each side ending on its own, through one helper", async () => {
+  const inBox = echo();
+  const s = await service(await listening(inBox));
+  try {
+    const sent = Array.from({ length: 12 }, (_, i) => randomBytes(i === 0 ? 6_000_000 : 50_000 + i));
+    const got = await Promise.all(sent.map((data) => exchange(s.port, data)));
+    got.forEach((data, i) => assert.ok(data?.equals(Buffer.concat([sent[i]!, Buffer.from("bye")])), `connection ${i}`));
+    const helpers = s.b.runs().filter((r) => r.argv.includes("node"));
+    assert.equal(helpers.length, 1);
+    assert.deepEqual(helpers[0]!.argv.slice(0, 5), [
+      "exec",
+      "-i",
+      "--user=1000:1000",
+      "--workdir=/",
+      containerName("shop"),
+    ]);
+    assert.equal(helpers[0]!.env.PASEO_PORT, undefined, "the helper gets no variable of the session");
+  } finally {
+    s.child.kill("SIGTERM");
+    await ended(s.child);
+    inBox.close();
+  }
+});
+
+test("OS12 B160: HTTP and a connection upgraded to WebSocket go through, both ways", async () => {
+  const http = createHttpServer((_, res) => res.end("page"));
+  http.on("upgrade", (_, socket: Socket) => {
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+    socket.on("data", (data: Buffer) => socket.write(`<${data.toString()}>`));
+  });
+  const s = await service(await listening(http));
+  const socket = connect({ port: s.port, host: "127.0.0.1" });
+  try {
+    assert.equal(await (await fetch(`http://127.0.0.1:${s.port}/`)).text(), "page");
+    let text = "";
+    socket.setEncoding("utf8").on("data", (part: string) => (text += part));
+    socket.write("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+    await until(() => text.includes("\r\n\r\n"), "the upgrade");
+    socket.write("one");
+    await until(() => text.endsWith("<one>"), "the first answer");
+    socket.write("two");
+    await until(() => text.endsWith("<two>"), "the second answer");
+  } finally {
+    socket.destroy();
+    s.child.kill("SIGTERM");
+    await ended(s.child);
+    http.closeAllConnections();
+    http.close();
+  }
+});
+
+test("OS12 B160: while the service does not listen a connection ends and the port stays; once it listens the next goes through, also on ::1 alone, and after its helper was killed", async (t) => {
+  const inBox = await unusedPort();
+  const s = await service(inBox);
+  const answer = Buffer.from("hibye");
+  try {
+    assert.notDeepEqual(await exchange(s.port, Buffer.from("hi")), answer);
+    const late = echo();
+    await listening(late, inBox);
+    assert.deepEqual(await exchange(s.port, Buffer.from("hi")), answer);
+    await new Promise((done) => late.close(done));
+    const six = echo();
+    const has6 = await listening(six, inBox, "::1").then(
+      () => true,
+      () => false,
+    );
+    if (has6) assert.deepEqual(await exchange(s.port, Buffer.from("hi")), answer, "on ::1");
+    else t.diagnostic("no IPv6 here");
+    six.close();
+    const again = echo();
+    await listening(again, inBox);
+    spawnSync("pkill", ["-f", `serviceRelayInBox\\(${inBox}\\)`]);
+    await until(() => !helping(inBox), "the helper is gone");
+    await until(async () => (await exchange(s.port, Buffer.from("hi")))?.equals(answer) === true, "a new helper");
+    again.close();
+  } finally {
+    s.child.kill("SIGTERM");
+    await ended(s.child);
+  }
+});
+
+test("OS12 B160: a taken port, another box's preview port and an unreadable box list start nothing in the box, and the other listener keeps its connections", async () => {
+  const other = echo();
+  const taken = await listening(other);
+  const said = (port: number) => `Agentbox: ${OWN_STARTER_SENTENCES.portTaken.replace("<port>", String(port))}\n`;
+  for (const [port, list, sentence] of [
+    [taken, { shop: 47_100 }, said(taken)],
+    [47_101, { shop: 47_100, other: 47_101 }, said(47_101)],
+    [4711, null, `Agentbox: ${OWN_STARTER_SENTENCES.previewPorts}\n`],
+    [4711, { other: 47_101 }, `Agentbox: ${OWN_STARTER_SENTENCES.previewPorts}\n`],
+  ] as const) {
+    const b = box();
+    if (list !== null) boxList(b, list);
+    Object.assign(b.env, serviceEnv(port));
+    const child = background(b, argv(b, ["true"], { env: ["PASEO_PORT"], servicePort: port }));
+    assert.equal(await ended(child.child), 1);
+    await until(() => child.stderr() === sentence, `the sentence "${sentence}", not "${child.stderr()}"`);
+    assert.ok(!b.runs().some((r) => r.argv[0] === "exec"), "nothing ran in the box");
+    assert.deepEqual(sessions(b), []);
+  }
+  assert.deepEqual(await exchange(taken, Buffer.from("hi")), Buffer.from("hibye"));
+  other.close();
+});
+
+test("OS12 B160: the box's own preview port is not forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that says so", async () => {
+  const port = await unusedPort();
+  for (const [preview, host, stderr] of [
+    [port, "0.0.0.0", ""],
+    [null, "127.0.0.1", `Agentbox: ${OWN_STARTER_SENTENCES.noPreview}\n`],
+  ] as const) {
+    const b = box();
+    boxList(b, { shop: preview });
+    Object.assign(b.env, serviceEnv(port));
+    const marker = join(b.dir, "ran");
+    // The service binds the port itself: with a listener of the starter it could not.
+    const bind = `require("node:net").createServer().listen(+process.env.PASEO_PORT, "127.0.0.1", () => {
+      require("node:fs").writeFileSync(process.argv[1], process.env.HOST + " " + process.env.PASEO_PORT); process.exit(0); })`;
+    const names = Object.keys(serviceEnv(port));
+    const out = run(b, argv(b, ["node", "-e", bind, marker], { env: names, servicePort: port }));
+    assert.deepEqual([out.status, out.stderr], [0, stderr]);
+    assert.equal(readFileSync(marker, "utf8"), `${host} ${port}`);
+  }
+});
+
+test("OS12 B160: at any end of the starter the port is free, and its connections and its helper are gone; at a signal at once, before the session has ended", async () => {
+  // A session that ignores the signals it is ended with, so it lives until the KILL after the grace.
+  const deaf = (file: string) => ["sh", "-c", `trap "" HUP TERM; echo $$ > ${file}; while :; do sleep 0.1; done`];
+  const quits = (file: string) => ["sh", "-c", `echo $$ > ${file}; while [ ! -e ${file}.quit ]; do sleep 0.05; done`];
+  for (const [what, command, end] of [
+    ["SIGTERM", deaf, (s: { child: ChildProcess }) => s.child.kill("SIGTERM")],
+    ["SIGHUP", waiting, (s: { child: ChildProcess }) => s.child.kill("SIGHUP")],
+    ["SIGKILL", waiting, (s: { child: ChildProcess }) => s.child.kill("SIGKILL")],
+    ["the session's end", quits, (s: { b: Box }) => writeFileSync(join(s.b.dir, "session-pid.quit"), "")],
+  ] as const) {
+    const inBox = echo();
+    const target = await listening(inBox);
+    const s = await service(target, command);
+    const open = connect({ port: s.port, host: "127.0.0.1" });
+    open.on("error", () => {});
+    const closed = new Promise((done) => open.on("close", done));
+    open.write("hi");
+    await new Promise((done) => open.once("data", done));
+    assert.ok(helping(target), what);
+    end(s);
+    await until(() => portFree(s.port), `${what}: the port is free`, { timeoutMs: 4000, everyMs: 10 });
+    if (what === "SIGTERM") assert.ok(alive(s.session), "the session still runs");
+    await closed;
+    await until(() => !helping(target), `${what}: the helper is gone`, { timeoutMs: 10_000 });
+    await ended(s.child);
+    await until(() => !alive(s.session), `${what}: the session is gone`, { timeoutMs: 10_000 });
+    inBox.close();
+  }
+});
+
+/**
+ * The program of a helper that, once the first connection is opened, writes the frames `frames` lists, which break the
+ * rules: `id` is that connection's number.
+ */
+const brokenHelper = (frames: string) => `
+const frame = (type, id, data, length = data.length) => {
+  const head = Buffer.alloc(9);
+  head[0] = type; head.writeUInt32BE(id, 1); head.writeUInt32BE(length, 5);
+  return Buffer.concat([head, data]);
+};
+process.stdin.once("data", (data) => { const id = data.readUInt32BE(1); process.stdout.write(Buffer.concat([${frames}])); });
+process.stdin.on("end", () => process.exit(0)).resume();`;
+
+test("OS12 B160: a helper that breaks the frames' rules loses its connections, never the port or the starter, and connections past the limit are closed", async () => {
+  for (const frames of [
+    "frame(1, id + 1, Buffer.alloc(0))",
+    "frame(9, id, Buffer.alloc(0))",
+    "frame(2, id, Buffer.alloc(0), 0xffffffff)",
+    "frame(5, id, Buffer.alloc(1))",
+    "frame(3, id, Buffer.alloc(0)), frame(2, id, Buffer.alloc(1))",
+  ]) {
+    let starts = 0;
+    const port = await unusedPort();
+    const forward = await forwardService(port, () => {
+      starts++;
+      return spawn(process.execPath, ["-e", brokenHelper(frames)], { stdio: ["pipe", "pipe", "ignore"] });
+    });
+    assert.ok(forward);
+    for (const _ of [1, 2]) await exchange(port, Buffer.from("hi"));
+    assert.equal(starts, 2, frames);
+    forward.close();
+    assert.equal(await portFree(port), true);
+  }
+  const port = await unusedPort();
+  const silent = () => spawn(process.execPath, ["-e", brokenHelper("")], { stdio: ["pipe", "pipe", "ignore"] });
+  const forward = await forwardService(port, silent);
+  assert.ok(forward);
+  let closed = 0;
+  const sockets = Array.from({ length: SERVICE_CONNECTIONS_MAX + 3 }, () =>
+    connect({ port, host: "127.0.0.1" })
+      .on("error", () => {})
+      .on("close", () => closed++)
+      .resume(),
+  );
+  await until(() => closed === 3, "the connections past the limit are closed");
+  forward.close();
+  await until(() => closed === sockets.length, "all are closed at the end");
+});
+
+test("OS12 B160: the own starter holds server/service-forward.mjs as it is, and defines none of its names again", () => {
+  assert.equal(
+    SERVICE_FORWARD_SOURCE,
+    readFileSync(join(ROOT, "server", "service-forward.mjs"), "utf8"),
+    "server/service-forward-source.ts is made again with node scripts/starter-sources.mjs",
+  );
+  const parts = OWN_STARTER_SOURCE.split(SERVICE_FORWARD_SOURCE);
+  assert.equal(parts.length, 2, "once");
+  for (const [, name] of SERVICE_FORWARD_SOURCE.matchAll(/^(?:export )?(?:const|function) (\w+)/gm))
+    assert.doesNotMatch(parts.join(""), new RegExp(`^\\s*(function|const|let|var|class) ${name}\\b`, "m"), name);
 });

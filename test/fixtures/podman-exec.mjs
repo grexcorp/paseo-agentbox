@@ -7,6 +7,9 @@
 // session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
 // prefix in the box (`/tmp/agentbox-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
 // The starter's look at the box's routes is not noted: it answers $XDG_RUNTIME_DIR/podman-routes, else ends 125.
+// `ps` answers $XDG_RUNTIME_DIR/podman-ps, else ends 125. The helper of a service's port (server/service-forward.mjs)
+// connects to the port in $XDG_RUNTIME_DIR/podman-port in place of its own, which here is the starter's listener: a
+// box has a loopback of its own.
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
 // yet noted its pid.
 import { spawn } from "node:child_process";
@@ -24,7 +27,11 @@ const PID_PREFIX = "/tmp/agentbox-session-";
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, env: process.env }) + "\n");
 const failing = existsSync(join(dir, "podman-fail")) ? readFileSync(join(dir, "podman-fail"), "utf8").split("\n") : [];
 
-if (args[0] === "start") {
+if (args[0] === "ps") {
+  const list = join(dir, "podman-ps");
+  if (existsSync(list)) process.stdout.write(readFileSync(list, "utf8"));
+  process.exitCode = existsSync(list) ? 0 : 125;
+} else if (args[0] === "start") {
   process.exitCode = failing.includes("start") ? 125 : 0;
 } else if (args[0] === "exec") {
   let i = 1;
@@ -32,7 +39,10 @@ if (args[0] === "start") {
   const options = args.slice(1, i);
   const [program, ...rest] = args
     .slice(i + 1)
-    .map((a) => (a.startsWith(PID_PREFIX) ? join(dir, a.slice("/tmp/".length)) : a));
+    .map((a) => (a.startsWith(PID_PREFIX) ? join(dir, a.slice("/tmp/".length)) : a))
+    .map((a) =>
+      a.replace(/(?<=\nserviceRelayInBox\()\d+(?=\);$)/, () => readFileSync(join(dir, "podman-port"), "utf8")),
+    );
   if (program === "find") process.exit(0);
   const env = { PATH: process.env.PATH };
   for (const option of options)

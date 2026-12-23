@@ -38,7 +38,17 @@ export {
 } from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
 export type { BoxImage } from "./box-image";
-export { BOX_HOME, BOX_USER, containerName, mountable, PODMAN, podmanOnPath, podmanOnPathNow } from "./podman-boxes";
+export {
+  BOX_HOME,
+  BOX_USER,
+  containerName,
+  mountable,
+  PODMAN,
+  PODMAN_LIST_ARGV,
+  podmanOnPath,
+  podmanOnPathNow,
+  PREVIEW_PORT_LABEL,
+} from "./podman-boxes";
 
 export interface BoxesOptions {
   data: DataFolder;
