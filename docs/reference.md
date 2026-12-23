@@ -178,13 +178,9 @@ Paseo does not remove it when you uninstall the plugin.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
-- `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
-  agents moved to another account and the switch log; no text and no token (see
-  [Claude accounts](claude-accounts.md#what-is-kept)).
-- `claude-waiting.json`: the agents waiting for a Claude account with room (agent ID, project, account, since
-  when, model); no text.
-- `claude-model-checks.json`: the usage checks made with the models agents use, per Claude account and model
-  (shares, reset times, error kinds); no text and no token.
+- `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
+  the agents moved or waiting and the switch log, without any text of an agent and without a token
+  ([what each holds](claude-accounts.md#what-is-kept)).
 - `switchboard/secret` (mode 600, in a folder of mode 700): 32 random bytes, created on the first start; the key
   for the badges, thread records and schedule marks of the Switchboard part. Never logged, shown or sent.
 - `switchboard/token-sha256` (mode 600): the SHA-256 hash of the Switchboard part's service token, once one is set;
