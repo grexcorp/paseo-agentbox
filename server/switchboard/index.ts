@@ -62,7 +62,7 @@ export interface SwitchboardDeps {
   /**
    * The plugin's lifetime, where the part registers to close in the stop's write phase; then its stop, for background
    * work, and its one clock, which every time of the part runs on (its deadlines, its dates and the next try of a taken
-   * port).
+   * port or of settings that could not be read).
    */
   stop: Registrar;
   /** The one runner of Paseo's CLI. */

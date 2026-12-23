@@ -4,7 +4,8 @@
 // stage 2 counts as off: no badge, no instructions, nothing listens. Otherwise the listen port is the lock against any
 // other program: while another server holds it, the part tries again every
 // `portRetryMs` and does nothing meanwhile (`portFor`); with keys this start refused it never binds a listen target
-// set, so it does nothing then either. Once the plugin's stop has begun, the listener closes and
+// set, so it does nothing then either. While the settings cannot be read, stage 2 is off and the part reads them again
+// every `settingsRetryMs`. Once the plugin's stop has begun, the listener closes and
 // nothing opens it again.
 import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpaseo/plugin/server";
 import type { output as ZodOutput } from "zod";
@@ -30,7 +31,9 @@ import { archiveDone, type DoneResult } from "./writes";
 type OpenRequest = PluginHookPayload<"agent.open.before">["request"];
 type OpenResult = PluginHookResult<"agent.open.before">;
 
-export type Stage2Limits = ListenerLimits & RequestLimits & Pick<Limits, "instructionsMs" | "portRetryMs">;
+export type Stage2Limits = ListenerLimits &
+  RequestLimits &
+  Pick<Limits, "instructionsMs" | "portRetryMs" | "settingsRetryMs">;
 
 /** Why the listener is not listening: the list in `shared/switchboard/rpc.ts`; a `TargetProblem` it lacks fails the typecheck. */
 export type { NotListeningReason };
@@ -74,10 +77,10 @@ export interface Stage2Deps {
   /** Whether the part does the job under `settings`: not turned off, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
   /**
-   * The part's registration with the plugin's lifetime: its clock, the deadline of the agent instructions' reads, and
-   * its stop: once that has begun, the listener closes and no move opens it.
+   * The part's registration with the plugin's lifetime: its clock, the deadline of the agent instructions' reads, the
+   * next read of settings that could not be read, and its stop: once that has begun, the listener closes and no move opens it.
    */
-  stop: Pick<Registration, "begun" | "signal" | "time" | "deadline">;
+  stop: Pick<Registration, "begun" | "signal" | "time" | "deadline" | "later">;
   /** Sets the next try of a taken port: the part's registration (`SwitchboardDeps.portRetry`). */
   retry: Pick<Registration, "later">;
   limits: Stage2Limits;
@@ -120,7 +123,11 @@ export function createStage2(deps: Stage2Deps) {
   let storeRefused = false;
   /** The listen target the last apply bound or tried, and whether it found the port not the part's. */
   let port: { target: ListenTarget; taken: boolean } | null = null;
-  /** Cancels the next try of a taken port; a no-op while none is due. */
+  /** The changes of the document so far. A retry set before the last of them applies nothing (`applySaved`). */
+  let changes = 0;
+  /** Whether the last settings read failed: logged once, not again at each retry. */
+  let unread = false;
+  /** Cancels the next try, of a taken port or of settings that could not be read; a no-op while none is due. */
   let cancelRetry: () => void = () => undefined;
 
   const handle = createRequestHandler({
@@ -146,8 +153,10 @@ export function createStage2(deps: Stage2Deps) {
     storeRefused = keys === null || threads === null;
     // A read that fails or runs over the limit counts as unread; a late result is ignored.
     const state = await deps.reads.settings();
+    const unreadBefore = unread;
+    unread = state.state === "unread";
     if (state.state === "unread") {
-      log(stage2Text.settingsUnread);
+      if (!unreadBefore) log(stage2Text.settingsUnread);
       return {
         enabled: false,
         target: null,
@@ -215,23 +224,32 @@ export function createStage2(deps: Stage2Deps) {
   const leftTaken = (moved: ListenerStatus): boolean =>
     moved.state !== "listening" && !(moved.state === "not-listening" && !bindRetried(moved.code));
 
-  /** Applies the settings as saved, one change after another, and replaces the status. Never rejects. */
-  function applySaved(): Promise<void> {
+  /**
+   * Applies the settings as saved, one change after another, and replaces the status. Never rejects. A retry gives the
+   * count of `changes` it was set at: once a change came after it, also while it reads the settings, it applies nothing,
+   * as that change's own apply follows; so no retry opens what a change saved meanwhile turned off.
+   */
+  function applySaved(retryOf?: number): Promise<void> {
+    const superseded = () => retryOf !== undefined && retryOf !== changes;
     chain = chain
       .then(async () => {
+        if (stopped() || superseded()) return;
         cancelRetry();
-        if (stopped()) return;
+        const seen = changes;
         const next = await wanted();
-        if (stopped()) return;
+        if (stopped() || superseded()) return;
         enabled = next.enabled;
         anyInstructions = next.anyInstructions;
         applied = next.values;
         const moved = await listener.moveTo(next.target);
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
+        if (stopped() || closing !== null) return;
+        const again = () => void applySaved(seen);
         // The port is taken: try again, until the server holding it has stopped.
-        if (port?.taken === true && !stopped() && closing === null)
-          cancelRetry = deps.retry.later(deps.limits.portRetryMs, () => void applySaved());
+        if (port?.taken === true) cancelRetry = deps.retry.later(deps.limits.portRetryMs, again);
+        // The settings could not be read: again, until they can be; nothing listens meanwhile.
+        else if (unread) cancelRetry = deps.stop.later(deps.limits.settingsRetryMs, again);
       })
       .catch(async (error: unknown) => {
         enabled = false;
@@ -338,7 +356,10 @@ export function createStage2(deps: Stage2Deps) {
   };
 
   void applySaved();
-  const unsubscribe = deps.document.subscribe(() => applySaved());
+  const unsubscribe = deps.document.subscribe(() => {
+    changes++;
+    return applySaved();
+  });
   // The listener closes when the stop begins, not only when the part's close() is called.
   if (deps.stop.begun) void shutdown();
   else deps.stop.signal.addEventListener("abort", () => void shutdown(), { once: true });

@@ -47,6 +47,11 @@ export interface Limits {
    * other program, so the part does nothing until it has it.
    */
   portRetryMs: number;
+  /**
+   * How long after a settings read that failed or ran over its limit the part reads the settings again to apply them:
+   * until it can read them, stage 2 is off.
+   */
+  settingsRetryMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -62,6 +67,7 @@ export const DEFAULT_LIMITS: Limits = {
   turnAfterMs: 8_000,
   instructionsMs: 2_000,
   portRetryMs: PORT_RETRY_MS,
+  settingsRetryMs: 10_000,
 };
 
 /**

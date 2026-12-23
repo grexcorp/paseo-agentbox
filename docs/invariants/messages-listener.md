@@ -7,6 +7,7 @@ Switchboard's badge at an agent's open, its listener and the checks every reques
 stage 3's (below). Tests in
 `test/sb-badge.test.ts`, `test/sb-token.test.ts`, `test/sb-store.test.ts`, `test/sb-identity.test.ts`,
 `test/sb-listener.test.ts`, `test/sb-listener-status.test.ts`, `test/sb-settings-time-limit.test.ts`,
+`test/sb-settings-retry.test.ts`,
 `test/sb-log-error-text.test.ts`, `test/sb-instructions.test.ts`, `test/sb-plugin-open.test.ts` and
 `test/sb-answers.test.ts`, on the helpers of `test/switchboard/stage2.ts`.
 
@@ -185,3 +186,24 @@ out the `400` the code gives; the instructions' answers line, written by hand, l
 - "SL8: a response is built only in server/switchboard/texts.ts: an object of status and body is none"
 - "SL8: the agents' instructions name 202 and every status a refusal has a body for, each once"
   (`test/sb-answers.test.ts`)
+
+### SL9
+
+Settings that cannot be read (a read that fails or runs over its limit) do not turn messages off for good: the part
+reads them again every `settingsRetryMs` (10 s), one read at a time and with one log line per outage, until it can,
+and then does what they say.
+Until then nothing listens and no agent gets a badge (SL1, SL3): the last known settings do not count, as the change
+that could not be read may be the owner turning messages off or moving the address, and the part cannot tell.
+A retry never undoes a saved change: once one came after the retry was set, also while it reads, the retry applies
+nothing and leaves it to that change's own apply. The stop ends the retries.
+*Rest window:* a change Paseo has saved but not yet told the part of is not seen; its own apply then follows.
+
+**Test** (`test/sb-settings-retry.test.ts`):
+
+- "SL9: after a settings read that failed, the part listens again by itself once the settings can be read"
+- "SL9: while the settings reads go on failing, nothing listens, each retry time brings one read, and the log says it
+  once"
+- "SL9: messages turned off while the settings cannot be read stay off once they can"
+- "SL9: a retry whose read still saw messages on opens nothing once a change was saved meanwhile"
+- "SL9: the plugin's stop ends the retries"
+- "SL9: a start whose settings read fails listens once a retry can read them"
