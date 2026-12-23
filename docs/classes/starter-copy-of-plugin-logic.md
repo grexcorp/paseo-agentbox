@@ -11,10 +11,12 @@ holds that file's text as it is.
 Today that is how a lock file is read: `server/lock-reader.mjs` (`HOLDER`, `START_TIME_FIELD`, `startTimeIn`,
 `holderOf`, `holds`); and whether box mode's network guard covers the host user: `server/net-guard-reader.mjs`
 (`NET_GUARD_PATHS`, `netGuardCovers`, `netGuardRuns`); and which variables a start may bring into the box:
-`server/start-env.mjs` (`START_ENV`, `startEnvRow`, `startEnvFits`).
+`server/start-env.mjs` (`START_ENV`, `startEnvRow`, `startEnvFits`); and which port of a service is forwarded, and how:
+`server/service-forward.mjs` (`servicePort`, `forwardService`, `serviceRelayInBox`), whose text is also the helper's
+program in the box.
 The texts reach the starter through `LOCK_READER_SOURCE` in `server/lock-reader-source.ts`,
-`NET_GUARD_READER_SOURCE` in `server/net-guard-reader-source.ts` and `START_ENV_SOURCE` in
-`server/start-env-source.ts`, made by `node scripts/starter-sources.mjs` and
+`NET_GUARD_READER_SOURCE` in `server/net-guard-reader-source.ts`, `START_ENV_SOURCE` in `server/start-env-source.ts` and
+`SERVICE_FORWARD_SOURCE` in `server/service-forward-source.ts`, made by `node scripts/starter-sources.mjs` and
 checked in, so a user runs no build step.
 `fn.toString()` of a bundle function is no way: Paseo compiles the server bundle with esbuild, whose target, minifying
 and helpers the plugin does not set; a string reaches the bundle unchanged.
@@ -37,6 +39,8 @@ once in `server/box-lock.ts` and once in the starter text. A third: the starter'
 - "B129: the own starter holds server/net-guard-reader.mjs as it is: NET_GUARD_READER_SOURCE is that file's text, the
   starter text holds it once and defines none of its names again" (`test/own-starter.test.ts`)
 - "OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for"
+  (`test/own-starter.test.ts`)
+- "OS12 B160: the own starter holds server/service-forward.mjs as it is, and defines none of its names again"
   (`test/own-starter.test.ts`)
 - "B108: no file of the plugin or of box mode reads a field of Paseo's config but its one reader", "B108: only the
   named users import Paseo's config reader" (`test/paseo-config-one-home.tree.test.ts`), with the reader's table against

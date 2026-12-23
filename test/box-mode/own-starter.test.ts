@@ -10,12 +10,16 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomInt } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, get } from "node:http";
+import { connect, createServer, type AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
 import { BOX_IMAGE } from "../../server/box-image";
-import { BOX_LABEL, BOX_USER, containerName } from "../../server/podman-boxes";
+import { BOX_LABEL, BOX_USER, containerName, PREVIEW_PORT_LABEL } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { until } from "../harness";
 import {
@@ -409,4 +413,209 @@ test("built-in mode in box mode: a portScript of an interpreter with a project f
   const hit =
     existsSync(join(daemon!.outside, marker)) || sh("podman", ["unshare", "ls", daemon!.outside]).includes(marker);
   assert.equal(hit, false, "the port script ran in the daemon");
+});
+
+/** A service of the box, as paseo.json starts it: answers each request with its name, address and port. */
+const SERVICE = `import { createServer } from "node:http";
+const [name, host = process.env.HOST] = process.argv.slice(2);
+createServer((_, res) => res.end([name, process.env.PASEO_PORT, process.env.PASEO_URL].join(" "))).listen(
+  Number(process.env.PASEO_PORT),
+  host,
+);
+`;
+
+/** The box writes paseo.json with `services` by name, each its command and maybe its port, and the service's program. */
+function boxWritesServices(services: Record<string, { command: string; port?: number }>, portScript?: string) {
+  const scripts = Object.fromEntries(
+    Object.entries(services).map(([name, service]) => [name, { type: "service", ...service }]),
+  );
+  const json = JSON.stringify({ scripts, ...(portScript ? { worktree: { servicePorts: { portScript } } } : {}) });
+  const files = { "paseo.json": json, "serve.mjs": SERVICE };
+  for (const [file, text] of Object.entries(files))
+    inBuiltInBox(`printf %s '${Buffer.from(text).toString("base64")}' | base64 -d > '${project}/${file}'`);
+}
+
+/** Starts the service `name` through Paseo: the port the app shows and its terminal. */
+async function startService(name: string): Promise<{ port: number; terminalId: string }> {
+  const answer = await c().startWorkspaceScriptWithStatus(wsId, name);
+  const { port, terminalId } = answer.script ?? {};
+  assert.ok(port && terminalId, `${JSON.stringify(answer)} || ${pluginLog().replace(/\n/g, " | ")}`);
+  return { port, terminalId };
+}
+
+/** What `terminalId` shows, on one line. */
+const shown = (terminalId: string) =>
+  c()
+    .captureTerminal(terminalId, { start: 0, stripAnsi: true })
+    .then(
+      ({ lines }) => lines.join(" | "),
+      (error: unknown) => `no terminal: ${String(error)}`,
+    );
+
+/** What a request to `port` of this host is answered with, "" for none within 5 s. */
+const answerAt = (port: number) =>
+  new Promise<string>((done) => {
+    const request = get({ host: "127.0.0.1", port, agent: false, timeout: 5000 }, (answer) => {
+      let text = "";
+      answer.setEncoding("utf8").on("data", (part: string) => (text += part));
+      answer.on("close", () => done(text));
+    });
+    request.on("timeout", () => request.destroy()).on("error", () => done(""));
+  });
+
+/** The page at `port` of this host once it answers, asked for as the preview does. */
+async function page(port: number, terminalId: string): Promise<string> {
+  let text = "";
+  await until(
+    async () => {
+      text = await answerAt(port);
+      return text !== "";
+    },
+    `a page at port ${port}`,
+    { timeoutMs: 30_000, everyMs: 250 },
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}; the terminal shows: ${await shown(terminalId)}`);
+  });
+  return text;
+}
+
+/** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */
+const portFree = (port: number) =>
+  new Promise<boolean>((done) => {
+    const server = createServer();
+    server.once("error", () => done(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+  });
+
+/** A port of this host nothing listens on now, for paseo.json's `port`. */
+async function fixedPort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(20_000, 30_000);
+    if (await portFree(port)) return port;
+  }
+}
+
+/** The processes in the box whose arguments `pattern` finds; its first letter stands in brackets, so not this look. */
+const inBoxRunning = (pattern: string) =>
+  inBuiltInBox(
+    `for d in /proc/[0-9]*; do tr '\\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q '${pattern}' && echo "$d"; done; true`,
+  ).trim();
+/** The processes in the box that forward `port`; services other tests left running have their own. */
+const helpers = (port: number) => inBoxRunning(`[s]erviceRelayInBox(${port},`);
+/** The pid on this host of the own starter that forwards `port`. */
+function starterOf(port: number): string {
+  for (const pid of readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name))) {
+    try {
+      const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      const at = args.indexOf("--service-port");
+      if (at > 0 && args[at + 1] === String(port) && args[1]?.endsWith("own-starter.mjs")) return pid;
+    } catch {
+      // A process that ended while the list was read.
+    }
+  }
+  throw new Error(`no starter forwards ${port}`);
+}
+
+test("OS12 B160 built-in mode in box mode: two services at once, one on HOST and one on 0.0.0.0, answer at the ports Paseo shows", async () => {
+  boxWritesServices({
+    onhost: { command: "node serve.mjs onhost" },
+    onall: { command: "node serve.mjs onall 0.0.0.0" },
+  });
+  const [first, second] = [await startService("onhost"), await startService("onall")];
+  const pages = await Promise.all([page(first.port, first.terminalId), page(second.port, second.terminalId)]);
+  assert.deepEqual(pages, [
+    `onhost ${first.port} http://localhost:${first.port}`,
+    `onall ${second.port} http://localhost:${second.port}`,
+  ]);
+  // Open on 127.0.0.1 alone.
+  const others = Object.values(networkInterfaces()).flatMap((list) =>
+    (list ?? []).filter((a) => !a.internal && a.family === "IPv4").map((a) => a.address),
+  );
+  for (const host of others) {
+    const reached = await new Promise<boolean>((done) => {
+      const socket = connect({ host, port: first.port, timeout: 2000 }, () => (socket.destroy(), done(true)));
+      socket.on("error", () => done(false)).on("timeout", () => (socket.destroy(), done(false)));
+    });
+    assert.equal(reached, false, "the port answers on another address of the host");
+  }
+  for (const name of ["onhost", "onall"]) await c().stopWorkspaceScript(wsId, name);
+});
+
+test("OS12 B160 built-in mode in box mode: a service at a portScript's port answers there", async () => {
+  const port = await fixedPort();
+  boxWritesServices({ scripted: { command: "node serve.mjs scripted" } }, "./port.sh");
+  inBuiltInBox(`cd ${project} && printf '#!/bin/sh\\necho ${port}\\n' > port.sh && chmod +x port.sh`);
+  const started = await startService("scripted");
+  assert.equal(started.port, port);
+  assert.equal(await page(port, started.terminalId), `scripted ${port} http://localhost:${port}`);
+  await c().stopWorkspaceScript(wsId, "scripted");
+});
+
+test("OS12 B160 built-in mode in box mode: a service on HOST with the box's own preview port as its port answers there", async () => {
+  const label = `{{index .Config.Labels "${PREVIEW_PORT_LABEL}"}}`;
+  const port = Number(sh("podman", ["inspect", "--format", label, CONTAINER]).trim());
+  boxWritesServices({ preview: { command: "node serve.mjs preview", port } });
+  const started = await startService("preview");
+  assert.equal(await page(port, started.terminalId), `preview ${port} http://localhost:${port}`);
+  await c().stopWorkspaceScript(wsId, "preview");
+});
+
+test("OS12 B160 built-in mode in box mode: a taken port and one below 1024 start nothing in the box, and the other listener keeps its connections", async () => {
+  const other = createHttpServer((_, res) => res.end("other"));
+  await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+  const { port } = other.address() as AddressInfo;
+  try {
+    boxWritesServices({
+      taken: { command: "touch ran-taken; node serve.mjs taken", port },
+      low: { command: "touch ran-low; node serve.mjs low", port: 80 },
+    });
+    const taken = await c().startWorkspaceScriptWithStatus(wsId, "taken");
+    const low = await c().startWorkspaceScriptWithStatus(wsId, "low");
+    assert.match(String(low.error), /port 80\b.*paseo\.json/, JSON.stringify(low));
+    const terminalId = taken.script?.terminalId;
+    // The starter's sentence shows in the terminal while Paseo keeps it, and its end shows as the service's.
+    await until(
+      async () => {
+        const list = (await c().listWorkspaceScripts(wsId)).scripts ?? [];
+        return list.find((s) => s.scriptName === "taken")?.lifecycle !== "running";
+      },
+      "the refused service has stopped",
+      { timeoutMs: 30_000, everyMs: 100 },
+    ).catch(async (error: unknown) => {
+      throw new Error(`${String(error)}; the terminal shows: ${terminalId ? await shown(terminalId) : "none"}`);
+    });
+    assert.equal(await answerAt(port), "other");
+    assert.equal(inBuiltInBox(`cd ${project} && ls ran-taken ran-low 2>/dev/null; true`), "");
+  } finally {
+    other.closeAllConnections();
+    other.close();
+  }
+});
+
+test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of the starter the port is free and no helper runs in the box, and the service starts again at the same port", async () => {
+  const port = await fixedPort();
+  boxWritesServices({ again: { command: "node serve.mjs again", port } });
+  const ends: Array<[string, () => unknown]> = [
+    ["a stop", () => c().stopWorkspaceScript(wsId, "again")],
+    ["SIGTERM", () => sh("podman", ["unshare", "kill", "-TERM", starterOf(port)])],
+    ["SIGKILL", () => sh("podman", ["unshare", "kill", "-KILL", starterOf(port)])],
+  ];
+  const stopped = async () =>
+    (await c().listWorkspaceScripts(wsId)).scripts?.find((s) => s.scriptName === "again")?.lifecycle !== "running";
+  for (const [what, end] of ends) {
+    const started = await startService("again");
+    assert.equal(await page(port, started.terminalId), `again ${port} http://localhost:${port}`, what);
+    assert.notEqual(helpers(port), "", `${what}: the helper runs while the service does`);
+    await end();
+    await until(stopped, `${what}: Paseo shows the service as stopped`, { timeoutMs: 30_000, everyMs: 50 });
+    // At once at the same port, while the last one may still end in the box.
+    const next = await startService("again");
+    assert.equal(await page(port, next.terminalId), `again ${port} http://localhost:${port}`, `after ${what}`);
+    await c().stopWorkspaceScript(wsId, "again");
+    await until(() => portFree(port), `after ${what}: the port is free`, { timeoutMs: 10_000, everyMs: 50 });
+    await until(() => helpers(port) === "", `after ${what}: no helper in the box`, {
+      timeoutMs: 20_000,
+      everyMs: 250,
+    });
+  }
 });

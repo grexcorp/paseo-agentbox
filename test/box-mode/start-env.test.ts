@@ -13,7 +13,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { randomInt } from "node:crypto";
-import { startEnvFits, startEnvRow, type StartKind } from "../../server/start-env.mjs";
+import { isServiceStart, startEnvFits, startEnvRow, type StartKind } from "../../server/start-env.mjs";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
@@ -54,6 +54,7 @@ function misfits(start: Start): string[] {
 
 /** The test plugin: notes each start of the three hooks behind its wrap, with what the hook says it is. */
 const plugin = (record: string, folder: string) => `
+const isServiceStart = ${isServiceStart.toString()};
 const wrap = (kind: string, what: string) => [${JSON.stringify(process.execPath)}, ${JSON.stringify(record)}, ${JSON.stringify(folder)}, kind, what, "--"];
 export default function contribute(server: any) {
   server.addHook("agent.open.before", async ({ request }: any) => ({
@@ -62,7 +63,7 @@ export default function contribute(server: any) {
   }));
   server.addHook("terminal.create.before", async ({ request }: any) => ({
     ...request,
-    wrap: wrap("terminal", "terminal " + request.source),
+    wrap: wrap(isServiceStart(request.source, request.env) ? "service" : "terminal", "terminal " + request.source),
   }));
   server.addHook("command.run.before", async ({ request }: any) => ({
     ...request,
@@ -236,7 +237,10 @@ test("OS11 B165: the measurement sees what the table is for: Claude's file check
   assert.equal(env("teardown").PASEO_SOURCE_CHECKOUT_PATH, project);
   assert.equal(env("terminal client", worktree).PASEO_SOURCE_CHECKOUT_PATH, project);
   if (UNPATCHED === undefined) assert.equal(env("port script").PASEO_SCRIPTNAME, "web");
-  assert.ok(env("terminal script").PASEO_PORT);
+  const service = starts.find((start) => start.what === "terminal script")!;
+  assert.equal(service.kind, "service");
+  for (const name of ["HOST", "PASEO_PORT", "PASEO_URL", "PASEO_SERVICE_WEB_PORT", "PASEO_SERVICE_WEB_URL"])
+    assert.ok(service.env[name] && startEnvRow(name)?.starts.includes("service"), name);
 });
 
 test("OS11 B165: an invented name, and a value the form does not take, are found and named without the value", () => {
