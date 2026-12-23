@@ -51,7 +51,9 @@ type FakeCalls = {
         ref(id: string): Answers<Omit<AgentRef, "timeline">> & { timeline: Answers<AgentRef["timeline"]> };
       }
     : G extends "workspaces"
-      ? { ref(id: string): Answers<ReturnType<PaseoCalls["workspaces"]["ref"]>> }
+      ? Answers<Pick<PaseoCalls["workspaces"], "list">> & {
+          ref(id: string): Answers<ReturnType<PaseoCalls["workspaces"]["ref"]>>;
+        }
       : Answers<PaseoCalls[G]>;
 };
 
@@ -676,6 +678,21 @@ export function createHost() {
       },
     },
     workspaces: {
+      /** The workspaces not archived, in pages as Paseo's `fetch_workspaces_request` gives them. */
+      async list(options?: { page?: { limit?: number; cursor?: string } }) {
+        await take({ op: "workspaces.list" });
+        const open = [...workspaces.values()].filter((ws) => ws.archivedAt === null);
+        const limit = options?.page?.limit ?? 200;
+        const offset = Number(options?.page?.cursor ?? 0);
+        const hasMore = open.length > offset + limit;
+        return {
+          requestId: "r",
+          entries: open
+            .slice(offset, offset + limit)
+            .map((ws) => ({ id: ws.id, projectId: ws.projectId, workspaceDirectory: ws.cwd })),
+          pageInfo: { nextCursor: hasMore ? String(offset + limit) : null, prevCursor: null, hasMore },
+        };
+      },
       ref(id: string) {
         const found = () => {
           const ws = workspaces.get(id);

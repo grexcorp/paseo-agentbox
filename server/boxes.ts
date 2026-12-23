@@ -1,5 +1,8 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { BoxesResult } from "../shared/rpc";
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
@@ -183,6 +186,38 @@ export class Boxes {
       !(await this.builtIn.hasRecord(name)) ||
       (await creationMark(boxStateFolder(this.options.data, name))) === "missing"
     );
+  }
+
+  /** Whether box `name` runs now, by the box list; false also when there is no list. */
+  async running(name: string): Promise<boolean> {
+    const list = await this.source.read();
+    return list.available && list.boxes.some((box) => box.name === name && box.state === "running");
+  }
+
+  /**
+   * The project of `projects` whose box mounts the folder `real` (links resolved), and that folder as its box names it:
+   * in the project folder, or in the worktrees folder the box's record names. The deepest one, null for none. Only the
+   * folder's own place counts, never what its `.git` says. Never throws.
+   */
+  async projectAt(
+    real: string,
+    projects: readonly ProjectFolder[],
+  ): Promise<{ project: ProjectFolder; box: string; cwd: string } | null> {
+    let found: { project: ProjectFolder; box: string; cwd: string; depth: number } | null = null;
+    for (const project of projects) {
+      const { rootPath } = project;
+      const box = boxNameOf(rootPath);
+      if (box === null) continue;
+      const own = await this.builtIn.ofProject(box, rootPath);
+      const worktrees = "notThis" in own ? null : (own.record?.worktrees ?? null);
+      for (const folder of [rootPath, worktrees]) {
+        const at = folder === null ? null : await realpath(folder).catch(() => null);
+        if (folder === null || at === null || (real !== at && !inside(real, at))) continue;
+        if (found === null || at.length > found.depth)
+          found = { project, box, cwd: join(folder, real.slice(at.length)), depth: at.length };
+      }
+    }
+    return found;
   }
 
   /**

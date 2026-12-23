@@ -56,6 +56,8 @@ import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
+import { AppGit } from "./app-git";
+import type { GroupRunner } from "./child-run";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
@@ -128,6 +130,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
+  /** Replaces what starts the app's git commands (`runInGroup`), for tests. */
+  appGitRunner?: GroupRunner;
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
   netGuardPaths?: NetGuardPaths;
 }
@@ -343,6 +347,22 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     claude,
   });
   if (inBoxMode) keepNeutral();
+  // In box mode, Paseo's own fetch, pull and push run in the project's box (server/app-git.ts).
+  if (profile.kind === "boxMode" && profile.gitSocket !== null) {
+    new AppGit({
+      socket: profile.gitSocket,
+      lifetime: stop,
+      daemonEnv,
+      podmanVariables: profile.podmanVariables,
+      boxes,
+      launches,
+      paseo: () => stop.paseoSeen,
+      projects: projectFolders,
+      workspace: resolveWorkspace,
+      log,
+      ...(deps.appGitRunner ? { runner: deps.appGitRunner } : {}),
+    }).listen();
+  }
 
   const createApi =
     deps.createApi ??

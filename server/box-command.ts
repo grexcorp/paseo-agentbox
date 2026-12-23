@@ -271,6 +271,29 @@ export class BoxCommand {
   }
 
   /**
+   * The repository `folder` lies in, by its common Git folder, for the app's background fetch (server/app-git.ts), or
+   * null when Git finds none or it has no remote `origin`. Git as in `gitGlobal`: in box mode the git wrapper, so
+   * nothing the repository's configuration names runs. Never throws.
+   */
+  async repoWithOrigin(folder: string): Promise<string | null> {
+    const limits: RunLimits = {
+      timeoutMs: GIT_TIMEOUT_MS,
+      maxBytes: GIT_OUTPUT_BYTES,
+      whenOver: "fail",
+      stderr: false,
+    };
+    const allowed = [...GIT_ENV, ...gitVariablesOf(this.options.profile)];
+    const read = async (...argv: string[]): Promise<string | null> => {
+      if (this.stopped) return null;
+      const result = runResult(await this.start("git", ["-C", folder, ...argv], allowed, limits), limits);
+      const text = result.ok && result.code === 0 ? result.stdout.trim() : "";
+      return text === "" ? null : text;
+    };
+    if ((await read("config", "--get", "remote.origin.url")) === null) return null;
+    return read("rev-parse", "--path-format=absolute", "--git-common-dir");
+  }
+
+  /**
    * Runs one of the host's own programs that is not Podman (box mode's setup: `setpriv`, `systemctl`,
    * `systemd-run`, `server/box-mode-setup.ts`), a bare name from the daemon's PATH through the program check, no shell,
    * with only `allowedEnv`; never after the stop, never throws.
