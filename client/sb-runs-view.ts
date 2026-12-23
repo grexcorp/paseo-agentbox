@@ -19,11 +19,11 @@ import type { PillWord } from "./ui-texts";
 
 /*
  * What the Scheduled runs tab shows (client/sb-runs-screen.tsx), without React: Switchboard's schedule list ported
- * (its `client/draft.ts`), in the plugin's look. Per schedule Paseo lists: its name and project, its rhythm in words,
- * its last run and result, whether it waits for its first run, whether it is tidied up, and behind More its next run,
- * who set it up and its push. Above them the schedules that need a look: the questions about silent, about Archive on
- * finish and about a failed run, and the schedules set to tidy up here that Paseo no longer has. Never a prompt or a
- * run's answer: the list carries none.
+ * (its `client/draft.ts`), in the plugin's look: one list with each schedule once. Per schedule Paseo lists: its name and
+ * project, its rhythm in words, its last run and result or that it has none yet, whether it is tidied up, and in the
+ * opened row its next run, who set it up and its push. What needs a look stands first, with what to do as its quiet line:
+ * the questions about silent, about Archive on finish and about a failed run, and the schedules set to tidy up here that
+ * Paseo no longer has. Never a prompt or a run's answer: the list carries none.
  */
 
 /** Paseo's schedule list as the part reads it (`agentbox.sb.schedules`). */
@@ -52,7 +52,7 @@ export const RUNS_TEXTS = {
   unlisted: "Paseo's schedule list can't be read right now; the plugin log says why.",
   runsUnread: "The runs can't be read right now, so projects and results are missing; the plugin log says why.",
   none: "Paseo lists no schedules.",
-  /** What the list's head counts; a count of none is left out (`countsLine`). */
+  /** What the list's head counts; a count of none is left out (`summaryClaim`). */
   tidied: (n: number) => `${n} tidied up`,
   waiting: (n: number) => `${n} ${n === 1 ? "waits" : "wait"} for first run`,
   looks: (n: number) => `${n} ${n === 1 ? "needs" : "need"} a look`,

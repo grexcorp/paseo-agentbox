@@ -180,9 +180,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      value, a switch, a chevron) ends at one. Text keeps clear of the button beside it and wraps before its line gets
      long (`ROW`).
    - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
-     most one small button, never under the text.
-   - **Cards** hold rows of one kind, never only an explanation or only a button. The lines in a card are never stronger
-     than its edge (L7).
+     most one small button, or a switch whose word stands once over their column, never under the text.
+   - **Cards** hold rows of one kind, never only a button, nor only an explanation: that opens from the info sign after a
+     section's title. The lines in a card are never stronger than its edge (L7).
    - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line why; the
      step's one button does it. Where it is done in another tab, the whole row leads there.
    - **Section heads:** the title and its count at the left; at the right what a press does for the whole section, such

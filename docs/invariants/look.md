@@ -320,9 +320,9 @@ Where touch leads a text field and the search field are at least as high as what
 
 ### L11
 
-These move softly, nothing else: what a row of a list opens and a section of lists that folds away (`client/list.tsx`:
-a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings* in Messages, the threads
-screen's sections), a section of Connections' list, More at Connection
+These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
+away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
+in Messages, the threads screen's sections), a section of Connections' list, More at Connection
 settings in the Agent Vault tab, More at Behavior and advanced there while it is not set up, and on the Connections map
 a node's highlight, the dimming of the others and each line's strength. Dialogs and the sheet change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
@@ -700,7 +700,8 @@ with a spinner in the dot's place, so nothing jumps. What became of it stands un
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
 again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
 chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
-What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first.
+What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first, but
+open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
 (`over`), and a screen reader reads each with its full name.
 A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
