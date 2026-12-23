@@ -646,12 +646,19 @@ test("whatever messages lack, are being read or can't be read at once, the tab s
           assert.ok(items.every((item) => item.state === "done"));
           assert.equal(messagesTile(values, { ...all, threads: read([]) }).pill, "Active");
         }
-        // Checking only while something is still read: nothing to do and nothing unreadable hides behind it.
+        // Checking only while something is still read: nothing to do and nothing unreadable hides behind it. Without a
+        // listen address agents can send to, that step waits for the listener's, which is the one still read then.
         if (rows[0]!.key === "checking") {
           assert.ok(items.some((item) => item.state === "checking") || status.state === "reading");
-          assert.ok(
-            items.every((item) => item.state === "done" || item.state === "checking"),
-            JSON.stringify(items),
+          const listening = items.find((item) => item.step === "listener")!.state;
+          assert.deepEqual(
+            items.filter(
+              ({ step, state }) =>
+                state !== "done" &&
+                state !== "checking" &&
+                !(step === "address" && state === "waiting" && listening === "checking"),
+            ),
+            [],
           );
         }
       },
