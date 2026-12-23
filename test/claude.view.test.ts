@@ -194,6 +194,13 @@ test("Remove asks first and says who loses the account: its projects go back to 
   assert.deepEqual(text({ projectAccounts: { p1: "work", p2: "work" } }, "work"), [
     `${NONE}, also in the 2 projects that use this one.`,
   ]);
+  // A project with another account of its own keeps it, so "no account" is not said of it.
+  assert.deepEqual(text({ projectAccounts: { p1: "work", p2: "studio" } }, "work"), [
+    `${NONE}, also in the project that uses this one. The project with another account of its own keeps that one.`,
+  ]);
+  assert.deepEqual(text({ projectAccounts: { p1: "studio", p2: "studio" } }, "work"), [
+    `${NONE}. The 2 projects with another account of their own keep that one.`,
+  ]);
 });
 
 test("no push to switch while the active account has room, even when another has more", () => {

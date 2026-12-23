@@ -1,20 +1,33 @@
 import { entryLabel } from "../shared/assignment";
 import type { Settings } from "../shared/settings";
+import type { Lists } from "../shared/switchboard/rpc";
 import { count } from "./count";
+import type { Known } from "./known";
 import type { RemoveDialog } from "./remove-row";
 
 /*
- * The Agent Vault tab's row for projects Paseo no longer has but whose own list of services is still saved: one row for
- * all of them, and what its Clean Up asks. Without React.
+ * Projects Paseo no longer has: the one rule for which those are, and the Agent Vault tab's row for the ones whose own
+ * list of services is still saved, with what its Clean Up asks. Without React.
  */
+
+/**
+ * Those of the project IDs `ids` that Paseo no longer has, sorted: neither its project list, as read (`listsRpc`,
+ * `latest`), nor the app's projects (Paseo's `useProjects`) hold them. None while that list is not read or its last
+ * read failed, so projects the app has not loaded yet, or a list older than a project made since, never make one look
+ * removed: its settings would be deleted. The Connections tab's removed projects are told by it too.
+ */
+export function goneProjects(
+  ids: Iterable<string>,
+  lists: Known<Lists>,
+  projects: readonly { id: string }[],
+): string[] {
+  if (lists.state !== "read") return [];
+  const listed = new Set([...lists.value.projects.map((p) => p.projectId), ...projects.map((p) => p.id)]);
+  return [...ids].filter((id) => !listed.has(id)).sort();
+}
 
 /** How many of them the dialog names, each on a line; the rest is counted. */
 const NAMED = 8;
-
-/** The projects with a list of their own that are not among `known`, Paseo's projects; none while Paseo lists none. */
-export function removedProjects(settings: Settings, known: ReadonlySet<string>): string[] {
-  return known.size === 0 ? [] : Object.keys(settings.assignments).filter((id) => !known.has(id));
-}
 
 /** The row and its dialog for the projects `ids` (at least one). */
 export function removedProjectsView(

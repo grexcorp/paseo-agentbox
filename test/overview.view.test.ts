@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS_TABS, tabTitle } from "../client/nav";
-import { connectionsPart, overviewRows, type OverviewPart, type OverviewTab } from "../client/overview-view";
+import type { ConnectionState } from "../client/connection-state";
+import { connectionsPart, overviewRows, vaultPart, type OverviewPart, type OverviewTab } from "../client/overview-view";
 
 const part = (line: string): OverviewPart => ({ line, tone: "muted", pill: "OK" });
 const PARTS: Record<OverviewTab, OverviewPart> = {
@@ -27,6 +28,47 @@ test("F23: the overview has one row per tab, in the tabs' order, each named by t
     line: "2 projects, each with its box, Claude account, services and routes.",
     tone: "muted",
     pill: null,
+  });
+});
+
+test("L25: the Agent Vault row names no control of its tab: it gives the state's own words while it works, else the state and the tab that says what to do", () => {
+  const line = (state: Partial<ConnectionState>) => vaultPart(state as ConnectionState).line;
+  const cases: [Partial<ConnectionState>, string][] = [
+    [
+      { tone: "success", label: "Connected", hint: "3 services in 1 bundle granted to this host, read at 12:05" },
+      "Connected. 3 services in 1 bundle granted to this host, read at 12:05",
+    ],
+    [
+      {
+        steps: true,
+        tone: "warning",
+        label: "Not set up yet",
+        hint: "Set the proxy URL. The sections below go in order.",
+      },
+      "Not set up yet. The Agent Vault tab goes through it step by step.",
+    ],
+    [
+      {
+        tone: "danger",
+        label: "Cannot read the services",
+        hint: "Infisical is not reachable (503). Try Again in a moment.",
+      },
+      "Cannot read the services. The Agent Vault tab says why and what to do.",
+    ],
+    [
+      { tone: "danger", label: "Test failed at 12:05", hint: "Proxy: The proxy does not answer. Check the proxy URL." },
+      "Test failed at 12:05. The Agent Vault tab says why and what to do.",
+    ],
+    [
+      { tone: "muted", label: "Checking the connection", hint: "Refresh the service list in a moment." },
+      "Checking the connection…",
+    ],
+  ];
+  for (const [state, said] of cases) assert.equal(line(state), said);
+  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Ready" } as ConnectionState), {
+    line: cases[0]![1],
+    tone: "success",
+    pill: "Ready",
   });
 });
 

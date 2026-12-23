@@ -1,5 +1,7 @@
 /** React Query keys shared by the plugin's screens. */
 export const CATALOG_KEY = ["agentbox", "catalog"];
+/** The last connection test's result (client/connection-test.tsx). */
+export const CONNECTION_TEST_KEY = ["agentbox", "connection-test"];
 /** Every project's status; `statusKey` is one project's. */
 export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];

@@ -45,7 +45,6 @@ export function RemoveRow({
   theme: PluginTheme;
 }) {
   const [asking, setAsking] = useState(false);
-  const { busy, send } = useDialogWrite(() => setAsking(false));
   return (
     <>
       <SettingsAction
@@ -55,25 +54,40 @@ export function RemoveRow({
         disabled={disabled || asking}
         onPress={() => setAsking(true)}
       />
-      {asking ? (
-        // Not dismissed while the write runs, as Cancel is not pressed then.
-        <Dialog title={dialog.title} close={() => (busy ? undefined : setAsking(false))}>
-          {dialog.text.map((line) => (
-            <Words key={line} theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
-              {line}
-            </Words>
-          ))}
-          {(dialog.items ?? []).map((item) => (
-            <Words key={item} theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
-              {item}
-            </Words>
-          ))}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-            <Button label={DIALOG_TEXTS.cancel} disabled={busy} onPress={() => setAsking(false)} theme={theme} />
-            <Button kind="delete" label={dialog.confirm} disabled={busy} onPress={() => send(write)} theme={theme} />
-          </View>
-        </Dialog>
-      ) : null}
+      {asking ? <RemoveAsk dialog={dialog} write={write} close={() => setAsking(false)} theme={theme} /> : null}
     </>
+  );
+}
+
+/** The dialog that asks, a component of its own: cancelled while it writes, it is gone, so a late answer closes nothing (D4). */
+function RemoveAsk({
+  dialog,
+  write,
+  close,
+  theme,
+}: {
+  dialog: RemoveDialog;
+  write(): Promise<boolean>;
+  close(): void;
+  theme: PluginTheme;
+}) {
+  const { busy, send } = useDialogWrite(close);
+  return (
+    <Dialog title={dialog.title} close={close}>
+      {dialog.text.map((line) => (
+        <Words key={line} theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+          {line}
+        </Words>
+      ))}
+      {(dialog.items ?? []).map((item) => (
+        <Words key={item} theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
+          {item}
+        </Words>
+      ))}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
+        <Button label={DIALOG_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button kind="delete" label={dialog.confirm} disabled={busy} onPress={() => send(write)} theme={theme} />
+      </View>
+    </Dialog>
   );
 }

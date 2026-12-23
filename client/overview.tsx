@@ -8,7 +8,7 @@ import { schedulesRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { claudeTile } from "./claude-view";
 import { useBoxList } from "./box-list";
-import { boxesPart, connectionsPart, overviewRows, OVERVIEW_TEXTS } from "./overview-view";
+import { boxesPart, connectionsPart, overviewRows, OVERVIEW_TEXTS, vaultPart } from "./overview-view";
 import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";
@@ -91,15 +91,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const [runs, messages] = useSbTiles();
   const rows = overviewRows({
     connections: connectionsPart(projects.length),
-    vault: {
-      // The setup hint points at the sections of the Agent Vault tab, which the overview does not show.
-      line:
-        head.tone === "warning"
-          ? "Not set up yet. The Agent Vault tab goes through it step by step."
-          : `${head.label}. ${head.hint}`,
-      tone: head.tone,
-      pill: head.pill,
-    },
+    vault: vaultPart(head),
     claude: claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()),
     boxes: boxesPart(setupView(setup.answer, boxes.answer, false), setup.answer.state, boxes.answer),
     runs: runs!,

@@ -42,6 +42,7 @@ import {
   accountViews,
   recommendationView,
   removeAccountDialog,
+  RESET_ACCOUNTS,
   switchLine,
   usageSwitch,
   waitingLine,
@@ -133,11 +134,12 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
           {resetOffer !== null ? (
-            <SettingsAction
+            <RemoveRow
               label="Restore the default settings"
               hint="Clears the list of Claude accounts on this host; the Agent Vault settings stay"
-              actionLabel="Reset"
-              onPress={() => void resetAndSay(resetOffer, toast)}
+              dialog={RESET_ACCOUNTS}
+              write={() => resetAndSay(resetOffer, toast)}
+              theme={theme}
             />
           ) : null}
         </SettingsCard>

@@ -210,22 +210,32 @@ function shownUrl(value: string): string {
 }
 
 /**
- * What keeps the saved settings from working, each as a sentence that says what to do: a required one missing, or an
- * address that is not valid. Empty when usable. The daemon and the app judge the settings by it alike.
+ * What keeps the connection test from passing with the settings it reads (`testedSettings`), each as a sentence that
+ * says what to do: a required one missing, or an address that is not valid. The test's first step (`settings`) fails
+ * with it, and the app offers no test before it is empty.
  */
-export function connectionProblems(settings: Settings): string[] {
+export function testProblems(settings: Settings): string[] {
   const checks = [
     settings.infisicalUrl ? infisicalUrlProblem(settings.infisicalUrl) : null,
     proxyUrlProblem(settings.proxyUrl),
-    ...settings.gitUrls.map((url) => {
-      const problem = gitUrlProblem(url);
-      return problem ? `${shownUrl(url)}: ${problem}` : null;
-    }),
   ];
   return [
     ...missingConnectionSettings(settings).map((name) => `Set the ${name}`),
     ...checks.filter((check): check is string => check !== null),
   ];
+}
+
+/**
+ * What keeps the saved settings from working, each as a sentence that says what to do: what the connection test finds
+ * (`testProblems`), or an address for Git that is not valid. Empty when usable. The daemon and the app judge the
+ * settings by it alike.
+ */
+export function connectionProblems(settings: Settings): string[] {
+  const git = settings.gitUrls.flatMap((url) => {
+    const problem = gitUrlProblem(url);
+    return problem ? [`${shownUrl(url)}: ${problem}`] : [];
+  });
+  return [...testProblems(settings), ...git];
 }
 
 /** Checks a session lifetime as typed: whole hours the settings accept. */

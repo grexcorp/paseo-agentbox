@@ -3,6 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc } from "../shared/rpc";
 import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
+import { listedServices } from "./connection-state";
 import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_JOB_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
 import { loaded, type Known } from "./known";
@@ -44,7 +45,7 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
   const notes = usePairNotes(document);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
-  const services = known(catalog);
+  const services = listedServices(known(catalog));
   // The Agent Vault document every connected app gets (no request): whether a route's projects have the messages service.
   const vault = useVaultSettings();
   const reads: MessagesReads & { threads: Known<readonly ThreadRow[]> } = {
@@ -52,8 +53,7 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
     listener: known(listener),
     token: known(token),
     notes: notesRead(notes),
-    services:
-      services.state === "read" ? { state: "read", value: services.value.services.map((s) => s.name) } : services,
+    services: services.state === "read" ? { state: "read", value: services.value.map((s) => s.name) } : services,
     vault: loaded(vault),
     // A read that failed hides the list read before it (`threadsRead`).
     threads: threadsRead(threads),

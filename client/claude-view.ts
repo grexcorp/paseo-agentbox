@@ -123,16 +123,25 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
 
 /**
  * What Remove asks for the account `name`: who loses it and what they get then, as the settings give it once it is gone
- * (`removeAccount`, `chosenAccount`): its projects the active account, or none while none is active.
+ * (`removeAccount`, `chosenAccount`): its projects the active account, or none while none is active. Projects with
+ * another account of their own keep it, also when the active one goes.
  */
 export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
   const projects = Object.values(settings.projectAccounts).filter((own) => own === name).length;
   const which = count(projects, "project");
-  const next = chosenAccount(removeAccount(settings, name), null);
+  const after = removeAccount(settings, name);
+  const next = chosenAccount(after, null);
+  const keep = Object.keys(after.projectAccounts).filter((id) => chosenAccount(after, id) !== null).length;
+  const kept =
+    keep === 0
+      ? ""
+      : keep === 1
+        ? " The project with another account of its own keeps that one."
+        : ` The ${count(keep, "project")} with another account of their own keep that one.`;
   const theirs = projects === 1 ? "the project that uses" : `the ${which} that use`;
   const then =
     settings.activeAccount === name
-      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.`
+      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.${kept}`
       : projects === 0
         ? null
         : next === null
@@ -145,6 +154,17 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
     confirm: "Remove Account",
   };
 }
+
+/** What Reset asks, offered while the saved list of accounts cannot be read. */
+export const RESET_ACCOUNTS: RemoveDialog = {
+  open: "Reset…",
+  title: "Restore the Default Settings?",
+  text: [
+    "The list of Claude accounts, the active one and each project's own are cleared on this host. The Agent Vault settings stay.",
+    "Running agents keep their account until they are opened again.",
+  ],
+  confirm: "Restore Defaults",
+};
 
 export type RecommendationView =
   | { kind: "none" }

@@ -3,7 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { catalogTrouble, connectionState, storeView, testView } from "../client/connection-state";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  catalogTrouble,
+  connectionState,
+  credentialsStored,
+  listedServices,
+  storeView,
+  testView,
+} from "../client/connection-state";
+import { CONNECTION_TEST_KEY } from "../client/keys";
 import { DEFAULT_SETTINGS, testedSettings, type Settings } from "../shared/settings";
 import type { CatalogResult, ConnectionTestResult, TestStep } from "../shared/rpc";
 import { propertyOptions } from "./property";
@@ -212,6 +221,7 @@ test("B112: a test's result holds only for the settings it ran with: once correc
   assert.equal(connectionState(CONNECTED, null, ran, saved).pill, "Ready");
   assert.deepEqual(testView(ran, saved, false, false), {
     hint: "One login and a test session that is revoked right away",
+    disabled: false,
     steps: [],
   });
   // A setting the test does not read leaves it standing; before the settings are read, no test holds.
@@ -292,4 +302,58 @@ test("F19, F20: the state says what the Agent Vault page opens: only the steps w
   assert.deepEqual([connected.steps, connected.retry], [false, false]);
   const reading = connectionState(undefined, null, null, SET_UP);
   assert.deepEqual([reading.steps, reading.retry], [false, false]);
+});
+
+test("F20: Projects wait for the settings, not for the last request: a connection that lacks something is not complete, also while the plugin cannot be asked", () => {
+  for (const failed of [null, "Cannot reach the daemon"]) {
+    assert.equal(connectionState(CONNECTED, failed, null, { ...SET_UP, projectId: "" }).complete, false, `${failed}`);
+    assert.equal(connectionState(CONNECTED, failed, null, SET_UP).complete, true, `${failed}`);
+  }
+});
+
+test("Store and test whenever the test can pass: an address for Git that is not valid keeps the connection from being set up, but the test does not read it", () => {
+  const git: Settings = { ...SET_UP, gitUrls: ["ssh://git.example.com"] };
+  assert.equal(connectionState(CONNECTED, null, null, git).pill, "Not set up");
+  assert.equal(storeView({ ...git, clientIdFile: "", clientSecretFile: "" }, false).tests, true);
+  assert.equal(testView(null, git, false, false).disabled, false);
+});
+
+test("Test waits until the settings it reads are set, as it could only fail before, and points at what the row above names", () => {
+  const waits = { hint: "Once the settings named above are set and saved", disabled: true };
+  for (const lacking of [DEFAULT_SETTINGS, { ...SET_UP, proxyUrl: "" }, { ...SET_UP, proxyUrl: "ftp://192.0.2.10" }]) {
+    const { hint, disabled } = testView(null, lacking, false, false);
+    assert.deepEqual({ hint, disabled }, waits);
+  }
+  assert.equal(testView(null, SET_UP, false, false).disabled, false);
+  // Locked while it runs and while typed values are not saved, as it reads the saved ones.
+  assert.equal(testView(null, SET_UP, true, false).disabled, true);
+  assert.equal(testView(null, SET_UP, false, true).disabled, true);
+});
+
+test("a new client ID and secret drop the last test's result, as it was for the ones before though no setting shows it; a test follows once nothing else it reads is missing", () => {
+  const client = new QueryClient();
+  const failed: ConnectionTestResult = { ...PROXY_404, ranWith: testedSettings(SET_UP) };
+  const store = (saved: Settings) => {
+    client.setQueryData(CONNECTION_TEST_KEY, failed);
+    // The result as the test finds it when it starts; "no test" when none does.
+    let started: unknown = "no test";
+    credentialsStored(client, saved, () => (started = client.getQueryData(CONNECTION_TEST_KEY)));
+    return [client.getQueryData(CONNECTION_TEST_KEY), started];
+  };
+  assert.deepEqual(store(SET_UP), [null, null]);
+  assert.deepEqual(store({ ...SET_UP, proxyUrl: "" }), [null, "no test"]);
+  client.clear();
+});
+
+test("the services of the list Infisical gave: an answer of the plugin before Infisical's first one is no empty list", () => {
+  const read = (cat: Partial<CatalogResult>) => listedServices({ state: "read", value: { ...CONNECTED, ...cat } });
+  assert.deepEqual(read({}), { state: "read", value: [] });
+  // An older list is kept while a newer read fails.
+  assert.deepEqual(read({ error: "Infisical did not answer" }), { state: "read", value: [] });
+  assert.deepEqual(read({ fetchedAt: null }), { state: "reading" });
+  assert.deepEqual(read({ fetchedAt: null, error: "Infisical did not answer" }), { state: "failed" });
+  // Not set up: nothing is read, now or later.
+  assert.deepEqual(read({ fetchedAt: null, configProblems: ["Set the proxy URL"] }), { state: "failed" });
+  assert.deepEqual(listedServices({ state: "reading" }), { state: "reading" });
+  assert.deepEqual(listedServices({ state: "failed" }), { state: "failed" });
 });
