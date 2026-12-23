@@ -22,6 +22,7 @@ import { daemonPids, NODE_IMAGE, nodeFolder, NS_UID_OF_BOX_USER, removeNodeFolde
 import {
   answering as answeringOn,
   BOX,
+  cliFolder,
   type Host,
   libSetup,
   nsOwner,
@@ -364,7 +365,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   ]);
   assert.equal(read, "the client id\n");
   // The CLI wrapper is linked as paseo in front of Paseo's own.
-  assert.ok(statSync(join(user, ".local", "bin", "paseo")).isFile());
+  assert.ok(statSync(join(cliFolder(host), "paseo")).isFile());
 
   const again = setup(onArgs());
   assert.equal(again.status, 0, again.out);
@@ -382,7 +383,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     (JSON.parse(readFileSync(settings, "utf8")) as { values: { clientIdFile: string } }).values.clientIdFile,
     credential,
   );
-  assert.equal(existsSync(join(user, ".local", "bin", "paseo")), false);
+  assert.equal(existsSync(cliFolder(host)), false);
   const back = await answering();
   try {
     const [pid] = daemonPids(paseoHome);

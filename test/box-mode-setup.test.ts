@@ -15,6 +15,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -54,8 +55,11 @@ function executable(path: string, text: string): void {
   chmodSync(path, 0o755);
 }
 
-/** A stand-in host with a Paseo install of the user's (not patched), its daemon run by OLD_UNIT. */
-function machine(): Machine {
+/**
+ * A stand-in host with a Paseo install of the user's (not patched) under `npmPrefix` in the home folder, its daemon run
+ * by OLD_UNIT.
+ */
+function machine(npmPrefix = ".npm-global"): Machine {
   const dir = installDir("pn06-setup-");
   const user = join(dir, "user");
   const standIns = join(dir, "stand-ins");
@@ -135,7 +139,7 @@ exit 0
   // node behind a script of its own in the stand-ins' folder: the real one may lie below a folder others may write
   // (/opt on GitHub's runners), which setup refuses.
   executable(join(standIns, "node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
-  const prefix = join(user, ".npm-global");
+  const prefix = join(user, npmPrefix);
   const paseo = paseoInstall(prefix, false);
   mkdirSync(join(prefix, "bin"));
   symlinkSync(paseo, join(prefix, "bin", "paseo"));
@@ -152,7 +156,7 @@ exit 0
   mkdirSync(boxHomes);
   const env = {
     HOME: user,
-    PATH: `${join(user, ".local", "bin")}:${join(prefix, "bin")}:${standIns}:${dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: `${join(user, ".local", "lib", "paseo-box", "cli")}:${join(prefix, "bin")}:${standIns}:${dirname(process.execPath)}:/usr/bin:/bin`,
     BOX_MODE_SYS_ROOT: sys,
     BOX_MODE_SETUP_WAIT: "0",
   };
@@ -226,6 +230,9 @@ function loginIn(home: string): string {
   return text;
 }
 
+const libDir = (m: Machine) => join(m.user, ".local", "lib", "paseo-box");
+/** The folder of the CLI wrapper's link, and nothing else. */
+const cliFolder = (m: Machine) => join(libDir(m), "cli");
 const unitsDir = (m: Machine) => join(m.user, ".config", "systemd", "user");
 const allocator = (m: Machine) => readFileSync(join(m.server, "dist", "server", PATCHED_FILES[0]!), "utf8");
 const patchedTexts = (m: Machine) =>
@@ -292,7 +299,8 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
     { encoding: "utf8", timeout: 30_000 },
   );
   assert.equal(tools.status, 0, tools.stderr);
-  assert.equal(readlinkSync(join(m.user, ".local", "bin", "paseo")), join(lib, "box-mode", "paseo-cli.sh"));
+  assert.deepEqual(readdirSync(cliFolder(m)), ["paseo"]);
+  assert.equal(readlinkSync(join(cliFolder(m), "paseo")), join(lib, "box-mode", "paseo-cli.sh"));
   assert.match(allocator(m), /BOX-MODE PATCH/);
   // The daemon's unit names the starter's arguments, and no other way into the box: the plugin's own starter wraps
   // every start. Its settings, without its comments.
@@ -365,7 +373,7 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   assert.match(off.stdout, new RegExp(`^Box mode is off; the daemon runs as ${OLD_UNIT} again\\.$`, "m"));
   assert.equal(config(m), before.config);
   assert.deepEqual(patchedTexts(m), before.patched);
-  assert.equal(existsSync(join(m.user, ".local", "bin", "paseo")), false);
+  assert.equal(existsSync(cliFolder(m)), false);
   assert.equal(existsSync(join(unitsDir(m), "paseo-box-daemon.service")), false);
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "box-mode")), false);
   const tail = m.calls().slice(afterOn.calls);
@@ -375,6 +383,42 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   const offAgain = setup(m, ["off"]);
   assert.equal(offAgain.status, 0, offAgain.stderr);
   assert.match(offAgain.stdout, /^Box mode is not set up by this setup \(.*\); nothing was changed\.$/m);
+});
+
+test("setup B158: on and off take a Paseo under npm's prefix ~/.local and leave npm's ~/.local/bin/paseo as it is", () => {
+  const m = machine(".local");
+  const npmLink = join(m.user, ".local", "bin", "paseo");
+  assert.equal(m.paseo, npmLink);
+  const target = readlinkSync(npmLink);
+  const on = setup(m, onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+  assert.equal(readlinkSync(npmLink), target);
+  assert.equal(readlinkSync(join(cliFolder(m), "paseo")), join(libDir(m), "box-mode", "paseo-cli.sh"));
+  const off = setup(m, ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(readlinkSync(npmLink), target);
+  assert.equal(existsSync(cliFolder(m)), false);
+});
+
+test("setup B158: on and off remove the wrapper's link an older on left in ~/.local/bin, and no other paseo there", () => {
+  const m = machine();
+  const old = join(m.user, ".local", "bin", "paseo");
+  const isThere = () => lstatSync(old, { throwIfNoEntry: false }) !== undefined;
+  const wrapper = join(libDir(m), "box-mode", "paseo-cli.sh");
+  mkdirSync(dirname(old), { recursive: true });
+  symlinkSync(wrapper, old);
+  const on = setup(m, onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+  assert.equal(isThere(), false, "after on");
+  // A host an older version moved: its link is there while box mode is on.
+  symlinkSync(wrapper, old);
+  assert.equal(setup(m, ["off"]).status, 0);
+  assert.equal(isThere(), false, "after off");
+  executable(old, "#!/bin/sh\n# mine\n");
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  assert.equal(readFileSync(old, "utf8"), "#!/bin/sh\n# mine\n");
+  assert.equal(setup(m, ["off"]).status, 0);
+  assert.equal(readFileSync(old, "utf8"), "#!/bin/sh\n# mine\n");
 });
 
 test("setup: on with --preview-base writes it into the starter's arguments in the unit", () => {
@@ -566,13 +610,14 @@ function refuses(
   test(`setup: ${what} refuses with its sentence, nothing changed`, () => {
     const m = machine();
     const args = change(m, onArgs(m)) ?? onArgs(m);
-    const before = { config: config(m), allocator: allocator(m) };
+    const lib = () => (existsSync(libDir(m)) ? readdirSync(libDir(m), { recursive: true }).sort() : undefined);
+    const before = { config: config(m), allocator: allocator(m), lib: lib() };
     const r = setup(m, args, env);
     assert.equal(r.status, REFUSED, r.stdout + r.stderr);
     assert.match(r.stderr, sentence);
     assert.equal(config(m), before.config);
     assert.equal(allocator(m), before.allocator);
-    assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+    assert.deepEqual(lib(), before.lib);
     assert.deepEqual(
       m.calls().filter((call) => /systemctl --user (disable|enable|stop|start)|chown/.test(call)),
       [],
@@ -670,14 +715,15 @@ for (const base of ["https://box.example:8080", "http://Box.example", "https://a
     (_m, args) => [...args, "--preview-base", base],
   );
 }
-refuses(
-  "a CLI wrapper folder after Paseo's own paseo in PATH",
-  /^Box mode setup: put \S+\/\.local\/bin before \S+ in your PATH, so the CLI wrapper comes before Paseo's paseo; nothing was changed\.$/m,
-  (m) => {
-    const [own, ...rest] = (m.env.PATH ?? "").split(":");
-    m.env.PATH = [rest[0], own, ...rest.slice(1)].join(":");
-  },
-);
+const PUT_FIRST =
+  /^Box mode setup: put (\S+\/\.local\/lib\/paseo-box\/cli) before \S+ in your PATH, so the CLI wrapper comes before Paseo's paseo \(in your shell's profile: export PATH="\1:\$PATH"\); nothing was changed\.$/m;
+refuses("a CLI wrapper folder after Paseo's own paseo in PATH", PUT_FIRST, (m) => {
+  const [own, ...rest] = (m.env.PATH ?? "").split(":");
+  m.env.PATH = [rest[0], own, ...rest.slice(1)].join(":");
+});
+refuses("a PATH without the CLI wrapper's folder", PUT_FIRST, (m) => {
+  m.env.PATH = (m.env.PATH ?? "").split(":").slice(1).join(":");
+});
 
 test("setup: when putting back fails too, it says so and keeps what off needs", () => {
   const m = machine();
@@ -937,10 +983,10 @@ test("setup: a patch that fails halfway is put back", () => {
 });
 refuses(
   "a paseo of its own where the CLI wrapper's link goes",
-  /^Box mode setup: \S+\/\.local\/bin\/paseo is there and is not box mode's CLI wrapper; move it or put Paseo elsewhere; nothing was changed\.$/m,
+  /^Box mode setup: \S+\/\.local\/lib\/paseo-box\/cli\/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own; nothing was changed\.$/m,
   (m) => {
-    mkdirSync(join(m.user, ".local", "bin"), { recursive: true });
-    executable(join(m.user, ".local", "bin", "paseo"), "#!/bin/sh\n");
+    mkdirSync(cliFolder(m), { recursive: true });
+    executable(join(cliFolder(m), "paseo"), "#!/bin/sh\n");
   },
 );
 refuses(

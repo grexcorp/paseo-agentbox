@@ -8,16 +8,16 @@
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
-# into a folder of the host user's (LIB, ~/.local/lib/paseo-box), links the CLI wrapper as `paseo` (BIN,
-# ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
-# starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
-# unit and the running built-in boxes, copies PASEO_HOME with every owner for `off`, changes Paseo's config and the
-# plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and starts box mode. The plugin's own
-# starter wraps every start in its project's built-in box. Box mode runs only Claude and Codex (both, or those
-# --provider names): their commands get box mode's guard before them (no-host-start in LIB), so a start Paseo makes
-# without the plugin's hook runs in the neutral box, never on the host, and every other provider is turned off in
-# Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
-# again.
+# into a folder of the host user's (LIB, ~/.local/lib/paseo-box), links the CLI wrapper as `paseo` in a folder of its
+# own (BIN, LIB/cli, first in the user's PATH), patches Paseo (apply-patch.mjs, keeping the files as they were),
+# writes the user units (the daemon's starter, the Podman service and the updater, each on its socket in SOCKETS,
+# ~/.local/share/paseo-box), stops the old unit and the running built-in boxes, copies PASEO_HOME with every owner for
+# `off`, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
+# starts box mode. The plugin's own starter wraps every start in its project's built-in box. Box mode runs only Claude
+# and Codex (both, or those --provider names): their commands get box mode's guard before them (no-host-start in LIB),
+# so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other
+# provider is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`,
+# and the old unit runs again.
 # The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
 # off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
 # go (their homes in --box-homes stay), the copy of PASEO_HOME
@@ -98,7 +98,8 @@ STAT
   fi
   . "$here/checks.sh"
 
-  bin=$HOME/.local/bin
+  # The CLI wrapper's own folder: ~/.local/bin/paseo is npm's link to Paseo itself where npm's prefix is ~/.local.
+  bin=$lib/cli
   sockets=$HOME/.local/share/paseo-box
   units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
   state=$lib/state
@@ -208,6 +209,12 @@ STAT
     printf '%s\n' "$there" | box_records mark "$home"
   }
 
+  # Removes `paseo` in the folder $1 when it is the CLI wrapper's link, and nothing else. An `on` of an older version put
+  # the link into ~/.local/bin; every other paseo there is yours.
+  remove_wrapper_link() {
+    [ "$(readlink -- "$1/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || rm -f -- "$1/paseo"
+  }
+
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -263,9 +270,10 @@ STAT
       [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
       rm -rf -- "$state/patch-backup" "$patched_sums"
     fi
-    if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
-      rm -f -- "$bin/paseo"
-    fi
+    remove_wrapper_link "$bin"
+    # Anything of yours put there since stays.
+    [ ! -d "$bin" ] || rmdir -- "$bin" 2>/dev/null || true
+    remove_wrapper_link "$HOME/.local/bin"
     # The old unit as it was: enabled again only if it was, started in any case.
     [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
     systemctl --user start "$old_unit"
@@ -664,7 +672,7 @@ STAT
   # The CLI wrapper's link takes the place of nothing of yours.
   if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
     [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
-      no "$bin/paseo is there and is not box mode's CLI wrapper; move it or put Paseo elsewhere"
+      no "$bin/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
   fi
   # The CLI wrapper must come before Paseo's own paseo in your PATH.
   found_bin=0
@@ -674,7 +682,7 @@ STAT
   for dir in $PATH; do
     [ "$dir" != "$bin" ] || found_bin=1
     if [ -x "$dir/paseo" ] && [ "$(readlink -f -- "$dir/paseo")" = "$entry" ]; then
-      [ "$found_bin" = 1 ] || no "put $bin before $dir in your PATH, so the CLI wrapper comes before Paseo's paseo"
+      [ "$found_bin" = 1 ] || no "put $bin before $dir in your PATH, so the CLI wrapper comes before Paseo's paseo (in your shell's profile: export PATH=\"$bin:\$PATH\")"
       break
     fi
   done
@@ -735,7 +743,9 @@ STAT
 
   step="link the CLI wrapper as $bin/paseo"
   mkdir -p -- "$bin"
+  chmod 755 -- "$bin"
   ln -sfn -- "$lib/box-mode/paseo-cli.sh" "$bin/paseo"
+  remove_wrapper_link "$HOME/.local/bin"
 
   step="patch Paseo"
   sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)

@@ -97,6 +97,7 @@ links or belongs to the host user itself.
   paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal's variables, no other variable of the caller", "paseo
   cli: without PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
   taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
+  "paseo cli B158: linked in a folder before npm's ~/.local/bin, it runs the paseo npm's link there leads to",
   "paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too"
 - In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
   starter", "paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST next to PASEO_HOME", "paseo
@@ -431,8 +432,10 @@ and back", lists them): it prints one sentence and exits 78. `on` takes its step
 run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
 again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
-the CLI link and the copies
-gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. No provider's command is
+the CLI link with its folder and the copies
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
+`~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
+a link to the wrapper there, from an older version. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
@@ -484,7 +487,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
   with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
-  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a PATH without the CLI wrapper's folder refuses with its sentence, nothing changed", "setup B158: on and off
+  take a Paseo under npm's prefix ~/.local and leave npm's ~/.local/bin/paseo as it is", "setup B158: on and off remove
+  the wrapper's link an older on left in ~/.local/bin, and no other paseo there", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
   "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
   old unit with a backslash refuses with its sentence, nothing changed", "setup: a data root in PASEO_HOME refuses
   with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
