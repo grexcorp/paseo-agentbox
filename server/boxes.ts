@@ -28,7 +28,7 @@ import { checkProgram } from "./program-check";
  * own programs (`server/setup-facts.ts`, `server/box-mode-setup.ts`) gets the runner as `Boxes.command`.
  */
 
-export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
+export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits, type WrappedRunner } from "./box-command";
 export { BUILT_IN_NEW_TIMEOUT_MS } from "./box-actions";
 export {
   CREATE_IMAGE_FAILED,

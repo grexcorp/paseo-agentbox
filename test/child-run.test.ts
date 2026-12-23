@@ -231,6 +231,26 @@ test("server/child-run.ts: a run's `gone` comes once the killed program is no pr
   await runInGroup({ ...spec, program: join(dir, "not-there") }).gone;
 });
 
+test("BoxCommand.wrapped answers a cut run only once the starter is gone, whose session file holds the box until then", async () => {
+  const dir = runDir();
+  const daemonEnv = { PATH: NODE_PATH };
+  const lifetime = new Lifetime();
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime });
+  const cut = new AbortController();
+  const ended = command.wrapped({
+    program: "/bin/sh",
+    argv: ["-c", `echo $$ > "$PID_FILE"; exec sleep 60`],
+    env: { PID_FILE: join(dir, "pid") },
+    deadline: lifetime.deadline(60_000, cut.signal),
+    maxBytes: 1 << 20,
+  });
+  const pid = () => (existsSync(join(dir, "pid")) ? readFileSync(join(dir, "pid"), "utf8").trim() : "");
+  await until(() => pid() !== "", "the starter runs");
+  cut.abort();
+  assert.deepEqual(await ended, { kind: "timeout" });
+  assert.equal(existsSync(`/proc/${pid()}`), false);
+});
+
 test("B26: a stop that begins while the program check runs starts nothing: Podman", async () => {
   const dir = runDir();
   const program = join(dir, "podman");
