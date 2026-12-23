@@ -140,6 +140,67 @@ function run(file, args, env, signal) {
 }
 
 /**
+ * Installs Paseo `version` from `registry` into the empty folder `stage` and patches it for box mode there, for the
+ * updater below and for `setup.sh update`: { staged, server, sum } (the CLI's folder, the server in it, the patched
+ * allocator's sha256), or { failed } with the answer that says why. `backup`: a folder for the files as they were
+ * before the patch.
+ */
+async function stagePaseo({ version, stage, registry, npm, patch, allowlist, backup, env, signal, late }) {
+  const npmInstall = await run(
+    npm,
+    ["install", "-g", "--prefix", stage, `--registry=${registry}`, "--no-audit", "--no-fund", `${CLI}@${version}`],
+    env,
+    signal,
+  );
+  if (signal.aborted) return { failed: late() };
+  if (npmInstall.code !== 0) {
+    return { failed: fail(`npm could not install Paseo ${version} (${lastLine(npmInstall.stderr)})`) };
+  }
+  const staged = cliDir(stage);
+  const server = join(staged, "node_modules", "@getpaseo", "server");
+  if (
+    !existsSync(join(staged, "package.json")) ||
+    !existsSync(join(server, "package.json")) ||
+    versionOf(staged) !== version ||
+    versionOf(server) !== version
+  ) {
+    return { failed: fail(`the download of Paseo ${version} is not laid out as box mode expects`) };
+  }
+  const patched = await run(process.execPath, [patch, ...(backup ? ["--backup", backup] : []), server], env, signal);
+  if (signal.aborted) return { failed: late() };
+  if (patched.code !== 0) {
+    const misfit = patched.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("MISFIT"))
+      .join("; ");
+    return {
+      failed: fail(
+        `the box-mode patch does not fit Paseo ${version} (${misfit || firstLine(patched.stderr) || "apply-patch failed"})`,
+      ),
+    };
+  }
+  const allocator = join(server, "dist", "server", "server", "workspace-service-port-allocator.js");
+  const sum = createHash("sha256").update(readFileSync(allocator)).digest("hex");
+  const allowed = readFileSync(allowlist, "utf8")
+    .split("\n")
+    .map((line) => line.trim());
+  if (!allowed.includes(sum)) {
+    return {
+      failed: fail(
+        `the patched port allocator of Paseo ${version} (${sum.slice(0, 12)}) is not on box mode's allowlist`,
+      ),
+    };
+  }
+  const closed = await run("chmod", ["-R", "go-w", staged], env, signal);
+  if (signal.aborted) return { failed: late() };
+  if (closed.code !== 0)
+    return {
+      failed: fail(`the files of Paseo ${version} could not be closed to others (${firstLine(closed.stderr)})`),
+    };
+  return { staged, server, sum };
+}
+
+/**
  * Starts the updater on `server`-to-be: returns a net.Server not yet listening. `options`:
  *   prefix        npm prefix of Paseo's install (lib/node_modules/@getpaseo/cli below it)
  *   registry      the registry (REGISTRY)
@@ -199,51 +260,9 @@ export function createUpdater(options) {
 
     const stage = mkdtempSync(join(prefix, STAGE));
     try {
-      const npmInstall = await run(
-        npm,
-        ["install", "-g", "--prefix", stage, `--registry=${registry}`, "--no-audit", "--no-fund", `${CLI}@${version}`],
-        env,
-        signal,
-      );
-      if (signal.aborted) return late();
-      if (npmInstall.code !== 0) {
-        return fail(`npm could not install Paseo ${version} (${lastLine(npmInstall.stderr)})`);
-      }
-      const staged = cliDir(stage);
-      const server = join(staged, "node_modules", "@getpaseo", "server");
-      if (
-        !existsSync(join(staged, "package.json")) ||
-        !existsSync(join(server, "package.json")) ||
-        versionOf(staged) !== version ||
-        versionOf(server) !== version
-      ) {
-        return fail(`the download of Paseo ${version} is not laid out as box mode expects`);
-      }
-      const patched = await run(process.execPath, [patch, server], env, signal);
-      if (signal.aborted) return late();
-      if (patched.code !== 0) {
-        const misfit = patched.stdout
-          .split("\n")
-          .filter((line) => line.startsWith("MISFIT"))
-          .join("; ");
-        return fail(
-          `the box-mode patch does not fit Paseo ${version} (${misfit || firstLine(patched.stderr) || "apply-patch failed"})`,
-        );
-      }
-      const allocator = join(server, "dist", "server", "server", "workspace-service-port-allocator.js");
-      const sum = createHash("sha256").update(readFileSync(allocator)).digest("hex");
-      const allowed = readFileSync(allowlist, "utf8")
-        .split("\n")
-        .map((line) => line.trim());
-      if (!allowed.includes(sum)) {
-        return fail(
-          `the patched port allocator of Paseo ${version} (${sum.slice(0, 12)}) is not on box mode's allowlist`,
-        );
-      }
-      const closed = await run("chmod", ["-R", "go-w", staged], env, signal);
-      if (signal.aborted) return late();
-      if (closed.code !== 0)
-        return fail(`the files of Paseo ${version} could not be closed to others (${firstLine(closed.stderr)})`);
+      const made = await stagePaseo({ version, stage, registry, npm, patch, allowlist, env, signal, late });
+      if (made.failed) return made.failed;
+      const { staged, server, sum } = made;
       const swapped = await run("mv", ["-T", "--exchange", staged, cliDir(prefix)], env, new AbortController().signal);
       if (swapped.code !== 0) return fail(`Paseo ${version} could not be swapped in (${firstLine(swapped.stderr)})`);
       log(`installed ${version} (was ${current}), allocator ${sum.slice(0, 12)}`);
@@ -345,6 +364,32 @@ export function createUpdater(options) {
   });
 }
 
+/**
+ * `--stage <empty folder> --version <version> --backup <folder> --npm <npm>`: the update of box mode (setup.sh) has a
+ * fresh, patched Paseo made in a folder of its own, with no socket and no swap. Exit 78 with one sentence when it fails.
+ */
+async function stageMain(argv) {
+  const options = { stage: "", version: "", backup: "", npm: "" };
+  for (let i = 0; i < argv.length; i += 2) options[argv[i].slice(2)] = argv[i + 1] ?? "";
+  const { version } = options;
+  const late = () => fail(`the download of Paseo ${version} took longer than 10 minutes`);
+  const made =
+    isRelease(version) || isNightly(version)
+      ? await stagePaseo({
+          ...options,
+          registry: REGISTRY,
+          patch: join(HERE, "apply-patch.mjs"),
+          allowlist: join(HERE, "allocator-sha256.txt"),
+          env: { PATH: `${dirname(options.npm)}:/usr/bin:/bin`, HOME: process.env.HOME ?? "/nonexistent" },
+          signal: AbortSignal.timeout(600_000),
+          late,
+        })
+      : { failed: fail(`the installed Paseo names no version box mode knows (${firstLine(version)})`) };
+  if (!made.failed) return;
+  process.stderr.write(made.failed.stderr);
+  process.exitCode = 78;
+}
+
 function main(argv) {
   const usage =
     "usage: node paseo-updater.mjs --prefix <npm prefix> --copies <folder> [--registry <url>] [--allow-nightly]";
@@ -394,5 +439,6 @@ function main(argv) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
-  main(process.argv.slice(2));
+  if (process.argv[2] === "--stage") await stageMain(process.argv.slice(2));
+  else main(process.argv.slice(2));
 }
