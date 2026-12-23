@@ -17,6 +17,7 @@ export const BUILT_IN_PROVIDERS: readonly string[];
 export const DEFAULT_COMMANDS: Readonly<Record<string, readonly string[]>>;
 export function isOldForm(entry: unknown): boolean;
 export function providerCommand(providers: unknown, id: string): ProviderCommand | null | undefined;
+export function builtInProviderOf(providers: unknown, id: string): string | null;
 export function withGuard(argv: readonly string[], guard: string): string[];
 export function hasGuard(argv: unknown, guard: string): boolean;
 export function providerToolsOff(entry: unknown): boolean;

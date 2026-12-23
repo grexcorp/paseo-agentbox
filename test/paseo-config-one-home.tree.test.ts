@@ -16,6 +16,7 @@ const USERS = [
   "box-mode/paseo-tools.mjs",
   "box-mode/providers.mjs",
   "box-mode/setup-config.mjs",
+  "server/paseo-providers.ts",
   "server/paseo-worktrees.ts",
   "server/setup-checklist.ts",
   "server/setup-facts.ts",

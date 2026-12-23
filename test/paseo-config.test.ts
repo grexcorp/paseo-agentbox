@@ -15,6 +15,7 @@ import {
   isOldForm,
   offEntry,
   parseConfig,
+  builtInProviderOf,
   providerCommand,
   providerEntries,
   providerOff,
@@ -101,6 +102,8 @@ test("B108: a provider that extends another runs its own command, else the comma
     old: undefined,
   };
   for (const [id, want] of Object.entries(expected)) assert.deepEqual(providerCommand(providers, id), want, id);
+  assert.equal(builtInProviderOf(providers, "plain"), "codex");
+  for (const id of ["a", "b", "lost", "old", "missing"]) assert.equal(builtInProviderOf(providers, id), null, id);
   assert.equal((await paseoProviders({ old: providers.old })).old?.extends, undefined);
 });
 

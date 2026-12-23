@@ -28,6 +28,16 @@ function expandHome(daemonEnv: NodeJS.ProcessEnv, path: string): string {
   return path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }
 
+/** The text of Paseo's `config.json`, null when there is none; throws when it cannot be read. */
+export async function paseoConfigText(daemonEnv: NodeJS.ProcessEnv): Promise<string | null> {
+  try {
+    return await readFile(join(paseoHomeOf(daemonEnv), "config.json"), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error;
+    return null;
+  }
+}
+
 /**
  * Paseo's base folder of all worktrees, from the text of its `config.json` (null when there is none); null when the
  * text is not a JSON object, as Paseo would not start with it. Pure.
@@ -55,10 +65,9 @@ export function worktreesHash(repoRoot: string): string {
 export async function projectWorktrees(daemonEnv: NodeJS.ProcessEnv, project: string): Promise<string | null> {
   let text: string | null;
   try {
-    text = await readFile(join(paseoHomeOf(daemonEnv), "config.json"), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") return null;
-    text = null;
+    text = await paseoConfigText(daemonEnv);
+  } catch {
+    return null;
   }
   const base = worktreesBase(daemonEnv, text);
   return base === null ? null : join(base, worktreesHash(project));

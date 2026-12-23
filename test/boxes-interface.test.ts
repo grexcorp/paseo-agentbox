@@ -837,6 +837,7 @@ test("B154: a start in a systemd user unit gets its scope in the wrap, elsewhere
     const project = { id: "prj_web", rootPath: folder };
     const prepared = starter.prepare("hook", {
       cwd: folder,
+      startOf: async () => ({ kind: "claude", workspace: true }),
       project: async () => project,
       projects: async () => [project],
     });
