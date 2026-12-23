@@ -292,6 +292,8 @@ fi
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
 # setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
+# BOX_MODE_GIT_SOCKET is where the plugin listens for the git wrapper's fetch, pull and push, in the daemon's TMPDIR
+# (mode 700, mounted by no box; within the 107 bytes as the terminal worker's longer name is).
 # BOX_MODE_TERMINAL_WORKER_COPIES names the folder the patched Paseo starts its terminal worker from (above).
 # NODE_OPTIONS loads node-paths.cjs first in the daemon and every Node process it starts with its environment: their
 # module search then holds neither HOME's `.node_modules` and `.node_libraries` (PASEO_HOME's, which the boxes' user can
@@ -302,7 +304,7 @@ set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/
   NODE_OPTIONS="--require \"$preload\"" BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_TERMINAL_WORKER_COPIES="$worker_copies" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
-  BOX_MODE_GIT_ROOTS="$git_roots"
+  BOX_MODE_GIT_ROOTS="$git_roots" BOX_MODE_GIT_SOCKET="$tmp/agentbox-git.sock"
 # The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
 # boxes' homes there (docs/setup.md, "Box mode: built-in boxes").
 printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||

@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: pull and push from the app work, also in worktrees. They run in the project's box with a session of their own,
+  so they have the access of the project's bundles and no more. Paseo's background fetch runs there too, at most every
+  15 minutes per repository and only while the box runs, so the app shows what there is to pull (invariant BM8;
+  docs/security.md, "Box mode: Paseo's own Git").
 - Box mode: its setup takes a Paseo installed with npm's prefix `~/.local`. It refused one, as npm's link to Paseo lies
   where the setup linked its CLI wrapper, `~/.local/bin/paseo`. The wrapper now has a folder of its own, which comes
   first on your `PATH`: `export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"` in your shell's profile, and for the setup

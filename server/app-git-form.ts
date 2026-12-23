@@ -1,0 +1,83 @@
+/*
+ * Paseo's own fetch, pull and push in box mode (docs/security.md, "Box mode: Paseo's own Git"): the only forms the
+ * plugin runs in a project's box, as Paseo 0.21.6 to 0.22.4 makes them (`checkout-git.js`, `worktree.js`,
+ * `worktree-base-ref.js`, `git-quarantined-fetch.js` in `@getpaseo/server`). The arguments for the box are built
+ * again from the parts taken here, never handed on.
+ */
+
+/** A git command of Paseo's the box may run: `background` is Paseo's own fetch, every other kind a user's action. */
+export interface AppGitForm {
+  readonly kind: "background" | "pull" | "push" | "fetch";
+  /** Git's arguments in the box. */
+  readonly argv: readonly string[];
+}
+
+/** The `-c` pairs Paseo sets; each at most once, and none of them reaches the box. */
+const PASEO_PAIRS: ReadonlySet<string> = new Set([
+  "core.quotepath=false",
+  "core.fsmonitor=false",
+  "safe.bareRepository=explicit",
+  "maintenance.auto=false",
+  "gc.auto=0",
+  "fetch.writeCommitGraph=false",
+]);
+
+const BACKGROUND_FETCH = "--dry-run --porcelain --prune --no-recurse-submodules origin";
+
+/** Without Paseo's `--porcelain`, which the box's git (2.39) does not know; Paseo gets an empty plan instead. */
+const BACKGROUND_ARGV = Object.freeze([
+  ...["-c", "maintenance.auto=false", "-c", "gc.auto=0"],
+  ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", "origin"],
+]);
+
+/** A remote's name: no option, no path that leaves the folder, no address (which needs a `:`). */
+const remoteName = (text: string | undefined): text is string =>
+  text !== undefined && /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/.test(text) && !text.includes("..");
+
+/** A ref or branch name as `git check-ref-format` takes it, and with no `+` or `-` first. */
+const refName = (text: string | undefined): text is string =>
+  text !== undefined &&
+  /^[^\s\p{Cc}~^:?*[\\]+$/u.test(text) &&
+  !/^[-+]|\.\.|@\{|^@$|\/\/|^\/|\/$|\.$|(?:^|\/)\.|\.lock(?:\/|$)/.test(text);
+
+/** The form of `args`, git's arguments as Paseo gave them; null for anything else. Pure. */
+export function appGitForm(args: readonly string[]): AppGitForm | null {
+  let at = 0;
+  const pairs = new Set<string>();
+  while (args[at] === "-c") {
+    const pair = args[at + 1];
+    if (pair === undefined || !PASEO_PAIRS.has(pair) || pairs.has(pair)) return null;
+    pairs.add(pair);
+    at += 2;
+  }
+  const [verb, ...rest] = args.slice(at);
+  if (verb === "pull") return rest.length === 0 ? { kind: "pull", argv: ["pull"] } : null;
+  if (verb === "push") return pushForm(rest);
+  if (verb === "fetch")
+    return rest.join(" ") === BACKGROUND_FETCH ? { kind: "background", argv: BACKGROUND_ARGV } : fetchForm(rest);
+  return null;
+}
+
+function pushForm(rest: readonly string[]): AppGitForm | null {
+  const upstream = rest[0] === "-u";
+  const [remote, target, ...more] = upstream ? rest.slice(1) : rest;
+  if (more.length > 0 || !remoteName(remote) || target === undefined) return null;
+  const [, prefix = "", branch] = /^(HEAD:refs\/heads\/|refs\/heads\/)?(.*)$/s.exec(target) ?? [];
+  if (!refName(branch) || (!upstream && prefix !== "HEAD:refs/heads/")) return null;
+  return { kind: "push", argv: ["push", ...(upstream ? ["-u"] : []), remote, `${prefix}${branch}`] };
+}
+
+function fetchForm(rest: readonly string[]): AppGitForm | null {
+  const [remote, spec, force, ...more] = rest;
+  if (more.length > 0 || !remoteName(remote) || spec === undefined) return null;
+  if (force !== undefined && force !== "--force") return null;
+  const forced = spec.startsWith("+");
+  const [from, to, ...others] = spec.slice(forced ? 1 : 0).split(":");
+  if (others.length > 0 || !refName(from) || !refName(to)) return null;
+  // Without the `+` Paseo only brings a branch up to the remote's branch of the same name.
+  if (!forced && (from !== to || force !== undefined)) return null;
+  return {
+    kind: "fetch",
+    argv: ["fetch", remote, `${forced ? "+" : ""}${from}:${to}`, ...(force === undefined ? [] : ["--force"])],
+  };
+}

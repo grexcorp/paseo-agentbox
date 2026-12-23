@@ -34,6 +34,8 @@ export const OWN_FILE_VARIABLES = Object.freeze({
 export type OwnFile = keyof typeof OWN_FILE_VARIABLES;
 /** The daemon variable that names the admin's folder of rules per box (`server/project-rules.ts`). */
 export const PROJECT_RULES_VARIABLE = "AGENTBOX_BOX_PROJECT_RULES";
+/** The daemon variable box mode's starter names the socket of the app's git commands in (`server/app-git.ts`). */
+export const GIT_SOCKET_VAR = "BOX_MODE_GIT_SOCKET";
 /** The daemon variable that names the Podman socket in box mode, `unix://` and its path. */
 const CONTAINER_HOST = "CONTAINER_HOST";
 
@@ -105,6 +107,8 @@ export interface BoxMode {
    * gets.
    */
   readonly caCopyFolder: string | null;
+  /** Where the plugin listens for the git wrapper's fetch, pull and push; null when its starter names no place. */
+  readonly gitSocket: string | null;
   readonly settings: BoxSettings;
 }
 
@@ -193,7 +197,9 @@ export function hostProfile(env: Readonly<Record<string, string | undefined>>): 
     podmanVariables.length > 0 && socketFolder !== null && mountable(socketFolder)
       ? posix.join(socketFolder, "proxy-ca")
       : null;
-  return { kind: "boxMode", boxHomes, dataRoots, podmanVariables, caCopyFolder, settings };
+  const named = set(env[GIT_SOCKET_VAR]);
+  const gitSocket = named !== null && posix.isAbsolute(named) ? named : null;
+  return { kind: "boxMode", boxHomes, dataRoots, podmanVariables, caCopyFolder, gitSocket, settings };
 }
 
 /** The box homes' folder in box mode, else null. Pure. */

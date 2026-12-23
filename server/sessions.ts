@@ -175,6 +175,31 @@ export class SessionManager {
     );
   }
 
+  /**
+   * A session for one command alone (a git command of the app, server/app-git.ts), beside the project's current one:
+   * fetched in the project's turn like any other, never handed to another start, null when the project has no services.
+   * Whoever asked ends it with `endOnce`; until then every revocation of the project's sessions reaches it too. A
+   * failure is the caller's to say, not noted under the project. `lease` as for `acquire`.
+   */
+  once(projectId: string, projectName: string | null, lease: Lease): Promise<Granted | null> {
+    const state = this.state(projectId);
+    return state.queue.run(() =>
+      held(lease, async () => {
+        const connection = this.usable();
+        const entries = assignedServices(connection.settings, projectId);
+        if (entries.length === 0) return null;
+        return { session: await this.create(connection, state, projectId, projectName, entries), connection };
+      }),
+    );
+  }
+
+  /** Revokes a session `once` gave, now; a revocation that fails stays queued as every other. */
+  async endOnce(session: LiveSession): Promise<void> {
+    const state = this.projects.get(session.projectId);
+    if (state) this.retire(state, "its command ended", (s) => s === session);
+    await this.flushRevokeQueue([session.id]);
+  }
+
   private usable(): Connection & { vault: Vault } {
     const connection = this.connection();
     if (!connection?.vault) throw new VaultUnavailableError(logLine`Agent Vault is not configured on this host`);
@@ -269,6 +294,7 @@ export class SessionManager {
   ): Promise<LiveSession> {
     try {
       const session = await this.create(connection, state, projectId, projectName, entries);
+      state.current = session;
       const missing = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
       if (missing.length > 0) {
@@ -285,6 +311,7 @@ export class SessionManager {
     }
   }
 
+  /** Asks Infisical for a session and keeps it among the project's; whether it becomes the current one is the caller's. */
   private async create(
     connection: Connection & { vault: Vault },
     state: ProjectState,
@@ -368,7 +395,6 @@ export class SessionManager {
     // Kept as it is: revocations and assignment or catalog changes that came meanwhile queue
     // behind this turn and take it out of use if it no longer fits.
     state.sessions.set(session.id, session);
-    state.current = session;
     this.log(
       logLine`fetched a session for project ${outside(projectId)} (${outside(session.services.length)} services)`,
     );
