@@ -288,8 +288,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`), since anything else would be bundled.
 - **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
-  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least
-  Paseo is 0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its
+  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
+  (on an older Paseo it is `undefined` and the tabs would fail to draw; `paseo-plugin.json` asks for a later one). Its
   props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
   the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It
   fetches the icon through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,

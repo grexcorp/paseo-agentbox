@@ -397,8 +397,9 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
   radios, icons, the search field and the dialogs' text fields, the Connections page's columns). At Paseo's default
   size everything is drawn as before. On a phone, where Paseo's default is a step larger (15 instead of 14), the text
   is a step larger too.
-- Needs Paseo 0.21.0 or later (was 0.18.2). A project's icon from Paseo, as its sidebar shows it (or the coloured
-  initial while it has none), stands before its name in every list of the Boxes tab and the Connections page. A screen
+- Needs Paseo 0.22.4 or later, its app too (was 0.18.2): an older one runs a port script of `paseo.json` on the host,
+  outside the box, and refuses the plugin (docs/setup.md, "Before you start and install").
+- A project's icon from Paseo, as its sidebar shows it (or the coloured initial while it has none), stands before its name in every list of the Boxes tab and the Connections page. A screen
   reader skips it and reads the name; a box no project's folder names keeps an empty space of the same size, so the
   names line up.
 - The *Boxes* tab is one calm list. Every row looks alike: the project's icon and name, one quiet line for its box's

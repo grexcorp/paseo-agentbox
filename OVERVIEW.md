@@ -37,7 +37,7 @@ and says which of them fit you.
 
 ## Setup
 
-You need Paseo 0.21.0 or later, Claude Code or Codex installed, and rootless Podman 4.2.0 or later on Linux; other
+You need Paseo 0.22.4 or later, Claude Code or Codex installed, and rootless Podman 4.2.0 or later on Linux; other
 systems are untested. Without Podman no agent, terminal or command starts.
 
 1. Open *Settings → Plugins → Agentbox* and the tab *Boxes*. Its *Setup* names what is still missing.

@@ -7,7 +7,7 @@ docs link there.
 The listener's refusals: one table, `REFUSAL_STATUS` in `server/switchboard/texts.ts`, the only file that builds a
 `Response` (only its type leaves it, and a private field keeps an object literal or a spread from type-checking as
 one), so no call site picks a status; docs/messages.md, "Status codes", shows that table (SL8).
-The least Paseo version: `paseo-plugin.json`, which README, OVERVIEW and the setup name.
+The least Paseo version: `paseo-plugin.json`, which README, OVERVIEW, the guide and the setup name.
 A text the plugin shows (the tabs, a log line, an agent's instructions) builds each such number from its constant
 (`REPLY_LIMIT`, `RATE_LIMIT_DEFAULT`, `PORT_RETRY_MS`), and a test compares the text with the constant.
 Numbers in the prose of docs/ that a reader needs (limits, sizes, intervals) stand there by hand on purpose and no
@@ -29,8 +29,8 @@ defaults and fails the test on a value out of range; the lint rule `invariant/se
 
 - SL8 (`test/sb-answers.test.ts`, with the type test "SL8: a response is built only in server/switchboard/texts.ts: an
   object of status and body is none")
-- "the least Paseo is 0.21.0 (its ProjectIcon), and README, OVERVIEW and the setup name that version and no other"
-  (`test/paseo-version.test.ts`)
+- "the least Paseo is 0.22.4 (its hook before the port script), and README, OVERVIEW, the guide
+  and the setup name that version and no other" (`test/paseo-version.test.ts`)
 - "every test name docs/invariants.md and docs/invariants/ quote is a test's name in test/, in the file its test list
   names for it" and "every test name the Covered by list of a class's file in docs/classes/ quotes is a test's name in
   test/"

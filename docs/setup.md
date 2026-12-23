@@ -4,9 +4,10 @@
 
 You need:
 
-- **Paseo 0.21.0 or later** with plugins switched on (`"pluginsEnabled": true` in the daemon's `config.json`). Take
-  0.22.4 where you can: [box mode](#box-mode-a-paseo-patched-for-it) needs it, and with an older one a port script of
-  `paseo.json` runs on the host, outside the box ([why](limits.md#boxes-what-paseo-runs-on-the-host)).
+- **Paseo 0.22.4 or later**, its app too, with plugins switched on (`"pluginsEnabled": true` in the daemon's
+  `config.json`). Before 0.22.4 Paseo ran a port script of `paseo.json` on the host, outside the box
+  ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)), so an older one refuses the plugin
+  ([when it checks](limits.md#paseo-version-checked)).
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
