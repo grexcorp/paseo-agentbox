@@ -1580,7 +1580,6 @@ test("MT2: a lasting difference (a bind that failed for another reason than the 
     "port",
     "keys-refused",
     "store-refused",
-    "settings-unread",
     "settings-invalid",
     "apply-failed",
   ] as const) {
@@ -1590,6 +1589,13 @@ test("MT2: a lasting difference (a bind that failed for another reason than the 
       reason,
     );
   }
+});
+
+test("MT2: after a failed read of the settings, which the part repeats by itself, the listener is read again until it receives, so an open tab does not stay at Not working", () => {
+  const unread = { state: "not-listening" as const, reason: "settings-unread" as const, code: null, text: "" };
+  for (const answers of [1, 2, 20]) assert.equal(listenerPollMs(ON, read(STATUS), unread, answers), 2000);
+  assert.equal(routeStates(ON, reads({ listener: read(unread) }))[0]!.word, "Not working");
+  assert.equal(listenerPollMs(ON, read(STATUS), LISTENING, 3), false);
 });
 
 test("MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved document", () => {

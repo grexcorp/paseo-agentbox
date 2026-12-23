@@ -3,7 +3,6 @@ import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
-  Loading,
   SettingsAction,
   SettingsCard,
   SettingsRow,
@@ -62,7 +61,7 @@ import {
   type Pair,
 } from "./credentials";
 import { CATALOG_KEY } from "./keys";
-import { List, RowMore, Section, type ListRow } from "./list";
+import { InfoSection, List, ReadingSection, RowMore, Section, type ListRow } from "./list";
 import { ProjectsSection } from "./project-services";
 import { PROXY_CA_KEY, useProxyCaRows } from "./proxy-ca";
 import { readAgainHead, readCatalogAnew, useReadAgain } from "./read-again";
@@ -73,7 +72,6 @@ import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { SPACE } from "./shapes";
 import { Facts, SaveLine, StatusPill } from "./visuals";
-import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
 
 /** Fields of the Infisical connection; saving one revokes every session of the host. */
@@ -104,7 +102,7 @@ const TEST_READS = [CREDENTIALS_KEY, PROXY_CA_KEY];
 /** What the status row and Check Again are about: all the plugin was asked for, so nothing stays unread after them. */
 const STATUS_KEYS = [CATALOG_KEY, ...TEST_READS];
 
-const PROJECTS_INFO = "Projects are kept apart only if their agents run in separate boxes or as separate users.";
+const PROJECTS_INFO = ["Projects are kept apart only if their agents run in separate boxes or as separate users."];
 const LIST_NOT_READ = "The service list has not been read yet; read it again under Status";
 
 function draftProblems(d: Draft): Partial<Record<Field, string | null>> {
@@ -220,7 +218,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     if (restored.current) keepDraft(host.id, edits);
   }, [edits, host.id]);
 
-  if (settings.status === "loading") return <Loading />;
+  if (settings.status === "loading") return <ReadingSection title="Status" rows={1} lines="paseo" theme={theme} />;
   if (settings.status !== "ready" || !values) {
     // The reset is shown exactly where the document is offered one (D5).
     const resetOffer = resetOffered(settings);
@@ -327,31 +325,32 @@ function NotConnected(tab: Tab) {
         locked={saving}
         theme={theme}
       />
-      <List
-        rows={[
-          openingRow({
-            key: "more",
-            title: "More settings",
-            line: { text: "Session lifetime, Git addresses, certificate, behavior" },
-            open,
-            held: unsaved ? "Connect saves what you changed here too" : null,
-            onToggle: () => setOpen(!open),
-            part: (
-              <Opened theme={theme}>
-                {typedLine(tab, "sessionTtlHours")}
-                {typedLine(tab, "gitUrls")}
-                {typedLine(tab, "caFile")}
-                {chosenLines(shown, choose, saving)}
-                {typedLine(tab, "clientIdFile")}
-                {typedLine(tab, "clientSecretFile")}
-              </Opened>
-            ),
-          }),
-        ]}
-        room={TOGGLES}
-        lines="paseo"
-        theme={theme}
-      />
+      <View style={{ marginBottom: SPACE.xl }}>
+        <List
+          rows={[
+            openingRow({
+              key: "more",
+              title: "More settings",
+              line: { text: "Session lifetime, Git addresses, certificate, behavior" },
+              open,
+              held: unsaved ? "Connect saves what you changed here too" : null,
+              onToggle: () => setOpen(!open),
+              part: (
+                <Opened theme={theme}>
+                  {typedLine(tab, "sessionTtlHours")}
+                  {typedLine(tab, "gitUrls")}
+                  {typedLine(tab, "caFile")}
+                  {chosenLines(shown, choose, saving)}
+                  {typedLine(tab, "clientIdFile")}
+                  {typedLine(tab, "clientSecretFile")}
+                </Opened>
+              ),
+            }),
+          ]}
+          lines="paseo"
+          theme={theme}
+        />
+      </View>
     </>
   );
 }
@@ -439,7 +438,7 @@ function Connected(tab: Tab) {
     part: Part,
     says: Pick<ListRow, "title" | "line" | "notes">,
     opens: ReactElement,
-    more: { held?: string | null; after?: ReactNode } = {},
+    heldBy: string | null = null,
   ) =>
     openingRow({
       key: part,
@@ -447,13 +446,12 @@ function Connected(tab: Tab) {
       open: opened.has(part),
       held: changed.some((field) => (PARTS[part] as readonly Field[]).includes(field))
         ? "Save or discard your changes before you close this"
-        : (more.held ?? null),
+        : heldBy,
       onToggle: () => {
         setAsked(null);
         open(part, !opened.has(part));
       },
       part: opens,
-      after: more.after,
     });
   const cat = catalog.data;
   const problems = draftProblems(current);
@@ -488,12 +486,9 @@ function Connected(tab: Tab) {
         pathsTyped={pathsTyped}
         theme={theme}
       />,
-      {
-        held:
-          pair.filled.clientId || pair.filled.clientSecret
-            ? "Store the new ones or empty both fields before you close this"
-            : null,
-      },
+      pair.filled.clientId || pair.filled.clientSecret
+        ? "Store the new ones or empty both fields before you close this"
+        : null,
     ),
     row(
       "ca",
@@ -511,26 +506,6 @@ function Connected(tab: Tab) {
         {typed("gitUrls")}
         {chosenLines(values, choose, saving)}
       </Opened>,
-      {
-        // The last row of the card, under whichever row holds the fields.
-        after: unsaved ? (
-          <Opened theme={theme}>
-            <SaveLine
-              unsaved={changed.map((field) => SETTING_TEXTS[field].title).join(", ")}
-              hint={
-                changed.some((field) => CONNECTION_FIELDS.includes(field))
-                  ? "Saving revokes every session of this host"
-                  : undefined
-              }
-              saving={saving}
-              locked={changed.some((field) => problems[field] != null)}
-              onSave={save}
-              onDiscard={discard}
-              theme={theme}
-            />
-          </Opened>
-        ) : null,
-      },
     ),
   ];
   return (
@@ -545,7 +520,7 @@ function Connected(tab: Tab) {
         />
       </Section>
 
-      <SettingsSection title="Projects" info={PROJECTS_INFO}>
+      <InfoSection title="Projects" info={PROJECTS_INFO} lines="paseo" theme={theme}>
         <ProjectsSection
           hostId={hostId}
           values={values}
@@ -573,21 +548,42 @@ function Connected(tab: Tab) {
             </SettingsCard>
           </View>
         ) : null}
-      </SettingsSection>
+      </InfoSection>
 
       <Section title="Settings" theme={theme}>
-        <List rows={rows} room={TOGGLES} lines="paseo" theme={theme} />
+        <List
+          rows={rows}
+          // Under whichever row holds the fields.
+          last={
+            unsaved ? (
+              <Opened theme={theme}>
+                <SaveLine
+                  unsaved={changed.map((field) => SETTING_TEXTS[field].title).join(", ")}
+                  hint={
+                    changed.some((field) => CONNECTION_FIELDS.includes(field))
+                      ? "Saving revokes every session of this host"
+                      : undefined
+                  }
+                  saving={saving}
+                  locked={changed.some((field) => problems[field] != null)}
+                  onSave={save}
+                  onDiscard={discard}
+                  theme={theme}
+                />
+              </Opened>
+            ) : null
+          }
+          lines="paseo"
+          theme={theme}
+        />
       </Section>
     </>
   );
 }
 
-/** Both words of a row that opens, so its button keeps its width. */
-const TOGGLES = [{ label: "More" }, { label: "Less" }];
-
 /**
- * A row that opens a part under itself, by its button. While that part holds something not saved it is shown and can't
- * be closed, and the row's quiet line says what settles it (`held`); so nothing typed is ever out of sight.
+ * A row that opens a part under itself. While that part holds something not saved it is shown and can't be closed, and
+ * the row's quiet line says what settles it (`held`); so nothing typed is ever out of sight.
  */
 function openingRow({
   key,
@@ -598,28 +594,19 @@ function openingRow({
   held,
   onToggle,
   part,
-  after = null,
 }: Pick<ListRow, "key" | "title" | "line" | "notes"> & {
   open: boolean;
   held: string | null;
   onToggle(): void;
   part: ReactElement;
-  /** Stands under the row whether it is open or not. */
-  after?: ReactNode;
 }): ListRow {
-  const shown = open || held !== null;
   return {
     key,
     title,
     line: held === null ? line : { text: held },
     notes,
-    action: { label: shown ? "Less" : "More", disabled: held !== null, onPress: onToggle },
-    below: (
-      <>
-        <SoftPart open={shown}>{part}</SoftPart>
-        {after}
-      </>
-    ),
+    more: part,
+    opened: { open, held: held !== null, onToggle },
   };
 }
 

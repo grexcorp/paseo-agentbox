@@ -775,7 +775,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "HtmlFrame",
       "HtmlFrameHandle",
       "Icon",
-      "Loading",
       "ScrollView",
       "SettingsAction",
       "SettingsCard",

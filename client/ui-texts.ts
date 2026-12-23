@@ -84,6 +84,8 @@ export const LIST_TEXTS = {
   /** A row's button read aloud: what it does, then the row it does it to, so no two buttons of a list sound alike. */
   actionOn: (label: string, title: string) => `${label}, ${title}`,
   dismiss: "Dismiss",
+  /** The info sign after a section's title, read aloud. */
+  about: (title: string) => `About ${title}`,
   /** What a state's icon before a row says read aloud, where a pill would show it: the pill's word. */
   tones: { success: "OK", warning: "Check", danger: "Problem", muted: "Unknown" },
 } as const;

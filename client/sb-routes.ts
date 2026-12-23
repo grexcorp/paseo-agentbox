@@ -24,7 +24,7 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
  * (`matches`); not yet what it asks and still changing by itself (`moving`: not known yet, listening elsewhere or
  * though the document asks for no listener, off or not here though it asks for one, or an answer from before its
  * address and port were set), since the part applies a saved change a moment later; a failed bind the part tries
- * again until it binds (`retrying`, `bindRetried`); or not listening, as the document asks or for a reason that lasts
+ * again until it binds (`bindRetried`), or a failed read of the document it repeats (both `retrying`); or not listening, as the document asks or for a reason that lasts
  * until something is changed (`settled`), which the answer's line names. The one comparison the checklist, the
  * routes and the reading again go by. `asked`: whether the document asks this plugin for a listener, the job here and
  * messages on (`phaseView`'s `settingsWritable` and `messagesOn`).
@@ -43,7 +43,9 @@ export function listenerFit(
     return asked && listener.address === listenAddress && listener.port === listenPort ? "matches" : "moving";
   if (!asked) return "settled";
   if (listener.state !== "not-listening" || listener.reason === "missing") return "moving";
-  return listener.reason === "bind-failed" && bindRetried(listener.code) ? "retrying" : "settled";
+  const retried =
+    listener.reason === "settings-unread" || (listener.reason === "bind-failed" && bindRetried(listener.code));
+  return retried ? "retrying" : "settled";
 }
 
 /**

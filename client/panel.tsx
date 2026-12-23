@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { Loading, ScrollView } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { messageOf } from "../shared/one-line";
 import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
@@ -12,7 +12,7 @@ import { quietTextColor } from "./colors";
 import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
 import type { Known } from "./known";
-import { List, RowMore, Section, type ListRow, type RowNote } from "./list";
+import { List, ReadingSection, RowMore, Section, type ListRow, type RowNote } from "./list";
 import { ProjectServicesEditor } from "./project-services";
 import { readCatalogAnew } from "./read-again";
 import { known } from "./sb-route-reads";
@@ -33,7 +33,7 @@ export function VaultPanel({
     name: w.projectDisplayName,
     untrusted: w.metadata[UNTRUSTED_KEY] === true,
   }));
-  if (!workspace) return <Loading />;
+  if (!workspace) return <PanelReading compact={layout.compact} theme={theme} />;
   if (workspace.projectId === null) return <NoProject compact={layout.compact} theme={theme} />;
   return (
     <ProjectPanel
@@ -52,6 +52,15 @@ export function VaultPanel({
 /** The panel's page, which scrolls. */
 function PanelPage({ compact, children }: { compact: boolean; children: ReactNode }) {
   return <ScrollView contentContainerStyle={{ padding: compact ? SPACE.l : SPACE.xl }}>{children}</ScrollView>;
+}
+
+/** The panel before its workspace or the settings were read: the first section it will have. */
+function PanelReading({ title, compact, theme }: { title?: string | null; compact: boolean; theme: PluginTheme }) {
+  return (
+    <PanelPage compact={compact}>
+      <ReadingSection title={title ?? "This project"} rows={1} lines="paseo" theme={theme} />
+    </PanelPage>
+  );
 }
 
 /** A workspace without a project, which Paseo has from 0.22 on: no services to assign, no session to show or revoke. */
@@ -132,7 +141,7 @@ function ProjectPanel({
     refetchInterval: 15_000,
   });
 
-  if (settings.status === "loading") return <Loading />;
+  if (settings.status === "loading") return <PanelReading title={name} compact={compact} theme={theme} />;
   const values = settings.status === "ready" ? (settings.values as Settings) : null;
 
   const press = async (key: string, word: string, run: () => Promise<Said>) => {
@@ -246,7 +255,7 @@ function ProjectPanel({
           />
         </Section>
       ) : catalog.isLoading ? (
-        <Loading />
+        <ReadingSection title="Assignment" rows={2} lines="paseo" theme={theme} />
       ) : (
         <ProjectServicesEditor
           projectId={projectId}

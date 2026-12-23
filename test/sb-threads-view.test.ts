@@ -228,9 +228,10 @@ test("the heads: the open and the finished threads, each with its count, none fo
   assert.deepEqual([view.notice, view.empty, view.noneOpen], [null, null, null]);
   const reading = threadsView(input({ read: { state: "reading" } }));
   assert.deepEqual(
-    [reading.title, reading.open, reading.finished, reading.empty],
-    ["Last 7 days", [], [], "Reading the threads…"],
+    [reading.title, reading.open, reading.finished, reading.reading, reading.empty],
+    ["Last 7 days", [], [], true, null],
   );
+  assert.equal(view.reading, false);
   // None in the last 7 days: one sentence; only finished ones: the open section says there are none open.
   const none = threadsView(input({ read: listed([]) }));
   assert.deepEqual(
@@ -269,8 +270,9 @@ test("the screen's one sentence: the job phase's while this plugin does not do t
   );
   assert.deepEqual(turnedOff.note, PHASE_TEXTS.fresh);
   assert.equal(turnedOff.open.length, 1);
-  // The document not read (yet): no claim where the job is.
-  assert.deepEqual(threadsView(input({ document: { state: "reading" } })).note, PHASE_TEXTS.reading);
+  // The document or the job's status not read (yet): no claim where the job is, and nothing that would go away again.
+  assert.equal(threadsView(input({ document: { state: "reading" } })).note, null);
+  assert.equal(threadsView(input({ status: { state: "reading" } })).note, null);
   assert.deepEqual(threadsView(input({ document: { state: "failed" } })).note, PHASE_TEXTS.unread);
 });
 

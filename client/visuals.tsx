@@ -36,6 +36,7 @@ import {
   moreLabel,
   PHONE_MAX,
   PROJECT_MARK,
+  ROW,
   ROW_PADDING,
   SMALL_RADIUS,
   SPACE,
@@ -766,24 +767,22 @@ export function Notice({
   text,
   theme,
   tone = "warning",
+  under = false,
 }: {
   text: string;
   theme: PluginTheme;
   tone?: "warning" | "danger";
+  /** It belongs to the list row with a mark above it: its icon stands under the mark, its text under the row's own. */
+  under?: boolean;
 }) {
   const { text: color, icon } = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
+  const place = under
+    ? { gap: SPACE.m, marginTop: -SPACE.xs, paddingBottom: SPACE.m }
+    : { gap: 8, paddingVertical: NOTICE_PADDING };
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 8,
-        paddingHorizontal: ROW_PADDING,
-        paddingVertical: NOTICE_PADDING,
-      }}
-    >
-      <View style={{ paddingTop: 2 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", paddingHorizontal: ROW_PADDING, ...place }}>
+      <View style={under ? { width: scale.px(ROW.lead), alignItems: "center", paddingTop: 2 } : { paddingTop: 2 }}>
         <Icon name={icon} size={scale.base} color={color} />
       </View>
       <Text style={{ flex: 1, color, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>

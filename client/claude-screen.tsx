@@ -4,11 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
-  Loading,
-  SettingsAction,
   SettingsCard,
   SettingsInput,
   SettingsRow,
+  SettingsAction,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
@@ -58,16 +57,16 @@ import {
   type MeterView,
   type Typed,
 } from "./claude-view";
-import { meterColor, quietTextColor } from "./colors";
+import { meterColor, pillColors, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
 import { CLAUDE_STATUS_KEY } from "./keys";
-import { List, type HeadAction, type ListRow } from "./list";
+import { InfoSection, List, ReadingSection, type HeadAction, type ListRow } from "./list";
 import { readAgainHead } from "./read-again";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { ROW_PADDING, SPACE } from "./shapes";
+import { ROW, ROW_PADDING, SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import { SAVE_TEXTS } from "./ui-texts";
 import { AttentionCard, Button, Notice, ProjectMark, Prose, SaveLine, StatusPill } from "./visuals";
@@ -123,7 +122,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
     }
   }, [check, queryClient]);
 
-  if (settings.status === "loading") return <Loading />;
+  if (settings.status === "loading") return <ReadingSection title="Accounts" rows={3} lines="paseo" theme={theme} />;
   if (settings.status !== "ready" || !settings.values) {
     // The reset is shown exactly where the document is offered one (D5).
     const resetOffer = resetOffered(settings);
@@ -200,50 +199,6 @@ interface Shared {
   /** Saves a change that may be refused, and says the refusal or a failed write in one toast; true once saved. */
   saveChanged(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   theme: PluginTheme;
-}
-
-/**
- * A section of the tab with what there is to explain behind the info sign after its title. It is Paseo's own section,
- * as the list's (`Section` in client/list.tsx) has no info sign; at the right end of its head stands the same as there.
- */
-function Part({
-  title,
-  info,
-  again = null,
-  theme,
-  children,
-}: {
-  title: string;
-  info: readonly string[];
-  again?: HeadAction | null;
-  theme: PluginTheme;
-  children: ReactNode;
-}) {
-  return (
-    <SettingsSection
-      title={title}
-      info={info.join("\n\n")}
-      trailing={
-        again === null ? null : (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.s, marginRight: ROW_PADDING }}>
-            <Words theme={theme} size="small" line="small" style={quietOf(theme)}>
-              {again.said}
-            </Words>
-            <Button
-              size="small"
-              label={again.label}
-              icon={again.icon}
-              disabled={again.busy}
-              onPress={again.onPress}
-              theme={theme}
-            />
-          </View>
-        )
-      }
-    >
-      {children}
-    </SettingsSection>
-  );
 }
 
 const quietOf = (theme: PluginTheme) => ({ flexShrink: 1, color: quietTextColor(theme.colors) });
@@ -341,7 +296,7 @@ function Accounts({
         ]),
   ];
   return (
-    <Part title="Accounts" info={ACCOUNTS_INFO} again={again} theme={theme}>
+    <InfoSection title="Accounts" info={ACCOUNTS_INFO} action={again} lines="paseo" theme={theme}>
       {first.length === 0 ? null : <List rows={first} next="advice" lines="paseo" theme={theme} />}
       <List
         rows={[
@@ -368,7 +323,7 @@ function Accounts({
         lines="paseo"
         theme={theme}
       />
-    </Part>
+    </InfoSection>
   );
 }
 
@@ -378,12 +333,15 @@ function UnderAccount({ row, theme }: { row: AccountRow; theme: PluginTheme }) {
     <>
       {row.meters.length === 0 ? null : <Limits meters={row.meters} theme={theme} />}
       {row.notes.map((note) => (
-        <Notice key={note.text} text={note.text} tone={note.tone} theme={theme} />
+        <Notice key={note.text} text={note.text} tone={note.tone} under theme={theme} />
       ))}
-      {row.kept === null ? null : <KeptAgents account={row.name} kept={row.kept} />}
+      {row.kept === null ? null : <KeptAgents account={row.name} kept={row.kept} theme={theme} />}
     </>
   );
 }
+
+/** The edge of the text of a list's row with a mark, for what stands under it. */
+const underText = (theme: PluginTheme) => ROW_PADDING + grow(theme).px(ROW.lead) + SPACE.m;
 
 /**
  * An account's limits, beside each other where there is room and under one another on a phone, from the edge of the
@@ -402,8 +360,9 @@ function Limits({ meters, theme }: { meters: readonly MeterView[]; theme: Plugin
         rowGap: SPACE.s,
         // Nearer to the row's own text than the row's padding would leave it.
         marginTop: -SPACE.xs,
-        // Behind the row's mark, which is as wide as `SPACE.l` at scale 1 and grows with the text.
-        paddingLeft: ROW_PADDING + px(SPACE.l) + SPACE.m,
+        paddingLeft: underText(theme),
+        // A press on them opens the row, as one on its text.
+        pointerEvents: "none",
         paddingRight: ROW_PADDING,
         paddingBottom: SPACE.s,
       }}
@@ -450,7 +409,7 @@ function Limits({ meters, theme }: { meters: readonly MeterView[]; theme: Plugin
 }
 
 /** The agents that still run with an account they would no longer get, and one press that opens them again. */
-function KeptAgents({ account, kept }: { account: string; kept: string }) {
+function KeptAgents({ account, kept, theme }: { account: string; kept: string; theme: PluginTheme }) {
   const reopen = useRpc(claudeReopenRpc);
   const queryClient = useQueryClient();
   const [reopening, setReopening] = useState(false);
@@ -469,14 +428,32 @@ function KeptAgents({ account, kept }: { account: string; kept: string }) {
     }
   };
   return (
-    <SettingsAction
-      label={kept}
-      hint={reopening ? "Opening them again…" : "Reopening ends their current answer; the conversation stays"}
-      error={problem}
-      actionLabel="Reopen Now"
-      disabled={reopening}
-      onPress={() => void press()}
-    />
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: SPACE.m,
+        marginTop: -SPACE.xs,
+        paddingLeft: underText(theme),
+        paddingRight: ROW_PADDING,
+        paddingBottom: SPACE.m,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Words theme={theme} size="base" style={{ color: theme.colors.foreground }}>
+          {kept}
+        </Words>
+        <Words theme={theme} size="small" line="small" style={quietOf(theme)}>
+          {reopening ? "Opening them again…" : "Reopening ends their current answer; the conversation stays"}
+        </Words>
+        {problem === null ? null : (
+          <Words theme={theme} size="small" line="small" style={{ color: pillColors("danger", theme.colors).text }}>
+            {problem}
+          </Words>
+        )}
+      </View>
+      <Button size="small" label="Reopen Now" disabled={reopening} onPress={() => void press()} theme={theme} />
+    </View>
   );
 }
 
@@ -693,13 +670,13 @@ function Projects({ hostId, values, saveChanged, theme }: Shared & { hostId: str
       )),
     });
   return (
-    <Part title="Projects" info={PROJECTS_INFO} theme={theme}>
+    <InfoSection title="Projects" info={PROJECTS_INFO} lines="paseo" theme={theme}>
       <List
         rows={rows.length === 0 ? [{ key: "none", title: "No projects on this host yet" }] : rows}
         lines="paseo"
         theme={theme}
       />
-    </Part>
+    </InfoSection>
   );
 }
 
@@ -722,20 +699,30 @@ function ProjectAccount({
   );
 }
 
+const AUTO_SWITCH = "Switch to another account on its own";
+
 /** What happens at an account's limit: one switch, then who waits for an account with room and who was moved. */
 function AtTheLimit({ values, save, theme, status, now }: Shared & { status: ClaudeStatus | null; now: number }) {
   const waiting = status?.waiting ?? [];
   const recent = lastSwitches(status);
   return (
-    <Part title="At the limit" info={AT_THE_LIMIT_INFO} theme={theme}>
-      <SettingsCard>
-        <SettingsSwitch
-          label="Switch to another account on its own"
-          hint="When off, you get a notice and choose yourself"
-          value={values.autoSwitch}
-          onValueChange={(autoSwitch) => void save((v) => ({ ...v, autoSwitch }))}
-        />
-      </SettingsCard>
+    <InfoSection title="At the limit" info={AT_THE_LIMIT_INFO} lines="paseo" theme={theme}>
+      <List
+        rows={[
+          {
+            key: "switch",
+            title: AUTO_SWITCH,
+            line: { text: "When off, you get a notice and choose yourself" },
+            toggle: {
+              on: values.autoSwitch,
+              label: AUTO_SWITCH,
+              onChange: (autoSwitch) => void save((v) => ({ ...v, autoSwitch })),
+            },
+          },
+        ]}
+        lines="paseo"
+        theme={theme}
+      />
       {waiting.length === 0 ? null : (
         <SettingsCard>
           <Prose
@@ -750,7 +737,7 @@ function AtTheLimit({ values, save, theme, status, now }: Shared & { status: Cla
           <Prose title="Recent switches" lines={recent.map((event) => switchLine(values, event, now))} theme={theme} />
         </SettingsCard>
       )}
-    </Part>
+    </InfoSection>
   );
 }
 
@@ -797,7 +784,7 @@ function Gateway({ values, save, theme, view }: Shared & { view: ReturnType<type
     </>
   );
   return (
-    <Part title="Gateway" info={GATEWAY_INFO} theme={theme}>
+    <InfoSection title="Gateway" info={GATEWAY_INFO} lines="paseo" theme={theme}>
       {view.first ? (
         <AttentionCard lines="paseo" theme={theme}>
           {view.notice === null ? null : <Notice text={view.notice} theme={theme} />}
@@ -828,6 +815,6 @@ function Gateway({ values, save, theme, view }: Shared & { view: ReturnType<type
           theme={theme}
         />
       )}
-    </Part>
+    </InfoSection>
   );
 }

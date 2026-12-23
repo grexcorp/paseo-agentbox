@@ -232,7 +232,7 @@ test("the panel of a workspace without a project says so and offers nothing: no 
   assert.deepEqual(
     nodesIn(panel).flatMap((n) => (ts.isIfStatement(n) ? [printed(n)] : [])),
     [
-      "if (!workspace) return <Loading />;",
+      "if (!workspace) return <PanelReading compact={layout.compact} theme={theme}/>;",
       "if (workspace.projectId === null) return <NoProject compact={layout.compact} theme={theme}/>;",
     ],
   );
@@ -330,7 +330,7 @@ test("a press in the panel says what became of it under the row it was made in, 
   assert.deepEqual(
     returnedJsx(panel)
       .flatMap((page) => page.elements.map((e) => e.tag))
-      .filter((tag) => tag !== "Loading"),
+      .filter((tag) => tag !== "PanelReading"),
     ["Section", "Section"],
   );
 });
