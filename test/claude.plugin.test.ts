@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { createPlugin } from "../server/plugin";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { RpcError } from "../server/stop";
@@ -1317,18 +1318,26 @@ test("C16: automatic switching turned off by a change whose settings read fails 
   // b has room by its general check; its check with the agent's model still fails, so the agent waits on.
   run.clock.advance(2 * HOUR + MINUTE);
   gateway.answers.b = usage(0.01, 0.9, 200, wall());
+  const started = Date.now();
   await h.rpc("agentbox.claude.check", { account: "b" });
+  const checkedIn = Date.now() - started;
   assert.deepEqual(h.reloaded, []);
   // Later a check with the model would find room, and the change that turns switching off cannot be read.
   run.clock.advance(20 * MINUTE);
   gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.9, 200, wall());
   h.fail["settings.read"] = true;
+  const unread = () => run.logs.some((l) => l.includes("could not read the Claude accounts settings"));
   await changeSettings(run, { autoSwitch: false });
-  await settle(150);
+  await until(unread, "the change could not be read");
+  // Longer than the resume of an agent would take: its check with the model, as the check measured above.
+  await waitAsLongAgain(checkedIn, { times: 2, atLeastMs: 150 });
   assert.deepEqual(h.reloaded, [], "not opened again");
   h.fail["settings.read"] = false;
-  run.clock.advance(10_001);
-  await settle(150);
+  const reads = run.settingsReads();
+  run.clock.advance(SETTINGS_RETRY_MS);
+  await until(() => run.settingsReads() > reads, "the settings are read again");
+  // A check from the page answers once the resumes it set off have ended.
+  await h.rpc("agentbox.claude.check", { account: "a" });
   assert.deepEqual(h.reloaded, [], "nor once the settings are read");
   assert.deepEqual(h.sent, []);
   await run.stop();
@@ -1343,16 +1352,19 @@ test("C16: after a restart whose first settings read fails, a waiting agent goes
   // Right at the start, with no await before: the plugin has not read its settings yet.
   second.h.fail["settings.read"] = true;
   second.h.agent("agent-1");
+  const unread = () => second.logs.some((l) => l.includes("could not read the Claude accounts settings"));
+  await until(unread, "the settings could not be read");
+  // The first call hands the plugin Paseo's handle, which opening an agent again needs.
   await second.h.rpc("agentbox.claude.status", {});
+  // Both accounts' limits end in 2 h; the check comes 30 s later, and the retry's time has passed by then.
+  const atReset = (ms: number) => Math.abs(ms - (2 * HOUR + 30_000 - SETTINGS_RETRY_MS)) < 5_000;
   second.h.fail["settings.read"] = false;
-  second.clock.advance(10_001);
-  await settle(100);
+  second.clock.advance(SETTINGS_RETRY_MS);
+  await until(() => second.clock.dueIn().some(atReset), "the check after the reset is planned");
   gateway.answers.a = usage(0, 0.7);
   gateway.answers.b = usage(0, 0.9);
   second.clock.advance(2 * HOUR + MINUTE);
-  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again after its account's reset", {
-    timeoutMs: 3_000,
-  });
+  await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again after its account's reset");
   assert.deepEqual(second.h.reloaded, ["agent-1"]);
   await second.stop();
 });

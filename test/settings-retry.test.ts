@@ -6,15 +6,25 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { createPlugin } from "../server/plugin";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { boundChecked, builtInEnv, createHarness, openRequest, replaceSettingsRead, settle, until } from "./harness";
+import { boundChecked, builtInEnv, createHarness, openRequest, replaceSettingsRead, until } from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { workspace } from "./fake-host";
 
 /** More than the settings retry's time. */
-const PAST_RETRY_MS = 10_001;
+const PAST_RETRY_MS = SETTINGS_RETRY_MS + 1;
+
+/** The log line of each document's outage, written once. */
+const UNREAD_LINES = {
+  vault: "could not read the settings,",
+  claude: "could not read the Claude accounts settings,",
+};
+
+/** Resolves once what the code does without waiting for a timer or for I/O has run. */
+const flushed = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 let mock: MockInfisical;
 before(async () => {
@@ -33,16 +43,16 @@ beforeEach(() => {
 const account = (name: string) => ({ name, label: name, tokenCreated: "", autoSelect: true });
 
 /**
- * The plugin with service test-b assigned and the Claude account a active; `unread`: its settings reads fail from the start;
+ * The plugin with service test-b assigned and the Claude account a active; `failing`: its settings reads fail from the start;
  * `prepare` changes the host before the plugin starts.
  */
-function start({ unread }: { unread: boolean }, prepare: (h: ReturnType<typeof createHarness>) => void = () => {}) {
+function start({ failing }: { failing: boolean }, prepare: (h: ReturnType<typeof createHarness>) => void = () => {}) {
   const h = createHarness(
     { infisicalUrl: mock.url, defaultServices: ["test-b"] },
     { probe: false, accounts: [account("a"), account("b")], activeAccount: "a" },
   );
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
-  h.fail["settings.read"] = unread;
+  h.fail["settings.read"] = failing;
   prepare(h);
   const logs: string[] = [];
   const { clock, advance } = manualClock({ wall: Date.now() });
@@ -54,6 +64,9 @@ function start({ unread }: { unread: boolean }, prepare: (h: ReturnType<typeof c
     pruneIntervalMs: 60_000_000,
     dataDir: join(h.dir, "data"),
   });
+  /** Waits until `document` could not be read for the first time in this outage; its retry is set by then. */
+  const unread = (document: keyof typeof UNREAD_LINES) =>
+    until(() => logs.some((line) => line.includes(UNREAD_LINES[document])), `${document}: could not be read`);
   let starts = 0;
   /** What a new start gets: whether it has a session, and its Claude account. */
   const open = async () => {
@@ -61,44 +74,44 @@ function start({ unread }: { unread: boolean }, prepare: (h: ReturnType<typeof c
     const env = (await h.runHook("agent.open.before", { request }))?.env ?? {};
     return { session: env.AGENT_VAULT_PROXY !== undefined, account: env.CLAUDE_GATEWAY_ACCOUNT };
   };
-  return { h, logs, advance, open, stop: () => stopOnManualClock(stop, advance) };
+  return { h, logs, advance, unread, open, stop: () => stopOnManualClock(stop, advance) };
 }
 
 test("S8: after a start whose settings read failed, new starts get their session again once the settings can be read", async () => {
-  const { h, open, advance, stop } = start({ unread: true });
+  const { h, open, advance, unread, stop } = start({ failing: true });
   try {
+    await unread("vault");
     assert.equal((await open()).session, false, "no session while the settings are not known");
     h.fail["settings.read"] = false;
     assert.equal((await open()).session, false, "a start by itself does not read them again");
     advance(PAST_RETRY_MS);
-    await settle();
-    assert.equal((await open()).session, true);
+    await until(async () => (await open()).session, "a new start gets its session");
   } finally {
     await stop();
   }
 });
 
 test("C16: after a start whose settings read failed, new starts get their Claude account again once the settings can be read", async () => {
-  const { h, open, advance, stop } = start({ unread: true });
+  const { h, open, advance, unread, stop } = start({ failing: true });
   try {
+    await unread("claude");
     assert.equal((await open()).account, undefined);
     h.fail["settings.read"] = false;
     assert.equal((await open()).account, undefined, "a start by itself does not read them again");
     advance(PAST_RETRY_MS);
-    await settle();
-    assert.equal((await open()).account, "a");
+    await until(async () => (await open()).account === "a", "a new start gets its account");
   } finally {
     await stop();
   }
 });
 
 test("S8: a service taken away while the settings could not be read leaves the sessions once they can", async () => {
-  const { h, open, advance, stop } = start({ unread: false });
+  const { h, open, advance, unread, stop } = start({ failing: false });
   try {
     assert.equal((await open()).session, true);
     h.fail["settings.read"] = true;
     h.setSettings({ defaultServices: [] });
-    await settle();
+    await unread("vault");
     h.fail["settings.read"] = false;
     assert.equal((await open()).session, true, "the settings applied last go on");
     advance(PAST_RETRY_MS);
@@ -110,17 +123,16 @@ test("S8: a service taken away while the settings could not be read leaves the s
 });
 
 test("C16: another active account chosen while the settings could not be read counts once they can", async () => {
-  const { h, open, advance, stop } = start({ unread: false });
+  const { h, open, advance, unread, stop } = start({ failing: false });
   try {
     assert.equal((await open()).account, "a");
     h.fail["settings.read"] = true;
     h.setClaudeSettings({ activeAccount: "b" });
-    await settle();
+    await unread("claude");
     h.fail["settings.read"] = false;
     assert.equal((await open()).account, "a", "the settings applied last go on");
     advance(PAST_RETRY_MS);
-    await settle();
-    assert.equal((await open()).account, "b");
+    await until(async () => (await open()).account === "b", "a new start gets the account chosen");
   } finally {
     await stop();
   }
@@ -133,7 +145,7 @@ test("C16: another active account chosen while the settings could not be read co
 async function startCutConnection() {
   let reads = 0;
   let failing = false;
-  const run = start({ unread: false }, (harness) =>
+  const run = start({ failing: false }, (harness) =>
     replaceSettingsRead(harness, async (real) => {
       reads++;
       if (failing && reads % 3 === 0) throw new Error("settings.read failed");
@@ -148,44 +160,48 @@ async function startCutConnection() {
   failing = true;
   run.h.setSettings({ clientIdFile: moved });
   await until(() => reads === 3, "the read before it connects");
-  await settle();
+  await run.unread("vault");
   assert.ok(
     mock.sessions.every((s) => s.revokedAt !== null),
     "the old connection's sessions are revoked",
   );
-  return { ...run, original, works: () => (failing = false), reads: () => reads };
+  const logins = mock.loginCount;
+  /** Waits until a start logged in to Infisical again, and says whether the last one got its session. */
+  const connectedAnew = async () => {
+    let session = false;
+    await until(async () => {
+      ({ session } = await run.open());
+      return mock.loginCount > logins;
+    }, "connected anew");
+    return session;
+  };
+  return { ...run, original, connectedAnew, works: () => (failing = false), reads: () => reads };
 }
 
 // In both, the old connection's client never logs in again: a new login is a new connection's.
 test("S8: a connection change whose read fails after the old sessions were revoked connects by a retry", async () => {
-  const { logs, open, advance, stop, works, reads } = await startCutConnection();
+  const { logs, advance, connectedAnew, stop, works, reads } = await startCutConnection();
   try {
     for (const read of [6, 9]) {
       advance(PAST_RETRY_MS);
       await until(() => reads() === read, "the retry failed at the same read");
-      await settle();
+      await flushed();
     }
     assert.equal(logs.filter((l) => /settings/.test(l)).length, 1, `one line per outage: ${logs.join(" | ")}`);
     works();
-    const logins = mock.loginCount;
     advance(PAST_RETRY_MS);
-    await settle();
-    assert.equal((await open()).session, true);
-    assert.ok(mock.loginCount > logins, "connected anew");
+    assert.equal(await connectedAnew(), true);
   } finally {
     await stop();
   }
 });
 
 test("S8: a connection change taken back after its read failed connects anew, not with the client it set aside", async () => {
-  const { h, open, stop, original, works } = await startCutConnection();
+  const { h, connectedAnew, stop, original, works } = await startCutConnection();
   try {
     works();
-    const logins = mock.loginCount;
     h.setSettings({ clientIdFile: original });
-    await settle();
-    assert.equal((await open()).session, true);
-    assert.ok(mock.loginCount > logins, "connected anew");
+    assert.equal(await connectedAnew(), true);
   } finally {
     await stop();
   }
@@ -194,21 +210,25 @@ test("S8: a connection change taken back after its read failed connects anew, no
 test("S8: a retry whose read still answers from before a change does not undo that change", async () => {
   let holding = false;
   let failing = false;
+  let failed = 0;
   const held: Array<() => void> = [];
-  const { h, open, advance, stop } = start({ unread: false }, (harness) => {
+  const { h, open, advance, unread, stop } = start({ failing: false }, (harness) => {
     harness.setSettings({ defaultServices: [] });
     replaceSettingsRead(harness, async (real) => {
-      if (failing) throw new Error("settings.read failed");
+      if (failing) {
+        failed++;
+        throw new Error("settings.read failed");
+      }
       const state = await real();
       if (holding) await new Promise<void>((resolve) => held.push(resolve));
       return state;
     });
   });
   try {
-    await settle();
+    assert.equal((await open()).session, false, "no service assigned");
     failing = true;
     h.setSettings({ defaultServices: ["test-b"] });
-    await settle();
+    await unread("vault");
     failing = false;
     holding = true;
     advance(PAST_RETRY_MS);
@@ -218,7 +238,8 @@ test("S8: a retry whose read still answers from before a change does not undo th
     holding = false;
     failing = true;
     held[0]!();
-    await settle();
+    await until(() => failed === 2, "the change's own read failed");
+    await flushed();
     assert.equal((await open()).session, false, "the retry's older answer does not count");
   } finally {
     await stop();
@@ -226,29 +247,31 @@ test("S8: a retry whose read still answers from before a change does not undo th
 });
 
 test("S8, C16: while the settings reads go on failing, each document says it once in the log, and the stop ends the retries", async () => {
-  const { h, logs, advance, stop } = start({ unread: true });
   let reads = 0;
-  Object.defineProperty(h.fail, "settings.read", { get: () => (reads++, true) });
-  for (let i = 0; i < 4; i++) {
-    const before = reads;
+  // Every settings document of the plugin fails here, that of Messages (SL9) too.
+  const { logs, advance, stop } = start({ failing: true }, (harness) =>
+    Object.defineProperty(harness.fail, "settings.read", { get: () => (reads++, true) }),
+  );
+  await until(() => reads === 3, "each document read once");
+  await flushed();
+  for (const inAll of [6, 9, 12]) {
     advance(PAST_RETRY_MS);
-    await until(() => reads >= before + 2, "both read their settings again");
-    await settle();
+    await until(() => reads === inAll, "each document read once more");
+    await flushed();
   }
-  assert.equal(logs.filter((l) => l.includes("could not read the settings")).length, 1, logs.join("\n"));
-  assert.equal(logs.filter((l) => l.includes("could not read the Claude accounts settings")).length, 1);
+  for (const line of Object.values(UNREAD_LINES))
+    assert.equal(logs.filter((l) => l.includes(line)).length, 1, logs.join("\n"));
   await stop();
-  const before = reads;
   advance(PAST_RETRY_MS * 3);
-  await settle();
-  assert.equal(reads, before, "no read after the stop");
+  await flushed();
+  assert.equal(reads, 12, "no read after the stop");
 });
 
 test("C16: a retry whose read still answers from before a change does not undo that change", async () => {
   /** While set, a read of the Claude accounts settings answers what was saved as it began, only once released. */
   let holding = false;
   const held: Array<() => void> = [];
-  const { h, open, advance, stop } = start({ unread: true }, (harness) => {
+  const { h, open, advance, unread, stop } = start({ failing: true }, (harness) => {
     const register = harness.server.registerSettings.bind(harness.server);
     harness.server.registerSettings = (definition) => {
       const handle = register(definition);
@@ -263,17 +286,17 @@ test("C16: a retry whose read still answers from before a change does not undo t
     };
   });
   try {
-    await settle();
+    await unread("claude");
     h.fail["settings.read"] = false;
     holding = true;
     advance(PAST_RETRY_MS);
     await until(() => held.length === 1, "the retry reads the settings");
     holding = false;
     h.setClaudeSettings({ activeAccount: "b" });
-    await settle();
-    assert.equal((await open()).account, "b");
+    await until(async () => (await open()).account === "b", "the change is applied");
     held[0]!();
-    await settle();
+    // The start answers only after programs have run, long after the retry went on with its answer.
+    await open();
     assert.equal((await open()).account, "b", "the retry's older answer does not count");
   } finally {
     await stop();
