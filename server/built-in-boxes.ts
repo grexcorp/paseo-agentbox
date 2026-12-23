@@ -54,6 +54,7 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  podmanContainerExistsArgv,
   podmanGitIdentityArgv,
   podmanImageExistsArgv,
   podmanRemoveHomeArgv,
@@ -88,7 +89,9 @@ import {
  * spec PN, point 2), and the CA only as the host user's copy (the profile's `caCopyFolder`), made anew at each creation
  * and *Set Up Again*. The folders' identities as the box mounts them stand in `ATTACHMENTS_FILE`; before each start
  * they are checked again (`checkAttachments`), and a box that mounts a folder Paseo has since made anew shows in the
- * tab (`attachmentsOld`).
+ * tab (`attachmentsOld`). A box made outside box mode has its home in its state folder still (`OLD_HOME`): *Set Up
+ * Again* and *Create Box* take a copy of it over (`copyOldHome`), made only while no container of the box runs, as
+ * Paseo's home is not mounted `nosymfollow` and a running box could put a link in a folder's place meanwhile.
  *
  * A box with a project also mounts Paseo's worktrees folder of that project on itself (S5 16, `worktreesFolder`), made
  * when it is not there, so worktree setup and teardown, agents and terminals in a worktree run in the box; the own
@@ -177,6 +180,9 @@ export const RIGHTS_FILE = "rights";
  */
 export const ATTACHMENTS_FILE = "attachments.json";
 
+/** The home of a box in its state folder: its home outside box mode, in box mode the one it had before. */
+const OLD_HOME = "home";
+
 /** The folder of all boxes' state folders. */
 function boxesFolder(data: Pick<DataFolder, "dir">): string {
   return join(data.dir, BOXES_FOLDER);
@@ -240,6 +246,12 @@ const historyTaken: Failed = {
   failure: "sharedHistoryName",
   reason: outside("another box's project folder has the project folder's chat history name"),
 };
+/** A job past its time limit, as an action's outcome. */
+const timedOut = (left: Deadline): Failed => ({
+  kind: "failed",
+  failure: "timeout",
+  reason: logLine`timeout after ${outside(left.ms)} ms`,
+});
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again* and *Create Box*: its fixed reason as the job's. */
@@ -299,7 +311,21 @@ export class BuiltInBoxes {
 
   private homePath(name: string): string {
     const homes = boxHomesOf(this.options.profile);
-    return homes === null ? join(boxStateFolder(this.options.data, name), "home") : join(homes, name);
+    return homes === null ? this.oldHomePath(name) : join(homes, name);
+  }
+
+  /** The home the box `name` has, or had, outside box mode. */
+  private oldHomePath(name: string): string {
+    return join(boxStateFolder(this.options.data, name), OLD_HOME);
+  }
+
+  /**
+   * In box mode, where the copy of the box `name`'s old home grows, beside the home it becomes: no box has a name with a
+   * dot. Null outside box mode.
+   */
+  private homeCopyPath(name: string): string | null {
+    const homes = boxHomesOf(this.options.profile);
+    return homes === null ? null : join(homes, `.taking-over-${name}`);
   }
 
   /** The base of a new box's `PREVIEW_URL`, the host profile's. */
@@ -505,21 +531,52 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Removes every link in the daemon user's Claude projects folder that points into the box `name`'s home (its target
-   * resolved): the project folder's and those of its worktrees (`linkHistory`), also of worktrees that are gone.
+   * Removes every link in the daemon user's Claude projects folder that points into the box `name`'s home, also the one
+   * it had outside box mode (its target resolved): the project folder's and those of its worktrees (`linkHistory`), also of worktrees that are gone.
    * Anything else stays. Throws when the folder is there but cannot be read.
    */
   private async unlinkHistory(name: string): Promise<void> {
-    const folder = join(this.options.daemonEnv.HOME || homedir(), ".claude", "projects");
     const home = this.homePath(name);
+    for (const link of await this.historyLinksInto(home, this.oldHomePath(name)))
+      await this.options.data.unlink(link.target, link.path);
+  }
+
+  /**
+   * The links in the daemon user's Claude projects folder that point into one of `homes` (resolved): each link's path,
+   * its target as written and the target's path below that home. Throws when the folder is there but cannot be read.
+   */
+  private async historyLinksInto(...homes: string[]): Promise<{ path: string; target: string; below: string }[]> {
+    const folder = join(this.options.daemonEnv.HOME || homedir(), ".claude", "projects");
     const entries = await readdir(folder).catch((error: unknown) => {
       if (errorCode(error) === "ENOENT") return [] as string[];
       throw error;
     });
+    const links: { path: string; target: string; below: string }[] = [];
     for (const entry of entries) {
       const path = join(folder, entry);
       const target = await readlink(path).catch(() => null);
-      if (target !== null && inside(resolve(folder, target), home)) await this.options.data.unlink(target, path);
+      if (target === null) continue;
+      const at = resolve(folder, target);
+      const home = homes.find((h) => inside(at, h));
+      if (home !== undefined) links.push({ path, target, below: at.slice(home.length + 1) });
+    }
+    return links;
+  }
+
+  /**
+   * In box mode, points every history link into the box `name`'s old home (`OLD_HOME`), the project folder's and those of
+   * worktrees, to the same place in its home now, which has the chats. Outside box mode nothing. Never throws.
+   */
+  private async renewHistoryLinks(name: string): Promise<void> {
+    if (!this.boxMode) return;
+    const { data, log } = this.options;
+    try {
+      for (const link of await this.historyLinksInto(this.oldHomePath(name))) {
+        await data.unlink(link.target, link.path);
+        await data.link(join(this.homePath(name), link.below), link.path);
+      }
+    } catch (error) {
+      log(logLine`box ${outside(name)}: its history links to its old home stay (${outside(errorCode(error))})`);
     }
   }
 
@@ -570,13 +627,14 @@ export class BuiltInBoxes {
     return owner === null || owner === name;
   }
 
-  /** The box whose home `path` lies in, or null when it lies in none. */
+  /** The box whose home, in box mode also the one it had outside it, `path` lies in, or null when it lies in none. */
   private homeOwner(path: string): string | null {
     const homes = boxHomesOf(this.options.profile);
-    const base = homes ?? boxesFolder(this.options.data);
+    if (homes !== null && inside(path, homes)) return path.slice(homes.length + 1).split("/")[0] ?? null;
+    const base = boxesFolder(this.options.data);
     if (!inside(path, base)) return null;
     const [box = "", below] = path.slice(base.length + 1).split("/");
-    return homes !== null || below === "home" ? box : null;
+    return below === OLD_HOME ? box : null;
   }
 
   /**
@@ -659,6 +717,84 @@ export class BuiltInBoxes {
   }
 
   /**
+   * The home the box of `own` had outside box mode, for `copyOldHome`, or null when there is none to take over: only in
+   * box mode, only for a box whose record names its project (`ofProject`), only while the box homes' folder has nothing
+   * of its name, and only a real folder.
+   */
+  private async oldHome(own: ProjectBox): Promise<string | null> {
+    if (boxHomesOf(this.options.profile) === null || own.record === null) return null;
+    const isThere = await lstat(this.homePath(own.name)).then(
+      () => true,
+      (error: unknown) => errorCode(error) !== "ENOENT",
+    );
+    if (isThere) return null;
+    const old = this.oldHomePath(own.name);
+    return lstat(old).then(
+      (st) => (st.isDirectory() ? old : null),
+      () => null,
+    );
+  }
+
+  /**
+   * Copies the box `name`'s old home `old` (`oldHome`) beside its place in the box homes' folder (`homeCopyPath`), the
+   * rest of an earlier try removed first; `useHomeCopy` then makes it the home. Only once Podman said that no container
+   * of the box runs: *Set Up Again* (`stop`) stops the one there is, *Create Box* has none, and one that is there fails
+   * as its name taken. Null when the copy is there; else how the job ends, with no copy left and the old home as it was.
+   */
+  private async copyOldHome(name: string, old: string, stop: boolean, left: Deadline): Promise<BoxOutcome | null> {
+    const { command, data } = this.options;
+    const copy = this.homeCopyPath(name);
+    if (copy === null) return null;
+    const problem = await this.boxHomesProblem();
+    if (problem !== null) return problem;
+    const there = await this.exit(podmanContainerExistsArgv(name), left);
+    if (typeof there !== "number") return there;
+    if (there !== 0 && there !== 1) return refused("stop", there);
+    if (there === 0) {
+      if (!stop) return { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
+      const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
+      if (stopped !== null) return stopped;
+      networkRenewed(boxStateFolder(data, name));
+    }
+    // Writes under way hold the plugin's stop up: the copy ends once it has begun.
+    const goesOn = () => !left.passed && !command.stopping;
+    try {
+      await data.removeTree(copy, goesOn);
+      await data.copyTree(old, copy, goesOn);
+      return null;
+    } catch (error) {
+      if (command.stopping) return { kind: "failed", failure: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+      if (left.passed) return timedOut(left);
+      return {
+        kind: "failed",
+        failure: "cannotStart",
+        reason: logLine`the copy of the box's old home: ${outside(errorCode(error))}`,
+      };
+    }
+  }
+
+  /** Makes the copy of `copyOldHome` the box `name`'s home, in one step; else how the job ends, with no copy left. */
+  private async useHomeCopy(name: string): Promise<Failed | null> {
+    const { data, log } = this.options;
+    const copy = this.homeCopyPath(name);
+    if (copy === null) return null;
+    try {
+      await data.moveFolder(copy, this.homePath(name));
+    } catch (error) {
+      await this.dropHomeCopy(name);
+      return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+    }
+    log(logLine`box ${outside(name)}: took over a copy of its home from outside box mode; the old home stays`);
+    return null;
+  }
+
+  /** Removes the copy of `copyOldHome`, for a job that ends before it is the home; one that stays goes with the next try. */
+  private async dropHomeCopy(name: string): Promise<void> {
+    const copy = this.homeCopyPath(name);
+    if (copy !== null) await this.options.data.removeTree(copy, () => true).catch(() => undefined);
+  }
+
+  /**
    * The creation's steps once its checks passed and its image is there (`make`): the agent rules, the port, the home,
    * the owners, the CA, the box's run, the rights step and the history link, all within `left`.
    */
@@ -682,10 +818,18 @@ export class BuiltInBoxes {
     const { port, worktrees } = chosen;
 
     const home = this.homePath(name);
+    // The chats the box had outside box mode come along (`own` as it was before the record was written).
+    const old = await this.oldHome(own);
+    if (old !== null) {
+      const copied = (await this.copyOldHome(name, old, false, left)) ?? (await this.useHomeCopy(name));
+      if (copied !== null) return copied;
+    }
     let fresh: boolean;
     try {
       fresh = this.boxMode ? await data.newFolderOutside(home) : await data.newFolder(home);
     } catch (error) {
+      // A record this creation wrote names this project: the next one would take an old home of no known project for its own.
+      if (own.record === null) await data.remove(this.recordPath(name)).catch(() => undefined);
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
     // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
@@ -732,6 +876,7 @@ export class BuiltInBoxes {
     if (project === null) return done();
     const rest = await this.historyRights(name, project, left);
     if (rest !== null) return rest;
+    await this.renewHistoryLinks(name);
     await this.placeHistoryLink(name, project, this.projectLinkSaid("new", name));
     return done();
   }
@@ -785,7 +930,8 @@ export class BuiltInBoxes {
    * record names it. Then what a creation that failed after its box ran left undone: the rights step, inside the box,
    * while its mark is there (`RIGHTS_FILE`), and a missing history link, as creation makes them. Owners, the rest of
    * the record, rights set once and a history link that is there stay as they are: the plugin never changes them from
-   * the host. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
+   * the host. In box mode a box without a home there gets a copy of the one it had outside it (`copyOldHome`), the old
+   * box stopped before the copy and removed after it. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
    * the box's record or when its folder is not one a box takes now; `imageBuildFailed` (or the build's other end) with
    * the box left as it was; 1 when Podman refused a later step. Never throws.
    */
@@ -811,9 +957,11 @@ export class BuiltInBoxes {
       if ("kind" in checked) return checked;
     }
     const home = this.homePath(name);
+    const own = await this.ofProject(name, project);
+    const old = "notThis" in own ? null : await this.oldHome(own);
     try {
       // The home the box was made with, as a folder; one that is gone is not made again, as that would need its owner set.
-      if (!(await lstat(home)).isDirectory())
+      if (old === null && !(await lstat(home)).isDirectory())
         return { kind: "failed", failure: "cannotStart", reason: outside("the box home is no folder") };
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
@@ -835,6 +983,11 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    // The copy of the old home too: one that fails leaves the old box stopped, to start at its next use.
+    if (old !== null) {
+      const copied = await this.copyOldHome(name, old, true, left);
+      if (copied !== null) return copied;
+    }
     // Paseo's worktrees folder as it is now, checked and written into the record before the old box goes (`claim`), so
     // a box made after this never takes a folder that holds it, also when the new box does not run. The old box's
     // folder counts on until it is gone; a removal that fails leaves the record as it was.
@@ -850,14 +1003,24 @@ export class BuiltInBoxes {
       failure: "cannotStart",
       reason: logLine`the box's record: ${outside(errorCode(error))}`,
     }));
-    if ("kind" in claimed) return claimed;
+    if ("kind" in claimed) {
+      if (old !== null) await this.dropHomeCopy(name);
+      return claimed;
+    }
     const { worktrees } = claimed;
     const rm = await this.step("rm", podmanRmArgv(name), left);
     if (rm !== null) {
+      if (old !== null) await this.dropHomeCopy(name);
       if (worktrees !== record.worktrees) await this.writeRecord(name, record);
       return rm;
     }
     this.renewing.delete(name);
+    const taken = old === null ? null : await this.useHomeCopy(name);
+    if (taken !== null) {
+      // The old box is gone: its next start makes it, from the old home again.
+      await markMissing(boxStateFolder(this.options.data, name));
+      return taken;
+    }
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     const run = await this.runStep(
@@ -893,6 +1056,7 @@ export class BuiltInBoxes {
     if (project !== null) {
       const rights = await this.historyRights(name, project, left);
       if (rights !== null) return rights;
+      await this.renewHistoryLinks(name);
       await this.placeHistoryLink(name, project, this.projectLinkSaid("renew", name));
     }
 
@@ -936,7 +1100,8 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Removes the box `name`: its container; with `withData` also its home, its history links and its preview port.
+   * Removes the box `name`: its container; with `withData` also its home (in box mode the one it had outside it
+   * too), its history links and its preview port.
    * The project folder stays. Never throws.
    */
   async remove(name: string, withData: boolean, timeoutMs: number): Promise<BoxOutcome> {
@@ -964,12 +1129,13 @@ export class BuiltInBoxes {
     }
     const home = this.homePath(name);
     if (this.boxMode) {
-      // The daemon owns the home: it removes it itself, following no link (and the data root follows none either).
+      // The daemon owns the home: it removes it itself, following no link (and the data root follows none either). The
+      // home the box had outside box mode goes too, and first: while the other is there, nothing takes the old one over.
       try {
-        await data.removeTree(home, () => !left.passed);
+        for (const path of [this.oldHomePath(name), this.homeCopyPath(name), home])
+          if (path !== null) await data.removeTree(path, () => !left.passed);
       } catch (error) {
-        if (left.passed)
-          return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+        if (left.passed) return timedOut(left);
         return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
       }
     } else if (await exists(home)) {
@@ -989,9 +1155,7 @@ export class BuiltInBoxes {
         join(state, RIGHTS_FILE),
         join(state, ATTACHMENTS_FILE),
       );
-      // In box mode the home the box had outside it may lie here still, which the move left (docs/setup.md, "Box mode:
-      // set up and back"): it stays, and its folder with it.
-      if (!this.boxMode || !(await exists(join(state, "home")))) await data.removeFolder(state);
+      await data.removeFolder(state);
     } catch (error) {
       return {
         kind: "failed",
@@ -1071,8 +1235,7 @@ export class BuiltInBoxes {
 
   /** Runs one Podman step within what is left of the job's time: its exit code, or how the job ends without one. */
   private async exit(argv: PodmanArgv, left: Deadline): Promise<number | Failed> {
-    if (left.passed)
-      return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+    if (left.passed) return timedOut(left);
     const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
     return result.ok ? result.code : failedRun(result);
   }
@@ -1083,8 +1246,7 @@ export class BuiltInBoxes {
    * (`removeMade`), so the next try does not meet its name; a name taken left none.
    */
   private async runStep(setup: Omit<BoxSetup, "run">, left: Deadline): Promise<BoxOutcome | null> {
-    if (left.passed)
-      return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+    if (left.passed) return timedOut(left);
     const run = randomUUID();
     const limits = { ...STEP_LIMITS, stderr: true, timeoutMs: left.limit(left.ms) };
     const result = await this.options.command.podman(podmanRunArgv({ ...setup, run }), limits);

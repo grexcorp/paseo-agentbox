@@ -999,12 +999,18 @@ and `update` runs at a time.
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
 
-**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Delete each such
-box once on the *Boxes* tab after the move, before you start anything in it, and the next *Create Box* makes it anew
-with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
-and `off` puts what is written there aside; while the `--box-homes` folder holds a home of its name from an earlier box
-mode, it does not start (see below). *Set Up Again*, which the tab may name for such a box, does not work for
-it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
+**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Press *Set Up
+Again* once for each such box on the *Boxes* tab after the move (the tab names it; also for the shared box `none`),
+before you start anything in it: the plugin stops the box, copies its old home into the `--box-homes` folder and
+makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
+*Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
+in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
+up), nothing of it stays and the old box starts again at its next use. The old home stays where it was,
+`PASEO_HOME/plugin-data/agentbox/boxes/<name>/home`, and takes its space until *Delete Box* with its chats and settings
+removes both homes; a line in the daemon log names each box whose home was taken over. A home of its name that lies in
+the `--box-homes` folder already, from an earlier box mode, is never replaced: the box gets that one. Until then a
+start in the box still uses its old home, and `off` puts what is written there aside; while the `--box-homes` folder
+holds a home of its name from an earlier box mode, it does not start (see below). After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next
 start in its project, with the old home.
 
