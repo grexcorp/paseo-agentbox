@@ -129,7 +129,8 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const place = width === null ? null : division(width, grow(theme).factor);
   const phone = place === null ? layout.compact : place.kind === "phone";
   const alone = phone && away;
-  const kept = useKeptInSight(`${state.kind} ${chosen}`, !alone);
+  // Also once a search ends: its line stood high among the few found, and stands far down in the whole list.
+  const kept = useKeptInSight(`${state.kind} ${chosen} ${view.found === null ? "all" : "found"}`, !alone);
 
   const pick = (thing: Thing, beside: boolean) => {
     setState((s) => chose(s, thing, beside));

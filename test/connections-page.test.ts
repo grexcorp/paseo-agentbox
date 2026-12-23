@@ -702,7 +702,7 @@ test("while messages are off or the routes can't be checked, one sentence says s
   // Where the Agent Vault settings are what keeps them from being checked, their own sentence says it, never a second
   // one that sends the reader to the Messages tab, which cannot.
   const noVault = { ...ROUTES, vault: { state: "failed" } } as const;
-  assert.ok(connectionsModel(inputs(noVault)).routes!.some((r) => r.state.word === "Unknown"));
+  assert.ok(connectionsModel(inputs(noVault)).routes!.some((r) => r.state.word === "Not checked"));
   assert.deepEqual(
     notices(noVault).map((n) => n.key),
     ["vault"],
@@ -992,6 +992,20 @@ test("N4: the list scrolls to its chosen line; one that was away stands where it
   keep("project p9", true);
   lay(keep("project p9", true), height);
   assert.deepEqual(done, [to, "focus"]);
+});
+
+test("N4: the list scrolls to its chosen line also when a search ends, but not with every letter of one", () => {
+  const [source] = initializers(functionIn(PAGE, "Connections"), "kept");
+  const keyOf = (found: string | null) =>
+    ran(source!, {
+      useKeptInSight: (key: string) => key,
+      state: { kind: "project" },
+      chosen: "project p9",
+      view: { found },
+      alone: false,
+    });
+  assert.notEqual(keyOf(null), keyOf("1 found"));
+  assert.equal(keyOf("1 found"), keyOf("3 found"));
 });
 
 // ---- The list's lines, the sheet's pill, the ways to the page --------------------------------------

@@ -125,7 +125,7 @@ Its line is marked and says so to a screen reader (`aria-current`, the selected 
 lines of what it is connected to; a line is read as its name with its signs.
 A press beside the list (in the picture, the project's account included, or on what needs a look) turns the list to the
 kind of what was pressed and ends a search, so its line is there, marked; the list scrolls to it only where it is not
-all in sight, as little as it can (`kept` in `client/connections-place.ts`).
+all in sight, as little as it can (`kept` in `client/connections-place.ts`), also when a search ends any other way.
 Opened again, the page stands as it was left on that host, the search aside (`asLeft` in `client/connections-focus.ts`,
 kept while the plugin is loaded, never on the device): Paseo draws its whole page anew when the theme changes, and
 whoever comes back from a tab goes on where they were.
@@ -151,7 +151,8 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   behind for the next time", "N4: the page stands as it was when Paseo shows it again: hidden behind another screen it
   has no width, which divides nothing", "N4: the list scrolls to its chosen line; one that was away stands where it
   stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
-  scrolls to it again", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
+  scrolls to it again", "N4: the list scrolls to its chosen line also when a search ends, but not with every letter of
+  one", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
   its project in the middle, and what is typed is what the lists are searched for"
 
 ### N5

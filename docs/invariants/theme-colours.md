@@ -113,12 +113,14 @@ black and white keeps the theme's fill, so a danger button stays red.
 Every colour of the plugin comes from Paseo's theme (`theme.colors`), mixed in `client/colors.ts`, but these of its own,
 each written there once with its reason, because Paseo hands plugins no such colour: the six colours of the Claude
 accounts' marks for a light and a dark theme with their letters (`MARKS`, `MARK_LETTERS`: Paseo's theme has one accent
-and three status colours, and a status colour on a mark would say a state it does not have), and the white thumb of a
+and three status colours, and a status colour on a mark would say a state it does not have), the white thumb of a
 switch that is off with the shadow under it (`THUMB_OFF`, `THUMB_SHADOW`, as Paseo's own switch draws them in every
-theme). No other colour is written in `client/colors.ts`; T1 keeps every other file from writing one.
+theme), and the yellow line of a route that does not work, for a light and a dark theme (`WARNING_LINES`: Paseo's warning
+colour is made for words, and as a thin line its brown can't be told from the grey ones). No other colour is written in `client/colors.ts`; T1 keeps every other file from writing one.
 
 **Test:**
 
 - In `test/visuals.test.ts`: "T4: every colour written in client/colors.ts is one of the plugin's own, each named with
-  its reason: the accounts' marks and their letters, the switch's thumb and its shadow"
+  its reason: the accounts' marks and their letters, the switch's thumb and its shadow, the line of a route that does not
+  work"
 

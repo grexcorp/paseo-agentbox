@@ -563,12 +563,18 @@ export function mapLineColors(colors: Colors): LineColors {
 }
 
 /**
- * A route's line on the map, by its state's tone (the route module, `routes`): one that does not work in the warning colour, also
+ * The line of a route that does not work: a yellow. Paseo's warning colour is made for words; drawn as a line a pixel
+ * or two wide among grey ones, its brown can't be told from them.
+ */
+const WARNING_LINES = { light: "#b58900", dark: "#ffe066" } as const;
+
+/**
+ * A route's line on the map, by its state's tone (the route module, `routes`): one that does not work in a yellow of its own, also
  * faint, so it shows without a selection; a working one in the muted text colour, and one that waits (off, or the job
  * turned off) as faint as a line of use; strong (the selection's), each but the warning one in the text colour.
  */
 export function routeLineColor(tone: Tone, strong: boolean, colors: Colors): string {
-  if (tone === "warning") return colors.statusWarning;
+  if (tone === "warning") return WARNING_LINES[tint(colors)];
   if (strong) return mapLineColors(colors).strong;
   return tone === "success" ? colors.foregroundMuted : mapLineColors(colors).faint;
 }
