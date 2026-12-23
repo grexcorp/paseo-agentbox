@@ -652,7 +652,8 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   covered: pasta options of the host's `containers.conf` (`pasta_options`) other than the two map options, which the
   box's own options override: `-T` there would forward ports of the box's loopback to the host's loopback, which the
   guard leaves open.
-- **Files:** a box mounts only its project, its worktrees, its home and Paseo's two attachment folders (below), never
+- **Files:** a box mounts only its project, its worktrees, its home, Paseo's two attachment folders and the copies named
+  below, never
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
   mode's setup puts there) or the folders of the host user's that
   hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). Of these last
@@ -678,7 +679,7 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   provider, not per agent. Turned on again while the daemon and the plugin run, they close every start of an agent, a
   terminal or a command until they are off again: the plugin reads Paseo's config anew at each one, also outside box
   mode ([Setup](setup.md#setup-checklist)). Without the plugin (turned off, reloading, crashed) nothing checks them
-  until the starter's next start: an agent opened then starts in the neutral box `none` and has them.
+  until the starter's next start: an agent opened then starts in the neutral box `none` and can have them.
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
   only the host user or root can change, and setup and the starter check that. `setup.sh update` takes new files only
   from npm, never from `PASEO_HOME`, which the boxes' user writes. For a plugin from Paseo's plugin directory the daemon

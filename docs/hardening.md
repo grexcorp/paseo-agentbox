@@ -325,7 +325,7 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 
 In box mode, its network guard does this with an nftables rule ([what it drops and
 why](setup.md#box-mode-the-network-guard)). Without box mode, write such a rule for the daemon user yourself, for the same
-addresses (except DNS on port 53), Tailscale's service addresses included: a rule on `169.254.1.2` alone is not enough, since the packets the host
+addresses, Tailscale's service addresses included (only there, DNS on port 53 stays open): a rule on `169.254.1.2` alone is not enough, since the packets the host
 sees come from pasta in the host's own network and name the host's real address. Then try from inside a box that a service
 of the host no longer answers.
 
