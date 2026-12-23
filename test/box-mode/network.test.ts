@@ -374,14 +374,11 @@ test("BM36 box mode: at Tailscale's service addresses, IPv4 and IPv6, a built-in
   // Every port answers root, whose uid the guard does not match: what is closed below, the guard closed.
   assert.deepEqual(notReached(tryOnHost(every, "root")), [], "root does not reach the stand-in for Tailscale");
 
-  assert.deepEqual(reached(tryFromBox(ipv4.closed)), [], "the box reaches more than DNS over IPv4");
-  assert.deepEqual(notReached(tryFromBox(ipv4.dns)), [], "the box does not reach DNS over IPv4");
-
-  // The host user stands for the box too, where the box has no IPv6 (CI's runner has none outside): pasta opens the
-  // box's connections as this uid, which is all the guard matches.
-  assert.deepEqual(reached(tryOnHost([...ipv4.closed, ...ipv6.closed])), [], "the host user reaches more than DNS");
-  assert.deepEqual(notReached(tryOnHost([...ipv4.dns, ...ipv6.dns])), [], "the host user does not reach DNS");
-  const boxIpv6 = tryFromBox([...ipv6.dns, ...ipv6.closed]);
-  t.diagnostic(`from the box over IPv6: ${boxIpv6.map((o) => o.outcome).join(", ")}`);
-  assert.deepEqual(reached(boxIpv6.slice(ipv6.dns.length)), [], "the box reaches more than DNS over IPv6");
+  const closed = [...ipv4.closed, ...ipv6.closed];
+  const dns = [...ipv4.dns, ...ipv6.dns];
+  assert.deepEqual(reached(tryFromBox(closed)), [], "the box reaches more than DNS");
+  assert.deepEqual(notReached(tryFromBox(dns)), [], "the box does not reach DNS");
+  // The host user's own programs meet the same rule (docs/limits.md, "Box mode: what the network guard costs").
+  assert.deepEqual(reached(tryOnHost(closed)), [], "the host user reaches more than DNS");
+  assert.deepEqual(notReached(tryOnHost(dns)), [], "the host user does not reach DNS");
 });
