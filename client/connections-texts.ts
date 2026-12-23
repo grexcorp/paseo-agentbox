@@ -8,7 +8,7 @@ import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
 export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
-import { DISCLOSURE_TEXTS, titleCase } from "./ui-texts";
+import { DISCLOSURE_TEXTS, quoted, titleCase } from "./ui-texts";
 import { tabTitle, type TabId } from "./nav";
 
 const SERVICES = "Services";
@@ -166,6 +166,11 @@ export const CONNECTION_TEXTS = {
     mode: "Mode",
     archive: "Archive when done",
     archiveHint: "Archives the started agent once it marks its answer done.",
+    archiveOn: "On",
+    askTitle: (title: string) => `${titleCase("Remove the Route to")} ${quoted(title)}?`,
+    askText: "Agents here can't message it any more. Ticking it again does not bring these settings back.",
+    askRemove: titleCase("Remove Route"),
+    removing: "Removing…",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
     within: WITHIN,
     withinSwitch: "Agents here may message each other",

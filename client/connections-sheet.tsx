@@ -35,6 +35,7 @@ import {
   defaultAgent,
   limitValue,
   sheetView,
+  tickPress,
   type RouteDetail,
   type SheetView,
   type Tick,
@@ -52,7 +53,7 @@ import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update
 import { DIALOG_TEXTS } from "./ui-texts";
 import { CORNERS } from "./edges";
 import { Field, grow, Words } from "./words";
-import { Button, Dialog, usePhone } from "./visuals";
+import { Button, Dialog, DialogButtons, DialogFacts, DialogText, usePhone } from "./visuals";
 
 /*
  * A project's sheet "Change" in the Connections tab: the one place the tab writes. It changes only the project's routes
@@ -138,6 +139,8 @@ export function ConnectionsSheet(props: SheetProps) {
   const listsRead = useSbLists(true, true);
   const writes = useSheetWrites(document, jobStatus, close, reads.remove);
   const [details, setDetails] = useState(false);
+  // The route whose unticking is asked about, in the sheet's own dialog.
+  const [asked, setAsked] = useState<string | null>(null);
   const services = reads.services.state === "read" ? reads.services.value : null;
   const view = sheetView({
     projectId: id,
@@ -157,9 +160,37 @@ export function ConnectionsSheet(props: SheetProps) {
   const locked = writes.busy || !view.editable;
   const lists = listsRead.lists.state === "read" ? listsRead.lists.value : null;
   const service = props.messages.messagesService;
+  const asking = view.ticks.find((tick) => tick.id === asked && tick.on);
+  if (asking !== undefined)
+    return (
+      <Dialog title={T.askTitle(asking.title)} close={() => setAsked(null)}>
+        <DialogText text={T.askText} theme={theme} />
+        <DialogFacts facts={asking.lost} theme={theme} />
+        <DialogButtons
+          kind="delete"
+          confirm={T.askRemove}
+          disabled={locked}
+          work={{ word: T.removing, now: writes.busy }}
+          onConfirm={() =>
+            writes.messages(
+              (doc) => removeRoute(doc, id, asking.id),
+              () => setAsked(null),
+            )
+          }
+          close={() => setAsked(null)}
+          theme={theme}
+        />
+      </Dialog>
+    );
+  const press = (tick: Tick) => {
+    const does = tickPress(tick, view.newAgent);
+    if (does?.act === "ask") setAsked(tick.id);
+    if (does?.act === "remove") writes.messages((doc) => removeRoute(doc, id, tick.id));
+    if (does?.act === "set") writes.messages((doc) => setRoute(doc, id, tick.id, does.agent));
+  };
   return (
-    // Not dismissed while a write runs, as Done is not.
-    <Dialog title={view.title} close={() => (writes.busy ? undefined : close())}>
+    // Always to be closed: a write under way goes on and says a refusal or a failure in its toast.
+    <Dialog title={view.title} close={close}>
       <Quiet text={view.removed === null ? T.sub : view.removed.text} theme={theme} />
       {view.notice !== null ? (
         <Line text={view.notice.text} theme={theme}>
@@ -211,11 +242,7 @@ export function ConnectionsSheet(props: SheetProps) {
                 key={tick.id}
                 tick={tick}
                 locked={locked || tick.disabled}
-                onPress={() =>
-                  tick.on
-                    ? writes.messages((doc) => removeRoute(doc, id, tick.id))
-                    : view.newAgent !== null && writes.messages((doc) => setRoute(doc, id, tick.id, view.newAgent!))
-                }
+                onPress={() => press(tick)}
                 theme={theme}
               />
             ))}
@@ -246,7 +273,7 @@ export function ConnectionsSheet(props: SheetProps) {
       )}
       <Actions>
         <Quiet text={writes.busy ? T.saving : T.saved} theme={theme} />
-        <Button kind="main" label={T.done} disabled={writes.busy} onPress={close} theme={theme} />
+        <Button kind="main" label={T.done} onPress={close} theme={theme} />
       </Actions>
     </Dialog>
   );
@@ -548,12 +575,7 @@ function Schedules({
             <SettingsRow key={line.id} label={line.name} hint={line.hint}>
               {asking === line.id ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button
-                    label={DIALOG_TEXTS.cancel}
-                    disabled={writes.busy}
-                    onPress={() => setAsking(null)}
-                    theme={theme}
-                  />
+                  <Button label={DIALOG_TEXTS.cancel} onPress={() => setAsking(null)} theme={theme} />
                   <Button
                     kind="delete"
                     label={T.delete}

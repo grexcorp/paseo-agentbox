@@ -90,6 +90,22 @@ export interface Tick {
   /** Why the route does not work, or why the project is offered only to untick; null otherwise. */
   hint: string | null;
   disabled: boolean;
+  /** What unticking takes that ticking it again would not set: it asks first (`tickPress`). Empty while nothing is. */
+  lost: Lost[];
+}
+
+/** One thing that goes with a route, as the question before it names it. */
+export interface Lost {
+  label: string;
+  value: string;
+}
+
+/** What a press on a tick does: asks first, removes the route at once, or sets it with the agent a new route starts. */
+export type TickPress = { act: "ask"; lost: Lost[] } | { act: "remove" } | { act: "set"; agent: RouteAgent } | null;
+
+export function tickPress(tick: Pick<Tick, "on" | "lost">, newAgent: RouteAgent | null): TickPress {
+  if (tick.on) return tick.lost.length > 0 ? { act: "ask", lost: tick.lost } : { act: "remove" };
+  return newAgent === null ? null : { act: "set", agent: newAgent };
 }
 
 /** A route out behind Details: its agent and archive when done, editable while the route has one rule. */
@@ -440,6 +456,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
       pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
       hint: gone ?? reason,
       disabled: !editable || (!on && addProblem !== null),
+      lost: (rulesTo.get(to) ?? []).flatMap((rule, _, all) => lostWith(rule, all.length > 1, newAgent, index)),
     };
   };
   const ticks = [
@@ -597,6 +614,16 @@ export function removedLines(
 /** A rule's agent in words: provider, model and mode by their labels where Paseo offers them. */
 function agentWords(rule: PairRule, index: ProviderIndex): string {
   return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, index);
+}
+
+/** What goes with a rule: its agent where a new route would start another or the route has a second rule, and archive when done. */
+function lostWith(rule: PairRule, doubled: boolean, usual: RouteAgent | null, index: ProviderIndex): Lost[] {
+  const same =
+    usual !== null && rule.provider === usual.provider && rule.model === usual.model && rule.mode === usual.mode;
+  return [
+    ...(same && !doubled ? [] : [{ label: T.agent, value: agentWords(rule, index) }]),
+    ...(rule.archiveWhenDone ? [{ label: T.archive, value: T.archiveOn }] : []),
+  ];
 }
 
 /** `items` grouped by `key`, each group in the items' order. */

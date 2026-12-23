@@ -16,6 +16,7 @@ import {
   withoutAddresses,
   removeWaits,
   sheetView,
+  tickPress,
   type AgentSchedulesAnswer,
   type SheetInputs,
 } from "../client/connections-sheet-view";
@@ -58,6 +59,7 @@ import {
   JOB_ACTIVE,
   withRoutes,
 } from "./connections.fixtures";
+import { sameData } from "../shared/same-data";
 import { linearOnLongList, type Sizes } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
@@ -179,6 +181,44 @@ test("the projects a project may message: every other project with a root path, 
     sheet("p-billing").ticks.find((t) => t.id === "p-notes")!.hint,
     "This route has more than one rule, so none applies; remove one.",
   );
+});
+
+test("N14: unticking a route asks first and names what goes with it when ticking it again would not bring it back: its own agent, archive when done, a second rule", () => {
+  const usual = { provider: "claude", model: "sonnet", mode: "plan" };
+  const rule = (patch: object = {}) => ({
+    fromProject: "p-shop",
+    toProject: "p-notes",
+    ...usual,
+    archiveWhenDone: false,
+    ...patch,
+  });
+  const pressed = (pairs: object[], own: Partial<SheetInputs> = {}) => {
+    const messages = { ...messagesOf(given()), pairs: pairs as MessagesSettings["pairs"] };
+    const view = sheet("p-shop", { messages: read(messages) }, own);
+    return tickPress(
+      view.ticks.find((t) => t.id === "p-notes")!,
+      view.newAgent,
+    );
+  };
+  assert.deepEqual(pressed([rule({ model: "opus" })]), {
+    act: "ask",
+    lost: [{ label: T.agent, value: "Claude · Opus · Plan" }],
+  });
+  assert.deepEqual(pressed([rule({ mode: "auto" })])?.act, "ask");
+  assert.deepEqual(pressed([rule({ archiveWhenDone: true })]), {
+    act: "ask",
+    lost: [{ label: T.archive, value: T.archiveOn }],
+  });
+  const twice = pressed([rule(), rule({ model: "opus" })]);
+  assert.deepEqual(twice?.act === "ask" && twice.lost.map((l) => l.value), [
+    "Claude · Sonnet · Plan",
+    "Claude · Opus · Plan",
+  ]);
+  // While Paseo's providers are unread nothing can be ticked again, so any route asks.
+  assert.equal(pressed([rule()], { lists: { state: "failed" } })?.act, "ask");
+  // As ticking sets it: goes at once. Not ticked: set with the usual agent.
+  assert.deepEqual(pressed([rule()]), { act: "remove" });
+  assert.deepEqual(pressed([]), { act: "set", agent: usual });
 });
 
 test("no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered; one set can still be unticked", () => {
@@ -795,7 +835,7 @@ const SHEET_WRITES: Record<string, { from: string; names: readonly string[] }> =
  */
 const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
   setRoute: [["id"], ["tick.id"]],
-  removeRoute: [["id"], ["tick.id"]],
+  removeRoute: [["id"], ["tick.id", "asking.id"]],
   setRouteDetails: [["id"], ["to"]],
   setSameProject: [["id"]],
   setAgentScheduleRules: [["id"]],
@@ -1745,6 +1785,7 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
         const stale = out.filter((r) => !targets.some((p) => p.id === r.to.id));
         const tick = (to: string, title: string, gone: string | null) => {
           const route = out.find((r) => r.to.id === to);
+          const rules = messages.pairs.filter((x) => x.fromProject === projectId && x.toProject === to);
           return {
             id: to,
             title,
@@ -1752,6 +1793,16 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
             pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
             hint: gone ?? (route !== undefined && route.state.tone === "warning" ? route.state.reason : null),
             disabled: !view.editable || (route === undefined && view.addProblem !== null),
+            lost: rules.flatMap((x) => {
+              const { provider, model, mode } = x;
+              const usual = rules.length === 1 && sameData({ provider, model, mode }, view.newAgent);
+              return [
+                ...(usual
+                  ? []
+                  : [{ label: T.agent, value: walked.label({ provider: modelRef(provider, model), mode }, lists) }]),
+                ...(x.archiveWhenDone ? [{ label: T.archive, value: T.archiveOn }] : []),
+              ];
+            }),
           };
         };
         const ticks = [
