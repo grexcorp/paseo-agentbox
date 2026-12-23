@@ -44,6 +44,7 @@ import {
   NOT_READ,
   statusRow,
   testFailed,
+  withFiles,
   type StatusDoes,
   type StatusRowView,
 } from "./connection-state";
@@ -468,7 +469,7 @@ function Connected(tab: Tab) {
         update={update}
         // What was typed for files of the user's own goes with them: saved later, it would clear the new ones.
         write={(files) =>
-          write((v) => ({ ...v, ...files }), edits && afterDiscard(edits, toDraft(values), PARTS.credentials))
+          write((v) => withFiles(v, files), edits && afterDiscard(edits, toDraft(values), PARTS.credentials))
         }
         lock={lock}
         locked={saving}

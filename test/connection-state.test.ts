@@ -17,6 +17,7 @@ import {
   pairSource,
   proxyCaLine,
   statusRow,
+  storeOver,
   testBegins,
   testFailed,
   type ConnectSteps,
@@ -559,6 +560,37 @@ test("Connect: when only the settings can't be written the row says so, and anot
   const end = await connect(ADDRESSES, kept, full.steps);
   assert.deepEqual([full.calls, kept, end.stored], [["test", "passed", "store"], typedPair(), null]);
   assert.deepEqual(end.trouble, { at: "save", field: null, text: "The folder can't be written" });
+});
+
+test("a typed pair in place of files the user manages: what worked before still works when it can't be stored, and once it is stored nothing is left to write", async () => {
+  const own: CredentialFiles = { clientIdFile: "/run/secrets/client-id", clientSecretFile: "/run/secrets/secret" };
+  /** A settings document and a daemon that, as the real one, stores no pair while the settings name files of the user's own. */
+  const host = ({ writes = true, stores = true } = {}) => {
+    const doc = { files: own, stored: false };
+    return {
+      doc,
+      name: async (files: CredentialFiles) => {
+        if (writes) doc.files = files;
+        return writes;
+      },
+      store: async () => {
+        const { clientIdFile, clientSecretFile } = doc.files;
+        if ((clientIdFile !== "" || clientSecretFile !== "") && doc.files !== FILES) throw new Error("Set by hand");
+        if (!stores) throw new Error("The folder can't be written");
+        doc.stored = true;
+        return FILES;
+      },
+    };
+  };
+  const works = host();
+  assert.deepEqual(await storeOver(own, FILES, works.name, works.store), FILES);
+  assert.deepEqual(works.doc, { files: FILES, stored: true });
+  const full = host({ stores: false });
+  await assert.rejects(storeOver(own, FILES, full.name, full.store), /^Error: The folder can't be written$/);
+  assert.deepEqual(full.doc, { files: own, stored: false });
+  const locked = host({ writes: false });
+  await assert.rejects(storeOver(own, FILES, locked.name, locked.store), /^Error: The settings could not be written$/);
+  assert.deepEqual(locked.doc, { files: own, stored: false });
 });
 
 test("Connect waits and names what is still empty; blanks count as empty", () => {

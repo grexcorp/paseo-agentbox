@@ -1,8 +1,9 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { storeOver, type CredentialFiles } from "../client/connection-state";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
 import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
@@ -375,6 +376,31 @@ test("connection test of entered values: credential files named in the app are r
   assert.deepEqual([failed(none).id, none.field], ["settings", "clientId"]);
   assert.deepEqual(h.settings(), before);
   assert.equal(mock.activeSessions().length, 0);
+  await stop();
+});
+
+test("a pair typed in place of files the user manages: the daemon takes it in the order the app stores it, and one it can't store leaves the user's files named", async () => {
+  const { h, stop } = await notSetUp();
+  const own = { clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") };
+  h.setSettings(own);
+  const status = await h.rpc("agentbox.credentials", {});
+  assert.equal(status.setByHand, true);
+  const store = () => h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  await assert.rejects(store(), /set by hand/);
+  const name = async (files: CredentialFiles) => {
+    h.setSettings({ clientIdFile: files.clientIdFile, clientSecretFile: files.clientSecretFile });
+    return true;
+  };
+  const named = () => [h.settings().clientIdFile, h.settings().clientSecretFile];
+  // A file stands where the daemon's folder for them would be.
+  writeFileSync(status.dir, "");
+  await assert.rejects(storeOver(own, status, name, store));
+  assert.deepEqual(named(), [own.clientIdFile, own.clientSecretFile]);
+  rmSync(status.dir);
+  await storeOver(own, status, name, store);
+  assert.deepEqual(named(), [status.clientIdFile, status.clientSecretFile]);
+  assert.equal(readFileSync(status.clientSecretFile, "utf8").trim(), CLIENT_SECRET);
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
   await stop();
 });
 

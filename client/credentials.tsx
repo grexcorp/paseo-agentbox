@@ -26,6 +26,8 @@ import {
   hostOf,
   NOT_READ,
   pairSource,
+  storeOver,
+  withFiles,
   type Addresses,
   type ConnectRowView,
   type ConnectTrouble,
@@ -37,7 +39,6 @@ import {
 import type { Field as SettingName } from "./draft";
 import { RowMore, Section } from "./list";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
-import { SETTINGS_TEXTS } from "./settings-update";
 import { openDocs, SETUP_GUIDE_URL } from "./setup-view";
 import { ROW_PADDING, SPACE } from "./shapes";
 import { AttentionCard, Button, Facts, usePhone } from "./visuals";
@@ -288,6 +289,8 @@ export interface Pair {
   round: number;
   /** The files that hold them when nothing is typed. */
   files: CredentialFiles;
+  /** The files of the user's own that the saved settings name: while they do, the daemon stores no pair (`storeOver`). */
+  own: CredentialFiles | null;
   type(key: keyof TypedPair, text: string): void;
   /** Whether new ones are typed over the stored ones; false also drops what was typed. */
   replace(on: boolean): void;
@@ -303,7 +306,14 @@ export function usePair(values: Settings, paths: CredentialFiles): Pair {
   const [filled, setFilled] = useState(NOTHING_TYPED);
   const [replacing, setReplacing] = useState(false);
   const [round, setRound] = useState(0);
-  const source = pairSource(paths, status ?? undefined, replacing || filled.clientId || filled.clientSecret);
+  const typing = replacing || filled.clientId || filled.clientSecret;
+  const source = pairSource(paths, status ?? undefined, typing);
+  const replace = useCallback((on: boolean) => {
+    Object.assign(typed.current, { clientId: "", clientSecret: "" });
+    setFilled(NOTHING_TYPED);
+    setRound((n) => n + 1);
+    setReplacing(on);
+  }, []);
   return {
     source,
     status,
@@ -314,17 +324,16 @@ export function usePair(values: Settings, paths: CredentialFiles): Pair {
       source === "stored" && status
         ? { clientIdFile: status.clientIdFile, clientSecretFile: status.clientSecretFile }
         : { clientIdFile: paths.clientIdFile.trim(), clientSecretFile: paths.clientSecretFile.trim() },
+    own:
+      status?.setByHand === true
+        ? { clientIdFile: values.clientIdFile, clientSecretFile: values.clientSecretFile }
+        : null,
     type: (key, text) => {
       typed.current[key] = text;
       const there = text.trim() !== "";
       setFilled((was) => (was[key] === there ? was : { ...was, [key]: there }));
     },
-    replace: (on) => {
-      Object.assign(typed.current, { clientId: "", clientSecret: "" });
-      setFilled(NOTHING_TYPED);
-      setRound((n) => n + 1);
-      setReplacing(on);
-    },
+    replace,
   };
 }
 
@@ -381,18 +390,17 @@ function useConnect({
     ? pair.filled
     : { clientId: pair.files.clientIdFile !== "", clientSecret: pair.files.clientSecretFile !== "" };
 
-  const store = async (typed: TypedPair): Promise<CredentialFiles> => {
-    // The daemon stores none while the settings name files of the user's own; the paths were cleared here just now.
-    if (pair.status?.setByHand === true) {
-      const cleared = await update((v) => ({ ...v, clientIdFile: "", clientSecretFile: "" }));
-      if (!cleared) throw new Error(SETTINGS_TEXTS.notSaved);
-    }
-    const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({ ...typed });
-    // Also when the settings can't be saved after this: sessions come from the replaced pair from here on.
-    credentialsReplaced(queryClient);
-    sayUnrevoked(unrevoked);
-    await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
-    return { clientIdFile, clientSecretFile };
+  const store = (typed: TypedPair): Promise<CredentialFiles> => {
+    const put = async () => {
+      const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({ ...typed });
+      // Also when the settings can't be saved after this: sessions come from the replaced pair from here on.
+      credentialsReplaced(queryClient);
+      sayUnrevoked(unrevoked);
+      await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
+      return { clientIdFile, clientSecretFile };
+    };
+    if (!pair.status || pair.own === null) return put();
+    return storeOver(pair.own, pair.status, (files) => update((v) => withFiles(v, files)), put);
   };
   const press = () =>
     void lock(async () => {

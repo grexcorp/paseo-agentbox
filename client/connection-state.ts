@@ -493,7 +493,35 @@ export async function connect(
   }
   if (isTyped(identity)) Object.assign(identity, { clientId: "", clientSecret: "" });
   if (await steps.write(files)) return { trouble: null, stored: files };
-  return { trouble: { at: "save", field: null, text: "The settings could not be written" }, stored: files };
+  return { trouble: { at: "save", field: null, text: NOT_WRITTEN }, stored: files };
+}
+
+const NOT_WRITTEN = "The settings could not be written";
+
+/**
+ * Stores a typed pair (`store`) while the settings name files of the user's own. The daemon takes none then, so they
+ * name its files first (`name`, false when they could not be written), and the user's again when storing fails: what
+ * worked before the press works after it too.
+ */
+export async function storeOver(
+  own: CredentialFiles,
+  daemons: CredentialFiles,
+  name: (files: CredentialFiles) => Promise<boolean>,
+  store: () => Promise<CredentialFiles>,
+): Promise<CredentialFiles> {
+  if (!(await name(daemons))) throw new Error(NOT_WRITTEN);
+  try {
+    return await store();
+  } catch (error) {
+    await name(own);
+    throw error;
+  }
+}
+
+/** The settings with these files; as they are where they name them already, so nothing is written (`updateDocument`). */
+export function withFiles(values: Settings, { clientIdFile, clientSecretFile }: CredentialFiles): Settings {
+  if (values.clientIdFile === clientIdFile && values.clientSecretFile === clientSecretFile) return values;
+  return { ...values, clientIdFile, clientSecretFile };
 }
 
 /** The last row of what is typed: what a press does or what became of it, and its one button. */
