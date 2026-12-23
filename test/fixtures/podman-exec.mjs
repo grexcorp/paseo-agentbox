@@ -10,10 +10,12 @@
 // `ps` answers $XDG_RUNTIME_DIR/podman-ps, else ends 125. The helper of a service's port (server/service-forward.mjs)
 // connects to the port in $XDG_RUNTIME_DIR/podman-port in place of its own, which here is the starter's listener: a
 // box has a loopback of its own.
+// With $XDG_RUNTIME_DIR/podman-node that helper runs the program there in place of its own, in this process, whose pid
+// it notes beside it: a box whose `node` does what it wants.
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
 // yet noted its pid.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -41,9 +43,15 @@ if (args[0] === "ps") {
     .slice(i + 1)
     .map((a) => (a.startsWith(PID_PREFIX) ? join(dir, a.slice("/tmp/".length)) : a))
     .map((a) =>
-      a.replace(/(?<=\nserviceRelayInBox\()\d+(?=\);$)/, () => readFileSync(join(dir, "podman-port"), "utf8")),
+      a.replace(/(?<=\nserviceRelayInBox\()\d+(?=, process\);$)/, () => readFileSync(join(dir, "podman-port"), "utf8")),
     );
   if (program === "find") process.exit(0);
+  const stubborn = join(dir, "podman-node");
+  if (rest.at(-1)?.includes("\nserviceRelayInBox(") && existsSync(stubborn)) {
+    writeFileSync(`${stubborn}-pid`, String(process.pid));
+    await import(`data:text/javascript,${encodeURIComponent(readFileSync(stubborn, "utf8"))}`);
+    await new Promise(() => {});
+  }
   const env = { PATH: process.env.PATH };
   for (const option of options)
     if (option.startsWith("--env=")) {

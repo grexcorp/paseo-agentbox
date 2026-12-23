@@ -1,7 +1,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
-import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf, PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
   BOX_COMMAND_ENV,
@@ -31,7 +31,7 @@ import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
 import { RpcError } from "./stop";
 import { SERVICE_FORWARD_SOURCE } from "./service-forward-source";
-import { servicePort } from "./service-forward.mjs";
+import { SERVICE_PORTS, servicePort } from "./service-forward.mjs";
 import { START_ENV, startEnvFits, startEnvRow, type StartKind } from "./start-env.mjs";
 import { START_ENV_SOURCE } from "./start-env-source";
 
@@ -59,10 +59,10 @@ import { START_ENV_SOURCE } from "./start-env-source";
  * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
  *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
  *    in it. A check that gives no answer refuses nothing.
- * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the boxes' preview port labels, then listens
+ * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the box's preview port label, then listens
  *    on 127.0.0.1 of the host at the service's port and forwards into this box alone (server/service-forward.mjs, whose
- *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or another box's preview port,
- *    starts nothing. The box's own preview port Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
+ *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or a preview port not the
+ *    box's own, starts nothing. The box's own preview port Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
  *    A box without a preview gets no listener, and the starter says so.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
@@ -302,7 +302,8 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
-  previewPorts: "the boxes' preview ports could not be read, so the service does not start.",
+  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" for it in paseo.json.`,
+  previewUnread: "the box's preview port could not be read, so the service does not start.",
   noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
   netGuard:
     "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
@@ -345,6 +346,7 @@ const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
 const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
+const PREVIEW_PORTS = ${JSON.stringify(PREVIEW_PORTS)};
 const RELAY_PROGRAM = ${JSON.stringify(SERVICE_FORWARD_SOURCE)};
 const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
@@ -540,31 +542,41 @@ if (routes.status === 0) {
   if (lost) fail("noNetwork");
 }
 
-// 2c. A service's port, by the labels the boxes' preview ports stand in: the box's own Podman publishes already, which
-// reaches no 127.0.0.1 in the box, and another box's stays free for it, also while that box is stopped.
+// 2c. A service's port, by the label the box's preview port stands in: that one Podman publishes already, which reaches no
+// 127.0.0.1 in the box. The others of that range stay free for the boxes: one is kept for a box also while it has no
+// container, and the next box made takes its port without a look whether it is free.
 let forward = null;
 if (options.servicePort !== null) {
   const list = spawnSync(podman, LIST, {
     env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: STEP_MS, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
   });
-  const ports = new Map();
+  let box;
   try {
-    for (const { Names, Labels } of JSON.parse(list.stdout)) ports.set(Names[0], Labels[PREVIEW_PORT_LABEL]);
-  } catch {
-    fail("previewPorts");
-  }
-  if (list.status !== 0 || !ports.has(container)) fail("previewPorts");
-  const own = ports.get(container);
-  const port = String(options.servicePort);
+    box = JSON.parse(list.stdout).find(({ Names }) => Names[0] === container);
+  } catch {}
+  if (list.status !== 0 || !box) fail("previewUnread");
+  const own = box.Labels[PREVIEW_PORT_LABEL];
+  const port = options.servicePort;
   if (own === undefined) say("noPreview");
-  else if (own === port) sessionEnv.HOST = "0.0.0.0";
+  else if (own === String(port)) sessionEnv.HOST = "0.0.0.0";
   else {
-    if ([...ports.values()].includes(port)) fail("portTaken");
-    const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ");";
+    if (port >= PREVIEW_PORTS.first && port <= PREVIEW_PORTS.last) fail("previewPort");
+    const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process);";
     const helper = ["exec", "-i", "--user=" + BOX_USER, "--workdir=/", container, "node", "--input-type=module", "-e", program];
-    // A session of its own, so the terminal's end reaches it only as the end of its input.
-    forward = await forwardService(options.servicePort, () =>
-      spawn(podman, helper, { env: podmanEnv, stdio: ["pipe", "pipe", "ignore"], detached: true }),
+    // Through a shell in a session of its own that reads a pipe only the starter holds (3), as the watcher does: once that
+    // ends, also by the starter's SIGKILL, it ends Podman's exec, whatever runs in the box then.
+    const HELPER_SCRIPT = [
+      'exec 4<&0',
+      '"$@" <&4 3<&- 4<&- &',
+      'exec </dev/null >/dev/null 4<&-',
+      'read -r _ <&3 || :',
+      'sleep 1',
+      'kill -KILL "$!" 2>/dev/null',
+    ].join("\\n");
+    forward = await forwardService(port, () =>
+      spawn("/bin/sh", ["-c", HELPER_SCRIPT, "sh", podman, ...helper], {
+        env: podmanEnv, stdio: ["pipe", "pipe", "ignore", "pipe"], detached: true,
+      }),
     );
     if (forward === null) fail("portTaken");
   }
@@ -696,7 +708,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
 
 /** The sentence for a service whose port the starter does not forward (`servicePort`). */
 const portRefused = (port: string): LogText =>
-  logLine`Agentbox: port ${outside(port.slice(0, 20))} is no port from 1024 to 65535, so the service does not start. Set another "port" for it in paseo.json.`;
+  logLine`Agentbox: port ${outside(port.slice(0, 20))} is no port from ${outside(SERVICE_PORTS.first)} to ${outside(SERVICE_PORTS.last)}, so the service does not start. Set another "port" for it in paseo.json.`;
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */
 export interface BuiltInStart {

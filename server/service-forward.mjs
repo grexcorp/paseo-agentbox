@@ -6,11 +6,14 @@
 // plain JavaScript that imports only node:net, and none of its names is defined again in the starter.
 import { connect, createServer } from "node:net";
 
-/** The port of a service as Paseo writes it, `PASEO_PORT`, when it may be forwarded: 1024 to 65535; else null. Pure. */
+/** The ports that may be forwarded. */
+export const SERVICE_PORTS = Object.freeze({ first: 1024, last: 65_535 });
+
+/** The port of a service as Paseo writes it, `PASEO_PORT`, when it is one of `SERVICE_PORTS`; else null. Pure. */
 export function servicePort(value) {
-  if (typeof value !== "string" || !/^[1-9][0-9]{3,4}$/.test(value)) return null;
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,4}$/.test(value)) return null;
   const port = Number(value);
-  return port >= 1024 && port <= 65535 ? port : null;
+  return port >= SERVICE_PORTS.first && port <= SERVICE_PORTS.last ? port : null;
 }
 
 /** The most connections forwarded at once; the listener closes further ones. */
@@ -19,9 +22,20 @@ export const SERVICE_CONNECTIONS_MAX = 64;
 /** A frame: its type, its connection's number, its data's length, then the data. */
 const FRAME_HEAD = 9;
 const FRAME_DATA_MAX = 65_536;
-/** How much of one connection's data may be under way unwritten; the other end grants more once it has written some. */
+/** What a frame counts beside its data, for the memory it takes where it waits: many small ones are bounded too. */
+const FRAME_COST = 256;
+/**
+ * How much of one connection may be under way unwritten, in data and `FRAME_COST`; the other end grants more once it has
+ * written some. The sender may pass it by one read, so the receiver takes up to twice as much before it calls it broken.
+ */
 const RELAY_WINDOW = 262_144;
-const FRAME = Object.freeze({ open: 1, data: 2, end: 3, close: 4, room: 5 });
+/** The most that waits for a slow reader of the frames: more than every connection's window and the answers to it. */
+const RELAY_QUEUE_MAX = 4 * SERVICE_CONNECTIONS_MAX * RELAY_WINDOW;
+/** `quit` and `beat` go to the helper alone, for no connection (number 0). */
+const FRAME = Object.freeze({ open: 1, data: 2, end: 3, close: 4, room: 5, quit: 6, beat: 7 });
+/** The starter's sign of life, and how long the helper goes on without one: Podman may not pass on its input's end. */
+const BEAT_MS = 4000;
+const SILENCE_MS = 12_000;
 
 /**
  * One end of the frames, read from `input` and written to `output`. `opened` hands over the socket of a connection the
@@ -33,18 +47,27 @@ function serviceRelay(input, output, opened, ended) {
   const streams = new Map();
   let parts = [];
   let size = 0;
+  let queued = 0;
   let over = false;
-  const send = (type, id, data = Buffer.alloc(0)) => {
-    if (over) return;
+  const framed = (type, id, data = Buffer.alloc(0)) => {
     const head = Buffer.alloc(FRAME_HEAD);
     head[0] = type;
     head.writeUInt32BE(id, 1);
     head.writeUInt32BE(data.length, 5);
-    output.write(Buffer.concat([head, data]));
+    return Buffer.concat([head, data]);
+  };
+  const send = (type, id, data) => {
+    if (over) return;
+    const frame = framed(type, id, data);
+    const cost = FRAME_COST + frame.length;
+    queued += cost;
+    output.write(frame, () => (queued -= cost));
+    if (queued > RELAY_QUEUE_MAX) end();
   };
   const end = () => {
     if (over) return;
     over = true;
+    if (opened === null) output.write(framed(FRAME.quit, 0));
     parts = [];
     for (const { socket } of streams.values()) socket?.destroy();
     streams.clear();
@@ -61,9 +84,11 @@ function serviceRelay(input, output, opened, ended) {
     socket.setNoDelay(true);
     socket.on("error", () => {});
     socket.on("data", (data) => {
-      for (let at = 0; at < data.length; at += FRAME_DATA_MAX)
-        send(FRAME.data, id, data.subarray(at, at + FRAME_DATA_MAX));
-      stream.room -= data.length;
+      for (let at = 0; at < data.length; at += FRAME_DATA_MAX) {
+        const part = data.subarray(at, at + FRAME_DATA_MAX);
+        send(FRAME.data, id, part);
+        stream.room -= FRAME_COST + part.length;
+      }
       if (stream.room <= 0) socket.pause();
     });
     socket.on("end", () => {
@@ -77,6 +102,7 @@ function serviceRelay(input, output, opened, ended) {
     });
   };
   const take = (type, id, data) => {
+    if (type === FRAME.quit && opened !== null) return end();
     if (type === FRAME.open) {
       if (opened === null || streams.has(id)) return end();
       const stream = add(id);
@@ -88,26 +114,26 @@ function serviceRelay(input, output, opened, ended) {
           return send(FRAME.close, id);
         }
         attach(id, stream, socket);
-        for (const [type, data] of stream.waiting.splice(0)) take(type, id, data);
+        for (const [kind, held] of stream.waiting.splice(0)) take(kind, id, held);
       });
     }
     const stream = streams.get(id);
     // A connection closed here while the frame was under way.
     if (stream === undefined) return;
     const { socket } = stream;
+    const cost = FRAME_COST + data.length;
     if (socket === null && type !== FRAME.close) {
-      // Bounded as a socket's data is: the other end sends no more than its room.
       stream.waiting.push([type, data]);
-      stream.waited += FRAME_HEAD + data.length;
-      if (stream.waited > 4 * RELAY_WINDOW) end();
+      stream.waited += cost;
+      if (stream.waited > 2 * RELAY_WINDOW) end();
     } else if (type === FRAME.data) {
-      stream.held += data.length;
-      if (stream.gotEnd || stream.held > 2 * RELAY_WINDOW) return end();
+      stream.held += cost;
+      if (data.length === 0 || stream.gotEnd || stream.held > 2 * RELAY_WINDOW) return end();
       socket.write(data, (error) => {
         if (error) return;
-        stream.held -= data.length;
+        stream.held -= cost;
         const room = Buffer.alloc(4);
-        room.writeUInt32BE(data.length);
+        room.writeUInt32BE(cost);
         send(FRAME.room, id, room);
       });
     } else if (type === FRAME.room && data.length === 4) {
@@ -133,7 +159,8 @@ function serviceRelay(input, output, opened, ended) {
       const all = parts.length === 1 ? parts[0] : Buffer.concat(parts);
       parts = [all.subarray(FRAME_HEAD + length)];
       size = parts[0].length;
-      take(all[0], all.readUInt32BE(1), all.subarray(FRAME_HEAD, FRAME_HEAD + length));
+      // A copy: a slice kept by a slow connection would keep all that was read with it.
+      take(all[0], all.readUInt32BE(1), Buffer.from(all.subarray(FRAME_HEAD, FRAME_HEAD + length)));
     }
   });
   for (const what of ["end", "close", "error"]) input.on(what, end);
@@ -143,15 +170,17 @@ function serviceRelay(input, output, opened, ended) {
       send(FRAME.open, id);
       attach(id, add(id), socket);
     },
+    beat: () => send(FRAME.beat, 0),
     end,
   };
 }
 
 /**
  * The helper in the box: connects each connection the starter opens to `port` over the box's loopback, 127.0.0.1 or
- * else ::1. A connection nothing takes is closed. It ends with its input, so with the starter.
+ * else ::1. A connection nothing takes is closed. It ends when the starter says so, with its input, or once the starter
+ * is silent. `own` is the helper's `process`.
  */
-export function serviceRelayInBox(port) {
+export function serviceRelayInBox(port, own) {
   const opened = (done, [host, ...others] = ["127.0.0.1", "::1"]) => {
     const socket = connect({ host, port, allowHalfOpen: true });
     const failed = () => (others.length > 0 ? opened(done, others) : done(null));
@@ -161,13 +190,20 @@ export function serviceRelayInBox(port) {
       done(socket);
     });
   };
-  serviceRelay(process.stdin, process.stdout, opened, () => process.exit(0));
+  let silence;
+  const alive = () => {
+    clearTimeout(silence);
+    silence = setTimeout(() => own.exit(0), SILENCE_MS);
+  };
+  alive();
+  own.stdin.on("data", alive);
+  serviceRelay(own.stdin, own.stdout, opened, () => own.exit(0));
 }
 
 /**
  * Listens on 127.0.0.1:`port` of the host and forwards each connection through the helper `start` starts in the box (a
- * child process with its input and output as pipes): one for all, started at the first connection, and again at the
- * next one after it ended. Null when the port cannot be had; `close` frees it at once, with every connection.
+ * child process with its input, its output and a fourth descriptor as pipes, which must end once the fourth closes): one
+ * for all, started at the first connection, and again at the next one after it ended. Null when the port cannot be had; `close` frees it at once, with every connection.
  */
 export function forwardService(port, start) {
   let relay = null;
@@ -176,8 +212,12 @@ export function forwardService(port, start) {
     const child = start();
     const mine = serviceRelay(child.stdout, child.stdin, null, () => {
       if (relay === mine) relay = null;
+      clearInterval(beats);
       child.stdin.destroy();
+      child.stdio[3].destroy();
     });
+    const beats = setInterval(mine.beat, BEAT_MS);
+    child.stdio[3].on("error", () => {});
     child.on("error", mine.end);
     return mine;
   };

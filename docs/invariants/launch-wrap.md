@@ -440,25 +440,39 @@ Known limit: a variable the SDK sets only for an option shows once Paseo uses th
 ### OS12
 
 A service of `paseo.json` in a built-in box is reached on the host at `127.0.0.1` and the port Paseo shows for it, for as
-long as its terminal lives. A service's start is a terminal of the source `script` with a `PASEO_PORT` in its request
-(`isServiceStart`, `server/start-env.mjs`). The own starter listens there before the session starts and hands each
-connection to one helper in the same box (`podman exec -i` as the box's user, `server/service-forward.mjs`), which
-connects to the same port on the box's own loopback, `127.0.0.1` or else `::1`. While the service does not listen, the
-connection ends and the next one tries again; a helper that ended is started again at the next connection.
+long as its terminal lives.
+A service's start is a terminal of the source `script` with a `PASEO_PORT` in its request (`isServiceStart`,
+`server/start-env.mjs`).
+The own starter listens there before the session starts and hands each connection to one helper in the same box
+(`podman exec -i` as the box's user, `server/service-forward.mjs`), which connects to the same port on the box's own
+loopback, `127.0.0.1` or else `::1`.
+While the service does not listen, the connection ends and the next one tries again; a helper that ended is started again
+at the next connection.
 The boundary: only the port in this request's `PASEO_PORT`, which the starter compares once more, never the ports of
-other services; only `127.0.0.1`; only 1024 to 65535 (`servicePort`); the target is always the start's own box; at most
-`SERVICE_CONNECTIONS_MAX` connections at once. What the box sends back is not trusted: a frame that breaks the rules
-ends the helper's connections, and what it can make the starter keep is bounded.
-A port outside the range, one that is taken and the preview port of another box, also of a stopped one, start nothing
-in the box, with one sentence that names the port. No port is shared (`SO_REUSEPORT`), taken over or replaced.
+other services; only `127.0.0.1`; only a port of `SERVICE_PORTS`; the target is always the start's own box; at most
+`SERVICE_CONNECTIONS_MAX` connections at once.
+What the box sends back is not trusted: a frame that breaks the rules ends the helper's connections, and what it can make
+the starter keep is bounded, for each connection and for the frames that wait for a helper that does not read; a frame
+counts more than its data, so many small ones are bounded too.
+A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`) that is not the box's own start nothing
+in the box, with one sentence that names the port.
+Every preview port is refused, not only those of boxes that are there: one is kept for a box also while it has no
+container, and the next box made takes its port without a look whether it is free.
+No port is shared (`SO_REUSEPORT`), taken over or replaced.
 The box's own preview port as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
-as `0.0.0.0`, which that way needs. A box without a preview (`no-preview`) gets no listener; the service gets its
-variables, and its terminal says that it cannot be reached. Both are read from the preview port labels of the boxes
-once the box runs; a list that cannot be read starts nothing.
-At any end of the starter, a SIGKILL too, the port is free and its connections and the helper are gone (the kernel closes
-the listener and the helper's input); at a signal or a lost parent the port is freed first, before the session is ended.
-Known limit: a program in the box that puts itself in `node`'s place answers for the service. It is the box's own code
-either way, and reaches nothing the service could not.
+as `0.0.0.0`, which that way needs.
+A box without a preview (`no-preview`) gets no listener; the service gets its variables, and its terminal says that it
+cannot be reached.
+Both are read from the box's preview port label once the box runs; a list that cannot be read starts nothing.
+At any end of the starter, a SIGKILL too, the port is free and its connections are gone, as the kernel closes them; at a
+signal or a lost parent the port is freed first, before the session is ended.
+The helper ends when the starter says so, with its input, or once it has had no sign of life for 12 s; Podman's exec on the
+host is ended a second after the starter or the helper's connections end, whatever the program in the box does, by a
+shell that reads a pipe only the starter holds.
+Known limits: a program in the box that puts itself in `node`'s place answers for the service and may run on in the box;
+it is the box's own code either way, and reaches nothing the service could not.
+Paseo's health check only connects to the port, which the starter holds, so the app shows a service as healthy also while
+nothing listens in the box.
 
 **Test:**
 
@@ -467,12 +481,16 @@ either way, and reaches nothing the service could not.
   to the service's port reach the service in the box, many at once and large, each side ending on its own, through one
   helper", "OS12 B160: HTTP and a connection upgraded to WebSocket go through, both ways", "OS12 B160: while the service
   does not listen a connection ends and the port stays; once it listens the next goes through, also on ::1 alone, and
-  after its helper was killed", "OS12 B160: a taken port, another box's preview port and an unreadable box list start
-  nothing in the box, and the other listener keeps its connections", "OS12 B160: the box's own preview port is not
+  after its helper was killed", "OS12 B160: a taken port, a preview port not the box's own and an unreadable box list
+  start nothing in the box, and the other listener keeps its connections", "OS12 B160: the box's own preview port is not
   forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that
   says so", "OS12 B160: at any end of the starter the port is free, and its connections and its helper are gone; at a
   signal at once, before the session has ended", "OS12 B160: a helper that breaks the frames' rules loses its
-  connections, never the port or the starter, and connections past the limit are closed", "OS12 B160: the own starter
+  connections, never the port or the starter, and connections past the limit are closed", "OS12 B160: what a helper makes
+  the starter keep is bounded: empty frames, many small ones for a slow client, and grants it never reads the data of end
+  its connections", "OS12 B160: the helper in the box ends when the starter says so, at its input's end, or once the
+  starter is silent", "OS12 B160: no process of the forwarding stays on the host, whatever the helper does: after a broken
+  frame, and after the starter's SIGKILL", "OS12 B160: the own starter
   holds server/service-forward.mjs as it is, and defines none of its names again" (`test/own-starter.test.ts`)
 - "OS12 B160: a service of paseo.json gets its variables by name and its port to forward; a port outside the range starts
   nothing, and no other start gets either" (`test/launch-wrap.test.ts`)

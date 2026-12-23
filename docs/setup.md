@@ -243,8 +243,9 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it runs,
     whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also the box's
-    own preview port, where it must listen on `HOST`; at a taken port or another box's preview port it does not start, and
-    its terminal says so. Such a port is not reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
+    own preview port, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
+    47199) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
+    reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
     it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box outside

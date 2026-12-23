@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { randomBytes, randomInt } from "node:crypto";
 import {
   chmodSync,
@@ -16,6 +17,7 @@ import {
 import { createServer as createHttpServer } from "node:http";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
@@ -42,9 +44,16 @@ import {
 } from "../server/own-starter";
 import { START_ENV, startEnvRow } from "../server/start-env.mjs";
 import { START_ENV_SOURCE } from "../server/start-env-source";
-import { forwardService, SERVICE_CONNECTIONS_MAX, servicePort } from "../server/service-forward.mjs";
+import {
+  forwardService,
+  SERVICE_CONNECTIONS_MAX,
+  SERVICE_PORTS,
+  servicePort,
+  serviceRelayInBox,
+} from "../server/service-forward.mjs";
 import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
+import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
@@ -1156,7 +1165,7 @@ const helping = (inBox: number) =>
     .filter((name) => /^[0-9]+$/.test(name))
     .some((pid) => {
       try {
-        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`\nserviceRelayInBox(${inBox});`);
+        return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`\nserviceRelayInBox(${inBox}, process);`);
       } catch {
         return false;
       }
@@ -1175,6 +1184,7 @@ test("OS12 B160: a service gets its own names, by the rule and from its request 
 });
 
 test("OS12 B160: a forwarded port is a whole number from 1024 to 65535, and the one in the service's variables", () => {
+  assert.deepEqual(SERVICE_PORTS, { first: 1024, last: 65535 });
   for (const good of ["1024", "4711", "65535"]) assert.equal(servicePort(good), Number(good));
   for (const bad of [
     "",
@@ -1275,7 +1285,7 @@ test("OS12 B160: while the service does not listen a connection ends and the por
     six.close();
     const again = echo();
     await listening(again, inBox);
-    spawnSync("pkill", ["-f", `serviceRelayInBox\\(${inBox}\\)`]);
+    spawnSync("pkill", ["-f", `serviceRelayInBox\\(${inBox},`]);
     await until(() => !helping(inBox), "the helper is gone");
     await until(async () => (await exchange(s.port, Buffer.from("hi")))?.equals(answer) === true, "a new helper");
     again.close();
@@ -1285,15 +1295,19 @@ test("OS12 B160: while the service does not listen a connection ends and the por
   }
 });
 
-test("OS12 B160: a taken port, another box's preview port and an unreadable box list start nothing in the box, and the other listener keeps its connections", async () => {
+test("OS12 B160: a taken port, a preview port not the box's own and an unreadable box list start nothing in the box, and the other listener keeps its connections", async () => {
   const other = echo();
   const taken = await listening(other);
-  const said = (port: number) => `Agentbox: ${OWN_STARTER_SENTENCES.portTaken.replace("<port>", String(port))}\n`;
+  const said = (key: "portTaken" | "previewPort", port: number) =>
+    `Agentbox: ${OWN_STARTER_SENTENCES[key].replace("<port>", String(port))}\n`;
+  const unread = `Agentbox: ${OWN_STARTER_SENTENCES.previewUnread}\n`;
   for (const [port, list, sentence] of [
-    [taken, { shop: 47_100 }, said(taken)],
-    [47_101, { shop: 47_100, other: 47_101 }, said(47_101)],
-    [4711, null, `Agentbox: ${OWN_STARTER_SENTENCES.previewPorts}\n`],
-    [4711, { other: 47_101 }, `Agentbox: ${OWN_STARTER_SENTENCES.previewPorts}\n`],
+    [taken, { shop: 47_100 }, said("portTaken", taken)],
+    // Another box's, and one no box has a container for: the next box made may get it.
+    [47_101, { shop: 47_100, other: 47_101 }, said("previewPort", 47_101)],
+    [PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", PREVIEW_PORTS.last)],
+    [4711, null, unread],
+    [4711, { other: 47_101 }, unread],
   ] as const) {
     const b = box();
     if (list !== null) boxList(b, list);
@@ -1383,7 +1397,7 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
     const port = await unusedPort();
     const forward = await forwardService(port, () => {
       starts++;
-      return spawn(process.execPath, ["-e", brokenHelper(frames)], { stdio: ["pipe", "pipe", "ignore"] });
+      return spawn(process.execPath, ["-e", brokenHelper(frames)], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
     });
     assert.ok(forward);
     for (const _ of [1, 2]) await exchange(port, Buffer.from("hi"));
@@ -1392,7 +1406,7 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
     assert.equal(await portFree(port), true);
   }
   const port = await unusedPort();
-  const silent = () => spawn(process.execPath, ["-e", brokenHelper("")], { stdio: ["pipe", "pipe", "ignore"] });
+  const silent = () => spawn(process.execPath, ["-e", brokenHelper("")], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
   const forward = await forwardService(port, silent);
   assert.ok(forward);
   let closed = 0;
@@ -1405,6 +1419,126 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
   await until(() => closed === 3, "the connections past the limit are closed");
   forward.close();
   await until(() => closed === sockets.length, "all are closed at the end");
+});
+
+/** One frame, as server/service-forward.mjs writes them. */
+const frame = (type: number, id: number, data = Buffer.alloc(0)) => {
+  const head = Buffer.alloc(9);
+  head[0] = type;
+  head.writeUInt32BE(id, 1);
+  head.writeUInt32BE(data.length, 5);
+  return Buffer.concat([head, data]);
+};
+
+/** A connection to a forwarded port whose helper is the test: `output` is what the helper sends. */
+async function byHand() {
+  const port = await unusedPort();
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const forward = await forwardService(port, () =>
+    Object.assign(new EventEmitter(), {
+      stdin: input,
+      stdout: output,
+      stdio: [input, output, null, new PassThrough()],
+    }),
+  );
+  assert.ok(forward);
+  const client = connect({ port, host: "127.0.0.1" }).on("error", () => {});
+  await until(() => input.readableLength > 0, "the connection is opened");
+  return { forward, client, input, output, cut: () => input.destroyed };
+}
+
+test("OS12 B160: what a helper makes the starter keep is bounded: empty frames, many small ones for a slow client, and grants it never reads the data of end its connections", async () => {
+  const empty = await byHand();
+  empty.output.write(frame(2, 1));
+  await until(empty.cut, "an empty frame ends it");
+  empty.forward.close();
+
+  // A client that does not read: once its buffers are full each small frame waits, and counts more than its data.
+  const small = await byHand();
+  small.client.pause();
+  let sent = 0;
+  const full = Buffer.concat([frame(2, 1, Buffer.alloc(65_536)), frame(2, 1, Buffer.alloc(1))]);
+  while (!small.cut() && sent < 1000) {
+    small.output.write(
+      sent < 200 ? full : Buffer.concat(Array.from({ length: 100 }, () => frame(2, 1, Buffer.alloc(1)))),
+    );
+    sent++;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(small.cut(), "it ends");
+  small.forward.close();
+  small.client.destroy();
+
+  // A helper that takes nothing, but grants more room again and again, while the client sends on.
+  const grants = await byHand();
+  const room = Buffer.alloc(4);
+  room.writeUInt32BE(0xffffffff);
+  const data = Buffer.alloc(1_000_000);
+  const more = () => void (grants.cut() || grants.client.write(data, () => setImmediate(more)));
+  more();
+  let most = 0;
+  await until(
+    () => {
+      for (let i = 0; i < 20; i++) grants.output.write(frame(5, 1, room));
+      most = Math.max(most, grants.input.writableLength);
+      return grants.cut();
+    },
+    "it ends",
+    { timeoutMs: 20_000, everyMs: 1 },
+  );
+  assert.ok(most < 100_000_000, `${most} bytes waited`);
+  grants.forward.close();
+  grants.client.destroy();
+});
+
+test("OS12 B160: the helper in the box ends when the starter says so, at its input's end, or once the starter is silent", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const helper = () => {
+    const own = {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      ended: false,
+      exit: () => void (own.ended = true),
+    };
+    serviceRelayInBox(4711, own as unknown as NodeJS.Process);
+    return own;
+  };
+  const told = helper();
+  told.stdin.emit("data", frame(6, 0));
+  assert.ok(told.ended, "told");
+  const closed = helper();
+  closed.stdin.emit("end");
+  assert.ok(closed.ended, "the input's end");
+  const silent = helper();
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(10_000);
+    silent.stdin.emit("data", frame(7, 0));
+    assert.ok(!silent.ended, "a sign of life keeps it");
+  }
+  t.mock.timers.tick(12_000);
+  assert.ok(silent.ended, "silence");
+});
+
+test("OS12 B160: no process of the forwarding stays on the host, whatever the helper does: after a broken frame, and after the starter's SIGKILL", async () => {
+  for (const [what, program] of [
+    ["a broken frame", "process.stdout.write(Buffer.alloc(9, 255)); setInterval(() => {}, 1000);"],
+    ["SIGKILL", "setInterval(() => {}, 1000);"],
+  ] as const) {
+    const s = await service(1, (file) => waiting(file));
+    writeFileSync(join(s.b.dir, "podman-node"), program);
+    const pids = join(s.b.dir, "podman-node-pid");
+    const socket = connect({ port: s.port, host: "127.0.0.1" }).on("error", () => {});
+    const closed = new Promise((done) => socket.on("close", done).resume());
+    await until(() => existsSync(pids) && readFileSync(pids, "utf8") !== "", "the helper runs");
+    const helper = Number(readFileSync(pids, "utf8"));
+    if (what === "SIGKILL") s.child.kill("SIGKILL");
+    await closed;
+    await until(() => !alive(helper), `${what}: Podman's exec is gone`, { timeoutMs: 10_000 });
+    s.child.kill("SIGTERM");
+    await ended(s.child);
+    await until(() => !alive(s.session), "the session is gone", { timeoutMs: 10_000 });
+  }
 });
 
 test("OS12 B160: the own starter holds server/service-forward.mjs as it is, and defines none of its names again", () => {

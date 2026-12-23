@@ -57,6 +57,7 @@ import {
 } from "../server/own-starter";
 import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
+import { SERVICE_PORTS } from "../server/service-forward.mjs";
 import { isServiceStart } from "../server/start-env.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
@@ -834,7 +835,7 @@ test("OS12 B160: a service of paseo.json gets its variables by name and its port
       run("terminal.create.before", terminal({ source: "script", env: { ...env, PASEO_PORT: port } })),
       (error: Error) =>
         error.message ===
-        `Agentbox: port ${port} is no port from 1024 to 65535, so the service does not start. Set another "port" for it in paseo.json.`,
+        `Agentbox: port ${port} is no port from ${SERVICE_PORTS.first} to ${SERVICE_PORTS.last}, so the service does not start. Set another "port" for it in paseo.json.`,
       port,
     );
   assert.ok(logs.some((line) => line.includes("the service's port 80 is not one to forward")));

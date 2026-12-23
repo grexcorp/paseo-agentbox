@@ -502,9 +502,6 @@ const inBoxRunning = (pattern: string) =>
   ).trim();
 /** The processes of the forwarding in the box. */
 const helpers = () => inBoxRunning("[s]erviceRelayInBox([0-9]");
-/** The service of the test of the ends. */
-const running = () => inBoxRunning("^node [s]erve.mjs again");
-
 /** The pid on this host of the own starter that forwards `port`. */
 function starterOf(port: number): string {
   for (const pid of readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name))) {
@@ -611,9 +608,7 @@ test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of t
     assert.notEqual(helpers(), "", `${what}: the helper runs while the service does`);
     await end();
     await until(stopped, `${what}: Paseo shows the service as stopped`, { timeoutMs: 30_000, everyMs: 50 });
-    // At once at the same port; only after a hard kill the watcher may still be ending the last one in the box.
-    if (what === "SIGKILL")
-      await until(() => running() === "", "the last service ends", { timeoutMs: 20_000, everyMs: 50 });
+    // At once at the same port, while the last one may still end in the box.
     const next = await startService("again");
     assert.equal(await page(port, next.terminalId), `again ${port} http://localhost:${port}`, `after ${what}`);
     await c().stopWorkspaceScript(wsId, "again");
