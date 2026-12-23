@@ -15,7 +15,7 @@ import {
   type SetupStep,
   type SetupStepAct,
 } from "../shared/setup-checklist";
-import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
+import { DOCS_URL, PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
 import { boxListState, noBoxOverview } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -300,10 +300,22 @@ export function imageBuildDialog(own = false): { title: string; text: string; co
 }
 
 /** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
-export const SETUP_GUIDE_URL = `${REPO_URL}/blob/main/docs/setup.md#in-infisical-and-paseo`;
+export const SETUP_GUIDE_URL = `${DOCS_URL}setup.md#in-infisical-and-paseo`;
 
 /** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
-export const BOX_MODE_BACK_URL = `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`;
+export const BOX_MODE_BACK_URL = `${DOCS_URL}setup.md#box-mode-set-up-and-back`;
+
+/** A page of the docs, with or without a place on it. */
+const DOCS_PAGE = /^[a-z-]+\.md(#[a-z0-9-]+)?$/;
+
+/**
+ * Opens a page of the plugin's docs with `open` (Paseo's `openExternalUrl`), and nothing else, whatever `link` says
+ * (B9). Gives what `open` gave, or null when it opened nothing.
+ */
+export function openDocs<T>(link: string | null, open: (url: string) => T): T | null {
+  const own = link !== null && link.startsWith(DOCS_URL) && DOCS_PAGE.test(link.slice(DOCS_URL.length));
+  return own ? open(link) : null;
+}
 
 export interface BoxModeDialog {
   title: string;

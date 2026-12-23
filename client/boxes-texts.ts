@@ -218,7 +218,8 @@ export const BOX_TEXTS = {
   clearGroups: "Clear Groups…",
   readGroupsAgain: "Try Again",
   clearGroupsTitle: "Clear Groups?",
-  clearGroupsWhat: "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
+  clearGroupsWhat:
+    "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
   groupsNotSaved: "The groups weren't saved. Try again.",
   groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
@@ -273,6 +274,7 @@ export const BOX_TEXTS = {
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
+    pageFailed: "The page didn't open. Try again.",
     /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
     variable: (name: string) => `Variable: ${name}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */

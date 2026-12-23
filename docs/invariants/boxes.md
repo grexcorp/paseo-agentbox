@@ -123,6 +123,7 @@ again, also not for a read queued behind that run, and such reads answer "not av
 
 The tab offers a preview only as the address `safePreview` gives at the boxes answer's preview base (B34), also for an
 answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
+A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
 directly).
 
@@ -130,7 +131,9 @@ directly).
 
 - "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
 - "B9: a preview opens only as the address safePreview gives, checked again right before opening"
-- "B9: box fields are shown as plain text only, and links open only through openPreview" (`test/client.tree.test.ts`)
+- "B9: a button of the setup opens only a page of the plugin's docs, whatever address it is given"
+- "B9: box fields are shown as plain text only, and links open only through openPreview and openDocs"
+  (`test/client.tree.test.ts`)
 
 ### B10
 

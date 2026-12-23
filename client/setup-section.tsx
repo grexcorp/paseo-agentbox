@@ -5,7 +5,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import { List, RowMore, Section, type ListRow, type RowAction } from "./list";
 import { useNav } from "./nav";
 import type { ReadAgainView } from "./read-again";
-import type { SetupButton, SetupView } from "./setup-view";
+import { openDocs, type SetupButton, type SetupView } from "./setup-view";
 import { Facts } from "./visuals";
 
 /*
@@ -41,7 +41,7 @@ export function SetupSection({
     if (act === "again") return again.press();
     if (act === "build") return onBuild();
     if (act === "boxMode") return onSetUpBoxMode();
-    if (act === "docs") return void (link === null ? null : openExternalUrl(link));
+    if (act === "docs") return void openDocs(link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));
     return nav.openTab("settings");
   };
   const actionOf = (button: SetupButton): RowAction => ({

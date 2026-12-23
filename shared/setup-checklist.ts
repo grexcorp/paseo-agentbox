@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { IMAGE_BUILD_USUALLY } from "./box-image";
-import { REPO_URL } from "./plugin-version";
+import { DOCS_URL } from "./plugin-version";
 
 /*
  * The setup checklist (S5, "Setup checklist"): one line per check, each a light, one fixed sentence and one topic
@@ -56,7 +56,7 @@ export const SETUP_ANCHORS: Readonly<Record<SetupCheck, string>> = Object.freeze
 });
 
 /** Where the page lies; the tab links each line to its anchor there. */
-export const HARDENING_PAGE_URL = `${REPO_URL}/blob/main/docs/hardening.md`;
+export const HARDENING_PAGE_URL = `${DOCS_URL}hardening.md`;
 
 /** What makes a host at Stage 1 harder to break into, the least effort first: where the tab leads from the stage. */
 export const HARDENING_NEXT_URL = `${HARDENING_PAGE_URL}#simple`;

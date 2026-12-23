@@ -66,7 +66,14 @@ import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image"
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { BOX_MODE_BACK_URL, boxModeDialog, imageBuildDialog, SETUP_GUIDE_URL, setupView } from "../client/setup-view";
+import {
+  BOX_MODE_BACK_URL,
+  boxModeDialog,
+  imageBuildDialog,
+  openDocs,
+  SETUP_GUIDE_URL,
+  setupView,
+} from "../client/setup-view";
 import { boxesPart } from "../client/overview-view";
 import {
   BOX_MODE_OFFERED,
@@ -1013,6 +1020,33 @@ test("B9: a preview opens only as the address safePreview gives, checked again r
   assert.deepEqual(opened, ["https://shop.example.com/a"]);
   assert.equal(openPreview({ address: "http://127.0.0.1:47199", base: DEFAULT_PREVIEW_BASE }, open), 2);
   assert.deepEqual(opened, ["https://shop.example.com/a", "http://127.0.0.1:47199/"]);
+});
+
+test("B9: a button of the setup opens only a page of the plugin's docs, whatever address it is given", () => {
+  const opened: string[] = [];
+  const open = (url: string) => opened.push(url);
+  const docs = `${REPO_URL}/blob/main/docs/`;
+  for (const link of [
+    null,
+    "",
+    "javascript:alert(1)",
+    "https://example.com/docs/setup.md",
+    `https://example.com/?${SETUP_GUIDE_URL}`,
+    REPO_URL,
+    docs,
+    `${docs}../../../../../other/repository/blob/main/docs/setup.md`,
+    `${docs}%2e%2e/setup.md`,
+    `${docs}setup.md?plain=1`,
+    `${docs}setup.md\n`,
+  ]) {
+    assert.equal(openDocs(link, open), null, String(link));
+  }
+  assert.deepEqual(opened, []);
+  // Every page the setup leads to opens as it is written.
+  const topics = [...Object.values(SETUP_ANCHORS), PROGRAM_CHECK_ANCHOR].map((t) => `${HARDENING_PAGE_URL}#${t}`);
+  const pages = [SETUP_GUIDE_URL, BOX_MODE_BACK_URL, HARDENING_PAGE_URL, HARDENING_NEXT_URL, ...topics];
+  for (const link of pages) assert.notEqual(openDocs(link, open), null, link);
+  assert.deepEqual(opened, pages);
 });
 
 // ---- Own groups --------------------------------------------------------------------------------

@@ -33,24 +33,30 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.match(maker, /boxActionPlan\(/);
   assert.equal(view.match(/as (unknown as )?TabRequest\b/g)?.length, 1);
   assert.match(maker, /as (unknown as )?TabRequest\b/);
-  // The screen hands on only a request a view-model object holds: a main button's, a dialog's or the name check's.
+  // The screen hands on only a request a view-model object holds: that of what a row's button does, or a dialog's.
   const sent = [...screen.matchAll(/\bsend\(([^)]*)\)/g)].map((m) => m[1]).filter((arg) => !/: TabRequest$/.test(arg!));
-  assert.deepEqual([...new Set(sent)].sort(), ["check.request", "dialog.request", "r", "row.main.request"]);
-  assert.match(screen, /send: \(r: TabRequest\) => void send\(r\)/);
+  assert.deepEqual([...new Set(sent)].sort(), ["dialog.request", "does.request", "r"]);
+  // A dialog gets the same one sender, for a request the view model made (`ModalProps`).
+  assert.match(screen, /\n  send\(request: TabRequest\): void;\n/);
+  const handed = [...screen.matchAll(/\bsend=\{(.*?)\}/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(handed)], ["(r) => void send(r)"]);
   // The tab has no select: nothing chosen in a list can make a request.
   assert.doesNotMatch(screen, /<SettingsSelect\b/);
 });
 
-test("B9: box fields are shown as plain text only, and links open only through openPreview", () => {
+test("B9: box fields are shown as plain text only, and links open only through openPreview and openDocs", () => {
   const dir = join(import.meta.dirname, "..", "client");
   const files = [...readdirSync(dir).map((f) => join(dir, f)), join(import.meta.dirname, "..", "index.client.tsx")];
   for (const file of files) {
     const code = readFileSync(file, "utf8");
     assert.doesNotMatch(code, /dangerouslySetInnerHTML|WebView|innerHTML|Linking\.openURL|react-native-markdown/, file);
-    // The one way the plugin opens a link: handed to openPreview, never called with an address of its own.
+    // Paseo's opener is never called with an address, only handed to a function that checks the address.
     assert.doesNotMatch(code, /openExternalUrl\(/, file);
+    const handed = code.replace(/^import [^;]+;$/gm, "").match(/\w+\([^()]*, openExternalUrl\)/g) ?? [];
+    for (const call of handed) assert.match(call, /^(openPreview|openDocs)\(/, file);
   }
   assert.match(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
+  assert.match(readFileSync(join(dir, "setup-section.tsx"), "utf8"), /openDocs\([^,]+, openExternalUrl\)/);
 });
 
 test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
