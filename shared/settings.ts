@@ -154,6 +154,17 @@ export function setAssignment(
 }
 
 /**
+ * Drops the own lists of `projectIds`, such as those of projects Paseo no longer has: each follows the defaults again.
+ * Applied to the settings as saved by then; without a list to drop it gives them back as they are.
+ */
+export function withoutAssignments(settings: Settings, projectIds: Iterable<string>): Settings {
+  const dropped = new Set(projectIds);
+  const kept = Object.entries(settings.assignments).filter(([id]) => !dropped.has(id));
+  if (kept.length === Object.keys(settings.assignments).length) return settings;
+  return { ...settings, assignments: Object.fromEntries(kept) };
+}
+
+/**
  * Sets the entries for projects without their own list. A list of more than `MAX_ENTRIES` entries
  * changes nothing and says why in one sentence. Applied to the settings as saved by then.
  */
@@ -184,6 +195,37 @@ export function missingConnectionSettings(settings: Settings): string[] {
   else if (!settings.clientSecretFile) missing.push("client secret file");
   if (!settings.proxyUrl) missing.push("proxy URL");
   return missing;
+}
+
+/** An address for a message, without any user name or password in it. */
+function shownUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    return url.toString();
+  } catch {
+    return "An address";
+  }
+}
+
+/**
+ * What keeps the saved settings from working, each as a sentence that says what to do: a required one missing, or an
+ * address that is not valid. Empty when usable. The daemon and the app judge the settings by it alike.
+ */
+export function connectionProblems(settings: Settings): string[] {
+  const checks = [
+    settings.infisicalUrl ? infisicalUrlProblem(settings.infisicalUrl) : null,
+    proxyUrlProblem(settings.proxyUrl),
+    ...settings.gitUrls.map((url) => {
+      const problem = gitUrlProblem(url);
+      return problem ? `${shownUrl(url)}: ${problem}` : null;
+    }),
+  ];
+  return [
+    ...missingConnectionSettings(settings).map((name) => `Set the ${name}`),
+    ...checks.filter((check): check is string => check !== null),
+  ];
 }
 
 /** Checks a session lifetime as typed: whole hours the settings accept. */
