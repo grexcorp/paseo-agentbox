@@ -14,7 +14,7 @@ import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BUILT_IN_REFUSED, OwnStarter, withClaudeRoute, type FinishWrap } from "./own-starter";
 import { runsClaude } from "./paseo-providers";
-import type { SessionManager, LiveSession } from "./sessions";
+import type { Granted as VaultGranted, SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
@@ -106,7 +106,28 @@ function startEnv(env: Record<string, string>, wrap: FinishWrap | undefined): Re
   return wrap?.inBox ? withClaudeRoute(env, null) : env;
 }
 
-/** Prepares every start of the three launch hooks. */
+/** A git command of the app in its project's box (`Launches.appGit`). */
+export interface AppGitStart {
+  project: ProjectFolder;
+  /** The folder in the box. */
+  cwd: string;
+  /** The workspace the folder belongs to, or null when it cannot be told: then without a session. */
+  workspace: LaunchWorkspace | null;
+}
+
+/** Such a command, ready to run: its wrap, its variables and the session it alone has. */
+export interface AppGitReady {
+  wrap: PluginLaunchWrap;
+  env: Record<string, string>;
+  /** Null without a session: `workspace` is untrusted or not told, or the project has no services. */
+  session: LiveSession | null;
+  /** Whether that is because the connection to Infisical is not set up. */
+  notSetUp?: true;
+  /** Ends the session; every caller calls it, however the command ended. */
+  end: () => Promise<void>;
+}
+
+/** Prepares every start of the three launch hooks, and the app's git commands. */
 export class Launches {
   private readonly starter: OwnStarter;
 
@@ -146,6 +167,89 @@ export class Launches {
             limit,
           );
     return (work as Promise<PluginHookResult<K>>).finally(() => limit.release());
+  }
+
+  /**
+   * A git command of the app (server/app-git.ts): the gate and the own starter's wrap as for a worktree command, and a
+   * session of its own. Without Infisical it never goes on, whatever `onFailure` says; past `limit` it throws, and a
+   * session that still comes is ended here. Throws an `RpcError` with the sentence for the app.
+   */
+  async appGit(start: AppGitStart, paseo: PaseoCalls, limit: Deadline): Promise<AppGitReady> {
+    const { checklist, lifetime, vault } = this.options;
+    const late = { reject: () => new VaultUnavailableError(logLine`the command was not ready to start in time`) };
+    await checklist.gate("app git", limit, paseo);
+    const wrap = await lifetime.wait(
+      this.starter.prepare("app git", {
+        cwd: start.cwd,
+        startOf: () => Promise.resolve({ kind: "command", workspace: false }),
+        project: () => Promise.resolve(start.project),
+        projects: () => this.options.projects(paseo),
+      }),
+      limit,
+      late,
+    );
+    const { workspace } = start;
+    if (workspace === null || workspace.untrusted)
+      return { wrap: wrap({}), env: {}, session: null, end: () => Promise.resolve() };
+    const granting = (async (): Promise<AppGitReady> => {
+      await vault.loaded().catch(() => undefined);
+      const lease = await vault.lock.shared(limit.signal(Infinity));
+      let session: LiveSession | null = null;
+      const end = async () => {
+        if (session) await vault.manager.endOnce(session);
+      };
+      try {
+        const current = vault.current();
+        if (!current) throw new VaultUnavailableError(logLine`Agent Vault's settings are not loaded`);
+        if (!current.vault) return { wrap: wrap({}), env: {}, session: null, notSetUp: true, end };
+        const granted = await vault.manager.once(start.project.id, workspace.projectName, lease);
+        if (!granted) return { wrap: wrap({}), env: {}, session: null, end };
+        session = granted.session;
+        const { env } = await this.sessionEnv(granted, {}, true);
+        return { wrap: wrap(env), env, session, end };
+      } catch (error) {
+        await end();
+        throw error instanceof RpcError ? error : new VaultUnavailableError(errorText(error));
+      } finally {
+        lease.release();
+      }
+    })();
+    let over = false;
+    granting.then(
+      (ready) => (over ? ready.end() : undefined),
+      () => undefined,
+    );
+    try {
+      return await lifetime.wait(granting, limit, late);
+    } catch (error) {
+      over = true;
+      throw error;
+    }
+  }
+
+  /** The variables of a start with the session `granted`, on `incoming`; throws without a proxy to send it to. */
+  private async sessionEnv(
+    { session, connection: { settings } }: VaultGranted,
+    incoming: Record<string, string>,
+    inBox: boolean,
+  ): Promise<ReturnType<typeof buildEnv>> {
+    if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
+      throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
+    }
+    return buildEnv(
+      {
+        proxyUrl: settings.proxyUrl,
+        token: session.token,
+        caFile: await this.options.vault.caFileFor(settings),
+        gitUrls: settings.gitUrls,
+        generalProxy: settings.generalProxy,
+        hostKeys: session.hostKeys,
+      },
+      incoming,
+      // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
+      inBox ? {} : this.options.daemonEnv,
+      inBox,
+    );
   }
 
   private async openAgent(
@@ -352,7 +456,7 @@ export class Launches {
     inBox = false,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
-    const { daemonEnv, hookBudgetMs, lifetime, log, vault } = this.options;
+    const { hookBudgetMs, lifetime, log, vault } = this.options;
     const limit = this.options.startLimit(sooner);
     let projectId: string | null = null;
     // Set once the settings are loaded; decides what a failure does.
@@ -375,13 +479,8 @@ export class Launches {
           const granted = await vault.manager.acquire(ws.projectId, ws.projectName, lease);
           if (!granted) return null;
           // From here on, one connection: the one the session goes with.
-          const { session, connection: used } = granted;
-          const settings = used.settings;
-          if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
-            throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
-          }
-          const caFile = await vault.caFileFor(settings);
-          return { session, projectId: ws.projectId, settings, caFile };
+          const built = await this.sessionEnv(granted, incoming, inBox);
+          return { session: granted.session, projectId: ws.projectId, built };
         } finally {
           lease.release();
         }
@@ -393,20 +492,7 @@ export class Launches {
           ),
       });
       if (!result) return null;
-      const built = buildEnv(
-        {
-          proxyUrl: result.settings.proxyUrl,
-          token: result.session.token,
-          caFile: result.caFile,
-          gitUrls: result.settings.gitUrls,
-          generalProxy: result.settings.generalProxy,
-          hostKeys: result.session.hostKeys,
-        },
-        incoming,
-        // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
-        inBox ? {} : daemonEnv,
-        inBox,
-      );
+      const { built } = result;
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {

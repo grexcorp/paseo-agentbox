@@ -107,5 +107,5 @@ time (a name or a file descriptor held in a variable, a starter of children hand
 - "source check of the shipped code: a package only from the allowlist, any other only for its types, so no starter of
   Paseo's server SDK" and "source check of the shipped code: no dynamic code: eval, Function, process.getBuiltinModule,
   vm, a module loaded by a name made at run time"
-- "server/child-run.ts hands out a run's result and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
+- "server/child-run.ts hands out a run's result, its process's end and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
 - "source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker"

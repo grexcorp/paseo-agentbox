@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
-import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
+import { MockInfisical } from "../mock-infisical";
 import {
   hostPaseo,
   nodeFolder,
@@ -22,6 +22,7 @@ import {
   sh,
   startBoxDaemon,
   workerCopies,
+  writeVaultSettings,
   type BoxDaemon,
   type Client,
 } from "./daemon";
@@ -82,25 +83,7 @@ before(async () => {
           terminals: [],
         }),
       );
-      // The plugin's settings, with the credential files in PASEO_HOME, as box mode's setup leaves them.
-      const creds = join(layout.home, "box-mode-credentials");
-      mkdirSync(creds);
-      writeFileSync(join(creds, "client-id"), `${CLIENT_ID}\n`, { mode: 0o600 });
-      writeFileSync(join(creds, "client-secret"), `${CLIENT_SECRET}\n`, { mode: 0o600 });
-      mkdirSync(join(layout.home, "plugin-settings", "agentbox"), { recursive: true });
-      writeFileSync(
-        join(layout.home, "plugin-settings", "agentbox", "vault.json"),
-        JSON.stringify({
-          version: 1,
-          values: {
-            infisicalUrl: infisical!.url,
-            proxyUrl: infisical!.url,
-            projectId: PROJECT_ID,
-            clientIdFile: join(creds, "client-id"),
-            clientSecretFile: join(creds, "client-secret"),
-          },
-        }),
-      );
+      writeVaultSettings(layout, { infisicalUrl: infisical!.url, proxyUrl: infisical!.url });
     },
     env: {
       // node from a copy outside /opt: the plugin's program check refuses every start with a folder of the daemon's

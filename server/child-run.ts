@@ -102,10 +102,13 @@ export type GroupRunner = (spec: GroupRunSpec) => GroupRun;
 /**
  * Starts `spec.program` as the module's comment says, once the check allowed it. Never throws: a program that is not
  * there or cannot start ends `cannotStart`, one the check refuses `refused`. A cancel or the deadline during the check
- * ends the run with nothing started.
+ * ends the run with nothing started. `gone` resolves once the program itself is no process any more, which is just
+ * after the run's end when that killed it.
  */
-export function runInGroup(spec: GroupRunSpec): GroupRun {
+export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Promise<void> } {
   let cancel = () => {};
+  let left = () => {};
+  const gone = new Promise<void>((resolve) => (left = resolve));
   const result = new Promise<GroupRunEnd>((resolve) => {
     let child: ReturnType<typeof spawn> | undefined;
     const stdout = new Capped(spec.maxBytes);
@@ -121,6 +124,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
       // Released on every path: a helper the program started out of the group's reach may still hold them.
       child?.stdout?.destroy();
       child?.stderr?.destroy();
+      if (child?.pid === undefined) left();
       resolve(end);
     };
     cancel = () => finish({ kind: "cancelled" });
@@ -154,6 +158,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
       child.stdout?.on("data", read(stdout));
       child.stderr?.on("data", read(stderr));
       child.on("error", (error: NodeJS.ErrnoException) => finish({ kind: "cannotStart", code: error.code }));
+      child.on("exit", () => left());
       child.on("close", (code, signal) =>
         finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }),
       );
@@ -168,7 +173,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
       () => finish({ kind: "cannotStart", code: undefined }),
     );
   });
-  return { result, cancel: () => cancel() };
+  return { result, gone, cancel: () => cancel() };
 }
 
 /**
