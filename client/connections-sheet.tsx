@@ -641,6 +641,7 @@ function TickRow({
       accessibilityRole="checkbox"
       accessibilityLabel={tick.title}
       accessibilityState={{ checked: tick.on, disabled: locked }}
+      aria-checked={tick.on}
       disabled={locked}
       onPress={onPress}
       style={({ pressed }) => ({

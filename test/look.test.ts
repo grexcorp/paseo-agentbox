@@ -343,14 +343,21 @@ test("the search field shows focus on its round edge, not as a square outline in
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
 });
 
-test("the web announces what is selected: a switch of several sets aria-selected, as native gets accessibilityState", () => {
-  // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
+test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a route's tick aria-checked, as native gets accessibilityState", () => {
+  // React Native Web makes no aria-selected and no aria-checked of accessibilityState; it does of the aria prop.
   const toggle = component("Segments", "visuals.tsx");
   // A tab is where aria-selected belongs: the switch is a tab list.
   assert.match(toggle, /accessibilityRole="tablist"/);
   assert.match(toggle, /accessibilityRole="tab"/);
   assert.match(toggle, /aria-selected=\{on\}/);
   assert.match(toggle, /accessibilityState=\{\{ selected: on \}\}/);
+  // Every radio, checkbox and switch the client draws says so.
+  const checked = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code))
+      .filter(({ attributes }) => /\bchecked\b/.test(attributes.get("accessibilityState") ?? ""))
+      .map(({ attributes }) => [attributes.get("accessibilityRole"), attributes.get("aria-checked")]),
+  );
+  assert.deepEqual(checked.map(String).sort(), ['"checkbox",tick.on', '"radio",chosen', '"switch",on']);
 });
 
 /** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */

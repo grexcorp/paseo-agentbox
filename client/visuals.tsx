@@ -1328,6 +1328,7 @@ export function Choice({
         accessibilityRole="radio"
         accessibilityLabel={label}
         accessibilityState={{ checked: chosen, disabled }}
+        aria-checked={chosen}
         disabled={disabled}
         onPress={onChoose}
         style={{
