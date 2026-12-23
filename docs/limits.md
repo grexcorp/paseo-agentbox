@@ -172,8 +172,9 @@ button"); without it the button shows npm's error, as the daemon cannot change t
 
 - It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
   (the oldest the box-mode patch fits: no older Paseo sends the port script through `command.run.before`) and never below the installed version. A nightly only
-  with `--allow-nightly` in the unit; Paseo's button asks for `latest`, so a nightly installed by hand refuses the
-  button's update as a downgrade.
+  with `--allow-nightly` in the unit and by its number. Paseo's button asks for the channel of the installed version:
+  from a release for `latest`, from a nightly installed by hand for `nightly`, which the updater never takes, so it
+  refuses; install the release by hand then.
 - It refuses a version the patch does not fit or whose patched port allocator is not in
   `box-mode/allocator-sha256.txt`: until the plugin follows a new Paseo, the button shows that refusal.
 - One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at

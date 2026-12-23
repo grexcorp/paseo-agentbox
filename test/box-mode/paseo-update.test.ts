@@ -33,7 +33,13 @@ import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
-const FROM = "0.22.4-nightly.20261222.4";
+const FROM_CODE = "0.22.4-nightly.20261222.4";
+/**
+ * The number FROM_CODE gets once installed (`renumber`): Paseo's button asks npm for the channel of the installed
+ * version, from a nightly for `nightly`, which the updater never takes, and no release before TO has the port hook. So
+ * the first Paseo is the nightly's real code under the number of the release before TO. TO comes from npm as it is.
+ */
+const FROM = "0.22.3";
 const TO = "0.22.4";
 const NAME = "pnup";
 const REGISTRY = "https://registry.npmjs.org/";
@@ -157,6 +163,18 @@ function stopUnit(): void {
   systemctl("reset-failed", `${UNIT}.service`);
 }
 
+/** Gives the installed FROM_CODE the number FROM, in each of Paseo's own packages and where they name each other. */
+function renumber(): void {
+  const own = join(cliDir(), "node_modules", "@getpaseo");
+  const packages = [cliDir(), ...readdirSync(own).map((name) => join(own, name))];
+  for (const folder of packages) {
+    const file = join(folder, "package.json");
+    const text = readFileSync(file, "utf8");
+    assert.ok(text.includes(`"version": "${FROM_CODE}"`), `${file} is not of ${FROM_CODE}`);
+    writeFileSync(file, text.replaceAll(`"${FROM_CODE}"`, `"${FROM}"`));
+  }
+}
+
 async function startDaemon(): Promise<void> {
   daemon = await startBoxDaemon(NAME, {
     paseo: join(prefix, "bin", "paseo"),
@@ -165,7 +183,7 @@ async function startDaemon(): Promise<void> {
 }
 
 before(async () => {
-  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${FROM}`, "version", `--registry=${REGISTRY}`], {
+  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${FROM_CODE}`, "version", `--registry=${REGISTRY}`], {
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -191,8 +209,9 @@ before(async () => {
     "--no-audit",
     "--no-fund",
     `--registry=${REGISTRY}`,
-    `@getpaseo/cli@${FROM}`,
+    `@getpaseo/cli@${FROM_CODE}`,
   ]);
+  renumber();
   sh(process.execPath, [join(ROOT, "box-mode", "apply-patch.mjs"), serverDir()]);
   sh("chmod", ["-R", "go-w", prefix]);
 
@@ -260,7 +279,7 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
       "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
     ],
     ["install 0.18.0", `Paseo 0.18.0 is older than ${FLOOR}, the oldest box mode fits`],
-    // The newest release without the port hook. No release lies between FLOOR and FROM, so none meets the refusal of a
+    // The newest release without the port hook. No release lies between FLOOR and TO, so none meets the refusal of a
     // downgrade here: test/box-mode-updater.test.ts holds it.
     ["install 0.22.3", `Paseo 0.22.3 is older than ${FLOOR}, the oldest box mode fits`],
     ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
