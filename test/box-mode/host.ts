@@ -358,6 +358,15 @@ export function removeHost(host: Host): void {
   rmSync(host.workerTmp, { recursive: true, force: true });
 }
 
+/** The supervisor of the old daemon, as its lock file names it; undefined while there is none. */
+export function supervisorPid(host: Host): number | undefined {
+  try {
+    return (JSON.parse(readFileSync(join(host.paseoHome, "paseo.pid"), "utf8")) as { pid: number }).pid;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `/<terminal worker socket's file>` in its folder: `tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock`. */
 const TERMINAL_SOCKET_FILE_BYTES = "/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
 
