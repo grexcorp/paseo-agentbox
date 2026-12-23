@@ -85,6 +85,7 @@ stands elsewhere, move it.
 | Kind of fact | Its one place |
 | --- | --- |
 | What the plugin is and why, the first steps | [README.md](README.md); in short for Paseo's plugin store, which shows no other page, [OVERVIEW.md](OVERVIEW.md) |
+| What each part is in plain words, which setup fits whom, why it is built this way and how that compares | [docs/guide/](docs/guide/README.md), which sums up and links to the pages below |
 | How to install, connect, set up and update; what a button of the setup does; the commands | [docs/setup.md](docs/setup.md) |
 | What separates projects, who can change what, what a part never does and what it does not close | [docs/security.md](docs/security.md) |
 | What to add for a harder host, and how to put right what the setup checklist names | [docs/hardening.md](docs/hardening.md) |
@@ -101,6 +102,23 @@ A security statement may stand in short beside what it is about, but never weake
 A value the code decides is named by its constant, or held to the code by a test
 ([hand-copied-values](docs/classes/hand-copied-values.md)). The links of README.md are absolute, as npm and Paseo show it
 outside this repository.
+
+## Pictures
+
+- **The logo** is one file, `assets/icon.png` (1024 x 1024, transparent corners), drawn from
+  [docs/images/icon.svg](docs/images/icon.svg). README, guide, npm and the plugin store all show that file; no copy of
+  it.
+- **Screenshots** come from a real Paseo with made-up data only: projects `project-a` to `project-e`, made-up account
+  and service names, no real host, path or address. Look at each whole and enlarged before it goes in. Nothing is
+  retouched, and no style sheet of the capture changes the screen.
+- Paseo's web app takes the system's font. Without a good one, letters sit too high in buttons and pills, so the
+  capture's environment has [Inter](https://rsms.me/inter/) as `system-ui`; the font is not part of the package.
+- Each screenshot exists light and dark, shown with `<picture>`. The four of the store (`media` in `paseo-plugin.json`)
+  are the light ones in `assets/`, 16:10, the first one being the store's card; the others lie in `docs/images/`, which
+  the package leaves out.
+- **Graphics** are SVGs in `docs/images/` that hold both colour schemes and their own background. The store takes no
+  SVG.
+- An alternative text says what is to be seen. When a screen changes, its pictures change in the same pull request.
 
 ## Where tests live
 
@@ -162,9 +180,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 
 ## Releasing
 
-1. Raise `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
-   `PLUGIN_VERSION` in `shared/plugin-version.ts` (the box image's tag; a test holds the two equal), and add a
-   section to `CHANGELOG.md`, in a pull request.
+1. Set the new `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
+   `PLUGIN_VERSION` in `shared/plugin-version.ts` (the box image's tag; a test holds the two equal), and add a section
+   to `CHANGELOG.md`, in a pull request.
 2. After the merge, tag the merge commit `v<x.y.z>` and create a GitHub release from it.
 3. The tag runs `.github/workflows/publish.yml`: `npm run check`, then `npm stage publish` through npm's trusted
    publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only

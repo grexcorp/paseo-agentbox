@@ -16,19 +16,19 @@
   <rect x="24" y="24" width="330" height="352" rx="16" class="zone" stroke-width="1.5"/>
   <text x="44" y="52" class="m" font-size="14">Your computer or server, with Paseo</text>
   <rect x="44" y="70" width="290" height="82" rx="12" class="card" stroke-width="1.5"/>
-  <text x="62" y="102" class="t" font-size="17" font-weight="600">Box: shop-web</text>
+  <text x="62" y="102" class="t" font-size="17" font-weight="600">Box: project-a</text>
   <text x="62" y="128" class="m" font-size="14">agent, tools and files of this project</text>
   <rect x="44" y="170" width="290" height="82" rx="12" class="card" stroke-width="1.5"/>
-  <text x="62" y="202" class="t" font-size="17" font-weight="600">Box: billing-api</text>
+  <text x="62" y="202" class="t" font-size="17" font-weight="600">Box: project-b</text>
   <text x="62" y="228" class="m" font-size="14">agent, tools and files of this project</text>
   <rect x="44" y="270" width="290" height="82" rx="12" class="card" stroke-width="1.5"/>
-  <text x="62" y="302" class="t" font-size="17" font-weight="600">Box: inbox-helper</text>
+  <text x="62" y="302" class="t" font-size="17" font-weight="600">Box: project-c</text>
   <text x="62" y="328" class="m" font-size="14">agent, tools and files of this project</text>
   <rect x="450" y="111" width="210" height="200" rx="14" class="ca" stroke-width="1.75"/>
   <g class="la" fill="none" stroke-width="2.5" stroke-linecap="round" transform="translate(541 132)"><circle cx="6" cy="6" r="5"/><path d="M11 6h14M20 6v5M25 6v4"/></g>
   <text x="555" y="178" class="t" font-size="17" font-weight="600" text-anchor="middle">Agent Vault proxy</text>
-  <text x="555" y="206" class="m" font-size="14" text-anchor="middle">holds the real tokens</text>
-  <text x="555" y="228" class="m" font-size="14" text-anchor="middle">and adds them</text>
+  <text x="555" y="206" class="m" font-size="14" text-anchor="middle">checks the session</text>
+  <text x="555" y="228" class="m" font-size="14" text-anchor="middle">and adds the real token</text>
   <text x="555" y="250" class="m" font-size="14" text-anchor="middle">on the way out</text>
   <rect x="480" y="268" width="150" height="26" rx="13" class="ca" stroke-width="1"/>
   <text x="555.0" y="286" class="a" font-size="13" font-weight="600" text-anchor="middle">outside every box</text>

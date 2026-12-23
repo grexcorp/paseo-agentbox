@@ -1,62 +1,134 @@
-# Agentbox
+<p align="center">
+  <img alt="The Agentbox logo" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/icon.png" width="160">
+</p>
 
-> Community plugin, not affiliated with or endorsed by Infisical or Paseo.
->
-> **Note:** This plugin was developed with the help of AI coding agents, carefully and to the best of my
+<h1 align="center">Agentbox</h1>
+
+<p align="center">
+  <b>A room of its own for every project your coding agents work on, and services without handing out the keys.</b><br>
+  A plugin for <a href="https://paseo.sh">Paseo</a>.
+</p>
+
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md">Guide</a> ·
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md">Setup</a> ·
+  <a href="https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md">Security</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-connections-dark.png">
+  <img alt="The Connections page: the project project-a in the middle with its box and its Claude account, lines to the four services it can use and to the two projects it can message" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-connections.png">
+</picture>
+
+Coding agents are most useful when they may do things: install packages, run code, push a branch, ask an API. On your
+own computer that means they also reach your other projects, your files and your logins.
+
+Agentbox puts each project into a box, a container of its own. And when an agent needs a service, it gets a short-lived
+session instead of your token.
+
+> **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
-> [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md) before you rely on it.
+> [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md). It is a community plugin, not
+> affiliated with or endorsed by Infisical or Paseo.
 
-A [Paseo](https://paseo.sh) plugin that gives every project its own box for its coding agents, and lets the agents
-use services without ever holding a token.
+## What you get
 
-## The idea
+| Part | What it does |
+| --- | --- |
+| **A box per project** | Each project's agents, terminals and setup commands run in a container of their own. An agent installs npm packages and tools there without changing your computer or another project. |
+| **Services without tokens** | A proxy outside the box, [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview), adds the real token on the way out. You choose per project which services its agents may use. |
+| **Messages between projects** | Off until you turn them on. An agent asks an agent of another project, only along routes you allow. |
+| **Scheduled runs that tidy up** | For the schedules you switch on and those agents set up: a run with nothing new is archived, a run with news sends you a push. |
+| **Several Claude accounts** | See how much of each account's limits is used, choose an account per project, and let agents move on when one is at its limit. Needs a gateway, a small server of yours that holds the logins. |
+| **Clicks, not config files** | Boxes, services, accounts and routes are set by clicking in Paseo. The plugin needs no root. Only *box mode*, an optional step up that also shuts Paseo itself off from what your projects bring along, asks for more: two folders handed to the boxes, two lines in Paseo's service and one command with `sudo`. |
 
-- **One box per project.** Each project runs in its own container, with its own file system and its own network
-  namespace. An agent can install what it needs without changing the host or another project. Unless each project runs
-  in its own box or as its own user, agents of different projects can read each other, and the per-project assignment
-  is no boundary
-  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
-- **No real tokens in a box.** An egress proxy,
-  [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview), adds them to
-  requests on their way out. An agent only gets a short-lived session for the services its project may use, and the
-  session can be revoked per project. This matters most for tokens that can write.
-- **Rootless Podman, not a microVM.** No KVM needed, a fast start, and nothing extra to maintain. The shared kernel is
-  accepted on purpose, because no token lies in a box.
-- **No root, few commands.** The plugin needs no root; only box mode asks for a command with `sudo`, for its network
-  guard. Boxes, services, accounts and routes are set up by clicking
-  through Paseo's settings rather than on a command line, also by people without infrastructure of their own.
-- **Messages between agents are off by default.** They travel only along routes you allow, each message carries the
-  sender's badge, arrives framed as data rather than as an instruction, and is rate limited. For a personal
-  assistant, for example: one box reads mail and writes drafts, and only another box may send them, after you
-  approve.
-- **Paseo's agent tools off.** They use one token for all agents and know no project boundary. Box mode turns them
-  off; otherwise the setup checklist shows them red and refuses every box start while they are on.
+You can start with boxes alone and add the rest when you need it:
+[which setup fits you](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/which-setup.md).
 
-<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services. Messages between projects take the same way and arrive only on an allowed route." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
+## How it works
+
+<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
+
+- **The boxes keep the projects apart, and the choice of services per project holds only as far as they do.** Without
+  box mode an agent can leave something in its project that Paseo then runs on your computer, outside the box, and every
+  box can read the files attached in Paseo, of all projects. Where an agent must not get out, use box mode
+  ([Separation](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
+- **Containers share your computer's kernel.** That is a choice, with its price: [why no virtual
+  machine](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/why.md).
+
+## A look inside
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-boxes-dark.png">
+  <img alt="The Boxes tab: five projects with their boxes, four running and one stopped, and the shared box" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-boxes.png">
+</picture>
+
+<p align="center"><i>Boxes: one per project, started and stopped with a press.</i></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-vault-dark.png">
+  <img alt="The Agent Vault tab: connected, and for each project the services its agents can use" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-vault.png">
+</picture>
+
+<p align="center"><i>Agent Vault: which project may use which service.</i></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/screenshot-claude-dark.png">
+  <img alt="The Claude accounts tab: three accounts, each with the used share of its 5-hour and weekly limit" src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-claude.png">
+</picture>
+
+<p align="center"><i>Claude accounts: how much of each limit is used, and which project uses which account.</i></p>
 
 ## Get started
 
-You need Paseo 0.21.0 or later with plugins switched on, rootless Podman on the host, and for services without tokens in a
-box an Infisical Agent Vault project with a running proxy. Install *Agentbox* from the plugin store in Paseo, then follow
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md), which names the versions.
+You need Paseo 0.21.0 or later with plugins switched on, Claude Code or Codex installed, and rootless Podman on Linux;
+other systems are untested ([all
+requirements](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#before-you-start-and-install)).
+Then:
 
-## Documentation
+1. **Install** *Agentbox* from the plugin store in Paseo, or run this on the computer Paseo runs on:
 
-- [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md): installation, Infisical, boxes, box
-  mode, the setup checklist
-- [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md): when the separation holds, and
-  what each part may do
-- [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md): what the plugin
-  does on its own, and what to add
-- [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md): settings, what a launch gets,
-  files, the *Boxes* tab and the *Connections* page
-- [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md): choose the account
-  each agent uses, see its limits, switch automatically
-- [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md): messages
-  between projects, scheduled runs, schedules set by agents
-- [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md): what Infisical, Paseo and the host do
-  not allow
-- [Support](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#support): as is, issues for bugs only
-- [CHANGELOG](https://github.com/grexcorp/paseo-agentbox/blob/main/CHANGELOG.md) and
-  [CONTRIBUTING](https://github.com/grexcorp/paseo-agentbox/blob/main/CONTRIBUTING.md)
-- License: [MIT](https://github.com/grexcorp/paseo-agentbox/blob/main/LICENSE)
+   ```bash
+   paseo plugin install npm:paseo-agentbox
+   ```
+
+2. **Open** *Settings → Plugins → Agentbox* and the tab *Boxes*. Its *Setup* names what is still missing, one step at a
+   time.
+3. **Build the box image:** press *Build Image…* once, or set up box mode there. The build downloads a Node base system
+   from Docker Hub, Git and other packages from Debian, and Claude Code and Codex from npm; it takes a few GB and some
+   minutes. Nothing is downloaded before you confirm; later versions of the plugin build their image without asking
+   again.
+4. **Turn off Paseo's agent tools:** *Enable tools* in the host's settings in Paseo. They use one token for all agents
+   and know no project boundary, so nothing starts while they are on.
+5. **Press** *Create Box* next to a project, or just start an agent there: the first start creates the box. The
+   project's files then belong to the box: you no longer write them yourself, and files only their owner may read, such
+   as an `.env`, are closed to you ([how to take a project
+   back](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#take-a-project-back)).
+6. **Sign in once per box:** open a terminal of the project in Paseo, it runs in the box, and sign in to Claude Code or
+   Codex ([how](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#sign-in-in-a-box)). From
+   then on you work as always.
+
+You used *Agent Vault for Infisical* before? [Coming from the old
+plugin](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#coming-from-the-old-plugin).
+
+Exact versions, Infisical and everything after the first box:
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
+
+## Read on
+
+| You want to | Read |
+| --- | --- |
+| understand the parts, with pictures | [Guide](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md) |
+| install, connect, set up boxes and box mode | [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md) |
+| know what separates projects, and what does not | [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md), [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md) |
+| make your computer harder to break into | [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md) |
+| look up a setting, a file or a screen | [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md) |
+| let projects message each other, or run on a schedule | [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md) |
+| use several Claude accounts | [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md) |
+| see what changed, or work on the plugin | [Changelog](https://github.com/grexcorp/paseo-agentbox/blob/main/CHANGELOG.md), [Contributing](https://github.com/grexcorp/paseo-agentbox/blob/main/CONTRIBUTING.md) |
+
+The plugin comes as it is; issues are for bugs
+([Support](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#support)). License:
+[MITNC-1.0](https://github.com/grexcorp/paseo-agentbox/blob/main/LICENSE), which has terms like MIT's for
+everyone except Anthropic: the source is open to read, but it is not an open source license as the OSI defines it.

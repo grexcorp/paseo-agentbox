@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 270" width="960" height="270" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+  <title id="t">Messages between projects</title>
+  <desc id="d">inbox-helper may write to mail-sender, because this route is allowed. mail-sender sends after you approve. A route that is not allowed does not exist.</desc>
+  <style>
+    .bg{fill:#fff;stroke:#d0d7de}.card{fill:#f6f8fa;stroke:#8c959f}.in{fill:#fff;stroke:#afb8c1}.zone{fill:none;stroke:#8c959f;stroke-dasharray:6 6}
+    .t{fill:#1f2328}.m{fill:#59636e}.b{fill:#0b5fd1}.g{fill:#1a7f37}.a{fill:#9a5b00}
+    .lb{stroke:#0b5fd1}.lg{stroke:#1a7f37}.la{stroke:#9a5b00}.lt{stroke:#1f2328}.hb{fill:#0b5fd1}.ht{fill:#1f2328}.hg{fill:#1a7f37}.ha{fill:#9a5b00}
+    .cb{fill:#ddebff;stroke:#0b5fd1}.cg{fill:#dcf5e3;stroke:#1a7f37}.ca{fill:#fff1d6;stroke:#9a5b00}
+    @media (prefers-color-scheme:dark){.bg{fill:#0d1117;stroke:#3d444d}.card{fill:#151b23;stroke:#656c76}.in{fill:#0d1117;stroke:#3d444d}.zone{stroke:#656c76}
+    .t{fill:#f0f6fc}.m{fill:#9198a1}.b{fill:#79b0ff}.g{fill:#56d364}.a{fill:#e3b341}
+    .lb{stroke:#79b0ff}.lg{stroke:#56d364}.la{stroke:#e3b341}.lt{stroke:#f0f6fc}.hb{fill:#79b0ff}.ht{fill:#f0f6fc}.hg{fill:#56d364}.ha{fill:#e3b341}
+    .cb{fill:#12294a;stroke:#79b0ff}.cg{fill:#0f2f1a;stroke:#56d364}.ca{fill:#362704;stroke:#e3b341}}
+  </style>
+  <defs><marker id="b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hb"/></marker><marker id="k" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ht"/></marker><marker id="g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="hg"/></marker><marker id="a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ha"/></marker></defs>
+  <rect x="0.75" y="0.75" width="958.5" height="268.5" rx="16" class="bg" stroke-width="1.5"/>
+  <rect x="24" y="40" width="250" height="120" rx="12" class="card" stroke-width="1.5"/>
+  <text x="44" y="74" class="t" font-size="17" font-weight="600">inbox-helper</text>
+  <text x="44" y="100" class="m" font-size="14">reads mail, writes drafts</text>
+  <text x="44" y="122" class="m" font-size="14">may not send</text>
+  <rect x="410" y="40" width="250" height="120" rx="12" class="card" stroke-width="1.5"/>
+  <text x="430" y="74" class="t" font-size="17" font-weight="600">mail-sender</text>
+  <text x="430" y="100" class="m" font-size="14">may send mail,</text>
+  <text x="430" y="122" class="m" font-size="14">asks you first</text>
+  <rect x="756" y="62" width="180" height="76" rx="14" class="cg" stroke-width="1.75"/>
+  <text x="846" y="95" class="t" font-size="17" font-weight="600" text-anchor="middle">You</text>
+  <text x="846" y="119" class="m" font-size="14" text-anchor="middle">approve or not</text>
+  <path d="M274 100H404" fill="none" class="lb" stroke-width="2.25" marker-end="url(#b)"/>
+  <text x="340" y="88" class="b" font-size="13" font-weight="600" text-anchor="middle">allowed route</text>
+  <path d="M660 100H750" fill="none" class="lg" stroke-width="2.25" marker-end="url(#g)"/>
+  <rect x="24" y="190" width="250" height="52" rx="12" class="card" stroke-width="1.5"/>
+  <text x="44" y="222" class="t" font-size="15" font-weight="600">any other project</text>
+  <path d="M274 216H350" fill="none" class="la" stroke-width="2.25" stroke-dasharray="6 5"/>
+  <path d="M356 208l16 16M372 208l-16 16" class="la" stroke-width="3" stroke-linecap="round"/>
+  <text x="392" y="221" class="a" font-size="14" font-weight="600">no route, no message</text>
+</svg>
