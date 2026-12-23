@@ -151,6 +151,11 @@ STAT
   # The boxes there were before box mode, as `on` listed them (`all_boxes`).
   listed=$state/boxes
 
+  # Says $1 on the way back, which a line the terminal does not take any more must not end (`set -e` holds there).
+  tell() {
+    printf '%s\n' "$1" || :
+  }
+
   # PASEO_HOME as box mode left it, moved aside whole into $aside: notes each of its folders as handed (setup refuses
   # to run from one), and drops the notes of folders in PASEO_HOME, which is the copy `on` made now.
   note_handed() {
@@ -220,7 +225,7 @@ STAT
     told=$(printf '%s\n' "$there" | box_records left "$home" "$handed") || return 1
     kept=$(printf '%s\n' "$told" | sed -n 's/^keep //p' | tr '\n' ' ')
     [ -z "$kept" ] ||
-      printf '%s\n' "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+      tell "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
     remove_boxes "$(printf '%s\n' "$told" | sed -n 's/^remove //p')"
   }
 
@@ -270,7 +275,7 @@ STAT
     aside=
     if [ -d "$state/home" ]; then
       stop_boxes ||
-        printf '%s\n' "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
+        tell "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
       if [ -d "$home" ]; then
         # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
         podman unshare chown -R -h 0:0 "$home"
@@ -285,12 +290,12 @@ STAT
     # daemon starts, and the list goes with them: a box made after this is never taken for one of box mode's.
     if [ -f "$listed" ] || [ -n "$aside" ]; then
       if [ -f "$listed" ]; then
-        remove_new_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+        remove_new_boxes || tell "$REMOVE_FAILED" >&2
       else
-        remove_left_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+        remove_left_boxes || tell "$REMOVE_FAILED" >&2
       fi
       mark_missing_boxes ||
-        printf '%s\n' "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
+        tell "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
       rm -f -- "$listed"
     fi
     if [ -d "$state/patch-backup" ]; then
@@ -305,10 +310,10 @@ STAT
     [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
     systemctl --user start "$old_unit"
     [ -z "$aside" ] ||
-      printf '%s\n' "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
+      tell "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
     # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
-      printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+      tell "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
     [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
@@ -363,6 +368,14 @@ STAT
   given=
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] && [ -n "$2" ] || no "$1 needs a value"
+    # These are read word for word, here and by `update`: two values in one would count as two, or as an argument.
+    case "$1" in
+      --root | --provider | --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
+        case "$2" in
+          *[[:space:]]*) no "the value of $1 holds a space, a tab or a line break, which setup cannot take; give several values each their own $1" ;;
+        esac
+        ;;
+    esac
     [ "$1" = --cli-path ] || given="$given$1
 $2
 "

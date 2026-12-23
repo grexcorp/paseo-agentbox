@@ -857,7 +857,7 @@ export interface OwnStarterOptions {
   /** The host profile: box mode, also one the plugin refuses, and what Podman gets there. */
   profile: HostProfile;
   /** The built-in boxes: whether a box is missing, and a start's preparation, which creates a missing box. */
-  boxes: Pick<Boxes, "missing" | "neutralHeld" | "prepareStart">;
+  boxes: Pick<Boxes, "missing" | "neutralHeld" | "takeOverFailed" | "prepareStart">;
   log: (line: LogText) => void;
   /** The daemon's Node; `process.execPath` by default. */
   node?: string;
@@ -878,13 +878,16 @@ export class OwnStarter {
    * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
    * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
    * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing, also while the box
-   * is missing because the image build failed (`Boxes.neutralHeld`, B150). One at a time: a call while one runs joins it. Throws as `writeNeutralStart` does.
+   * is missing because the image build failed (`Boxes.neutralHeld`, B150)
+   * or its old home could not be copied (`Boxes.takeOverFailed`, B29). One at a time: a call while one runs joins it. Throws as `writeNeutralStart` does.
    */
   keepNeutral(): Promise<void> {
     this.neutral ??= (async () => {
       if (this.neutralWritten) {
         const { boxes } = this.options;
         if (!(await boxes.missing(NO_BOX)) || (await boxes.neutralHeld())) return;
+        // Its old home could not be copied (B29): only a start tries again, not each tick with a copy of its own.
+        if (boxes.takeOverFailed(NO_BOX)) return;
       }
       this.neutralWritten = false;
       await this.writeNeutralStart();

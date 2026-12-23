@@ -5,7 +5,8 @@
 // STANDIN_BOX_FAILS names. What the boxes' user may read and write is checked for real in test/box-mode/setup.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   closeSync,
@@ -48,6 +49,7 @@ import {
   patchedTexts,
   config,
 } from "./box-mode-machine";
+import { until } from "./harness";
 import { installDir } from "./install-dir";
 
 /** A copy of the plugin in `m`'s folder, to run setup.sh from. */
@@ -601,6 +603,48 @@ refuses(
   },
 );
 
+for (const [when, closesAtChown] of [
+  ["from the start", false],
+  ["on the way back", true],
+] as const)
+  test(`setup B184: a failed on puts everything back also with its output closed ${when} and a box that does not stop`, async () => {
+    const m = machine();
+    const before = { config: config(m), patched: patchedTexts(m) };
+    writeFileSync(join(m.dir, "daemon-fails"), "");
+    const [handedOver, goingBack, closed] = ["handed-over", "going-back", "closed"].map((name) => join(m.dir, name));
+    // The first chown hands PASEO_HOME over, the second is the way back's: it goes on once the output is closed. From
+    // the hand-over on no box stops, so the way back has a line to say before it moves anything.
+    writeFileSync(join(m.dir, "boxes-running"), "");
+    writeFileSync(
+      join(m.dir, "on-chown"),
+      `if [ ! -e '${handedOver}' ]; then
+  echo box1 >'${join(m.dir, "boxes-running")}'
+  : >'${join(m.dir, "stop-fails")}' >'${handedOver}'
+  exit
+fi
+: >'${goingBack}'
+while [ ! -e '${closed}' ]; do sleep 0.02; done
+`,
+    );
+    const child = spawn(SETUP, onArgs(m), { env: m.env, stdio: ["ignore", "pipe", "pipe"], timeout: 60_000 });
+    const exited = once(child, "exit");
+    if (closesAtChown) {
+      child.stdout.resume();
+      child.stderr.resume();
+      await until(() => existsSync(goingBack!), "the way back has begun", { timeoutMs: 30_000 });
+    }
+    child.stdout.destroy();
+    child.stderr.destroy();
+    writeFileSync(closed!, "");
+    const [code] = (await exited) as [number | null];
+    assert.equal(code, 1);
+    assert.equal(existsSync(goingBack!), true);
+    assert.equal(config(m), before.config);
+    assert.deepEqual(patchedTexts(m), before.patched);
+    assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+    assert.equal(existsSync(join(libDir(m), "state")), false);
+  });
+
 test("setup: an old unit that was not enabled is started on the way back, not enabled", () => {
   const m = machine();
   writeFileSync(join(m.dir, "old-not-enabled"), "");
@@ -843,6 +887,20 @@ refuses(
     executable(join(cliFolder(m), "paseo"), "#!/bin/sh\n");
   },
 );
+for (const [option, value] of [
+  ["--root", (m: Machine) => `${m.projects} ${m.boxHomes}`],
+  ["--box-project-rules", (m: Machine) => `${m.projects}\n${m.boxHomes}`],
+  ["--provider", () => "claude codex"],
+] as const)
+  refuses(
+    `two values in one ${option}`,
+    new RegExp(
+      `^Box mode setup: the value of ${option} holds a space, a tab or a line break, which setup cannot take; give several values each their own ${option}; nothing was changed\\.$`,
+      "m",
+    ),
+    (m, args) => [...args, option, value(m)],
+  );
+
 refuses(
   "an old unit with a backslash",
   /^Box mode setup: the unit name a\\x2db\.service holds a character other than letters, digits and @ \. _ : -; nothing was changed\.$/m,

@@ -6,7 +6,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
 `server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`, `server/app-git.ts`,
-`server/app-git-form.ts`
+`server/app-git-form.ts`, `client/connected.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -152,7 +152,9 @@ folder or worktree the call comes from, never in one a link or a `gitdir:` names
 ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
 client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
 new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
-a click or a box action ends it first.
+a click or a box action ends it first, and one a busy box refuses is no failure: the next round fetches. A failure is put
+down to missing access only when Git failed at the access. After a restart of the plugin a click runs once an app is
+connected, without a tab opened.
 
 **Test:**
 
@@ -174,12 +176,18 @@ a click or a box action ends it first.
   an answer", "the app's git: a client that ends or goes away ends git and its session at once", "the app's git: a
   session that comes after its client has gone is revoked, and git never starts", "the app's git: past its time limit,
   below Paseo's 120 s, git ends and a click gets a sentence", "the app's git: a click that cannot run says why, and
-  nothing starts", "the app's git: git's failure without access starts with what kept it from it", "the app's git: an
+  nothing starts", "the app's git: after a restart of the plugin, a click and the background fetch run once an app is
+  connected, without the Boxes tab", "the app's word that it is connected ends with the plugin in the app, and a host
+  that refuses it is no error there", "the app's git: git's failure without access starts with what kept it from it",
+  "the app's git: a sentence on the missing access comes only when git fails at the access", "the app's git: a remote
+  over SSH without access gets the sentence that the project's access does not apply there", "the app's git: an
   untrusted workspace, or a folder without one, gets no session", "the app's git: a folder outside, a link out and a
   gitdir: into another project never reach that project's box", "the background fetch runs for real at most every 15
   minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
   failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts
-  as a failure", "the background fetch starts nothing for a stopped or missing box or a repository without a remote",
+  as a failure", "a background fetch the busy box refuses is no failure of the repository: no line in the log, and
+  the next round fetches", "the background fetch starts nothing for a stopped or missing box or a repository without a
+  remote",
   "one git command of the app at a time per project, a click before the background fetch", "a box
   action ends the background fetch in its box first, which nobody could close", "the git client of box
   mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in
@@ -459,7 +467,9 @@ beside the transcript, there.
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
 and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
 run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
-again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
+again, also once its output is closed (the terminal is gone); when that fails too, it says so and keeps what `off`
+needs. `on` refuses a value with a space or line break that it and `update` read word for word (`--root`, `--provider`,
+the box's own files). `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link with its folder and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
@@ -506,6 +516,8 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   daemon finds, not the host user's", "setup B94: on looks for podman on the PATH of the node the
   daemon finds, also when node is a link to a file of another name", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
+  "setup B184: a failed on puts everything back also with its output closed from the start and a box that does not stop",
+  "setup: two values in one --root refuses with its sentence, nothing changed",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: an old unit that runs more than the daemon (a process manager
   with apps of its own) refuses with its sentence, nothing changed", "setup: an old unit that runs only the daemon,
@@ -1013,7 +1025,10 @@ outside, and the host user's own `paseo` still reaches the daemon. At Tailscale'
 the guard leaves the host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor
 Taildrive, for the host user's own programs too. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
+where the setup checklist reads them, and refuses without root.
+Its `on`, run again while the guard is on, replaces the rules in one transaction, without the unit's stop and start, so
+the host is never without them; when the load fails, the old rules and their file stay and `on` ends with an error.
+While the guard is off, set up for another user than
 the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
 hooks by the setup checklist's line *Box mode*, and every start in box mode, those without the hooks (box mode's guard
 `no-host-start` and the neutral start file) among them, by the own starter, which asks the same one check
@@ -1032,6 +1047,11 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`
+- "BM36 box mode: net-guard.sh on, run again while the guard is on, replaces the table in one step and neither stops
+  nor starts the unit", "BM36 box mode: net-guard.sh on, run again with a load that fails, says so and leaves the old
+  rules in force", "BM36 box mode: net-guard.sh on, run again when a file of it cannot be written, fails before it
+  touches the rules in force" in `test/box-mode/net-guard-again.test.ts`; the job's step before the tests also turns the
+  guard on over an older table, for another user and with the runtime folder gone, and starts the unit as a boot does
 - "B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", "B105:
   net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
   `test/net-guard.test.ts`

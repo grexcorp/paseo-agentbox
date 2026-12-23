@@ -75,7 +75,7 @@ import {
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
-import type { Clock } from "../server/time";
+import { REAL_CLOCK, type Clock } from "../server/time";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -213,6 +213,7 @@ function world(
   };
   return {
     ownBox,
+    command,
     root,
     run,
     home,
@@ -1925,19 +1926,273 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
-test("B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's data folder", async () => {
+/**
+ * In the box mode world `w`, the box `name` as made outside box mode: its record (port 47150), its container, and its home
+ * in its state folder with a login, a chat and links, one of them absolute into a folder outside it. Returns the home.
+ */
+function oldBox(w: ReturnType<typeof world>, name: string, project: string | null): string {
+  const home = join(w.dataDir, "boxes", name, "home");
+  mkdirSync(join(home, ".claude", "projects", "chats"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, ".claude", ".credentials.json"), "the login\n", { mode: 0o600 });
+  writeFileSync(join(home, ".claude", "projects", "chats", "a.jsonl"), "the chat\n");
+  const victim = join(w.root, "victim");
+  mkdirSync(victim, { recursive: true });
+  writeFileSync(join(victim, "secret"), "the daemon's own\n");
+  symlinkSync(join(victim, "secret"), join(home, "absolute"));
+  symlinkSync("../../../../victim/secret", join(home, "relative"));
+  symlinkSync(victim, join(home, "folder"));
+  writeFileSync(w.record(name), JSON.stringify({ port: 47150, project, worktrees: null }));
+  const container = { id: "c".repeat(64), name: containerName(name), run: "none" };
+  writeFileSync(join(w.run, "podman-containers"), `${JSON.stringify(container)}\n`);
+  return home;
+}
+
+/** What lies below `folder`, each path with its kind and mode, and its content or target; no link followed. */
+function treeOf(folder: string, at = ""): string[] {
+  return readdirSync(join(folder, at))
+    .sort()
+    .flatMap((entry) => {
+      const path = join(at, entry);
+      const st = lstatSync(join(folder, path));
+      if (st.isSymbolicLink()) return [`${path} -> ${readlinkSync(join(folder, path))}`];
+      if (st.isDirectory()) return [`${path}/ ${octalMode(st.mode & 0o7777)}`, ...treeOf(folder, path)];
+      return [`${path} ${octalMode(st.mode & 0o7777)} ${readFileSync(join(folder, path), "utf8")}`];
+    });
+}
+
+/** The steps of Podman since the last look, each by its first word. */
+const steps = (w: ReturnType<typeof world>) => w.podmanRuns().map((argv) => argv[0]);
+
+test("B166 box mode: Set Up Again of a box made outside box mode takes a copy of its old home over once the box has stopped, with its port, project and history links, and a second one copies nothing", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  const old = oldBox(w, "web", web);
+  // The box's last write as it stops is in the copy: it began only after that.
+  writeFileSync(join(w.run, "podman-stop-writes"), join(old, "last-write"));
+  // History links into the old home, the project's and a worktree's.
+  mkdirSync(dirname(w.historyLink(web)), { recursive: true });
+  const worktree = join(dirname(w.historyLink(web)), "-a-worktree");
+  symlinkSync(join(old, ".claude", "projects", "chats"), worktree);
+  symlinkSync(join(old, ".claude", "projects", transcriptsSlug(web)), w.historyLink(web));
+  // The rest of a try the daemon's end cut off.
+  mkdirSync(join(w.boxHomes, ".taking-over-web", "rest"), { recursive: true });
+  assert.deepEqual(await w.builtIn.attachmentsOld(["web"]), ["web"]);
+
+  const job = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const home = w.boxHome("web");
+  assert.equal(readFileSync(join(old, "last-write"), "utf8"), "written before it stopped\n");
+  assert.deepEqual(treeOf(home), treeOf(old));
+  assert.ok(treeOf(home).includes(`.claude/.credentials.json 0600 the login\n`), treeOf(home).join("\n"));
+  assert.equal(readlinkSync(join(home, "relative")), "../../../../victim/secret");
+  assert.deepEqual(readdirSync(w.boxHomes), ["web"]);
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47150, project: web, worktrees: null });
+  const runs = w.podmanRuns();
+  const at = (what: string[]) => runs.findIndex((argv) => what.every((arg, i) => argv[i] === arg));
+  const stop = at(["stop", containerName("web")]);
+  const rm = at(["rm", "--force", "--ignore", containerName("web")]);
+  const run = runs.findIndex((argv) => argv.includes(`--volume=${home}:/home/node`));
+  assert.ok(at(["build"]) < stop && stop < rm && rm < run, JSON.stringify(runs.map((argv) => argv[0])));
+  assert.ok(runs[run]?.includes("--publish=127.0.0.1:47150:47150"));
+  assert.deepEqual(await w.builtIn.attachmentsOld(["web"]), []);
+  assert.equal(readFileSync(join(worktree, "a.jsonl"), "utf8"), "the chat\n");
+  assert.equal(readlinkSync(worktree), join(home, ".claude", "projects", "chats"));
+  assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", transcriptsSlug(web)));
+  const said = "box web: took over a copy of its home from outside box mode; the old home stays";
+  assert.equal(w.logs.filter((line) => line === said).length, 1, w.logs.join("\n"));
+
+  writeFileSync(join(home, ".claude", ".credentials.json"), "a newer login\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.equal(readFileSync(join(home, ".claude", ".credentials.json"), "utf8"), "a newer login\n");
+  assert.ok(!steps(w).includes("stop"));
+  assert.equal(w.logs.filter((line) => line === said).length, 1);
+});
+
+test("B166 box mode: Create Box after Delete Box without data takes a copy of the old home over, and after Delete Box with data begins empty", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  const old = oldBox(w, "web", web);
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  const before = treeOf(old);
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(treeOf(w.boxHome("web")), before);
+  assert.deepEqual(treeOf(old), before);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).port, 47150);
+  assert.deepEqual(await w.builtIn.attachmentsOld(["web"]), []);
+
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(old));
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"]);
+});
+
+test("B166 box mode: the neutral box takes its old home over too, at Set Up Again and when a start creates it", async () => {
+  for (const how of ["renew", "new"] as const) {
+    const w = world(undefined, undefined, true);
+    const old = oldBox(w, NO_BOX, null);
+    if (how === "renew") assert.equal((await w.act({ action: "renew", name: NO_BOX })).state, "done");
+    else {
+      rmSync(join(w.run, "podman-containers"));
+      assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => w.projects), { ok: true });
+      await w.actions.settled();
+      assert.equal(w.actions.list()[0]?.state, "done", w.logs.join("\n"));
+    }
+    assert.deepEqual(treeOf(w.boxHome(NO_BOX)), treeOf(old), how);
+  }
+});
+
+test("B166 box mode: while Podman does not say the box has stopped, or has a box of the name at Create Box, nothing is copied and the box stays", async () => {
+  for (const fails of ["container", "stop"]) {
+    const w = world(undefined, undefined, true);
+    const old = oldBox(w, "web", w.project("web"));
+    const before = treeOf(old);
+    writeFileSync(join(w.run, "podman-fail"), `${fails}\n`);
+    const job = await w.act({ action: "renew", name: "web" });
+    assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.stop], fails);
+    assert.deepEqual(readdirSync(w.boxHomes), [], fails);
+    assert.deepEqual(treeOf(old), before, fails);
+    assert.ok(!steps(w).includes("rm"), fails);
+  }
+  const w = world(undefined, undefined, true);
+  oldBox(w, "web", w.project("web"));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["failed", BOX_NAME_TAKEN]);
+  assert.deepEqual(readdirSync(w.boxHomes), []);
+  assert.ok(!steps(w).includes("stop"));
+});
+
+test("B166 box mode: a copy that fails, runs past the job's time or meets the plugin's stop leaves no new home, no rest, the old home as it was and the old box; an rm that fails leaves no copy", async () => {
+  for (const [how, state, reason] of [
+    ["unreadable", "failed", "could not start"],
+    ["late", "failed", "timed out"],
+    ["stop", "failed", "stopped with the plugin"],
+    ["rm", "refused", PODMAN_STEP_REFUSED.rm],
+  ] as const) {
+    let copy = "";
+    let begun = false;
+    let stop = () => undefined as void;
+    // Time is up, or the plugin stops, once the copy has begun.
+    const clock: Clock = {
+      ...REAL_CLOCK,
+      now: () => {
+        begun ||= existsSync(copy);
+        if (begun && how === "stop") stop();
+        return REAL_CLOCK.now() + (begun && how === "late" ? 1e9 : 0);
+      },
+    };
+    const w = world(undefined, undefined, true, { clock });
+    copy = join(w.boxHomes, ".taking-over-web");
+    stop = () => w.command.stop();
+    const web = w.project("web");
+    const old = oldBox(w, "web", web);
+    const closed = join(old, "SECRET-NAME");
+    if (how === "unreadable") writeFileSync(closed, "x", { mode: 0 });
+    if (how === "rm") writeFileSync(join(w.run, "podman-fail"), "rm\n");
+    const job = await w.act({ action: "renew", name: "web" });
+    assert.deepEqual([job.state, job.reason], [state, reason], `${how}: ${w.logs.join("\n")}`);
+    assert.deepEqual(readdirSync(w.boxHomes), [], how);
+    if (how !== "rm") assert.ok(!steps(w).includes("rm"), how);
+    if (how === "unreadable") rmSync(closed);
+    assert.ok(treeOf(old).includes(".claude/.credentials.json 0600 the login\n"), how);
+    assert.ok(!w.logs.join("\n").includes("SECRET-NAME"), how);
+    assert.ok(existsSync(w.record("web")), how);
+  }
+});
+
+test("B166 box mode: a new home that is there is never copied over, and a record that is gone or another project's, or a link for an old home, takes nothing over", async () => {
+  // A home from an earlier box mode, even an empty one, is the box's.
+  const kept = world(undefined, undefined, true);
+  oldBox(kept, "web", kept.project("web"));
+  mkdirSync(kept.boxHome("web"));
+  assert.equal((await kept.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(readdirSync(kept.boxHome("web")), []);
+  assert.ok(!steps(kept).includes("stop"));
+
+  for (const how of ["gone", "other", "link"] as const) {
+    const w = world(undefined, undefined, true);
+    const web = w.project("web");
+    const old = oldBox(w, "web", how === "other" ? join(w.root, "other", "web") : web);
+    rmSync(join(w.run, "podman-containers"));
+    if (how === "gone") rmSync(w.record("web"));
+    if (how === "link") {
+      renameSync(old, `${old}-moved`);
+      symlinkSync(`${old}-moved`, old);
+    }
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.equal(job.reason, how === "other" ? OTHER_PROJECTS_DATA : null, how);
+    if (how === "other") assert.deepEqual(readdirSync(w.boxHomes), []);
+    else assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"], how);
+  }
+});
+
+test("B166 box mode: a Create Box without a record that fails at the new home keeps no record, so the next one takes no old home of an unknown project over", async () => {
+  const w = world(undefined, undefined, true);
+  const old = oldBox(w, "web", w.project("web"));
+  rmSync(w.record("web"));
+  rmSync(join(w.run, "podman-containers"));
+  chmodSync(w.boxHomes, 0o500);
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).reason, "could not start");
+  chmodSync(w.boxHomes, 0o700);
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"]);
+  assert.ok(existsSync(old));
+});
+
+test("B166 box mode: a Delete Box with data cut off while it removes the old home leaves nothing the next Create Box takes over, and the next one removes the rest", async () => {
+  let removed = "";
+  let begun = false;
+  const now = () => {
+    begun ||= removed !== "" && existsSync(removed);
+    return REAL_CLOCK.now() + (begun ? 1e9 : 0);
+  };
+  const w = world(undefined, undefined, true, { clock: { ...REAL_CLOCK, now } });
+  const old = oldBox(w, "web", w.project("web"));
+  removed = `${old}-removed`;
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
+  assert.ok(!existsSync(old));
+  removed = "";
+  begun = false;
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"]);
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(dirname(old)));
+});
+
+test("B166 box mode: a copy of the neutral box's old home that failed says so, for the upkeep ticks not to try it again, until a try succeeds", async () => {
+  const w = world(undefined, undefined, true);
+  const closed = join(oldBox(w, NO_BOX, null), "closed");
+  writeFileSync(closed, "x", { mode: 0 });
+  rmSync(join(w.run, "podman-containers"));
+  const create = async () => {
+    assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    return w.actions.list().at(-1)?.state;
+  };
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), false);
+  assert.equal(await create(), "failed");
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), true);
+  chmodSync(closed, 0o600);
+  assert.equal(await create(), "done");
+  assert.equal(w.builtIn.takeOverFailed(NO_BOX), false);
+});
+
+test("B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's data folder too, and every history link into it", async () => {
   const w = world(undefined, undefined, true);
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   // Its home outside box mode, which the move into box mode leaves where it was.
   const old = join(w.dataDir, "boxes", "web", "home");
   mkdirSync(old);
-  writeFileSync(join(old, "login.json"), "kept\n");
+  writeFileSync(join(old, "login.json"), "gone\n");
+  const link = join(w.home, ".claude", "projects", "-a-worktree");
+  symlinkSync(join(old, ".claude", "projects", "-a-worktree"), link);
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.ok(!existsSync(w.boxHome("web")));
-  assert.ok(!existsSync(w.record("web")));
-  assert.equal(readFileSync(join(old, "login.json"), "utf8"), "kept\n");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
+  assert.throws(() => lstatSync(link), /ENOENT/);
 });
 
 test("B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder with nothing run", async () => {

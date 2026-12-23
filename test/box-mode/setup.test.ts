@@ -42,6 +42,7 @@ import {
   libSetup,
   nsOwner,
   oldUnitPlugins,
+  oldUnitReady,
   oldUnitWorkers,
   onArgs as onArgsOf,
   prepareHost,
@@ -51,9 +52,11 @@ import {
   runSetup,
   setupEnv,
   stateDir,
+  supervisorPid,
   systemctl,
   unguardLogs,
   unitDir,
+  untilOldUnitReady,
 } from "./host";
 
 let host: Host;
@@ -344,6 +347,7 @@ test("box mode setup: the test host's old unit stops as inactive also when syste
   } finally {
     await client.close();
   }
+  await untilOldUnitReady(host);
   const plugins = oldUnitPlugins(host);
   assert.equal(plugins.length, 1, plugins.join(" "));
   try {
@@ -356,9 +360,41 @@ test("box mode setup: the test host's old unit stops as inactive also when syste
   }
 });
 
+test("box mode setup B184: the test host's old unit counts as ready only once its CLI has seen the daemon ready, and stops as inactive then", async () => {
+  // The supervisor writes the daemon's address, which the CLI waits for, and here it stands still until the daemon
+  // answers: the state a stop right after the start met by chance, and ended the unit as failed.
+  assert.equal(systemctl("restart", OLD_UNIT).status, 0);
+  let supervisor: number | undefined;
+  const worker = () => spawnSync("pgrep", ["-P", String(supervisor)], { encoding: "utf8" }).stdout.trim();
+  await until(
+    () => {
+      supervisor = supervisorPid(host);
+      return supervisor !== undefined && worker() !== "";
+    },
+    "the old unit's supervisor has started its daemon",
+    { timeoutMs: 60_000 },
+  );
+  process.kill(supervisor!, "SIGSTOP");
+  try {
+    await (await answering()).close();
+    assert.equal(oldUnitReady(host), false);
+  } finally {
+    process.kill(supervisor!, "SIGCONT");
+  }
+  await untilOldUnitReady(host);
+  try {
+    assert.equal(systemctl("stop", OLD_UNIT).status, 0);
+    assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive", oldUnitDiagnosis());
+  } finally {
+    // The next test moves the running daemon.
+    systemctl("start", OLD_UNIT);
+  }
+});
+
 test("box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data", async () => {
   const old = await answering();
   await old.close();
+  await untilOldUnitReady(host);
   // The old daemon's terminal worker runs in the old unit, detached from the daemon (B100): on takes it as the
   // daemon's, and it ends with the old unit, with every terminal of the old daemon.
   const workers = await oldUnitWorkers(host);

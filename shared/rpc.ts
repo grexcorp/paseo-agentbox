@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
@@ -13,6 +13,16 @@ import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
  * or line break from outside reaches it unless a builder put it there), the app reads a string.
  */
 const errorText = z.custom<LogText>((value) => typeof value === "string").transform((text): string => text);
+
+/**
+ * Held open by every connected app (client/connected.ts), without events: it brings the plugin Paseo's calls, which
+ * come only with a call from outside, so the app's git commands run right after a restart of the plugin.
+ */
+export const connectedSubscription = defineSubscription({
+  name: "agentbox.connected",
+  input: z.object({}),
+  event: z.null(),
+});
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
