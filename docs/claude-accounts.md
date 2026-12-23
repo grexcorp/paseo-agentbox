@@ -20,10 +20,10 @@ the login of every account and that your agents already reach Claude through. Th
   its usage popover. From the last checks the plugin works out the pace: when an account runs out before its
   reset at the recent rate, the tab and the card say when.
 - **Recommendation:** while another account is better than the active one, the tab says so above the list (*Studio has
-  more room*), and *Use* chooses it for new agents. It needs two or more accounts that can be chosen and compares them
-  by their last checks: an account with room (both limits below 70 percent, and neither runs out before its reset)
-  always comes before one that *Needs a look*; within each group the one that lasts longest, then the lower weekly
-  share, then the lower five-hour share. The automatic choices below use the same order.
+  more room*), and *Use* chooses it for new agents. It compares the accounts that can be chosen automatically, and the
+  active one, by their last checks: an account with room (both limits below 70 percent, and neither runs out before its
+  reset) always comes before one that *Needs a look*; within each group the one that lasts longest, then the lower
+  weekly share, then the lower five-hour share. The automatic choices below use the same order.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account

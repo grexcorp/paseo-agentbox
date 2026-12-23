@@ -371,7 +371,7 @@ export type RecommendationView =
  * What stands above the accounts: the one new agents had best get now (the one that lasts longest), with one click to
  * choose it, but only where it is better than the active one: while that has no room (running low, at its limit or
  * failing) and would not be the pick itself. Else which account is free first while none can be picked, or that none is
- * active. Nothing while nothing is checked yet or fewer than two accounts can be chosen.
+ * active. Nothing while nothing is checked yet or no account but the active one can be chosen.
  */
 export function recommendationView(
   settings: ClaudeSettings,
@@ -383,7 +383,8 @@ export function recommendationView(
     active !== undefined || settings.accounts.length === 0
       ? { kind: "none" }
       : { kind: "unset", title: "No account is active", text: "New agents get none until you press Use on one" };
-  if (!status || !gatewaySet(settings) || settings.accounts.filter((a) => a.autoSelect).length < 2) return nothing;
+  const another = settings.accounts.length > 1 && settings.accounts.some((a) => a !== active && a.autoSelect);
+  if (!status || !gatewaySet(settings) || !another) return nothing;
   const judge = accountJudge(settings, status, now);
   if (active !== undefined && ["room", "unchecked"].includes(judge(active.name).standing)) return nothing;
   // The active one is weighed too where it is never chosen automatically or its token ends soon: nothing worse than it

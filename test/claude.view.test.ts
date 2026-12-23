@@ -224,6 +224,18 @@ test("the recommendation stands there only for an account better than the active
     ["the active one has room", two(), { work: [ok(0.4, 0.5)], studio: [room] }, none],
     ["the active one is the better one", two(), { work: [low], studio: [ok(0.2, 0.9)] }, none],
     ["the same, never chosen automatically", manual, { work: [low], studio: [ok(0.2, 0.9)] }, none],
+    [
+      "the active one is never chosen automatically and at its limit, so only the other one can be",
+      manual,
+      { work: [full(NOW + HOUR)], studio: [room] },
+      use("Studio has more room", LASTS),
+    ],
+    [
+      "the other one is never chosen automatically",
+      two({ accounts: two().accounts.map((a) => (a.name === "studio" ? { ...a, autoSelect: false } : a)) }),
+      { work: [full(NOW + HOUR)], studio: [room] },
+      none,
+    ],
     ["the active one is not checked yet", two(), { studio: [room] }, none],
     ["the other one is not checked yet", two(), { work: [low] }, none],
     ["no gateway to check through", two({ gatewayUrl: "" }), { work: [low], studio: [room] }, none],
@@ -240,7 +252,7 @@ test("the recommendation stands there only for an account better than the active
   assert.deepEqual(recommendationView(settings({ accounts: [], activeAccount: "" }), status({}), NOW), none);
 });
 
-test("with one account that can be chosen nothing is recommended, but an account none has made active is said", () => {
+test("with a single account nothing is recommended, but that none is active is said", () => {
   const alone = two({ accounts: two().accounts.slice(0, 1) });
   assert.deepEqual(recommendationView(alone, status({ work: [ok(0.2, 0.8)] }), NOW), { kind: "none" });
   const unset = {

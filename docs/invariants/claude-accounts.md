@@ -352,11 +352,11 @@ With accounts but none of them active nothing works by itself, so the overview a
   names its limits short", "C10: an account's row shows further windows by their short names, a model at its own limit
   and what went wrong", "agents that keep an account they would no longer get are said on its row", "a token's end stands
   in its account's line from 29 days on; at 30 days only the opened row says it", "the recommendation stands there only
-  for an account better than the active one, with one click to use it", "with one account that can be chosen nothing is
-  recommended, but an account none has made active is said", "no account to recommend: which one is free first, and that
-  every one is at its limit only where it is", "16 projects, one with an account of its own, are two rows, and opened
-  every one can be set", "the gateway stands first while its address is missing or not usable, else last, in one line",
-  "accounts with none active: the overview's Claude row asks for a look, never says Working"
+  for an account better than the active one, with one click to use it", "with a single account nothing is recommended,
+  but that none is active is said", "no account to recommend: which one is free first, and that every one is at its limit
+  only where it is", "16 projects, one with an account of its own, are two rows, and opened every one can be set", "the
+  gateway stands first while its address is missing or not usable, else last, in one line", "accounts with none active:
+  the overview's Claude row asks for a look, never says Working"
 
 ### C15
 
