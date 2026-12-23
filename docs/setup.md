@@ -247,7 +247,9 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     ([which ones](security.md#built-in-create)); `~/code/shop` is fine. The box's
     home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
-    box): the project's files become the box's, and you read them but no longer write them. Before that, each file that shares
+    box): the project's files become the box's, with the rights they had. You no longer write them, and you read only what
+    everyone may read: a file or folder only its owner may read, such as an `.env` with mode 600, is closed to you from
+    then on (`podman unshare cat <file>` shows it all the same). Before that, each file that shares
     its content with one elsewhere through a hard link (pnpm's packages, a local `git clone`) becomes a copy of its own, which
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
