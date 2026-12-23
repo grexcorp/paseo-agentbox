@@ -29,7 +29,9 @@ are left to CI: on every pull request it runs each part of `npm run check` in on
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
-Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"). `main` takes pull requests
+Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"), `test:box-mode` only
+with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
+puts a stand-in at Tailscale's addresses). `main` takes pull requests
 through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
@@ -339,15 +341,23 @@ one class meet in a line only when they change the same sentence.
   and docs with the code.
 - [starter-copy-of-plugin-logic](docs/classes/starter-copy-of-plugin-logic.md): logic the plugin and its own starter
   both need, written twice; enforced by one JavaScript module per piece the plugin imports and the starter text holds
-  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`), with OS2's and B129's checks
+  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`, `server/start-env.mjs`), with OS2's, B129's and
+  OS10's checks
   (`test/own-starter.test.ts`).
 - [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
   `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
 - [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;
   enforced in box mode by the guard before each provider's command (BM12, BM22), the port script patch, the git
   wrapper and `nosymfollow` (BM13).
+- [variable-lost-at-the-box](docs/classes/variable-lost-at-the-box.md): a variable Paseo sets for a start that never
+  reaches the box; enforced by the one table `server/start-env.mjs` (OS10) and a measurement with the real Paseo (OS11).
 - [box-mode-fact-derived-twice](docs/classes/box-mode-fact-derived-twice.md): a fact of box mode derived from the
   daemon's environment in several places, with different definitions; enforced by the one reader `hostProfile` in
   `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.tree.test.ts`).
 - [box-boundary-only-in-docs](docs/classes/box-boundary-only-in-docs.md): a boundary of the box that stands only in
   the docs; enforced by a test from inside a real built-in box for each (BM36, B31) and options the box sets itself.
+- [state-per-box-name](docs/classes/state-per-box-name.md): what the plugin keeps per box name handed to another
+  project; enforced by the one module that hands it out, `BuiltInBoxes.ofProject` and its type `ProjectBox` (B29).
+- [refused-without-reason](docs/classes/refused-without-reason.md): a refusal that reaches the user without its
+  reason; enforced by the type `BoxOutcome` (`server/built-in-boxes.ts`), whose `refused` holds the step of Podman and
+  its exit code (B27, B150), and by `ProgramAnswer` (`server/box-command.ts`) for the program check's (B26, B153).

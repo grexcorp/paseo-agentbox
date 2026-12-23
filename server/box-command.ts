@@ -5,7 +5,10 @@ import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { type HostProfile, podmanVariablesOf } from "./host-profile";
-import { PODMAN, podmanOnPath, type PodmanArgv } from "./podman-boxes";
+import { PODMAN, podmanOnPath, startsNetwork, type PodmanArgv } from "./podman-boxes";
+import { podmanScope, type PodmanScope } from "./podman-scope";
+import { checkProgram } from "./program-check";
+import type { ProgramCheck } from "./program-check";
 
 /**
  * The variables Podman gets, when the daemon has them, also from the own starter (`server/own-starter.ts`). Rootless
@@ -47,6 +50,8 @@ export type RunFailure =
    * has no readable record (B29).
    */
   | "otherProjectData"
+  /** Built-in way, a new box: another box's project folder has the chat history name of its project folder (B29). */
+  | "sharedHistoryName"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
   /** Built-in way: the host's own Containerfile cannot be used (`server/own-files.ts`): nothing of it built or run. */
@@ -57,6 +62,8 @@ export type RunFailure =
   | "ownRules"
   /** Built-in way: Podman's pasta is too old for the box's network (`pastaTooOld` in `server/podman-boxes.ts`). */
   | "pastaTooOld"
+  /** The daemon runs in a systemd user unit and has no `systemd-run` for the box's network (server/podman-scope.ts). */
+  | "noSystemdRun"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -73,6 +80,59 @@ export type RunFailure =
 export type RunResult =
   { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: LogText };
 
+/** What a program that ended by itself gave: its exit code, also one other than 0, and its standard output. */
+export type ProgramExit = Pick<Extract<RunResult, { ok: true }>, "code" | "stdout">;
+
+/** The three ways a program answers, each with its own case. */
+type Answered<T> =
+  { kind: "refused"; reason: LogText } | { kind: "failed"; reason: LogText } | { kind: "answer"; answer: T };
+
+/**
+ * What asking one of the host's programs gave, readable only through `read`, which takes the program check's refusal
+ * (B26) as a case of its own: a reader that leaves it out does not compile, so none can take a refusal for no answer
+ * (docs/classes/refused-without-reason.md).
+ */
+export class ProgramAnswer<T> {
+  readonly #answered: Answered<T>;
+
+  constructor(answered: Answered<T>) {
+    this.#answered = answered;
+  }
+
+  /** The answer of a run, for its reader: any exit code is an answer. */
+  static ofRun(run: RunResult): ProgramAnswer<ProgramExit> {
+    if (run.ok) return new ProgramAnswer({ kind: "answer", answer: { code: run.code, stdout: run.stdout } });
+    return new ProgramAnswer(unanswered(run));
+  }
+
+  /** The program check's own answer, for a program looked up and not run: the path as found. */
+  static ofCheck(check: ProgramCheck): ProgramAnswer<string> {
+    if (check.ok) return new ProgramAnswer({ kind: "answer", answer: check.found });
+    if (check.kind === "refused") return new ProgramAnswer({ kind: "refused", reason: refusalReason(check) });
+    return new ProgramAnswer({ kind: "failed", reason: cannotStartReason(check.code) });
+  }
+
+  /**
+   * The one way to the answer: `refused` when the program check refused the program (`reason`: the path and why, for
+   * the log only), `failed` when it gave none otherwise (not there, a time limit, a signal), else `answer`.
+   */
+  read<R, F, A>(cases: {
+    refused: (reason: LogText) => R;
+    failed: (reason: LogText) => F;
+    answer: (answer: T) => A;
+  }): R | F | A {
+    const answered = this.#answered;
+    switch (answered.kind) {
+      case "refused":
+        return cases.refused(answered.reason);
+      case "failed":
+        return cases.failed(answered.reason);
+      case "answer":
+        return cases.answer(answered.answer);
+    }
+  }
+}
+
 export interface BoxCommandOptions {
   /** The daemon's environment, of which a run gets only its allowed variables. */
   daemonEnv: NodeJS.ProcessEnv;
@@ -83,6 +143,8 @@ export interface BoxCommandOptions {
    * starts); each run's deadline is one of its own.
    */
   lifetime: Registrar;
+  /** `/proc/self/cgroup`'s text, for the scope of a box's network; read by default. */
+  cgroup?: (() => Promise<string>) | undefined;
 }
 
 /**
@@ -128,10 +190,11 @@ export class BoxCommand {
 
   /**
    * Runs Podman with `argv` (the steps of `server/built-in-boxes.ts` too): never after the stop; Podman not on the PATH
-   * is `unavailable`. Its output as read, for the caller only.
+   * is `unavailable`. An argv that starts a box's network runs in a scope of its own where the daemon's restart would
+   * end it (`podmanScope`), never without one that is needed. Its output as read, for the caller only.
    */
   async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    if (this.stopped) return STOPPED;
     const notOnPath: RunResult = {
       ok: false,
       kind: "unavailable",
@@ -140,22 +203,50 @@ export class BoxCommand {
     // No Podman at all is a host without built-in boxes, before the program check could refuse a folder of the PATH.
     if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
     // The stop may have begun while the PATH was looked at: nothing starts then.
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    if (this.stopped) return STOPPED;
     // In box mode Podman reaches the host user's service only over the socket.
     const allowed = [...ALLOWED_ENV, ...podmanVariablesOf(this.options.profile)];
-    const end = await this.start(PODMAN, argv, allowed, limits);
+    const asked = startsNetwork(argv) ? await this.scoped(argv) : { program: PODMAN, argv };
+    if ("ok" in asked) return asked;
+    if (this.stopped) return STOPPED;
+    const end = await this.start(asked.program, asked.argv, allowed, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
   }
 
   /**
-   * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
-   * the Git identity a box gets): `value` without its line end, or null when it is not set (Git's exit 1); null for
-   * no answer at all, when Git fails otherwise or does not start. Git from the daemon's PATH through the program
-   * check, no shell, with only `GIT_ENV`. Never throws.
+   * Why a box's `run` or `start` could not run now for the scope its network needs (`podmanScope`), else null: asked
+   * before a job changes anything, as the run itself would only say so after.
    */
-  async gitGlobal(key: "user.name" | "user.email"): Promise<{ value: string | null } | null> {
-    if (this.stopped) return null;
+  async networkRefusal(): Promise<Extract<RunResult, { ok: false }> | null> {
+    return noScope(await podmanScope(this.options));
+  }
+
+  /** `argv` for Podman through the scope its network needs, Podman then by its checked path; or why it cannot run. */
+  private async scoped(argv: PodmanArgv): Promise<{ program: string; argv: readonly string[] } | FailedRun> {
+    const scope = await podmanScope(this.options);
+    if (!scope.ok) return noScope(scope);
+    const [program, ...options] = scope.through;
+    if (program === undefined) return { program: PODMAN, argv };
+    // systemd-run starts Podman itself, so the program check of the run would see only systemd-run.
+    const podman = await checkProgram({
+      program: PODMAN,
+      pathValue: this.options.daemonEnv.PATH,
+      uid: process.getuid?.(),
+    });
+    if (podman.ok) return { program, argv: [...options, podman.path, ...argv] };
+    if (podman.kind === "refused") return { ok: false, kind: "refused", reason: refusalReason(podman) };
+    return { ok: false, kind: "cannotStart", reason: cannotStartReason(podman.code) };
+  }
+
+  /**
+   * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
+   * the Git identity a box gets): the answer is the value without its line end, or null when it is not set (Git's
+   * exit 1); any other exit code is `failed`. Git from the daemon's PATH through the program check, no shell, with
+   * only `GIT_ENV`. Never throws.
+   */
+  async gitGlobal(key: "user.name" | "user.email"): Promise<ProgramAnswer<string | null>> {
+    if (this.stopped) return new ProgramAnswer(unanswered(STOPPED));
     const limits: RunLimits = {
       timeoutMs: GIT_TIMEOUT_MS,
       maxBytes: GIT_OUTPUT_BYTES,
@@ -163,8 +254,13 @@ export class BoxCommand {
       stderr: false,
     };
     const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
-    if (!result.ok || (result.code !== 0 && result.code !== 1)) return null;
-    return { value: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, "") };
+    if (!result.ok) return new ProgramAnswer(unanswered(result));
+    if (result.code !== 0 && result.code !== 1)
+      return new ProgramAnswer({ kind: "failed", reason: logLine`exit ${outside(result.code)}` });
+    return new ProgramAnswer({
+      kind: "answer",
+      answer: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, ""),
+    });
   }
 
   /**
@@ -177,9 +273,9 @@ export class BoxCommand {
     argv: readonly string[],
     allowedEnv: readonly string[],
     limits: RunLimits,
-  ): Promise<RunResult> {
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    return runResult(await this.start(program, argv, allowedEnv, limits), limits);
+  ): Promise<ProgramAnswer<ProgramExit>> {
+    if (this.stopped) return ProgramAnswer.ofRun(STOPPED);
+    return ProgramAnswer.ofRun(runResult(await this.start(program, argv, allowedEnv, limits), limits));
   }
 
   /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */
@@ -211,6 +307,33 @@ export class BoxCommand {
   }
 }
 
+/** A run that gave no exit code. */
+type FailedRun = Extract<RunResult, { ok: false }>;
+
+/** A run the stop kept from starting. */
+const STOPPED: FailedRun = Object.freeze({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
+
+/** A scope that is needed and can't be had, as the run that did not start. */
+function noScope(scope: Extract<PodmanScope, { ok: false }>): FailedRun;
+function noScope(scope: PodmanScope): FailedRun | null;
+function noScope(scope: PodmanScope): FailedRun | null {
+  if (scope.ok) return null;
+  return { ok: false, kind: scope.kind === "missing" ? "noSystemdRun" : "refused", reason: scope.reason };
+}
+
+/** A run without an exit code as its reader gets it: refused, or failed. */
+const unanswered = (run: FailedRun): Answered<never> => ({
+  kind: run.kind === "refused" ? "refused" : "failed",
+  reason: run.reason,
+});
+
+/** A refusal's reason, `<path> <reason>`: the path from outside, the reason in the check's fixed words. */
+const refusalReason = (refusal: { path: string; reason: string }): LogText =>
+  logLine`${outside(refusal.path)} ${outside(refusal.reason)}`;
+
+const cannotStartReason = (code: string | null | undefined): LogText =>
+  logLine`cannot start (${outside(code ?? "error")})`;
+
 /** A run's outcome from how it ended; a failure's reason names no part of the output. */
 function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
   switch (end.kind) {
@@ -218,10 +341,9 @@ function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
       if (end.signal) return { ok: false, kind: "signal", reason: logLine`ended by ${outside(end.signal)}` };
       return { ok: true, code: end.code ?? -1, stdout: end.stdout, stderr: end.stderr };
     case "cannotStart":
-      return { ok: false, kind: "cannotStart", reason: logLine`cannot start (${outside(end.code ?? "error")})` };
+      return { ok: false, kind: "cannotStart", reason: cannotStartReason(end.code) };
     case "refused":
-      // The path from outside, the reason in the check's fixed words: `<path> <reason>`.
-      return { ok: false, kind: "refused", reason: logLine`${outside(end.path)} ${outside(end.reason)}` };
+      return { ok: false, kind: "refused", reason: refusalReason(end) };
     case "timeout":
       return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(limits.timeoutMs)} ms` };
     case "tooMuchOutput":

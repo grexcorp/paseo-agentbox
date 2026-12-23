@@ -146,13 +146,43 @@ export const OWN_RULES_INVALID = "agent rules not usable";
 export const OTHER_PROJECTS_DATA = "another project's box data";
 
 /**
+ * Built-in way: *Create Box* for a project folder Claude names as it names another box's (`/code/a-b` and `/code/a/b`,
+ * both `-code-a-b`): the two would share one chat history (B29); nothing is run or made.
+ */
+export const SHARED_HISTORY_NAME = "chat history name of another box's project";
+
+/**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
  * of pasta that takes it.
  */
 export const PASTA_TOO_OLD =
   "pasta too old: built-in boxes need pasta (the package passt) of a release after 9 April 2025";
 
-/** Why a job failed: a fixed text, never anything the program printed. */
+/** The daemon runs in a systemd user unit without `systemd-run`: the box would lose its network at its restart (B154). */
+export const NO_SYSTEMD_RUN =
+  "systemd-run is not on the daemon's PATH: without it the box would lose its network when Paseo restarts";
+
+/**
+ * Built-in way: a step of Podman ended with an exit code other than 0 (B150), so the job ended refused: the step as a
+ * fixed text, the job's reason. The log line adds the exit code; nothing Podman printed.
+ */
+export const PODMAN_STEP_REFUSED = {
+  imageCheck: "Podman refused the image check",
+  chown: "Podman refused to give the folders to the box's user",
+  rights: "Podman refused to set the rights in the box",
+  rm: "Podman refused to remove the box",
+  gitIdentity: "Podman refused to write the Git identity in the box",
+  stop: "Podman refused to stop the box",
+  start: "Podman refused to start the box",
+  removeHome: "Podman refused to remove the box home",
+  run: "Podman refused to run the box",
+  caCopy: "Podman refused to copy the proxy's CA",
+  rulesCopy: "Podman refused to copy the agent rules",
+} as const;
+/** A step of Podman a built-in box action runs (`PODMAN_STEP_REFUSED`). */
+export type PodmanStep = keyof typeof PODMAN_STEP_REFUSED;
+
+/** Why a job failed or was refused otherwise than in use: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
   "timed out",
   "ended by a signal",
@@ -168,7 +198,10 @@ export const BOX_JOB_FAILURES = [
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
+  NO_SYSTEMD_RUN,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
+  ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
@@ -177,7 +210,7 @@ export const boxJobSchema = z.object({
   name: z.string().regex(BOX_NAME_PATTERN),
   data: z.boolean(),
   state: z.enum(BOX_JOB_STATES),
-  /** Only for `failed`. */
+  /** Only for `failed`, and for `refused` the step of Podman (`PODMAN_STEP_REFUSED`). */
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
   startedAt: z.string(),
   /** Null while it runs. */

@@ -157,7 +157,10 @@ jobs:
         run: |
           command -v nft || { sudo apt-get update && sudo apt-get install -y nftables; }
           sudo sh box-mode/net-guard.sh on --user "$USER"
+          # An older guard's table in its place, known by a uid of its own: the second load leaves none of it.
+          sudo nft 'flush chain inet paseo_box_net_guard output; add rule inet paseo_box_net_guard output meta skuid 4242 reject'
           sudo sh box-mode/net-guard.sh on --user "$USER"
+          if sudo nft list table inet paseo_box_net_guard | grep 4242; then exit 1; fi
           sudo sh box-mode/net-guard.sh check
           sh box-mode/net-guard.sh check
           test -d /run/paseo-box-net-guard
@@ -237,11 +240,19 @@ jobs:
           node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec
           --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs
           --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts' test/box-mode/project-code.test.ts
+      # The variables Paseo and its Agent SDK set for a start (OS11), on the release as it is, also when the patch misfits.
+      - name: Each variable it sets has a row in server/start-env.mjs
+        if: ${{ !cancelled() }}
+        env:
+          START_ENV_PASEO: node_modules/@getpaseo/cli/bin/paseo
+        run: >-
+          node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout test/box-mode/start-env.test.ts
       - name: The version of a failed run, as an annotation
         if: failure()
         env:
           TAG: ${{ matrix.tag }}
-        run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
+        run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch and the start variables failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
 
   # The whole suite in rounds, each with a new seed: CONTRIBUTING.md (top) says why and where the seed comes from;
   # docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure. The number of rounds is

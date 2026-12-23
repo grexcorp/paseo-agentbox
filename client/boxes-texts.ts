@@ -112,6 +112,7 @@ export const BOX_TEXTS = {
   running: "Running",
   stopped: "Stopped",
   broken: "Not working",
+  noNetwork: "No network",
   noBox: "No box yet",
   noName: "Its folder name can't be a box name",
   ambiguous: "Two projects have this folder name, so no box is shown",
@@ -190,8 +191,14 @@ export const BOX_TEXTS = {
   /** *Create Box* found files a deleted box of this name kept, not known as this project's (B29): nothing is handed over. */
   otherProjectsData: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
+  /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
+  sharedHistoryName: (name: string) =>
+    `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
+  /** A running box the last start found without a network (B154). */
+  noNetworkNotice: (name: string) =>
+    `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
@@ -280,7 +287,7 @@ export const BOX_TEXTS = {
     reading: "Checking the setup",
     failed: "The setup couldn't be checked. Refresh to try again.",
     ready: "Everything is set up.",
-    check: "Worth a look: the lines marked Check.",
+    check: "Worth a look: the lines marked Check or Problem.",
     closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",

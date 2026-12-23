@@ -1,4 +1,5 @@
 import { keyCovered, urlHostKey } from "../shared/hosts";
+import { BOX_NO_PROXY } from "./start-env.mjs";
 import { logLine, type LogText } from "./log-text";
 
 /**
@@ -94,12 +95,14 @@ function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, 
  * Returns `incoming` plus this plugin's variables. Git entries continue the numbering of the
  * incoming `GIT_CONFIG_COUNT`, else the daemon's, so entries set by others stay intact. What an
  * earlier launch of this plugin put into `incoming` is replaced, not added to, so building again
- * from the result gives the same variables.
+ * from the result gives the same variables. In a built-in box (`inBox`) the general proxy comes with `NO_PROXY` for the
+ * box's own servers, a fixed value in place of any other (invariant OS10).
  */
 export function buildEnv(
   options: EnvOptions,
   given: Readonly<Record<string, string>>,
   daemonEnv: Readonly<Record<string, string | undefined>>,
+  inBox = false,
 ): BuiltEnv {
   const proxy = proxyWithToken(options.proxyUrl, options.token);
   const incoming = withoutOwn(given);
@@ -140,6 +143,10 @@ export function buildEnv(
     // curl, wget and Python prefer the lowercase names, and curl ignores uppercase HTTP_PROXY.
     env.https_proxy = proxy;
     env.http_proxy = proxy;
+    if (inBox) {
+      env.NO_PROXY = BOX_NO_PROXY;
+      env.no_proxy = BOX_NO_PROXY;
+    }
     if (options.caFile) {
       env.NODE_EXTRA_CA_CERTS = options.caFile;
       env.SSL_CERT_FILE = options.caFile;

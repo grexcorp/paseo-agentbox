@@ -16,9 +16,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
+import {
+  BOX_ACTION_TIMEOUT_MS,
+  BoxActions,
+  BUILT_IN_NEW_TIMEOUT_MS,
+  BUILT_IN_RENEW_TIMEOUT_MS,
+} from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
+import {
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  NO_NETWORK_FILE,
+  CREATING_FILE,
+  JOB_FILE,
+  SESSIONS_FOLDER,
+} from "../server/box-lock";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
@@ -36,13 +49,29 @@ import {
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { NO_BOX, OTHER_PROJECTS_DATA, PASTA_TOO_OLD } from "../shared/box-actions";
+import {
+  NO_BOX,
+  OTHER_PROJECTS_DATA,
+  NO_SYSTEMD_RUN,
+  PASTA_TOO_OLD,
+  PODMAN_STEP_REFUSED,
+  SHARED_HISTORY_NAME,
+} from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import {
+  IN_UNIT,
+  NO_UNIT,
+  nodeFolder,
+  podmanFolder,
+  SCOPE_OPTIONS,
+  systemdRunFolder,
+  systemdRuns,
+} from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
+import type { Clock } from "../server/time";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -69,7 +98,9 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
+  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean } = {},
 ) {
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -93,7 +124,7 @@ function world(
     return folder;
   };
   const daemonEnv: NodeJS.ProcessEnv = {
-    PATH,
+    PATH: systemdRun ? `${systemdRunFolder()}:${PATH}` : PATH,
     XDG_RUNTIME_DIR: run,
     LANG: "C.UTF-8",
     HOME: home,
@@ -108,9 +139,19 @@ function world(
       : {}),
   };
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
+  const command = new BoxCommand({
+    daemonEnv,
+    profile: profileOf(daemonEnv),
+    lifetime: new Lifetime(clock === undefined ? {} : { clock }),
+    cgroup: async () => cgroup,
+  });
   const data = new DataFolder(dataDir, { land: (write) => write() });
-  const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
+  const image = new BoxImage({
+    command,
+    data,
+    log: (m) => logs.push(m),
+    ...(buildMs === undefined ? {} : { timeoutMs: buildMs }),
+  });
   const builtIn = new BuiltInBoxes({
     command,
     data,
@@ -160,7 +201,14 @@ function world(
   const boxHome = (name: string) => (boxMode ? join(boxHomes, name) : join(dataDir, "boxes", name, "home"));
   const record = (name: string) => join(dataDir, "boxes", name, "box.json");
   const historyLink = (folder: string) => join(home, ".claude", "projects", transcriptsSlug(folder));
+  /** The kept state of the box `name` as its project `project` gets it. */
+  const ownBox = async (name: string, project: string) => {
+    const own = await builtIn.ofProject(name, project);
+    assert.ok(!("notThis" in own), `${name} is ${project}'s`);
+    return own;
+  };
   return {
+    ownBox,
     root,
     run,
     home,
@@ -463,7 +511,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
   // Where the box's Claude writes the worktree's transcripts, as the daemon user's history link points there.
   const target = join(w.boxHome("web"), ".claude", "projects", slug);
   for (let i = 0; i < 2; i++) {
-    await w.builtIn.linkHistory("web", worktree);
+    await w.builtIn.linkHistory(await w.ownBox("web", web), worktree);
     assert.equal(readlinkSync(w.historyLink(worktree)), target);
   }
   // The project folder's link stays as it is.
@@ -474,7 +522,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
   const other = join(w.paseoHome, "worktrees", worktreesHash(web), "other");
   mkdirSync(w.historyLink(other), { recursive: true });
   writeFileSync(join(w.historyLink(other), "chat.jsonl"), "mine\n");
-  await w.builtIn.linkHistory("web", other);
+  await w.builtIn.linkHistory(await w.ownBox("web", web), other);
   assert.ok(lstatSync(w.historyLink(other)).isDirectory());
   assert.equal(readFileSync(join(w.historyLink(other), "chat.jsonl"), "utf8"), "mine\n");
   assert.ok(
@@ -484,7 +532,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
 
   // A path whose name Claude would shorten gets no link.
   const long = join(w.paseoHome, "worktrees", worktreesHash(web), "x".repeat(220));
-  await w.builtIn.linkHistory("web", long);
+  await w.builtIn.linkHistory(await w.ownBox("web", web), long);
   assert.ok(!existsSync(join(w.home, ".claude", "projects", transcriptsSlug(long))));
   assert.ok(w.logs.includes("box web: no history link for a worktree, its path is too long"), w.logs.join("\n"));
 });
@@ -497,9 +545,9 @@ test("B29: Delete Box with data removes every history link into the box's home, 
   await w.act({ action: "new", name: "api", project: "prj_api" });
   const trees = join(w.paseoHome, "worktrees", worktreesHash(web));
   const worktrees = [join(trees, "feature"), join(trees, "fix", "web")];
-  for (const worktree of worktrees) await w.builtIn.linkHistory("web", worktree);
+  for (const worktree of worktrees) await w.builtIn.linkHistory(await w.ownBox("web", web), worktree);
   const apiTree = join(w.paseoHome, "worktrees", worktreesHash(api), "feature");
-  await w.builtIn.linkHistory("api", apiTree);
+  await w.builtIn.linkHistory(await w.ownBox("api", api), apiTree);
   // A link of the user's own elsewhere and a folder of the user's own stay.
   const projects = join(w.home, ".claude", "projects");
   symlinkSync(join(w.root, "elsewhere"), join(projects, "-own-link"));
@@ -683,6 +731,44 @@ test("B29: a kept home whose record is unreadable or gone is never handed to a p
   }
 });
 
+test("B29: Create Box refuses a project folder Claude names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was deleted without data, and also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const dashFirst of [false, true]) {
+      const label = `box mode ${boxMode}, a-b first ${dashFirst}`;
+      const w = world(undefined, undefined, boxMode);
+      const dash = nestedProject(w, "a-b", "dash");
+      const nested = nestedProject(w, "a/b", "nested");
+      assert.equal(transcriptsSlug(dash), transcriptsSlug(nested));
+      const [first, second] = dashFirst
+        ? [
+            { name: "a-b", project: "prj_dash" },
+            { name: "b", project: "prj_nested" },
+          ]
+        : [
+            { name: "b", project: "prj_nested" },
+            { name: "a-b", project: "prj_dash" },
+          ];
+      assert.equal((await w.act({ action: "new", ...first })).state, "done", label);
+      const link = w.historyLink(dash);
+      const target = readlinkSync(link);
+      assert.ok(target.startsWith(`${w.boxHome(first.name)}/`), label);
+      for (const kept of [false, true]) {
+        if (kept) assert.equal((await w.act({ action: "rm", name: first.name })).state, "done", label);
+        w.podmanRuns();
+        const job = await w.act({ action: "new", ...second });
+        assert.deepEqual([job.state, job.reason], ["failed", SHARED_HISTORY_NAME], `${label}, kept ${kept}`);
+        assert.deepEqual(w.podmanRuns(), [], `${label}, kept ${kept}`);
+        assert.equal(readlinkSync(link), target, `${label}, kept ${kept}`);
+        assert.equal(existsSync(w.record(second.name)), false, `${label}, kept ${kept}`);
+      }
+      // Once the other box is deleted with its data, the folder takes its own box and history link.
+      assert.equal((await w.act({ action: "rm", name: first.name, data: true })).state, "done", label);
+      assert.equal((await w.act({ action: "new", ...second })).state, "done", label);
+      assert.ok(readlinkSync(link).startsWith(`${w.boxHome(second.name)}/`), label);
+    }
+  }
+});
+
 test("B29: the kept home comes back to its own project also when its record names the folder through a link", async () => {
   const w = world();
   const web = w.project("web");
@@ -771,16 +857,53 @@ test("B29: a missing Git value gets no entry and a log line; a value is quoted a
   assert.ok(none.logs.includes("box new: the daemon user's Git user.email is not set, the box gets none"));
 });
 
-test("B29: a Podman step that fails ends the job refused, never with Podman's output", async () => {
+test("B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again, never as not set or not readable", async () => {
+  const w = world();
+  w.project("web");
+  // Git alone: a link in a safe folder first on the PATH, to a folder the group can write.
+  const bin = join(w.root, "git-bin");
+  const lib = join(w.root, "git-lib");
+  mkdirSync(bin);
+  mkdirSync(lib);
+  writeFileSync(join(lib, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  chmodSync(lib, 0o775);
+  symlinkSync(join(lib, "git"), join(bin, "git"));
+  w.daemonEnv.PATH = `${bin}:${PATH}`;
+  const said = (action: string, key: string, keeps: string) =>
+    `box ${action}: the daemon user's Git user.${key} was not read, as Git was refused (${lib} is writable by group or others), the box ${keeps}`;
+
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.ok(!existsSync(join(w.boxHome("web"), ".gitconfig")));
+  const git = () => w.logs.filter((line) => line.includes("daemon user's Git"));
+  assert.deepEqual(git(), [said("new", "name", "gets none"), said("new", "email", "gets none")]);
+
+  w.logs.length = 0;
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(git(), [said("renew", "name", "keeps its own"), said("renew", "email", "keeps its own")]);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "exec"));
+});
+
+test("B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log line, never with Podman's output", async () => {
   const w = world();
   w.project("web");
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([job.state, job.reason], ["refused", null]);
+  assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
     ["image", "unshare", "run"],
   );
+  assert.ok(w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.run}, exit 125)`), w.logs.join("\n"));
+  assert.ok(!JSON.stringify(w.actions.list()).includes(MARKER));
+  assert.ok(!w.logs.some((l) => l.includes(MARKER)));
+
+  // The image check too: an exit other than 0 (there) or 1 (not there) builds nothing and makes nothing.
+  writeFileSync(join(w.run, "podman-fail"), "image\n");
+  const check = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([check.state, check.reason], ["refused", PODMAN_STEP_REFUSED.imageCheck]);
+  assert.deepEqual(w.podmanRuns(), [["image", "exists", BOX_IMAGE]]);
+  assert.ok(w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.imageCheck}, exit 125)`));
 });
 
 test("B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not know in glibc's, musl's or a translated getopt message; no other pasta error", () => {
@@ -830,6 +953,96 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
   assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
 });
 
+test("B154: with the daemon in a systemd user unit, podman run and podman start of a box run in a scope of their own, no other step does", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT, systemdRun: true });
+  w.project("web");
+  const podman = join(podmanFolder(), "podman");
+  for (const request of [
+    { action: "new", name: "web", project: "prj_web" },
+    { action: "stop", name: "web" },
+    { action: "start", name: "web" },
+    { action: "renew", name: "web" },
+  ])
+    assert.equal((await w.act(request)).state, "done", request.action);
+  const scoped = systemdRuns(w.run);
+  const starts = `${SCOPE_OPTIONS.join(" ")} ${podman} `;
+  assert.deepEqual(
+    scoped.map((line) => (line.startsWith(starts) ? line.slice(starts.length).split(" ")[0] : line)),
+    ["run", "start", "run"],
+  );
+  // Podman gets the same arguments as without a scope.
+  const boxRuns = w.podmanRuns().filter((argv) => argv[0] === "start" || argv.includes("--detach"));
+  assert.deepEqual(
+    boxRuns.map((argv) => starts + argv.join(" ")),
+    scoped,
+  );
+});
+
+test("B154: no scope outside a unit, systemd-run there or not, nor in box mode, where the network is the Podman service's", async () => {
+  for (const [boxMode, cgroup, systemdRun] of [
+    [false, NO_UNIT, false],
+    [false, NO_UNIT, true],
+    [true, IN_UNIT, true],
+    [true, IN_UNIT, false],
+  ] as const) {
+    const w = world(undefined, undefined, boxMode, { cgroup, systemdRun });
+    w.project("web");
+    assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    assert.deepEqual(systemdRuns(w.run), []);
+  }
+});
+
+test("B154: in a unit without systemd-run a box is neither made, set up again nor started, with the fixed reason and nothing changed; Stop still works", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT });
+  const web = w.project("web");
+  // The box of an earlier version of the plugin.
+  mkdirSync(w.boxHome("old"), { recursive: true });
+  const old = w.project("old");
+  writeFileSync(w.record("old"), JSON.stringify({ port: 47101, project: old, worktrees: null }));
+  for (const request of [
+    { action: "new", name: "web", project: "prj_web" },
+    { action: "renew", name: "old" },
+    { action: "start", name: "old" },
+  ]) {
+    const job = await w.act(request);
+    assert.deepEqual([job.state, job.reason], ["failed", NO_SYSTEMD_RUN], request.action);
+  }
+  assert.deepEqual(w.podmanRuns(), [], "no owner changed, no box removed");
+  assert.equal(existsSync(w.boxHome("web")), false);
+  assert.ok(existsSync(web));
+  assert.equal((await w.act({ action: "stop", name: "old" })).state, "done");
+});
+
+test("B154: a user service counts whatever its name, and with a cgroup of its own below it", async () => {
+  const slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
+  for (const [cgroup, scoped] of [
+    [`${slice}/app-paseo\\x2ddesktop@autostart.service\n`, true],
+    [`${slice}/paseo.service/main\n`, true],
+    [`1:name=systemd:/user.slice/user-1000.slice/user@1000.service/paseo.service\n`, true],
+    [`${slice}/app-terminal.scope\n`, false],
+    ["0::/user.slice/user-1000.slice/session-3.scope\n", false],
+    ["0::/system.slice/paseo.service\n", false],
+    ["", false],
+  ] as const) {
+    const w = world(undefined, undefined, false, { cgroup, systemdRun: true });
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    assert.equal(systemdRuns(w.run).length, scoped ? 1 : 0, cgroup);
+  }
+});
+
+test("B154: Stop, Start and Set Up Again each take the mark of a box without a network away", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const mark = join(w.dataDir, "boxes", "web", NO_NETWORK_FILE);
+  for (const action of ["stop", "start", "renew"]) {
+    writeFileSync(mark, "");
+    assert.equal((await w.act({ action, name: "web" })).state, "done", action);
+    assert.equal(existsSync(mark), false, action);
+  }
+});
+
 test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {
   const w = world();
   const web = w.project("web");
@@ -873,14 +1086,54 @@ test("B29: a step that outlasts the job's limit ends it as timed out, and no ste
   );
 });
 
-test("B29: without the image nothing is given to the box's user and nothing runs but the image check", async () => {
+test("B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there no build runs", async () => {
+  const w = world();
+  const web = w.project("web");
+  w.project("api");
+  rmSync(join(w.run, "podman-images"));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const runs = w.podmanRuns();
+  assert.deepEqual(runs.slice(0, 2), [["image", "exists", BOX_IMAGE], buildArgv(w.dataDir)]);
+  const run = runs.find((argv) => argv[0] === "run");
+  assert.ok(run);
+  assert.ok(run.includes(`--volume=${web}:${web}`));
+  assert.equal(run.at(-1), BOX_IMAGE);
+  // The image line shows the build Create Box ran.
+  assert.equal((await w.image.read())?.job?.state, "done");
+  assert.ok(w.logs.includes("box image: build: done"));
+
+  const second = await w.act({ action: "new", name: "api", project: "prj_api" });
+  assert.deepEqual([second.state, second.reason], ["done", null]);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "build"));
+});
+
+test("B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made", async () => {
   const w = world();
   const web = w.project("web");
   rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([job.state, job.reason], ["refused", null]);
-  assert.deepEqual(w.podmanRuns(), [["image", "exists", BOX_IMAGE]]);
-  assert.ok(existsSync(web));
+  assert.deepEqual([job.state, job.reason], ["failed", "build failed"]);
+  assert.deepEqual(w.podmanRuns(), [["image", "exists", BOX_IMAGE], buildArgv(w.dataDir)]);
+  assert.ok(w.logs.includes("box action: new web: failed (image build: build failed)"));
+  assert.ok(!existsSync(w.record("web")));
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(!existsSync(w.historyLink(web)));
+  assert.ok(existsSync(join(web, "README.md")));
+});
+
+test("B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it", async () => {
+  const w = world(undefined, undefined, false, { buildMs: 1_500 });
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "hang\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["image", "build"],
+  );
 });
 
 test("B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then", async () => {
@@ -1029,6 +1282,24 @@ test("B29: two boxes of nested project folders created at once: at most one is m
   assert.equal(runs.length, 1, JSON.stringify(runs));
 });
 
+test("B29: two boxes of project folders Claude names alike, created at once: at most one is made, and it alone has the history link", async () => {
+  const w = world();
+  const dash = nestedProject(w, "a-b", "dash");
+  nestedProject(w, "a/b", "nested");
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a-b", project: "prj_dash" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_nested" }, list), { ok: true });
+  await w.actions.settled();
+  const jobs = ["a-b", "b"].map((name) => w.actions.list().find((j) => j.name === name));
+  const made = jobs.filter((j) => j?.state === "done").map((j) => j?.name ?? "");
+  assert.equal(made.length, 1, `${JSON.stringify(jobs)} ${w.logs.join(" | ")}`);
+  assert.deepEqual(
+    jobs.filter((j) => j?.state !== "done").map((j) => [j?.state, j?.reason]),
+    [["failed", SHARED_HISTORY_NAME]],
+  );
+  assert.ok(readlinkSync(w.historyLink(dash)).startsWith(`${w.boxHome(made[0] ?? "")}/`));
+});
+
 /** The folders each box of `names` mounts writable, from its record. */
 function recordedFolders(w: ReturnType<typeof world>, names: readonly string[]): string[][] {
   return names.map((name) => {
@@ -1101,12 +1372,12 @@ test("B30: Set Up Again names its new worktrees folder in the record before the 
   // The old box stays when its removal fails: the record keeps the folder it mounts.
   writeFileSync(join(w.run, "podman-fail"), "rm\n");
   const kept = await w.act({ action: "renew", name: "a" });
-  assert.deepEqual([kept.state, kept.reason], ["refused", null]);
+  assert.deepEqual([kept.state, kept.reason], ["refused", PODMAN_STEP_REFUSED.rm]);
   assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, before);
   // The old box is gone, the new one does not run: the record names the folder the run took.
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "a" });
-  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, after);
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
@@ -1297,7 +1568,7 @@ test("B29 box mode: a helper container that fails ends Create Box refused before
   w.project("web");
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([job.state, job.reason], ["refused", null]);
+  assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.caCopy]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
     ["image", "run"],
@@ -1307,7 +1578,7 @@ test("B29 box mode: a helper container that fails ends Create Box refused before
   w.podmanRuns();
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const again = await w.act({ action: "renew", name: "web" });
-  assert.deepEqual([again.state, again.reason], ["refused", null]);
+  assert.deepEqual([again.state, again.reason], ["refused", PODMAN_STEP_REFUSED.caCopy]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
     ["build", "run"],
@@ -1600,6 +1871,21 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
+test("B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's data folder", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  // Its home outside box mode, which the move into box mode leaves where it was.
+  const old = join(w.dataDir, "boxes", "web", "home");
+  mkdirSync(old);
+  writeFileSync(join(old, "login.json"), "kept\n");
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(!existsSync(w.record("web")));
+  assert.equal(readFileSync(join(old, "login.json"), "utf8"), "kept\n");
+});
+
 test("B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder with nothing run", async () => {
   const w = world(undefined, undefined, true);
   const outsideRoots = join(w.root, "elsewhere", "web");
@@ -1824,7 +2110,7 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   // The record names the new folder before the old box goes, also when the new box then does not run.
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "web" });
-  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, join(moved, worktreesHash(web)));
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
@@ -1853,7 +2139,7 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   rmSync(join(w.run, "podman-build"));
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "web" });
-  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
     ["build", "rm", "run"],
@@ -1921,6 +2207,40 @@ test("B30: a build that outlasts Set Up Again's limit ends it as timed out, and 
     w.podmanRuns().map((argv) => argv[0]),
     ["build"],
   );
+});
+
+test("B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was left when it began", async () => {
+  assert.equal(BUILT_IN_NEW_TIMEOUT_MS, IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.new);
+  const plain = world();
+  const limits: number[] = [];
+  const create = plain.builtIn.create.bind(plain.builtIn);
+  plain.builtIn.create = (name, projectId, projects, timeoutMs) => {
+    limits.push(timeoutMs);
+    return create(name, projectId, projects, timeoutMs);
+  };
+  plain.project("web");
+  assert.equal((await plain.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(limits, [BOX_ACTION_TIMEOUT_MS.new]);
+
+  // A build longer than the creation's whole limit: the box is still made after it.
+  const time = manualClock();
+  const w = world(undefined, 1_500, false, { clock: time.clock });
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "gate\n");
+  assert.deepEqual(
+    w.actions.start({ action: "new", name: "web", project: "prj_web" }, async () => w.projects),
+    {
+      ok: true,
+    },
+  );
+  await until(() => w.podmanRuns().some((argv) => argv[0] === "build"), "the build started");
+  time.advance(60_000);
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  const job = w.actions.list().find((j) => j.name === "web");
+  assert.deepEqual([job?.state, job?.reason], ["done", null]);
+  assert.ok(w.podmanRuns().some((argv) => argv[0] === "run"));
 });
 
 test("B30: Set Up Again in built-in mode may take the image build's limit and then a set up's", () => {
@@ -1999,6 +2319,25 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   assert.deepEqual(await w.actions.ensure("web", null, async () => w.projects), { ok: false, reason: "noProject" });
 });
 
+test("B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation is under way; a project's box does", async () => {
+  const w = world();
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
+  assert.deepEqual(w.image.build(), { ok: true });
+  await w.image.settled();
+  const builds = () => w.podmanRuns().filter((argv) => argv[0] === "build").length;
+  assert.equal(builds(), 1);
+  assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => []), { ok: true });
+  await w.actions.settled();
+  const job = w.actions.list().find((j) => j.name === NO_BOX);
+  assert.deepEqual([job?.state, job?.reason], ["failed", "build failed"]);
+  assert.equal(readFileSync(join(w.dataDir, "boxes", NO_BOX, CREATING_FILE), "utf8"), CREATE_IMAGE_FAILED);
+  assert.equal(builds(), 0);
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).reason, "build failed");
+  assert.equal(builds(), 1);
+});
+
 test("B33: the tab's New Box never makes the neutral box without a project", async () => {
   const w = world();
   assert.deepEqual(w.actions.start({ action: "new", name: NO_BOX }), { ok: false, reason: "noProject" });
@@ -2009,11 +2348,11 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   const w = world();
   w.project("web");
   const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
-  writeFileSync(join(w.run, "podman-images"), "");
+  writeFileSync(join(w.run, "podman-fail"), "image\n");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.equal(job.state, "refused");
   assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
-  writeFileSync(join(w.run, "podman-images"), `${BOX_IMAGE}\n`);
+  rmSync(join(w.run, "podman-fail"));
   // A running creation is joined, never a second one started; its mark names the daemon while it runs.
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));

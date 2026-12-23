@@ -29,13 +29,20 @@ account names and the switch log, never a question, an answer or a token. `CLAUD
 account, it grants nothing: whoever reaches the gateway reaches every account on it, and an agent can set the
 variable itself. Separate accounts at the gateway, not in the plugin.
 
+For an agent with an account in a built-in box the plugin also sets the account's gateway route
+(`ANTHROPIC_BASE_URL`) and the text `placeholder` as the token (`ANTHROPIC_AUTH_TOKEN`), so the gateway address in the
+settings decides where the Claude requests of those agents go, with all they hold of the project. Whoever can change
+the plugin's settings (every connected app) can change it, and so can another plugin whose hook runs after this one.
+No Claude token goes into the box; what is kept out stands at invariant OS8.
+
 ## Box overview and actions
 
 <a id="box-start"></a>
 
 The program behind the *Boxes* tab is `podman` (the [built-in boxes](setup.md#built-in-boxes)), found on the `PATH`
 it hands on and held to the check below, never named by a plugin setting: settings can be changed from every
-connected app, and a setting would let whoever changes them make the daemon run a program of their choice. It runs as
+connected app, and a setting would let whoever changes them make the daemon run a program of their choice. Where a
+box needs a scope of its own, `systemd-run` from the same `PATH`, held to the same check, starts it (invariant OS9). It runs as
 the daemon user, without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
 (invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
@@ -76,6 +83,9 @@ set up again. The home and port a *Delete Box* without data keeps come back only
 (its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
 for another project whose folder ends in the same
 name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
+The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
+Claude names as another box's project folder (`/code/a-b` and `/code/a/b`), so Paseo never reads or rewinds one box's
+chats as another's (invariant B29).
 *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
 names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
 and after that the other box can be set up again too. Owners change once, when the box
@@ -115,7 +125,7 @@ daemon controls Podman over its socket anyway ([Box mode: Podman socket](#box-mo
 
 <a id="box-check"></a>
 
-Before each run, for the list and for every action, the plugin checks who can change `podman`, so that no other
+Before each run, for the list and for every action, the plugin checks who can change `podman` (and `systemd-run` where it is used), so that no other
 user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
 not be writable by group or others. The exact rule is invariant B26. A program that
 fails is not started: the tab shows *No box overview on this host* as for a missing program, an action fails as one
@@ -194,6 +204,10 @@ it, or with it turned off, Paseo starts agents with its own provider command, so
 its own that no agent starts outside a box. Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.
 
+Into the box go only variables with a row in one table (invariant OS10): the plugin's own, and what Paseo sets for this
+kind of start (switches for Claude Code, the agent's and the worktree's ids and paths, a terminal's colours). Never a
+token or key of the host, nor a value of the host's own environment but the time zone.
+
 In box mode the daemon runs in your rootless user namespace, where root's files and those of every other user of the
 host show the same overflow owner, and yours show as root's. The program check reads the namespace's map and judges
 each owner as the host sees it (invariant B26), so it never calls a part root's there.
@@ -213,8 +227,8 @@ Paseo gives plugins no API for its schedules, so the parts of the plugin that li
 Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as
 the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
 make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
-group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
-([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
+group of its own, with only `PATH`, `HOME` (in box mode `/nonexistent` instead) and `PASEO_HOME` of the daemon's
+environment ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
 turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
@@ -390,8 +404,8 @@ not have (`ws` tries `bufferutil`, and `utf-8-validate` on a Node without `buffe
 gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every Node process of the daemon loads first
 (Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
 `HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
-everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode no
-`HOME` either, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
+everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode a
+fixed `HOME` that does not exist, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
 node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
 there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
 starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in
@@ -532,7 +546,10 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   where something listens (the daemon on `0.0.0.0`, also an address of an interface that is down) unless the host stops
   it. In box mode, its network guard (`box-mode/net-guard.sh`, run once with sudo,
   [Setup](setup.md#box-mode-the-network-guard)) drops every new connection of the host user's processes, pasta among
-  them, to an address of the host other than loopback, also for boxes made before it (but not their way to the host's
+  them, to an address of the host other than loopback, and to Tailscale's service addresses (`100.100.100.100` and
+  `fd7a:115c:a1e0::53`, where the host's Tailscale answers with its web client) except DNS on port 53
+  ([what it costs](limits.md#box-mode-what-the-network-guard-costs)), also for boxes made
+  before it (but not their way to the host's
   loopback, where an older Podman maps their gateway: [Setup](setup.md#box-mode-the-network-guard) says to make them
   anew). A built-in box adds pasta's `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in
   `server/podman-boxes.ts`), so no address in the box is mapped to the host's loopback or to

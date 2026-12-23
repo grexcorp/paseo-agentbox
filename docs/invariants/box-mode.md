@@ -84,8 +84,8 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 
 The host user's `paseo` in box mode (`box-mode/paseo-cli.sh`) runs the first `paseo` on `PATH` that is not the wrapper
 as the owner of PASEO_HOME in the user's namespace, with no new privileges and no other groups. Every argument reaches
-it unchanged, read by no shell. Its environment is PASEO_HOME, PATH and the caller's terminal and language variables
-(docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
+it unchanged, read by no shell. Its environment is `HOME=/nonexistent` (PC2 has the reason), PASEO_HOME, PATH
+and the caller's terminal and language variables (docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
 and runs nothing, in each case that section lists: among them a second half or its checks (`checks.sh`) others may write, `PASEO_HOST` set, a
 command that starts the daemon (it would skip the starter, BM1), and a PASEO_HOME that is no folder reached without
 links or belongs to the host user itself.
@@ -94,8 +94,8 @@ links or belongs to the host user itself.
 
 - In `test/box-mode-cli.test.ts`: "paseo cli: every argument reaches paseo unchanged, a space, a $ and an empty one
   too", "paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges and no other groups", "paseo cli:
-  paseo gets PASEO_HOME, PATH and the terminal's variables, no other variable of the caller", "paseo cli: without
-  PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
+  paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal's variables, no other variable of the caller", "paseo
+  cli: without PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
   taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
   "paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too"
 - In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
@@ -106,6 +106,10 @@ links or belongs to the host user itself.
   "paseo cli: a PASEO_HOME of the host user itself refuses the run, as it is no box mode home"
 - "box mode: the host user's paseo ls --json reaches the daemon through the wrapper", "box mode: the host user's paseo
   gets an argument with a space and a $ unchanged, after the daemon's answer" in `test/box-mode/files.test.ts`
+- "B159 box mode: without a passwd entry for the box's uid, the host user's paseo ls and the plugin's schedule list
+  reach the daemon" in `test/box-mode/plugin.test.ts`
+- The folders it prints are the real ones, without a false `~`: "box mode git: in a plain repo, worktree create and
+  archive, branch rename, commit and stash work" in `test/box-mode/git.test.ts`
 
 ### BM6
 
@@ -437,7 +441,8 @@ folders and the plugin's folder) and none is a link, checked before it reads one
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
-user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
+user's to write, or root of the host user's namespace cannot read a file or folder in it or does not know its owner or
+group, naming it), refuses when Paseo's config
 sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path: device and
 inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name and
 closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
@@ -447,7 +452,11 @@ there as handed (none outside it), and drops the notes of folders in `PASEO_HOME
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
 host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
-as the host user with its data. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
+as the host user with its data. The copy is made and put back through `podman unshare`, so it keeps every owner: `on` takes a
+`PASEO_HOME` with the homes of built-in boxes made outside box mode, which are the box's user's, and after `off` they
+are that user's again, unchanged (on a real host too). No owner in `PASEO_HOME` changes while there is no copy of it, so a step that fails
+before leaves them too. `on` stops the running built-in boxes before it copies, and `off` before it moves
+`PASEO_HOME`; one that does not stop is named as left to do by `off` and ends `on`. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
 must be the supervisor `PASEO_HOME/paseo.pid` names, run a file of Paseo's CLI or server, or be a terminal worker whose
 record `PASEO_HOME/terminal-worker/<pid>.json` names it, the record id on its command line and the copy in
 `PASEO_HOME` it runs, or lie below one of these in the cgroup; Paseo's terminal worker of the old daemon, which runs
@@ -505,7 +514,14 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   worktrees.root of ~, the box mode daemon's HOME, which is PASEO_HOME refuses with its sentence, nothing changed",
   "setup: a worktrees.root reaching PASEO_HOME through a second path refuses with its sentence, nothing changed",
   "setup: a worktrees.root below a link to a folder in PASEO_HOME refuses with its sentence, nothing changed",
-  "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: off says the
+  "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: a file in PASEO_HOME
+  of a user the namespace does not know refuses with its sentence, nothing changed", "setup B157: on takes a PASEO_HOME
+  with the home of a box made outside box mode, also with a rest of an earlier copy, and off puts it back", "setup B157:
+  on that fails before it copied PASEO_HOME changes no owner in it, so the boxes keep their homes", "setup B157: a rest of the copy that does not go
+  away keeps the old daemon from nothing: Paseo is back and the old unit runs", "setup B157: a file that goes away while
+  PASEO_HOME is measured, as in the home of a running box, does not refuse on", "setup B157: on and
+  off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", "setup:
+  off says the
   folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
   `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
@@ -887,7 +903,10 @@ With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from 
 `host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
 interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
 on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
-outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
+outside, and the host user's own `paseo` still reaches the daemon. At Tailscale's service addresses,
+`100.100.100.100` and `fd7a:115c:a1e0::53`, which are no local address of the host though its Tailscale answers there,
+the guard leaves the host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor
+Taildrive, for the host user's own programs too. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
 where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
 the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
@@ -903,7 +922,8 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 
 - "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
   host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
-  `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
+  `test/box-mode/network.test.ts`; "BM36 box mode: at Tailscale's service addresses, IPv4 and IPv6, a built-in box and
+  the host user reach DNS on port 53 and nothing else" there (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`
@@ -934,8 +954,8 @@ to the folders `require()` searches last. The starter puts `box-mode/node-paths.
 which Paseo hands on to its supervisor, worker and terminal worker: it builds each process's search again with neither
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
-`NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+`NODE_OPTIONS` (it has no row in `START_ENV`, invariant OS10). Paseo's CLI as the plugin starts it
+gets no `NODE_OPTIONS` and in box mode `HOME=/nonexistent` (PC2), so its search holds nothing of `PASEO_HOME` either. The
 terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
 folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
@@ -957,6 +977,8 @@ the copy of a new Paseo right after it swaps it in.
   change" in `test/box-mode/terminal-worker.test.ts`
 - "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
   reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "B159 box mode: without a passwd entry for the box's uid, the starter reads the worker records: the copy one names
+  stays, an old one goes" in `test/box-mode/plugin.test.ts`
 - "box mode B143: worker records in PASEO_HOME that name copies by names of 100 KB do not keep the daemon from
   starting" in `test/box-mode/terminal-worker.test.ts`
 - "worker copy B143: records prints each name of a copy Paseo gives once, and none for a worker run from source (no

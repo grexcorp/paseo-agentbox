@@ -58,6 +58,8 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  PODMAN_STEP_REFUSED,
+  SHARED_HISTORY_NAME,
   type BoxJob,
 } from "../shared/box-actions";
 import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
@@ -212,6 +214,19 @@ test("entries of the list left out are counted in a quiet note; none, no note", 
   assert.equal(note(0), null);
   assert.equal(note(1), "1 entry of the box list was not readable");
   assert.equal(note(3), "3 entries of the box list were not readable");
+});
+
+test("B154: a box without a network has a row notice that says to stop and start it, and Stop as its button", () => {
+  const row = (noNetwork: boolean) =>
+    boxesView(PROJECTS, answer([box("worker", noNetwork ? { noNetwork: true } : {})]), NOW).others[0]!;
+  assert.deepEqual(row(true).state, { word: "No network", dot: "bad" });
+  assert.deepEqual(
+    row(true).notices.map(({ tone, text }) => [tone, text]),
+    [["danger", BOX_TEXTS.noNetworkNotice("worker")]],
+  );
+  assert.equal(row(true).main?.label, BOX_TEXTS.stop);
+  assert.deepEqual(row(false).state, { word: "Running", dot: "on" });
+  assert.deepEqual(row(false).notices, []);
 });
 
 test("a row's state in plain words with a dot: Running, Stopped for every state but running and dead, Not working", () => {
@@ -511,6 +526,21 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
       ],
     ],
   );
+  // B150: a refused job names the step of Podman, as a failed one names its reason.
+  assert.deepEqual(
+    outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }).map((n) => [
+      n.tone,
+      n.text,
+      n.details,
+    ]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
+        PODMAN_STEP_REFUSED.run,
+      ],
+    ],
+  );
   assert.deepEqual(
     outcome({ action: "rm", data: true, state: "failed", reason: "timed out" }).map((n) => [n.tone, n.text, n.details]),
     [
@@ -528,6 +558,17 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
       [
         "danger",
         "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
+        null,
+      ],
+    ],
+  );
+  // A project folder Claude names as another box's: says why and what to do, no Details.
+  assert.deepEqual(
+    outcome({ action: "new", state: "failed", reason: SHARED_HISTORY_NAME }).map((n) => [n.tone, n.text, n.details]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.",
         null,
       ],
     ],
@@ -2233,6 +2274,23 @@ test("while the box list has no overview (Podman did not answer), the setup line
     );
 });
 
+test("B149: while the box list has no overview, a Podman or image line that says the program check refused Podman keeps that sentence, and the image line has no build button", () => {
+  const lines = [setupLine("podman", "red", "programRefused", true), setupLine("image", "red", "programRefused", true)];
+  for (const list of [answer([], { available: false }), FAILED, LISTED]) {
+    const view = setupView(setupRead(lines), list, false);
+    assert.deepEqual(
+      view.rows.map((r) => [r.key, r.pill.label, r.sentence, r.build]),
+      [
+        ["podman", "Not ready", SETUP_SENTENCES.programRefused, null],
+        ["image", "Not ready", SETUP_SENTENCES.programRefused, null],
+      ],
+    );
+  }
+  const built = answer([], { image: { present: false, own: false, job: null } });
+  const row = setupView(setupRead(lines), built, false, false, imageLine(built, false)).rows[1];
+  assert.deepEqual([row?.sentence, row?.build], [SETUP_SENTENCES.programRefused, null]);
+});
+
 const anySetupLine = fc
   .tuple(
     fc.constantFrom<SetupCheck>("wrap", "podman", "image", "infisical"),
@@ -2316,6 +2374,8 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   );
   // A red Problem line keeps the card open (F14); only Not ready counts its lines, so no head says "2 Problem" (L17).
   assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem" }, false]);
+  // B151: the summary names the word the red line carries.
+  assert.match(problem.summary ?? "", /marked .*Problem/);
   assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
 
   const closed = setupView(
@@ -2359,16 +2419,13 @@ test("the setup checklist: the image line has the build button while the image i
   assert.equal(row("imageReady", "green", built)?.sentence, SETUP_SENTENCES.imageReady);
   assert.deepEqual(row("imageReady", "green", built, true)?.build, { label: I.buildingButton, disabled: true });
   assert.equal(row("imageReady", "green", built, true)?.sentence, `${SETUP_SENTENCES.imageReady} ${I.building}`);
-  const failed = {
-    state: "failed" as const,
-    reason: IMAGE_JOB_FAILURES[0]!,
-    startedAt: iso(CHECKED),
-    endedAt: iso(CHECKED),
-  };
-  assert.equal(
-    row("imageMissing", "yellow", listed({ present: false, own: false, job: failed }))?.sentence,
-    `${SETUP_SENTENCES.imageMissing} ${I.failed[IMAGE_JOB_FAILURES[0]!]}`,
-  );
+  // B150: whatever failed the build, the line says so with its reason and has the button that builds it.
+  for (const reason of IMAGE_JOB_FAILURES) {
+    const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
+    const failed = row("imageMissing", "yellow", listed({ present: false, own: false, job }));
+    assert.equal(failed?.sentence, `${SETUP_SENTENCES.imageMissing} ${I.failed[reason]}`);
+    assert.deepEqual(failed?.build, { label: I.build, disabled: false });
+  }
   assert.equal(row("imageNotBuildable", "red", built)?.build, null);
   const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");

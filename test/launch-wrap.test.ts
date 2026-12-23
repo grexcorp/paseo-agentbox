@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -32,6 +33,7 @@ import { logLine, outside } from "../server/log-text";
 import { VaultUnavailableError, type Granted, type LiveSession, type SessionManager } from "../server/sessions";
 import { SetupChecklist } from "../server/setup-checklist";
 import type { PaseoCalls } from "../server/stop";
+import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
@@ -54,12 +56,14 @@ import {
   OWN_STARTER_SOURCE,
   wrapEnvNames,
 } from "../server/own-starter";
+import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
+import { CREATE_IMAGE_FAILED } from "../server/box-lock";
 import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -107,8 +111,9 @@ function start(
   settings: Record<string, unknown> = {},
   other?: { order: "first" | "last"; wrap: readonly string[] | null },
   netGuard = true,
+  claude: Partial<ClaudeSettings> = {},
 ) {
-  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings }, claude);
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   if (other?.order === "first") otherPlugin(h, other.wrap);
   const logs: string[] = [];
@@ -203,6 +208,16 @@ test("LW2: while a provider of Paseo cannot start behind a wrap, the setup check
     assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts: wrap (wrapMissing)`), logs.join(" | "));
   }
   assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("LW2: while Paseo finds no provider's program, terminals and commands still start, behind the own starter", async (t) => {
+  const { host, run, data } = launchesIn(t);
+  for (const provider of ["claude", "codex"])
+    host.providers.push({ provider, launchWrap: true, status: "unavailable" });
+  for (const [hook, request] of STARTS.filter(([hook]) => hook !== "agent.open.before")) {
+    const out = await run(hook, request);
+    assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), label(hook, request));
+  }
 });
 
 test("LW2: the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
@@ -388,6 +403,7 @@ function builtIn(
     settings = {},
     other,
     netGuard = true,
+    claude = {},
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
@@ -395,9 +411,11 @@ function builtIn(
     other?: Parameters<typeof start>[3];
     /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
     netGuard?: boolean;
+    /** The Claude accounts settings the plugin starts with. */
+    claude?: Partial<ClaudeSettings>;
   } = {},
 ) {
-  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard);
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard, claude);
   started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
   const data = join(started.h.dir, "data");
   if (box) {
@@ -547,15 +565,32 @@ function launchesIn(
     );
   /** The setup tab's lines, as the checklist answers them. */
   const setup = () => checklist.lines(host.paseo as unknown as PaseoCalls);
-  return { host, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
+  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
 }
+
+/** What kind of start `hook` with `request` is (server/start-env.mjs). */
+const startOf = (hook: string, request: Record<string, unknown>) =>
+  ({
+    kind:
+      hook === "terminal.create.before"
+        ? "terminal"
+        : hook === "command.run.before"
+          ? "command"
+          : request.provider === "claude"
+            ? "claude"
+            : "agent",
+    workspace: Boolean(request.workspaceId),
+  }) as const;
+
+/** The variables a wrap names. */
+const named = (wrap: readonly string[]) => wrap.filter((_, i) => wrap[i - 1] === "--env");
 
 test("LW3: in built-in mode every start with a project runs behind the own starter in the project's box, the variables by name only", async (t) => {
   const { run, data } = launchesIn(t);
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
     const out = await run(hook, request);
     const env: Record<string, string> = out?.env ?? request.env;
-    const names = wrapEnvNames(env, BUILT_IN_ENV)!;
+    const names = wrapEnvNames(env, BUILT_IN_ENV, startOf(hook, request))!;
     assert.deepEqual(
       out?.wrap,
       [
@@ -679,12 +714,191 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
 });
 
+/** The variables that say where Claude's requests go and with which token. */
+const CLAUDE_ROUTE = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"] as const;
+
+/** What a start's answer passes into the box: each name of its wrap with its value in the start's variables. */
+function boxed(out: { env?: Record<string, string>; wrap: string[] }): Record<string, string | undefined> {
+  return Object.fromEntries(
+    out.wrap.flatMap((arg, i) => (out.wrap[i - 1] === "--env" ? [[arg, out.env?.[arg]] as const] : [])),
+  );
+}
+
+/** Claude accounts whose active one is `work`, without timed checks; the gateway answers no check here. */
+const CLAUDE = {
+  gatewayUrl: "http://127.0.0.1:9/account/{account}/",
+  probe: false,
+  accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }],
+  activeAccount: "work",
+};
+
+/** A daemon's or provider's own way to Claude, which no box may get. */
+const HOST_CLAUDE = {
+  ANTHROPIC_BASE_URL: "https://host.example/anthropic",
+  ANTHROPIC_AUTH_TOKEN: "host-token",
+  ANTHROPIC_API_KEY: "host-key",
+};
+
+test("OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token", async (t) => {
+  const { h } = builtIn(t, { claude: CLAUDE });
+  const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  const inBox = boxed(out);
+  assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, "work");
+  assert.equal(inBox.ANTHROPIC_BASE_URL, "http://127.0.0.1:9/account/work");
+  assert.equal(inBox.ANTHROPIC_AUTH_TOKEN, "placeholder");
+  assert.ok(!("ANTHROPIC_API_KEY" in inBox));
+});
+
+test("OS8: without an account or a valid gateway address a start in a built-in box gets no route and no token", async (t) => {
+  for (const settings of [
+    { ...CLAUDE, activeAccount: "" },
+    { ...CLAUDE, gatewayUrl: "" },
+    { ...CLAUDE, gatewayUrl: "https://gateway.example/no-account" },
+  ]) {
+    const { h } = builtIn(t, { claude: settings });
+    const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+    const inBox = boxed(out);
+    assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, settings.activeAccount || undefined);
+    for (const name of CLAUDE_ROUTE) assert.ok(!(name in inBox), `${name}: ${JSON.stringify(settings)}`);
+  }
+});
+
+test("OS8: a route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or without", async (t) => {
+  // The request's own even look like the plugin's: an account's name and the placeholder.
+  const given = { ...HOST_CLAUDE, ANTHROPIC_AUTH_TOKEN: "placeholder", CLAUDE_GATEWAY_ACCOUNT: "other" };
+  for (const activeAccount of ["work", ""]) {
+    const { h } = builtIn(t, { env: HOST_CLAUDE, claude: { ...CLAUDE, activeAccount } });
+    for (const env of [{}, HOST_CLAUDE, given])
+      for (const [hook, start] of STARTS) {
+        const request: Record<string, unknown> =
+          hook === "agent.open.before" ? { ...start, provider: "claude", env } : { ...start, env };
+        const inBox = boxed(await h.runHook(hook, { request }));
+        const where = `${label(hook, request)} account "${activeAccount}" ${JSON.stringify(env)}`;
+        // An agent without a workspace gets the active account too; one in a workspace Paseo does not know gets none.
+        const routed =
+          activeAccount !== "" && request.workspaceId !== "ws-unknown" && request.purpose === "interactive";
+        const expected = routed ? ["http://127.0.0.1:9/account/work", "placeholder", undefined] : [];
+        CLAUDE_ROUTE.forEach((name, i) => {
+          assert.equal(inBox[name], expected[i], `${name}: ${where}`);
+          // A name without a value of the start's own would take the daemon's in the starter.
+          assert.equal(name in inBox, expected[i] !== undefined, `${name} named: ${where}`);
+        });
+      }
+  }
+});
+
+test("OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables as they were", async () => {
+  // The start module alone, without Podman on the PATH: the checklist, which would close the start, lets it through.
+  const lifetime = new Lifetime();
+  const env = { PATH: "/nonexistent" };
+  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
+  const launches = new Launches({
+    data: unreached,
+    daemonEnv: env,
+    profile: hostProfile(env),
+    boxes: unreached,
+    log: () => undefined,
+    lifetime,
+    checklist: { gate: () => Promise.resolve() },
+    startLimit: () => lifetime.deadline(Infinity),
+    hookBudgetMs: 10_000,
+    vault: {
+      loaded: async () => undefined,
+      current: () => null,
+      manager: { trackAgent: () => undefined, untrackAgent: () => undefined },
+    } as never,
+    workspace: () => assert.fail("not reached"),
+    projects: () => assert.fail("not reached"),
+    claude: {
+      seen: () => undefined,
+      accountForOpen: async () => ({ account: "work", route: "https://gateway.example/account/work" }),
+    },
+  });
+  const request = openRequest({ provider: "claude", env: HOST_CLAUDE });
+  const out = await launches.prepare(
+    "agent.open.before",
+    request as never,
+    {} as never,
+    lifetime.deadline(HOOK_BOUND_MS),
+  );
+  assert.deepEqual(out, { ...request, env: { ...HOST_CLAUDE, CLAUDE_GATEWAY_ACCOUNT: "work" } });
+});
+
 test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {
   const { run } = launchesIn(t, { env: { SWITCHBOARD_BADGE: "daemon-badge" } });
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
     const out = await run(hook, request);
     assert.ok(!out.wrap.includes("SWITCHBOARD_BADGE"), label(hook, request));
   }
+});
+
+test("OS10 B165: each kind of start names Paseo's variables for it: Claude's for Claude Code and a provider that extends it, a worktree's for its commands and terminals", async (t) => {
+  const paseo = tempDir("av-lw-paseo-");
+  const providers = {
+    mine: { extends: "claude", label: "Mine" },
+    loop: { extends: "loop", label: "Loop" },
+    other: { extends: "codex", label: "Other" },
+  };
+  writeFileSync(join(paseo, "config.json"), JSON.stringify({ version: 1, agents: { providers } }));
+  const { run, logs } = launchesIn(t, { env: { PASEO_HOME: paseo } });
+  const claudes = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
+  const worktrees = "PASEO_SOURCE_CHECKOUT_PATH";
+  for (const provider of ["claude", "mine", "codex", "other", "loop", "unknown"]) {
+    const names = named((await run("agent.open.before", openRequest({ provider }))).wrap);
+    assert.equal(names.includes(claudes), provider === "claude" || provider === "mine", provider);
+    assert.ok(names.includes("PASEO_AGENT_ID") && names.includes("PASEO_WORKSPACE_ID"), provider);
+    assert.ok(!names.includes(worktrees), provider);
+  }
+  for (const [hook, request] of [
+    ...(["client", "agent", "script", "worktree"] as const).map(
+      (source) => ["terminal.create.before", terminal({ source })] as const,
+    ),
+    ["command.run.before", command()] as const,
+  ]) {
+    const names = named((await run(hook, request)).wrap);
+    assert.ok(names.includes(worktrees), label(hook, request));
+    assert.ok(!names.includes(claudes) && !names.includes("PASEO_AGENT_ID"), label(hook, request));
+  }
+  const without = named((await run("agent.open.before", openRequest({ provider: "claude", workspaceId: null }))).wrap);
+  assert.ok(without.includes(claudes) && !without.includes("PASEO_WORKSPACE_ID"));
+  // A config that is no JSON, or cannot be read, keeps Claude's variables from a provider only it could name, and the
+  // log says so each time.
+  const unread = () => logs.filter((line) => line.includes("config could not be read")).length;
+  assert.equal(unread(), 0);
+  const file = join(paseo, "config.json");
+  writeFileSync(file, "{,");
+  assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
+  assert.equal(unread(), 1, "no JSON");
+  rmSync(file);
+  mkdirSync(file);
+  assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
+  assert.equal(unread(), 2, "no file to read");
+});
+
+test("OS10 B165: with the general proxy a built-in box gets the fixed NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes", async (t) => {
+  const foreign = { NO_PROXY: "internal.example.com", no_proxy: "internal.example.com" };
+  const fixed = "127.0.0.1,localhost,::1";
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest({ provider: "claude", env: foreign })],
+    ["terminal.create.before", terminal({ env: foreign })],
+    ["command.run.before", command({ env: foreign })],
+  ] as const) {
+    const on = await launchesIn(t, { settings: { generalProxy: true }, env: foreign }).run(hook, request);
+    assert.deepEqual([on.env.NO_PROXY, on.env.no_proxy], [fixed, fixed], hook);
+    assert.ok(named(on.wrap).includes("NO_PROXY") && named(on.wrap).includes("no_proxy"), hook);
+    assert.deepEqual([boxed(on).NO_PROXY, boxed(on).no_proxy], [fixed, fixed], hook);
+    const off = await launchesIn(t, { settings: { generalProxy: false }, env: foreign }).run(hook, request);
+    assert.deepEqual([boxed(off).NO_PROXY, boxed(off).no_proxy], [undefined, undefined], hook);
+  }
+  const options = {
+    proxyUrl: "http://vault.internal:17323",
+    token: "t",
+    caFile: "",
+    gitUrls: [],
+    generalProxy: true,
+    hostKeys: [],
+  };
+  assert.deepEqual(buildEnv(options, foreign, {}).env.NO_PROXY, foreign.NO_PROXY, "outside a box");
 });
 
 test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
@@ -728,7 +942,11 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
-  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
+  // The stand-in Podman refuses the image check, so the creation fails before anything of the box is made.
+  const run = join(root, "run");
+  mkdirSync(run);
+  writeFileSync(join(run, "podman-fail"), "image\n");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
   const { data, logs, advance, netGuardPaths } = builtIn(t, { env });
   const file = join(data, NEUTRAL_START_FILE);
   await until(() => existsSync(file), "the neutral start file is written");
@@ -743,7 +961,10 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
     join(data, "boxes", "none"),
     "--workdir",
     "/home/node",
-    ...wrapEnvNames({}, { ...BUILT_IN_ENV, ...env })!.flatMap((name) => ["--env", name]),
+    ...wrapEnvNames({}, { ...BUILT_IN_ENV, ...env }, { kind: "neutral", workspace: false })!.flatMap((name) => [
+      "--env",
+      name,
+    ]),
     // B129: its starter first checks box mode's network guard where the plugin reads it.
     "--net-guard-running",
     netGuardPaths.running,
@@ -758,8 +979,8 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
   const created = () => logs.filter((l) => l.startsWith("box action: new none")).length;
   await until(() => created() === 1, "the neutral box's creation ends");
-  // The creation here fails (the stand-in Podman has no box image): the box stays missing, so the next upkeep tick
-  // creates it again, as it would after a *Delete* in the Boxes tab.
+  // The creation here fails: the box stays missing, so the next upkeep tick creates it again, as it would after a
+  // *Delete* in the Boxes tab.
   assert.ok(!existsSync(join(data, "boxes", "none", "box.json")), logs.join(" | "));
   advance(60_000);
   await until(() => created() === 2, `the neutral box is created again: ${logs.join(" | ")}`);
@@ -769,6 +990,78 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   boxesRpc.output.parse(await outside.h.rpc("agentbox.boxes", {}));
   assert.equal(existsSync(join(outside.data, NEUTRAL_START_FILE)), false);
   assert.ok(!outside.logs.some((l) => l.startsWith("box action: new none")), outside.logs.join("\n"));
+});
+
+/** How often the stand-in Podman of the runtime folder `run` was started with `first` as its first argument. */
+const podmanStarts = (run: string, first: string): number =>
+  existsSync(join(run, "podman-runs"))
+    ? readFileSync(join(run, "podman-runs"), "utf8")
+        .split("\n")
+        .filter((line) => line !== "" && (JSON.parse(line) as { argv: string[] }).argv[0] === first).length
+    : 0;
+
+test("LW3 B150: in box mode a failed image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from the tab the next tick creates the neutral box", async (t) => {
+  const root = tempDir("av-lw-build-");
+  const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
+  writeFileSync(join(runtime, "podman-build"), "fail\n");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
+  const { launches, boxes, data, logs } = launchesIn(t, { box: false, env });
+  // What the plugin does at its start and at each upkeep tick, and whatever it set going.
+  const tick = async () => {
+    await launches.keepNeutral();
+    await boxes.settled();
+  };
+  const ended = () => logs.filter((l) => l.startsWith("box action: new none"));
+  const mark = join(data, "boxes", "none", "creating");
+  await tick();
+  assert.deepEqual(ended(), ["box action: new none: failed (image build: build failed)"]);
+  assert.equal(podmanStarts(runtime, "build"), 1);
+  assert.equal(readFileSync(mark, "utf8"), CREATE_IMAGE_FAILED, "the starter of the neutral start file says why");
+  assert.ok(existsSync(join(data, NEUTRAL_START_FILE)));
+
+  for (let n = 0; n < 3; n++) await tick();
+  assert.equal(podmanStarts(runtime, "build"), 1, "no tick builds");
+  assert.equal(ended().length, 1, logs.join(" | "));
+  assert.equal(readFileSync(mark, "utf8"), CREATE_IMAGE_FAILED);
+
+  // Built with the image line's button: the next tick creates the box, without a build of its own.
+  rmSync(join(runtime, "podman-build"));
+  assert.deepEqual(boxes.buildImage(), { ok: true });
+  await boxes.settled();
+  await tick();
+  assert.equal(ended()[1], "box action: new none: done", logs.join(" | "));
+  assert.equal(podmanStarts(runtime, "build"), 2);
+  assert.equal(existsSync(mark), false);
+});
+
+test("LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again", async (t) => {
+  const runtime = tempDir("av-lw-build-run-");
+  writeFileSync(join(runtime, "podman-build"), "fail\n");
+  const { host, run, boxes, data } = launchesIn(t, { box: false, env: { XDG_RUNTIME_DIR: runtime } });
+  // The project's folder is there, so its creation gets as far as the image.
+  const folder = join(tempDir("av-lw-build-project-"), "a");
+  mkdirSync(folder);
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
+  const neutral = () => run("agent.open.before", openRequest({ workspaceId: null }));
+  // The first one builds; its starter waits for the creation and says why it failed.
+  assert.ok((await neutral()).wrap);
+  await boxes.settled();
+  assert.equal(readFileSync(join(data, "boxes", "none", "creating"), "utf8"), CREATE_IMAGE_FAILED);
+  assert.equal(podmanStarts(runtime, "build"), 1);
+  await assert.rejects(neutral(), (error: Error) => error.message === BUILT_IN_REFUSED.imageFailed);
+  await boxes.settled();
+  assert.equal(podmanStarts(runtime, "build"), 1);
+
+  assert.ok((await run("agent.open.before", openRequest({ cwd: folder }))).wrap);
+  await boxes.settled();
+  const project = (await boxes.answer()).jobs.find((j) => j.name === "a");
+  assert.equal(project?.reason, "build failed");
+  assert.equal(podmanStarts(runtime, "build"), 2);
 });
 
 test("LW3: in built-in mode the first starts of a project without its box start one creation job and wait for it; a creation that failed is tried again at the next start", async (t) => {

@@ -1713,7 +1713,7 @@ test("the search field shows focus on its round edge, not as a square outline in
   // ... the round field does, while the input has focus.
   assert.match(search, /onFocus=\{\(\) => setFocused\(true\)\}/);
   assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
-  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : theme\.colors\.border/);
+  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : themeLineColor\(theme\.colors\)/);
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
 });
 

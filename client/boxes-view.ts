@@ -3,6 +3,7 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
@@ -24,6 +25,7 @@ import type { Known } from "./known";
 import {
   boxCounts,
   boxLine,
+  boxNoNetwork,
   boxUpdate,
   noBoxOverview,
   boxListState,
@@ -286,6 +288,7 @@ function activityOf(
   tab: TabState,
   atProject: boolean,
   attachmentsOld: ReadonlySet<string>,
+  box: Box | null,
 ): Activity {
   const notices: RowNotice[] = [];
   const refusal = tab.refusals.get(name);
@@ -306,15 +309,24 @@ function activityOf(
     const ended = jobEnded(job);
     if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
     if (ended === "refused")
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
+    else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)), details: null });
     else if (ended === "failed")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "done" && job.action === "new" && !atProject) {
       notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
     }
   }
+  if (box !== null && boxNoNetwork(box))
+    notices.push({
+      key: `network:${name}`,
+      tone: "danger",
+      text: BOX_TEXTS.noNetworkNotice(called(name)),
+      details: null,
+    });
   if (attachmentsOld.has(name))
     notices.push({
       key: `attachments:${name}`,
@@ -544,7 +556,7 @@ export function boxesView(
     const { id, title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
     if (one.name !== null) {
-      const activity = activityOf(one.name, read, tab, true, attachmentsOld);
+      const activity = activityOf(one.name, read, tab, true, attachmentsOld, one.box);
       return boxRow(base, one.name, one.box, activity, list.previewBase);
     }
     return {
@@ -570,7 +582,7 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, read, tab, false, attachmentsOld),
+      activityOf(box.name, read, tab, false, attachmentsOld, box),
       list.previewBase,
     ),
   );
@@ -579,7 +591,7 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, false, attachmentsOld);
+    const activity = activityOf(name, read, tab, false, attachmentsOld, null);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(
       boxRow(

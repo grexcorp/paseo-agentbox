@@ -26,7 +26,11 @@ complete. Open Setup to see what is missing."), the log gets `<hook>: setup is n
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
-is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built.
+is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built
+(an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
+While no provider of Paseo is on (each turned off or its program not found), the line "Paseo can wrap" is red too
+(`wrapNoProvider`) but closes nothing: no agent starts then, and terminals and commands still start behind the wrap
+(B151).
 The tab's Infisical line says it closes starts only where *Block on failure* then refuses one (a failed read of
 Infisical), never for a connection that is not set up. Every hook's session is held to the hook's own bound, after the
 setup check too. While the only line that closes is a provider still loading in Paseo's snapshot with the agent tools
@@ -40,7 +44,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
-  setup checklist refuses every start", "LW2: the setup checklist refuses
+  setup checklist refuses every start", "LW2: while Paseo finds no provider's program, terminals and commands still
+  start, behind the own starter", "LW2: the setup checklist refuses
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
   "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
@@ -49,7 +54,9 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot
   start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the wait closes
   the start, and the log names loading", "LW2: a start another line closes is refused at once, without waiting for a
-  provider still loading" (`test/setup-checklist.test.ts`)
+  provider still loading", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
+  to install, but closes no start", "B151: a wrap missing, a provider list unread and another provider in box mode still
+  close every start" (`test/setup-checklist.test.ts`)
 
 ### LW3
 
@@ -59,9 +66,8 @@ worktree's setup and teardown and a service's port script, purpose `port`) runs 
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
-The box is the one of the project's folder (its last segment); the names are those of the
-plugin's list (`WRAP_ENV`, and Git's numbered entries up to their count) present in the start's final variables,
-and `TZ` and the Switchboard badge as invariant OS6 says, never a value; the starter file is written anew before each
+The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
+start (invariants OS6 and OS10), never a value; the starter file is written anew before each
 start.
 As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
 the daemon's `GIT_CONFIG_COUNT`.
@@ -72,15 +78,25 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
+Only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
+a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
+build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
+starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds
+again; once the image is there, the next start or tick creates `none`. A creation of `none` under way joins a running
+build, and starts none of its own when that build has failed by then.
 In box mode the plugin at its start prepares such a start without a project (creating `none` when it is missing) and
 writes its wrap as the neutral start file (`NEUTRAL_START_FILE`, mode 0600), which box mode's guard runs for every
 start without a hook (invariant BM12); it does so again at each upkeep tick while `none` is missing (no record, or its
-creation marked missing) or the last write failed. Outside box mode it does neither.
+creation marked missing) and not held back, or the last write failed. Outside box mode it does neither.
 A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
-A start of a project whose box name is taken by a box made for (or being created for) another folder, from a folder
-outside the project's folder and that worktrees folder (also with a box that mounts none), with a folder name that
+A start of a project whose box name is taken by a box made for (or being created for) another folder (its record
+compared as *Create Box* compares it, links resolved, B29; a kept home without a readable record counts as
+another's), from a folder
+outside the project's folder and that worktrees folder (also with a box that mounts none), in a worktree whose
+working folder Claude names as another box's project folder or whose history link points into another box's home
+(B29: Paseo would read, and on a rewind write, that box's chats as this start's), with a folder name that
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
@@ -117,9 +133,15 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   at each read, so a build that ended shows at once", "LW3: in box mode a command whose purpose the plugin does not
   know starts nothing and holds no session; outside box mode it goes on as a setup command", "LW3: in box mode a start
   in a workspace without a project starts nothing and holds no session; outside box mode it goes into the neutral box
-  without a session", "LW3: in box mode the plugin at its start writes the neutral start
+  without a session", "LW3 B150: in box mode a failed
+  image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from
+  the tab the next tick creates the neutral box", "LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again",
+  "LW3: in box mode the plugin at its start writes the neutral start
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
+- "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
+  folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
+  nothing, and that box's history link stays; the other order refuses Create Box" (`test/box-ownership.test.ts`)
 
 ### LW4
 
@@ -216,19 +238,28 @@ The session file stands while the session runs and is gone after any end.
 ### OS3
 
 A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
-Arguments the starter does not take (a missing part, a relative path, a variable name that is no name, an unknown
-option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
+Arguments the starter does not take (a missing part, a relative path, a variable name the table of OS10 lets into no
+box, an unknown option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
 (`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command. The
 neutral start file (`neutralStartScript`) runs the starter with the plugin's arguments and then the command it gets,
 each word as it is; through box mode's guard a start without the hook so runs in the box, never on the host.
+Paseo hands over the provider's program as the absolute path it found on the host.
+When that path (the first word, after the guard is taken off) is no executable file in the box, the shell of the
+session there runs the program of the same name on the box's `PATH`; an absolute path the box can run, a word that is
+no absolute path and every other word stay as they are.
+A program the box has nowhere ends with the shell's message and exit code 127.
+Known limit: in a command of its own such as `node /path/cli.js` the path is not the first word and stays a path of
+the host.
 
 **Test:**
 
 - "OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", "OS3: arguments it
   does not take start nothing", "OS3: a command that starts with box mode's guard runs in the box without it; the
-  guard alone starts nothing", "OS3: the neutral start file runs the own starter with the plugin's arguments and the
-  command as given, each word as it is", "OS3: a start without the hook goes through box mode's guard and the neutral
-  start file into the box, never on the host" (`test/own-starter.test.ts`)
+  guard alone starts nothing", "OS3: a command whose absolute path is no program in the box runs the program of that
+  name on the box's PATH, also behind box mode's guard; one that is there runs as it is", "OS3: the neutral start
+  file runs the own starter with the plugin's arguments and the command as given, each word as it is", "OS3: a start
+  without the hook goes through box mode's guard and the neutral start file into the box, never on the host"
+  (`test/own-starter.test.ts`)
 
 ### OS4
 
@@ -262,16 +293,19 @@ cannot enter), run in the box as its user, never from the host.
 
 ### OS6
 
-The variables a start in a built-in box gets by name are those of the plugin's one list present in its final
-variables, `TZ` and the Switchboard badge (`SWITCHBOARD_BADGE`), and Git's numbered entries up to
-`GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is on the list.
+The variables a start in a built-in box gets by name are the plugin's own present in its final variables, `TZ`, the
+Switchboard badge (`SWITCHBOARD_BADGE`), what Paseo sets for its kind of start (invariant OS10), and Git's numbered
+entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is
+in the table (`START_ENV`, `server/start-env.mjs`).
 `TZ` and the badge are named whatever the request's variables hold: their values reach the starter only after the
 wrap is made (`TZ` from the daemon's environment, the badge from the Switchboard part's handler after the vault's, and
 Paseo lets no later handler change a wrap).
-The badge is named only while the daemon's environment holds none, so a box never gets the daemon's.
+The badge is named only while the daemon's environment holds none, so a box never gets the daemon's, and never at a
+start without a hook, where no handler sets one.
 The starter passes a named variable only when its own environment holds it, and a named `TZ` it lacks as the host's
 zone (Node's, from `/etc/localtime`).
 An account name the account name rule refuses fails the open.
+Claude's route and token: invariant OS8.
 
 **Test:**
 
@@ -288,16 +322,122 @@ An account name the account name rule refuses fails the open.
 While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
 starter holds the box shared, says once on its error output that the box is being created
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
-`missing` (the creation failed), of a process that is gone, of a pid another process has now, one without a start time,
+`missing` (the creation failed; `missing: image build failed` and `missing: pasta too old` each with a sentence that
+says so and what to do), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
-as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit and one minute), from its own start
+as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start
 and from the mark's: past it the start is refused. A signal or a lost parent while it waits ends it without a session.
 
 **Test:**
 
 - "OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends
   done both go in", "OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the
-  box", "OS7: a creation that failed before, or whose job is gone or its pid used
+  box", "B150: a creation whose image build failed refuses the start with the sentence that says so and where to build
+  it", "OS7: a creation that failed before, or whose job is gone or its pid used
   again, refuses the start at once; the plugin reads each such mark as missing", "OS7: the wait has a
   fixed limit: a job that runs past it refuses the start", "OS7: a starter that waits for the box and loses its parent,
   or gets a signal, ends without a session" (`test/own-starter.test.ts`)
+
+### OS8
+
+No Claude token or key but the fixed placeholder (`TOKEN_PLACEHOLDER`, the one the usage check sends) goes into a
+built-in box.
+An agent that gets an account there gets `ANTHROPIC_BASE_URL`, the account's gateway route (`gatewayRoute`: the check's
+address without `/v1/messages`), and `ANTHROPIC_AUTH_TOKEN` with the placeholder, both or neither: neither without an
+account or without a valid gateway address.
+`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` in the daemon's variables or the request's never
+reach the box, with an account or without (`withClaudeRoute` in `server/own-starter.ts`).
+Another plugin's hook may still change the values after the wrap is made: the starter drops both when the token is not
+the placeholder, and an address changed alone goes in.
+Outside built-in boxes only `CLAUDE_GATEWAY_ACCOUNT` is set.
+
+**Test:**
+
+- "OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token",
+  "OS8: without an account or a valid gateway address a start in a built-in box gets no route and no token", "OS8: a
+  route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or
+  without", "OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables
+  as they were" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
+  and the placeholder, never another token", "OS8: the starter passes a named Claude route and token only
+  while the token is the placeholder" (`test/own-starter.test.ts`)
+
+### OS9
+
+A running built-in box keeps its network over a restart of the daemon, and a start into a box without one is refused.
+Where the daemon runs in a systemd user unit, each Podman call that may start pasta (`run` with a network, `start`:
+`startsNetwork` in `server/podman-boxes.ts`) runs through `systemd-run --user --scope`, decided in `podmanScope`
+(`server/podman-scope.ts`) alone: by the one runner of Podman for the box actions, by the words of the wrap for the own
+starter. Without a `systemd-run` that passes the program check such a call does not run, with a fixed reason; *Create Box* and
+*Set Up Again* end so before they change anything. Outside a
+user unit and in box mode there is no scope and `systemd-run` is not looked for; in box mode the unit of the host
+user's Podman service leaves pasta running (`KillMode=process`).
+After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
+`no-network` in the box's state folder, ends with its sentence and starts no session, and never stops or restarts the
+box; a look that fails refuses nothing. The box list shows a running box with the mark as *No network*. A start that finds
+a network, *Stop*, *Start* and *Set Up Again* take the mark away.
+
+**Test:**
+
+- "B154: with the daemon in a systemd user unit, podman run and podman start of a box run in a scope of their own, no
+  other step does", "B154: no scope outside a unit, systemd-run there or not, nor in box mode, where the network is the
+  Podman service's", "B154: in a unit without systemd-run a box is neither made, set up again nor started, with the fixed
+  reason and nothing changed; Stop still works", "B154: a user service counts whatever its name, and with a cgroup of
+  its own below it", "B154: Stop, Start and Set Up Again each take the mark of a box without a network away"
+  (`test/built-in-boxes.test.ts`)
+- "B154: a start in a systemd user unit gets its scope in the wrap, elsewhere none; in a unit without systemd-run it is
+  refused with the sentence and nothing is created", "B154: the list names a running box the own starter found without a
+  network; one that stopped is not named" (`test/boxes-interface.test.ts`)
+- "B154: podman start runs through the words of the wrap, the session itself does not", "B154: a running box without a
+  route starts no session: the one sentence, the mark, and nothing done to the box", "B154: a box with an IPv4 or only an
+  IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark"
+  (`test/own-starter.test.ts`)
+- "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is
+  Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to stop and start it,
+  and Stop as its button" (`test/boxes.view.test.ts`)
+
+### OS10
+
+One table (`START_ENV`, `server/start-env.mjs`) says which variables a start in a built-in box gets: for each name the
+kinds of start that get it (Claude Code, another provider, a terminal, a command, a start without a hook), the form of
+its value and the reason, also for the names left out on purpose. The plugin names them by it, and the starter, whose
+text holds the file as it is, checks each name and value by it again; a name without a row starts nothing (OS3).
+What Paseo and the Agent SDK set comes after the hook, so it is named whatever the request holds. A value of another form
+does not go in; a name without a form (a path, an id) is not named while the daemon's environment holds it. So no box
+gets a value of the host but its time zone, and none gets a token, a key or a provider's `env` from Paseo's config.
+Claude's names go only to Claude Code and to a provider of Paseo's config that extends it; `PASEO_WORKSPACE_ID` only to a
+start with a workspace; a start without a hook names only `TZ`.
+A port script comes through the same hook as a worktree's setup, so both are one kind of start.
+With the general proxy the plugin sets `NO_PROXY` and `no_proxy` to `127.0.0.1,localhost,::1` in a built-in box, never
+the request's or the host's value; without it, and outside a built-in box, it sets neither.
+
+**Test:**
+
+- "OS10 B165: what the Agent SDK and Paseo set for Claude after the hook reaches the box, and no other kind of start",
+  "OS10 B165: a value of another form does not reach the box, whoever set it", "OS10 B165: a path or an id reaches its
+  kind of start, and never the daemon's own", "OS10 B165: an empty TZ of the daemon, UTC to its programs, reaches
+  the box as it is", "OS10 B165: no token, key or omitted name reaches the box at any kind of
+  start; the starter takes no name outside the table", "OS10 B165: a start without a hook names only the time zone",
+  "OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for"
+  (`test/own-starter.test.ts`)
+- "OS10 B165: each kind of start names Paseo's variables for it: Claude's for Claude Code and a provider that extends it,
+  a worktree's for its commands and terminals", "OS10 B165: with the general proxy a built-in box gets the fixed
+  NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes"
+  (`test/launch-wrap.test.ts`)
+- "OS10 B165 built-in mode in box mode: a worktree's setup copies a file out of the source checkout in the box, and a
+  terminal there knows its path" (`test/box-mode/own-starter.test.ts`, CI)
+
+### OS11
+
+Each variable Paseo and its Agent SDK set for a start beyond the daemon's own has a row in that table, and a value the
+box gets has the row's form (premise `start-variables`). It is measured, not read from source: the real Paseo makes each
+kind of start (Claude, Codex, a terminal, a service, a port script, a worktree's setup, terminal and teardown) behind a
+wrap that notes its variables. A failure names the variable and the start, never the value. It runs on every pull
+request with the devDependency's Paseo and every night with Paseo's newest stable release and nightly.
+Known limit: a variable the SDK sets only for an option shows once Paseo uses that option; until then none is missing.
+
+**Test:**
+
+- "OS11 B165: each variable Paseo and its Agent SDK set for a start has a row in the table, and its value the row's
+  form", "OS11 B165: the measurement sees what the table is for: Claude's file checkpoints, a worktree's paths, a port
+  script's names", "OS11 B165: an invented name, and a value the form does not take, are found and named without the
+  value" (`test/box-mode/start-env.test.ts`, CI)

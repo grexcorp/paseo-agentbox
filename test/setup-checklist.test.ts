@@ -2,7 +2,7 @@
 // and the report; plus the test that each check names an anchor the page "Recommended hardening" has.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
@@ -39,6 +39,11 @@ import type { Deadline } from "../server/deadline";
 import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
+import { tempDir } from "./temp-dir";
+import { BoxCommand, ProgramAnswer, type ProgramExit } from "../server/box-command";
+import { BoxModeSetup } from "../server/box-mode-setup";
+import { logLine, outside } from "../server/log-text";
+import { hostProfile } from "../server/host-profile";
 
 /** A host where every check is green. */
 function readyHost(): SetupFacts {
@@ -158,8 +163,9 @@ test("every check names an anchor that the page Recommended hardening has, each 
 
 test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", async () => {
   assert.equal((await wrapLine([{ id: "a", enabled: true, launchWrap: true, loading: false }], false)).light, "green");
+  const off = { id: "b", enabled: false, launchWrap: false, loading: false };
   assert.equal(
-    (await wrapLine([{ id: "a", enabled: false, launchWrap: false, loading: false }], false)).light,
+    (await wrapLine([{ id: "a", enabled: true, launchWrap: true, loading: false }, off], false)).light,
     "green",
   );
   assert.deepEqual(await wrapLine([{ id: "a", enabled: true, launchWrap: false, loading: false }], false), {
@@ -196,6 +202,61 @@ test("BM33: in box mode Paseo can wrap only while no provider but claude and cod
     closes: true,
   });
   assert.deepEqual(await gateOf(facts), { open: false, closing: "wrap (wrapOtherProvider)" });
+});
+
+test("B151: with every provider off or its program not found, Paseo can wrap is red and says what to install, but closes no start", async () => {
+  const p = (provider: string, status: string, enabled = true) => ({ provider, enabled, launchWrap: true, status });
+  const none = [
+    [],
+    [p("claude", "unavailable"), p("codex", "unavailable"), p("pi", "unavailable")],
+    [p("claude", "ready", false), p("codex", "unavailable")],
+  ];
+  for (const inBoxMode of [true, false]) {
+    for (const entries of none) {
+      const facts = { ...readyHost(), inBoxMode, providers: providerFacts(entries) };
+      const about = JSON.stringify({ inBoxMode, entries });
+      assert.deepEqual(
+        light(await setupLines(facts), "wrap"),
+        { check: "wrap", light: "red", reason: "wrapNoProvider", closes: false },
+        about,
+      );
+      assert.deepEqual(await gateOf(facts), { open: true }, about);
+    }
+    // Claude or Codex found, or Paseo still looking for it, counts as on.
+    for (const status of ["ready", "loading"]) {
+      for (const [on, off] of [
+        ["claude", "codex"],
+        ["codex", "claude"],
+      ] as const) {
+        assert.deepEqual(
+          await wrapLine(providerFacts([p(on, status), p(off, "unavailable")]), inBoxMode),
+          { light: "green", reason: "wrapReady" },
+          `${on} ${status}, box mode ${inBoxMode}`,
+        );
+      }
+    }
+  }
+  // In box mode another provider on, without Claude and Codex, stays its own reason.
+  const other = providerFacts([p("claude", "unavailable"), p("codex", "unavailable"), p("pi", "ready")]);
+  assert.deepEqual(await wrapLine(other, true), { light: "red", reason: "wrapOtherProvider" });
+  // Both causes have their fix, and the step after it: Paseo keeps its list until it is refreshed.
+  assert.match(SETUP_SENTENCES.wrapNoProvider, /install Claude Code or Codex on the host.* or turn it on .* refresh/);
+});
+
+test("B151: a wrap missing, a provider list unread and another provider in box mode still close every start", async () => {
+  const p = (id: string, launchWrap = true) => ({ id, enabled: true, launchWrap, loading: false });
+  const cases: Array<[reason: string, over: Partial<SetupFacts>]> = [
+    ["wrapMissing", { providers: [p("claude", false)] }],
+    ["wrapMissing", { providers: [p("claude"), p("codex", false)], inBoxMode: false }],
+    ["wrapUnknown", { providers: null }],
+    ["wrapOtherProvider", { providers: [p("pi")] }],
+  ];
+  for (const [reason, over] of cases) {
+    const facts = { ...readyHost(), ...over };
+    assert.deepEqual(light(await setupLines(facts), "wrap"), { check: "wrap", light: "red", reason, closes: true });
+    const gate = await gateOf(facts);
+    assert.ok(!gate.open && gate.closing.startsWith(`wrap (${reason})`), JSON.stringify(gate));
+  }
 });
 
 test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", async () => {
@@ -347,7 +408,7 @@ const factsArb = fc.record<SetupFacts>({
   ),
 });
 
-test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); Infisical and proxy only with block on failure, where it refuses a start", async () => {
+test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); no provider on never (B151); Infisical and proxy only with block on failure, where it refuses a start", async () => {
   await fc.assert(
     fc.asyncProperty(factsArb, async (facts) => {
       for (const l of await setupLines(facts)) {
@@ -363,7 +424,12 @@ test("only a red line closes; admin group and Git identity never, box mode only 
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
         if (l.check === "proxy")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && !facts.proxy.configured);
-        if (l.check === "wrap" || l.check === "agentTools") assert.equal(l.closes, l.light === "red");
+        if (l.check === "agentTools") assert.equal(l.closes, l.light === "red");
+        // No provider on is red as a hint only (B151); every other red of the line closes.
+        if (l.check === "wrap") {
+          const none = facts.providers !== null && facts.providers.every((p) => !p.enabled);
+          assert.equal(l.light === "red" && !l.closes, none, JSON.stringify(facts.providers));
+        }
       }
     }),
     propertyOptions({ seed: 20261221, numRuns: 400 }),
@@ -783,4 +849,151 @@ test("LW2: a start another line closes is refused at once, without waiting for a
     logs.some((line) => line.includes("wrap (wrapMissing)")),
     logs.join(" | "),
   );
+});
+
+/*
+ * B149: the program check (B26) refuses every program while a folder of the PATH can be written by group or others
+ * (umask 002). A line whose program it refused says so with the fix, never another reason, and names no path.
+ */
+test("B149: a refused program gives Podman, the image, the Git identity and setpriv the refusal's sentence, not another reason", async () => {
+  assert.deepEqual(await podmanLine({ onPath: true, info: "refused" }), { light: "red", reason: "programRefused" });
+  const refusedPodman = { ...readyHost(), podman: { onPath: true, info: "refused" as const } };
+  for (const image of [
+    { present: null, building: false, buildable: true },
+    { present: false, building: false, buildable: false },
+  ]) {
+    assert.deepEqual(light(await setupLines({ ...refusedPodman, image }), "image"), {
+      check: "image",
+      light: "red",
+      reason: "programRefused",
+      closes: true,
+    });
+  }
+  for (const git of [
+    { name: "refused" as const, email: "refused" as const },
+    { name: true, email: "refused" as const },
+  ]) {
+    assert.deepEqual(light(await setupLines({ ...readyHost(), git }), "gitIdentity"), {
+      check: "gitIdentity",
+      light: "red",
+      reason: "programRefused",
+      closes: false,
+    });
+  }
+  const setpriv = off({ kernel: { ...KERNEL_READY, setpriv: "refused" } });
+  assert.deepEqual(await boxModeLine(setpriv), { light: "red", reason: "programRefused" });
+  assert.ok(!(await boxModeOffered(setpriv)));
+  assert.match(SETUP_SENTENCES.programRefused, /chmod go-w/);
+  assert.match(SETUP_SENTENCES.programRefused, /daemon log/);
+});
+
+test("B149: with a group-writable folder on the daemon's PATH the readers report the refusal, and no line or report names the folder", async () => {
+  const bin = tempDir("av-b149-bin-");
+  for (const program of ["podman", "git", "setpriv", "systemctl", "systemd-run"]) {
+    writeFileSync(join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  chmodSync(bin, 0o775);
+  const daemonEnv = { PATH: bin, HOME: bin };
+  const lifetime = new Lifetime();
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime });
+  const checklist = SetupChecklist.onHost({
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    command,
+    image: { read: async () => null, buildable: async () => true } as never,
+    connection: () => ({
+      infisical: { configured: true, failed: false, answered: true },
+      proxy: { configured: true, failed: false, caReady: true },
+      blockOnFailure: false,
+    }),
+    now: Date.now,
+    log: (line) => logs.push(line),
+    lifetime,
+    groups: async () => ["agent"],
+  });
+  const paseo = { config: { get: async () => ({ config: {} }) } } as unknown as PaseoCalls;
+  const lines = await checklist.lines(paseo);
+  for (const check of ["podman", "image", "gitIdentity", "boxMode"] as const) {
+    assert.equal(light(lines, check)?.reason, "programRefused", check);
+  }
+  const report = setupReport(lines, "0.0.0");
+  assert.ok(!report.includes(bin), report);
+  assert.ok(!JSON.stringify(lines).includes(bin));
+  // The daemon log names the folder and why, as the sentence says.
+  assert.ok(
+    logs.some((line) => line.includes(bin) && line.includes("is writable by group or others")),
+    logs.join(" | "),
+  );
+});
+
+/** Every run box mode's line asks of a host program, each told by one of its arguments. */
+const BOX_MODE_RUNS = [
+  ["setpriv", "--version"],
+  ["setpriv", "--landlock-access"],
+  ["systemctl", "--property=MainPID"],
+  ["systemctl", "--property=ActiveState"],
+] as const;
+
+test("B153: whichever of box mode's runs the program check refuses, the line says the refusal and offers nothing, and the log names the program, the path and why once", async () => {
+  const exit = (stdout: string) => new ProgramAnswer<ProgramExit>({ kind: "answer", answer: { code: 0, stdout } });
+  for (const [program, told] of BOX_MODE_RUNS) {
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const daemonEnv = {};
+    const setup = new BoxModeSetup({
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      log: (line) => logs.push(line),
+      cgroup: async () => "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n",
+      command: {
+        runHost: async (name, argv) => {
+          const run = BOX_MODE_RUNS.find(([, arg]) => argv.includes(arg));
+          assert.ok(run && run[0] === name, `${name} ${argv.join(" ")} is among the runs`);
+          asked.push(run[1]);
+          if (run[1] === told)
+            return new ProgramAnswer<ProgramExit>({
+              kind: "refused",
+              reason: logLine`${outside("/opt/x")} is writable by group or others`,
+            });
+          return exit(told === "--version" ? "" : "setpriv from util-linux 2.40.2\n");
+        },
+      },
+    });
+    const facts = await setup.facts(PASEO);
+    assert.deepEqual(asked.sort(), BOX_MODE_RUNS.map(([, arg]) => arg).sort());
+    assert.deepEqual(await boxModeLine(facts), { light: "red", reason: "programRefused" }, `${program} ${told}`);
+    assert.ok(!(await boxModeOffered(facts)));
+    assert.deepEqual(logs, [`box mode setup: ${program}: /opt/x is writable by group or others`]);
+  }
+});
+
+test("B153: a program box mode needs refused beside a kernel feature missing or a failed setup is still said as refused", async () => {
+  for (const over of [
+    { missing: "refused" as const, kernel: { ...KERNEL_READY, landlock: false } },
+    { missing: "refused" as const, unit: "failed" as const },
+    { kernel: { ...KERNEL_READY, setpriv: null, landlockRefer: "refused" as const } },
+    { missing: "paseo" as const, unit: "refused" as const },
+  ]) {
+    assert.deepEqual(await boxModeLine(off(over)), { light: "red", reason: "programRefused" }, JSON.stringify(over));
+    assert.ok(!(await boxModeOffered(off(over))));
+  }
+});
+
+test("B153: a program's answer read without the case of a refusal, or beside `read`, does not pass the typecheck", () => {
+  const answer = new ProgramAnswer<ProgramExit>({ kind: "answer", answer: { code: 0, stdout: "out" } });
+  // What the type checker refuses (`npm run typecheck` reads this file); never run.
+  const refusedByTypecheck = () => {
+    // @ts-expect-error No case for a refusal.
+    answer.read({ failed: () => null, answer: ({ stdout }) => stdout });
+    // @ts-expect-error No way to the exit code beside `read`.
+    return answer.code === 0;
+  };
+  assert.equal(typeof refusedByTypecheck, "function");
+  const read = (from: ProgramAnswer<ProgramExit>) =>
+    from.read({ refused: () => "refused", failed: () => "failed", answer: ({ stdout }) => stdout });
+  assert.equal(read(answer), "out");
+  const reason = logLine`why`;
+  assert.equal(read(ProgramAnswer.ofRun({ ok: false, kind: "refused", reason })), "refused");
+  assert.equal(read(ProgramAnswer.ofRun({ ok: false, kind: "timeout", reason })), "failed");
 });

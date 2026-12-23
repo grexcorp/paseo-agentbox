@@ -66,6 +66,11 @@ export function boxRuns(box: Box): boolean {
   return box.state === "running";
 }
 
+/** Whether a box runs without a network, as the last start found it: its word, and its row's notice, say so from here. */
+export function boxNoNetwork(box: Box): boolean {
+  return boxRuns(box) && box.noNetwork === true;
+}
+
 /**
  * Whether a box runs an older image than this plugin version builds: its row's Update pill and the Version fact under
  * More both say it from here, so neither reads the box list's field on its own.
@@ -83,6 +88,7 @@ export function boxStateFact(box: Box): string {
 export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null {
   if (busy !== null) return { word: BOX_TEXTS.underWay[busy], dot: "busy" };
   if (box === null) return null;
+  if (boxNoNetwork(box)) return { word: BOX_TEXTS.noNetwork, dot: "bad" };
   if (boxRuns(box)) return { word: BOX_TEXTS.running, dot: "on" };
   return box.state === "dead" ? { word: BOX_TEXTS.broken, dot: "bad" } : { word: BOX_TEXTS.stopped, dot: "off" };
 }
@@ -90,7 +96,7 @@ export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null
 /** "3 running · 2 stopped", with those not working when there are any; the Boxes tab's and the overview's counts. */
 export function boxCounts(boxes: readonly Box[]): string {
   if (boxes.length === 0) return BOX_TEXTS.noBoxes;
-  const running = boxes.filter(boxRuns).length;
+  const running = boxes.filter((b) => boxLine(b, null)?.dot === "on").length;
   const broken = boxes.filter((b) => boxLine(b, null)?.dot === "bad").length;
   return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
 }

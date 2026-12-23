@@ -821,12 +821,7 @@ test("PC7: one module starts paseo, names the program and makes its argv", () =>
   const spec = objectOf(specs[0]);
   assert.deepEqual(
     [spec.get("program"), spec.get("argv"), spec.get("daemonEnv"), spec.get("allowedEnv")],
-    [
-      "PASEO_PROGRAM",
-      "argv",
-      "paseoCliEnv(this.options.env, this.options.profile)",
-      "paseoCliVariables(this.options.profile)",
-    ],
+    ["PASEO_PROGRAM", "argv", "paseoCliEnv(this.options.env, this.options.profile)", "ALLOWED_ENV"],
   );
 });
 

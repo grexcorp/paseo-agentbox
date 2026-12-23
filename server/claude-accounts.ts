@@ -30,6 +30,7 @@ import {
   chosenAccount,
   claudeSettingsDefinition,
   DEFAULT_CLAUDE_SETTINGS,
+  gatewayRoute,
   probeUrl,
   type ClaudeSettings,
 } from "../shared/claude-settings";
@@ -68,6 +69,12 @@ export interface ClaudeDeps {
    * change there what the decision read. Nothing by default.
    */
   awaited?: (step: string) => void | Promise<void>;
+}
+
+/** The account an agent gets as it opens, and its gateway route by the same settings (null: no valid address). */
+export interface OpenAccount {
+  account: string;
+  route: string | null;
 }
 
 /** The parts of an agent's open request this module reads. */
@@ -734,7 +741,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * account is at its limit, with automatic switching on, gives it the account that lasts longest
    * instead.
    */
-  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
+  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<OpenAccount | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
     // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline on the lifetime's clock), and the
@@ -879,7 +886,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           request.agentId,
         );
       }
-      return account;
+      return { account, route: gatewayRoute(decidedOn.gatewayUrl, account) };
     } finally {
       bound.release();
     }

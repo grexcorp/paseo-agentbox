@@ -210,6 +210,18 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `fitsOverride` mirrors. Only the usage sources of OpenCode Go and omp start a provider's program without its
   provider (`opencode`, `omp` by name). A new provider, another default, a new key in the override schema or another
   usage source that starts a program is a finding: box mode's setup must turn it off, or the limit must name it.
+- **Paseo, the variables it sets for a start** (`server/start-env.mjs`, invariants OS10 and OS11, as of 0.21.6)
+  (premise `start-variables`: `packages/server/src/server/agent/providers/claude/agent.ts`,
+  `packages/server/src/server/agent/providers/claude/query.ts`,
+  `packages/server/src/server/agent/provider-launch-config.ts`, `packages/server/src/server/agent/agent-manager.ts`,
+  `packages/server/src/terminal/terminal.ts`, `packages/server/src/terminal/terminal-manager.ts`,
+  `packages/server/src/utils/worktree.ts`, `packages/server/src/server/workspace-service-env.ts`,
+  `packages/server/src/server/workspace-service-port-allocator.ts`, `packages/server/package.json`): each name Paseo or
+  its Agent SDK sets for an agent, a terminal, a service, a port script or a worktree's command has a row in
+  `START_ENV`, with the form of its value. The SDK sets its names on the process it starts, in the version
+  `packages/server/package.json` pins (`collect.sh` prints it for both releases). A new name, a value of another form, a
+  name set for another kind of start, or an SDK option Paseo newly uses that sets one is a finding: decide its row (see
+  "Keeping it current").
 - **Paseo, the terminal worker's socket in box mode** (`box-mode/paseo-daemon-ns.sh`, invariant BM31, as of 0.21.6)
   (premise `terminal-socket`: `packages/server/src/terminal/terminal-worker-socket-path.ts`): the worker's socket
   is `tw-<16 hex>-<pid>-<uuid>.sock`, in `eligibleUnixSocketPaths` first in `$PASEO_HOME/terminal-worker/sock`, then in
@@ -626,3 +638,15 @@ version and the cause in an annotation; a run of this skill on that version then
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.
+
+The same job then measures which variables the release sets for each kind of start (`test/box-mode/start-env.test.ts`,
+invariant OS11), on that Paseo unpatched, so also when the patch misfits. What to do on a red run there:
+
+- `<start>: <name> has no row in the table`: read in Paseo's or the Agent SDK's code what sets it and what is missing
+  without it, then add its row to `server/start-env.mjs`: with the kinds of start that need it, and with a form when its
+  value has a fixed one, or as `omitted` with the reason. A token, a key, or an address or program of the host is always
+  `omitted`. Then run `node scripts/starter-sources.mjs`.
+- `the value of <name> has not the form of its row`: widen the form only as far as the new values need, and never so far
+  that a path or a token fits;
+- a start that never comes: Paseo makes it in another way; read it as a new start without a hook ("Surface and
+  premises").

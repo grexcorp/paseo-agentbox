@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
+import { boxCommandEnv, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./boxes";
 import { agentToolsConfig } from "../shared/paseo-config.mjs";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
-import type { AgentToolsConfig, ProviderFact, SetupFacts, StartFacts } from "./setup-checklist";
+import type { AgentToolsConfig, ProviderFact, Refused, SetupFacts, StartFacts } from "./setup-checklist";
 import { SharedRead } from "./shared-read";
 import type { PaseoCalls } from "./stop";
+import { logLine, type LogText } from "./log-text";
 
 /*
  * The setup checklist's readers (S5, "Setup checklist"): they fill `SetupFacts` from the host, Paseo and the plugin's
@@ -74,7 +75,7 @@ async function daemonGroups(): Promise<readonly string[] | null> {
 export interface SetupReaderOptions {
   daemonEnv: NodeJS.ProcessEnv;
   command: Pick<BoxCommand, "podman" | "gitGlobal">;
-  image: Pick<BoxImage, "read" | "target">;
+  image: Pick<BoxImage, "read" | "buildable">;
   /** Infisical, the proxy and "block on failure" as the plugin has them now. */
   connection: () => Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure">;
   now: () => number;
@@ -88,6 +89,8 @@ export interface SetupReaderOptions {
   boxModeOn: () => Promise<StartFacts["boxMode"]>;
   /** Whether the lines of Podman and the image close starts (the checklist's judges), so the read is not kept. */
   hostCloses: (facts: HostFacts) => boolean;
+  /** The daemon log: a program the program check refused is named there with its path, as its line says. */
+  log: (line: LogText) => void;
 }
 
 export type HostFacts = Pick<SetupFacts, "podman" | "image">;
@@ -139,15 +142,15 @@ export class SetupReader {
   private async readHost(): Promise<HostFacts> {
     const at = this.options.now();
     const onPath = await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH).catch(() => false);
-    const [info, line, target] = await Promise.all([
+    const [info, line, buildable] = await Promise.all([
       onPath ? this.podmanInfo() : Promise.resolve(null),
       this.options.image.read().catch(() => null),
       // The list's read of an own Containerfile (cached), never the full read a build makes.
-      this.options.image.target(true).catch(() => ({ ok: false as const })),
+      this.options.image.buildable().catch(() => false),
     ]);
     const facts: HostFacts = {
       podman: { onPath, info },
-      image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable: target.ok },
+      image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable },
     };
     this.open = this.options.hostCloses(facts) ? null : { facts, at };
     return facts;
@@ -155,16 +158,32 @@ export class SetupReader {
 
   private async podmanInfo() {
     const result = await this.options.command.podman(PODMAN_INFO_ARGV, PODMAN_INFO_LIMITS).catch(() => null);
-    return result?.ok && result.code === 0 ? podmanInfo(result.stdout) : null;
+    if (result === null) return null;
+    return ProgramAnswer.ofRun(result).read({
+      refused: (reason) => this.refused(logLine`setup check: podman info: ${reason}`),
+      failed: () => null,
+      answer: ({ code, stdout }) => (code === 0 ? podmanInfo(stdout) : null),
+    });
   }
 
   private async git(): Promise<SetupFacts["git"]> {
-    const set = (answer: { value: string | null } | null) => (answer === null ? null : !!answer.value);
+    const set = (answer: ProgramAnswer<string | null> | null) =>
+      answer?.read({
+        refused: (reason) => this.refused(logLine`setup check: git config: ${reason}`),
+        failed: () => null,
+        answer: (value) => !!value,
+      }) ?? null;
     const [name, email] = await Promise.all([
       this.options.command.gitGlobal("user.name").catch(() => null),
       this.options.command.gitGlobal("user.email").catch(() => null),
     ]);
     return { name: set(name), email: set(email) };
+  }
+
+  /** A fact whose program the program check refused, with the log's `line` that names it. */
+  private refused(line: LogText): Refused {
+    this.options.log(line);
+    return "refused";
   }
 }
 

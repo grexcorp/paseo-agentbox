@@ -95,7 +95,8 @@ setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#set
 Every start goes behind the plugin's wrap (the plugin's own starter), and only a provider
 whose entry in Paseo's provider list says it applies a launch wrap does so. The checklist reads that list rather than a
 version number; a provider that cannot apply the wrap closes every start until Paseo is updated or the provider is
-turned off ([Limits](limits.md#paseo-version-checked-on-install)).
+turned off ([Limits](limits.md#paseo-version-checked-on-install)). When Paseo finds no provider it can start, see
+[Setup](setup.md#setup-checklist).
 
 <a id="standard-rootless-podman"></a>
 
@@ -254,10 +255,12 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 ### The host's addresses blocked for the boxes
 
 In box mode, its network guard does this ([Box mode: the network guard](setup.md#box-mode-the-network-guard)): an
-nftables rule drops every new connection of your user's processes to an address of the host other than loopback, and
-rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
+nftables rule drops every new connection of your user's processes to an address of the host other than loopback and to
+Tailscale's service addresses except DNS, and rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
 for the daemon user yourself: a rule on `169.254.1.2` alone is not enough, since the packets the host sees come from
-pasta in the host's own network and name the host's real address. Then try from inside a box that a service of the
+pasta in the host's own network and name the host's real address. On a host with Tailscale, block its service addresses
+`100.100.100.100` and `fd7a:115c:a1e0::53` too, except DNS on port 53: they are no address of the host, but its
+Tailscale web client answers there. Then try from inside a box that a service of the
 host no longer answers.
 
 <a id="hardened-token-gateway"></a>

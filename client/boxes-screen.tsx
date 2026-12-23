@@ -37,7 +37,7 @@ import {
 import { BOX_TEXTS } from "./boxes-texts";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { SoftPart } from "./soft";
-import { quietTextColor } from "./colors";
+import { mutedTextColor, quietTextColor } from "./colors";
 import { cardDivider } from "./edges";
 import {
   boxesView,
@@ -884,7 +884,7 @@ function NewBoxModal({
           onChangeText={setValue}
           onSubmitEditing={create}
           placeholder={BOX_TEXTS.namePlaceholder}
-          placeholderTextColor={theme.colors.foregroundMuted}
+          placeholderTextColor={mutedTextColor(theme.colors)}
           accessibilityLabel={BOX_TEXTS.nameLabel}
           autoCapitalize="none"
           autoCorrect={false}
@@ -985,7 +985,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
             onFocus={() => setChoice("new")}
             onSubmitEditing={move}
             placeholder={dialog.newPlaceholder}
-            placeholderTextColor={theme.colors.foregroundMuted}
+            placeholderTextColor={mutedTextColor(theme.colors)}
             accessibilityLabel={BOX_TEXTS.groupName}
             maxLength={GROUP_NAME_FIELD_MAX}
             error={error !== null && choice === "new"}
@@ -1063,7 +1063,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
           onChangeText={(text) => (setAddText(text), setError(null))}
           onSubmitEditing={dialog.addBeside ? add : done}
           placeholder={dialog.addPlaceholder}
-          placeholderTextColor={theme.colors.foregroundMuted}
+          placeholderTextColor={mutedTextColor(theme.colors)}
           accessibilityLabel={BOX_TEXTS.groupName}
           maxLength={GROUP_NAME_FIELD_MAX}
           autoFocus={dialog.groups.length === 0}

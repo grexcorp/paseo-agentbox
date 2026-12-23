@@ -8,3 +8,7 @@ After=paseo-box-podman.socket
 [Service]
 Type=exec
 ExecStart=@PODMAN@ system service --time=0
+# A restart of this service ends only Podman itself. pasta, the network of each running box, is a process Podman starts
+# here: the default (control-group) would end it too, and mixed kills it as well, so every box would go on without a
+# network (B154). A box's own processes run in scopes of their own; pasta ends when its box stops.
+KillMode=process

@@ -9,7 +9,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
-import type { BoxCommand, RunFailure } from "./box-command";
+import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -95,7 +95,7 @@ export interface BoxImageOptions {
   /** The plugin's data folder: the build's folder lives in it. */
   data: DataFolder;
   /** The host's own files; without, no own Containerfile is built. */
-  own?: Pick<OwnFiles, "read" | "listContainerfile" | "named">;
+  own?: Pick<OwnFiles, "read" | "listContainerfile" | "named" | "forgetList" | "readInImage">;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces `IMAGE_BUILD_TIMEOUT_MS`, for tests. */
@@ -133,14 +133,13 @@ export class BoxImage {
     const own = this.options.own?.named("containerfile") ?? false;
     const result = await command.podman(podmanImageExistsArgv(), limits);
     if (!result.ok && result.kind === "unavailable") return null;
-    const present = !result.ok ? null : result.code === 0 ? true : result.code === 1 ? false : null;
+    const present = imageThere(result);
     if (!own || present !== true) return { present, own, job: this.job() };
     // Boxes start from the own image: the line says whether that one is built.
     const target = await this.target(true);
     if (!target.ok) return { present: false, own, job: this.job() };
     const ownResult = await command.podman(podmanImageExistsArgv(target.image), limits);
-    const ownPresent = !ownResult.ok ? null : ownResult.code === 0 ? true : ownResult.code === 1 ? false : null;
-    return { present: ownPresent, own, job: this.job() };
+    return { present: imageThere(ownResult), own, job: this.job() };
   }
 
   /**
@@ -164,6 +163,24 @@ export class BoxImage {
   async listImage(): Promise<string | null> {
     const target = await this.target(true);
     return target.ok ? target.image : null;
+  }
+
+  /**
+   * Whether a build could make the image boxes start from: no own Containerfile, or one that is usable; also one that
+   * only the plugin's image can read (box mode) while that is not built yet, as the build makes that image first and
+   * then reads it (B150). Never throws.
+   */
+  async buildable(): Promise<boolean> {
+    if ((await this.target(true)).ok) return true;
+    if (this.options.own?.readInImage !== true) return false;
+    const limits: RunLimits = {
+      timeoutMs: IMAGE_CHECK_TIMEOUT_MS,
+      maxBytes: BUILD_OUTPUT_BYTES,
+      whenOver: "cut",
+      stderr: false,
+    };
+    const plugin = await this.options.command.podman(podmanImageExistsArgv(), limits);
+    return imageThere(plugin) === false;
   }
 
   /** The latest build as a copy, or null before the first. */
@@ -203,6 +220,7 @@ export class BoxImage {
     };
     const done = this.run(timeoutMs).then(({ failure, detail, image }) => {
       latest.image = image;
+      this.options.own?.forgetList();
       Object.assign(job, {
         state: failure === null ? "done" : "failed",
         reason: failure,
@@ -284,17 +302,29 @@ export class BoxImage {
   }
 }
 
+/** Whether the image is there by `podman image exists`; null when it gave no plain yes or no. */
+function imageThere(run: RunResult): boolean | null {
+  return ProgramAnswer.ofRun(run).read({
+    // Not known, never missing: the checklist's image line then says Podman's refusal (`hostLines`).
+    refused: () => null,
+    failed: () => null,
+    answer: ({ code }) => (code === 0 ? true : code === 1 ? false : null),
+  });
+}
+
 /** The text of a failed run's kind, as the build keeps it. */
 const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
   noProjectFolder: "could not start",
   otherProjectData: "could not start",
+  sharedHistoryName: "could not start",
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
   ownRules: "could not start",
   // A build starts no box: pasta never runs in it.
   pastaTooOld: "could not start",
+  noSystemdRun: "could not start",
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

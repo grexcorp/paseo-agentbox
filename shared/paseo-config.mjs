@@ -145,6 +145,24 @@ export function providerCommand(providers, id) {
   }
 }
 
+/**
+ * The built-in provider the provider `id` is in the end, as Paseo derives it from `providers` (config.json's
+ * `agents.providers`): itself, or the one its entry's `extends` leads to; null when it leads to none (no entry, one in
+ * the old form, a loop).
+ */
+export function builtInProviderOf(providers, id) {
+  const all = isObject(providers) ? providers : {};
+  const seen = new Set();
+  let current = id;
+  while (!BUILT_IN_PROVIDERS.includes(current)) {
+    const entry = Object.hasOwn(all, current) ? all[current] : undefined;
+    if (seen.has(current) || !isObject(entry) || isOldForm(entry) || typeof entry.extends !== "string") return null;
+    seen.add(current);
+    current = entry.extends;
+  }
+  return current;
+}
+
 /** A command with box mode's guard (no-host-start, by its path `guard`) as its first word: as it is when it has it. */
 export function withGuard(argv, guard) {
   return argv[0] === guard ? [...argv] : [guard, ...argv];

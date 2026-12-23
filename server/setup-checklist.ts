@@ -31,10 +31,11 @@ import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
  * imports them (lint rule `invariant/setup-readers`, invariant LW6).
  *
  * Each judge is a small pure function from facts read on the host to a light and one fixed sentence; `setupLines` puts
- * them together and says which red closes every start. Which red closes: "Paseo can wrap", Podman and the image
- * always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
+ * them together and says which red closes every start. Which red closes: "Paseo can wrap" (but not while no
+ * provider is on), Podman and the image always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
  * it refuses a start (a failed read of Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools
- * whenever a provider is behind a wrap. Admin group and Git identity are yellow at most and never close; box mode
+ * whenever a provider is behind a wrap. Admin group and Git identity never close and are yellow at most (the Git identity red only while the program check
+ * refuses Git); box mode
  * closes only while it runs without its network guard (or its state could not be read), else never (off, its red says
  * which kernel feature the setup would refuse without).
  */
@@ -59,6 +60,12 @@ export interface ProviderFact {
   loading: boolean;
 }
 
+/**
+ * A fact read by a program the program check (B26) refused to start, so the line says that rather than "no answer"
+ * (server/child-run.ts, `refused`).
+ */
+export type Refused = "refused";
+
 /** `podman info --format json` as far as the checklist reads it: null when Podman gave no such answer. */
 export interface PodmanInfo {
   rootless: boolean;
@@ -70,12 +77,12 @@ export type { AgentToolsConfig };
 
 /** The kernel and util-linux as box mode needs them (box-mode/checks.sh, `kernel_ready`). */
 export interface KernelFacts {
-  /** `setpriv`'s util-linux version, or null when it gave none. */
-  setpriv: string | null;
+  /** `setpriv`'s util-linux version, null when it gave none, `refused` when the program check refused it. */
+  setpriv: string | Refused | null;
   /** Landlock among the kernel's security modules (`/sys/kernel/security/lsm`). */
   landlock: boolean;
-  /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later. */
-  landlockRefer: boolean;
+  /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later; `refused` as for `setpriv`. */
+  landlockRefer: boolean | Refused;
   /** `user.max_user_namespaces` is above 0. */
   userNamespaces: boolean;
   /** The kernel's release (`uname -r`), for `nosymfollow`. */
@@ -105,10 +112,12 @@ export type BoxModeFacts =
   | {
       on: false;
       kernel: KernelFacts;
-      missing: BoxModeMissing | null;
+      /** What the setup lacks; `refused` when the program check refused a program it needs. */
+      missing: BoxModeMissing | Refused | null;
       /** With `missing` "ownFile" or "previewBase": the daemon variable whose value box mode does not take. */
       variable: string | null;
-      unit: SetupUnitState;
+      /** The setup's unit; `refused` when the program check refused `systemctl`, which tells it. */
+      unit: SetupUnitState | Refused;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
       daemonUnit: string | null;
     };
@@ -118,7 +127,8 @@ export interface SetupFacts {
   providers: readonly ProviderFact[] | null;
   /** Whether Paseo runs in box mode (`BoxModeSetup.on`): then only Claude and Codex may be on (BM33). */
   inBoxMode: boolean;
-  podman: { onPath: boolean; info: PodmanInfo | null };
+  /** `info` is `refused` when the program check refused Podman. */
+  podman: { onPath: boolean; info: PodmanInfo | Refused | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, and whether one could run. */
   image: { present: boolean | null; building: boolean; buildable: boolean };
   infisical: { configured: boolean; failed: boolean; answered: boolean };
@@ -126,8 +136,11 @@ export interface SetupFacts {
   agentTools: AgentToolsConfig | null;
   /** The daemon user's group names, or null when they could not be read. */
   groups: readonly string[] | null;
-  /** Whether `user.name` and `user.email` of the daemon user are set; null when Git could not say. */
-  git: { name: boolean | null; email: boolean | null };
+  /**
+   * Whether `user.name` and `user.email` of the daemon user are set; null when Git could not say, `refused` when the
+   * program check refused Git.
+   */
+  git: { name: boolean | Refused | null; email: boolean | Refused | null };
   /** The existing setting "block on failure". */
   blockOnFailure: boolean;
   boxMode: BoxModeFacts;
@@ -158,18 +171,21 @@ function versionAtLeast(version: string, least: readonly number[]): boolean {
 /**
  * Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. In box mode only
  * Claude and Codex may be on besides (BM33): Paseo asks every other provider without a hook, and box mode's starter
- * refuses while config.json leaves one on.
+ * refuses while config.json leaves one on. With none on (Paseo found no provider's program, or each is turned off) no
+ * agent starts, so the line is red, but it closes nothing (`startLines`).
  */
 function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
   if (providers === null) return red("wrapUnknown");
   const on = providers.filter((p) => p.enabled);
   if (inBoxMode && on.some((p) => !BOX_MODE_PROVIDERS.includes(p.id))) return red("wrapOtherProvider");
+  if (on.length === 0) return red("wrapNoProvider");
   return on.every((p) => p.launchWrap) ? green("wrapReady") : red("wrapMissing");
 }
 
 /** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
 function judgePodman(podman: SetupFacts["podman"]): Judged {
   if (!podman.onPath) return red("podmanMissing");
+  if (podman.info === "refused") return red("programRefused");
   if (podman.info === null) return red("podmanUnreadable");
   if (!podman.info.rootless) return red("podmanNotRootless");
   if (!versionAtLeast(podman.info.version, LEAST_PODMAN)) return red("podmanOld");
@@ -220,8 +236,9 @@ function judgeAdminGroup(groups: readonly string[] | null): Judged {
     : green("adminGroupNone");
 }
 
-/** The Git identity a built-in box gets: yellow at most. */
+/** The Git identity a built-in box gets: yellow at most, red only while the program check refuses Git. */
 function judgeGitIdentity(git: SetupFacts["git"]): Judged {
+  if (git.name === "refused" || git.email === "refused") return red("programRefused");
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 
@@ -242,9 +259,10 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
- * guard, or when its state could not be read; a setup under way yellow; a kernel feature missing red, naming
- * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
- * Its red closes every start only for the network guard (`startLines`).
+ * guard, or when its state could not be read; a setup under way yellow; a program the program check refused red, before
+ * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming
+ * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Its red closes every
+ * start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
@@ -255,13 +273,20 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
     return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
   }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
-  const { kernel } = boxMode;
+  const { kernel, missing } = boxMode;
+  if (
+    kernel.setpriv === "refused" ||
+    kernel.landlockRefer === "refused" ||
+    missing === "refused" ||
+    boxMode.unit === "refused"
+  )
+    return red("programRefused");
   if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");
   if (!kernel.landlock) return red("boxModeLandlock");
   if (!kernel.landlockRefer) return red("boxModeLandlockAbi");
   if (!kernel.userNamespaces) return red("boxModeUserNamespaces");
   if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
-  if (boxMode.missing !== null) return yellow(MISSING_REASONS[boxMode.missing]);
+  if (missing !== null) return yellow(MISSING_REASONS[missing]);
   return yellow(boxMode.unit === "failed" ? "boxModeFailed" : "boxModeOff");
 }
 
@@ -285,10 +310,16 @@ function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean)
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
 }
 
-/** The host's Podman and image lines; the image counts as buildable only while Podman is green. */
+/**
+ * The host's Podman and image lines; the image counts as buildable only while Podman is green. While the program check
+ * refuses Podman, an image not known to be there says the same refusal, as nothing can read or build it.
+ */
 function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
-  const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
+  const image =
+    podman.reason === "programRefused" && facts.image.present !== true
+      ? podman
+      : judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
   return [setupLine("podman", podman, true), setupLine("image", image, true)];
 }
 
@@ -298,8 +329,10 @@ function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
  * among them: they close starts through the existing "block on failure" at each start, no second rule.
  */
 function startLines(facts: StartFacts): SetupLine[] {
+  const wrap = judgeWrap(facts.providers, facts.inBoxMode);
   const lines = [
-    setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
+    // No provider on is no gap in the boundary: terminals and commands still start behind the wrap.
+    setupLine("wrap", wrap, wrap.reason !== "wrapNoProvider"),
     ...hostLines(facts),
     setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
   ];

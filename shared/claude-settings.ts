@@ -19,8 +19,17 @@ export const accountNameSchema = z
   .string()
   .regex(ACCOUNT_NAME, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
 
-/** The environment variable the plugin sets for the agent start; your launcher maps it to a gateway route. */
+/**
+ * The environment variable the plugin sets for the agent start; your launcher maps it to a gateway route. In a
+ * built-in box the plugin sets the route itself (`gatewayRoute`).
+ */
 export const ACCOUNT_ENV = "CLAUDE_GATEWAY_ACCOUNT";
+
+/**
+ * What stands where a Claude token goes, in the usage check and in a built-in box: never a token, the proxy behind
+ * the gateway puts the account's in.
+ */
+export const TOKEN_PLACEHOLDER = "placeholder";
 
 /** Where the account's name goes in the gateway address. */
 export const ACCOUNT_PLACEHOLDER = "{account}";
@@ -99,13 +108,18 @@ export function gatewayUrlProblem(value: string): string | null {
 }
 
 /**
- * The address the usage check of `account` goes to: the gateway address with the name in place
- * and `/v1/messages` after it. Null when the address or the name is not valid, so nothing else is
- * ever called.
+ * The gateway route of `account`: the gateway address with the name in place, without a slash at its end. Null when
+ * the address or the name is not valid, so nothing else is ever called.
  */
-export function probeUrl(gatewayUrl: string, account: string): string | null {
+export function gatewayRoute(gatewayUrl: string, account: string): string | null {
   if (!gatewayUrl || gatewayUrlProblem(gatewayUrl) || !ACCOUNT_NAME.test(account)) return null;
-  return `${withoutTrailing(gatewayUrl.replace(ACCOUNT_PLACEHOLDER, account), "/")}/v1/messages`;
+  return withoutTrailing(gatewayUrl.replace(ACCOUNT_PLACEHOLDER, account), "/");
+}
+
+/** The address the usage check of `account` goes to: `/v1/messages` on its gateway route; null without one. */
+export function probeUrl(gatewayUrl: string, account: string): string | null {
+  const route = gatewayRoute(gatewayUrl, account);
+  return route === null ? null : `${route}/v1/messages`;
 }
 
 /** The account a project's agents get: its own, else the active one; null when that is not in the list. */

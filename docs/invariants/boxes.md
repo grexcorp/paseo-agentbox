@@ -198,7 +198,8 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others) or a program that cannot start
+`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others; in built-in mode *Set Up Again*
+has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
 One log line per finished job; neither it, nor the call's answer, nor the job holds any of Podman's output.
@@ -268,7 +269,8 @@ has no select that could send one.
 
 A row reads as under way (the job's word, a spinner, no button to press, Set Up Again and Delete
 disabled, no preview) from the moment its action is sent until a list read that began after the job ended; only then its
-outcome shows, as one fixed sentence (a failure's fixed reason only behind *Details*, nothing the program printed), and
+outcome shows, as one fixed sentence (a failure's fixed reason, and a refused job's step of Podman, only behind
+*Details*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
 minute.
@@ -371,7 +373,9 @@ entry with an executable regular file of that name). A stat call that fails is a
 that is not there is no refusal but ends as one that cannot start (`ENOENT`). A refused program never starts; a
 cancel or the plugin's stop while the check runs ends the run with nothing started. The box list then
 gives no list and one log line `box list: <path> <reason>`; an action fails as *could not start* with the one
-log line `box action: <path> <reason>`. The reasons are fixed words: "belongs to another user", "is writable by
+log line `box action: <path> <reason>`. A reader of Git or of box mode's host programs gets
+the refusal as a case of its own (`ProgramAnswer` in `server/box-command.ts`), so the setup checklist's line says it
+and the log names the program, the path and why. The reasons are fixed words: "belongs to another user", "is writable by
 group or others", "is not a regular file", "is not an absolute PATH entry", `cannot be checked (<code>)`, "owner
 cannot be checked on this system". No path and no reason reaches an answer. The started program gets the path as
 written, or for a bare name as found on the `PATH`, as its argv[0], so a program behind a link sees the name it was
@@ -416,6 +420,15 @@ that cannot be read or makes no sense refuses every program with the reason for 
 - "B26: a stop that begins while the program check runs starts nothing: Podman", "B26: a stop that begins
   while the program check runs starts nothing: Paseo's CLI", "B26: a cancel while the program check runs ends the run
   with nothing started" (`test/child-run.test.ts`)
+- "B153: whichever of box mode's runs the program check refuses, the line says the refusal and offers nothing, and the
+  log names the program, the path and why once", "B153: a program box mode needs refused beside a kernel feature missing
+  or a failed setup is still said as refused", "B153: a program's answer read without the case of a refusal, or beside
+  `read`, does not pass the typecheck" (`test/setup-checklist.test.ts`)
+- "B153: paseo, systemd-run or systemctl refused alone: the line is red with the refusal's sentence, closes no start and
+  offers nothing; the log names program, path and why, the line and the report no path"
+  (`test/box-mode-from-app.test.ts`)
+- "B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again,
+  never as not set or not readable" (`test/built-in-boxes.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
   PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
 
@@ -426,14 +439,17 @@ The tests start the Podman stand-in and the stand-in for Paseo's CLI from copies
 
 The built-in Podman way (`server/podman-boxes.ts`) answers through the one runner (`server/box-command.ts`), and the
 jobs, their limits, B14's outcomes and B16's stop hold for it. The program is `podman`, a bare name looked up on the `PATH` of B4's
-variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
+variables and checked by B26 before each start, never named by a setting (a box's `run` and `start` in a systemd user
+unit go through `systemd-run`, checked alike, with Podman's checked path: OS9); no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
 that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. A job that ends `refused`
+for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
+its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *New Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*.
@@ -531,8 +547,21 @@ not mounted, with the same log line. A record `boxes/<name>/box.json` that a *De
 for another project folder (links resolved on both sides), and a kept home with no readable record naming the
 project's folder, end the job `failed` as `another project's box data` with nothing run, made, changed or removed:
 the kept home and port come back only to their own project, never to another project whose folder ends in the same
-name. Then, in this order: exactly `image exists <image>` (a missing image ends the
-job `refused` before any owner changes), a preview port of 47100 to 47199 (the
+name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
+state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
+record names (`/code/a-b` and `/code/a/b`, both `-code-a-b`), or whose history link points into another box's home,
+ends the job `failed` as `chat history name of another box's project` with nothing run, made or changed (checked
+again on the chain that writes records, so two creations at once never both take the name); no history
+link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
+whose working folder has such a name starts nothing (LW3).
+Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
+`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
+job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
+missing), and the box start from the image it made; a build that does not end done ends the job
+`failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
+limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
+most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
+preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
@@ -613,8 +642,8 @@ variable, the path and why, never the text. The box mounts each read-only, Claud
 `/etc/claude-code/managed-settings.json` and Codex's at `/etc/codex/requirements.toml`, after the CA: outside box mode
 the file itself, in box mode its copy (`claude-managed-settings.json`, `codex-requirements.toml`) in the CA's copy
 folder, which the CA's helper writes with the copy's name as its third argument; no copy folder is a failure too. With
-an own Containerfile, *Create Box* also needs exactly `image exists <own image>` and runs the box from it; *Set Up
-Again* runs it from the own image its build made.
+an own Containerfile, *Create Box* runs the box from the own image (built first when it or the plugin's is not
+there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
@@ -647,7 +676,15 @@ Again* runs it from the own image its build made.
   another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
   unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box
   mode", "B29: the kept home comes back to its own
-  project also when its record names the folder through a link" (`test/built-in-boxes.test.ts`)
+  project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
+  names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
+  deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
+  once: at most one is made, and it alone has the history link" (`test/built-in-boxes.test.ts`)
+- "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
+  folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
+  nothing, and that box's history link stays; the other order refuses Create Box", and over the class: "B29: in any
+  order of Create Box, Delete Box with or without data and starts, for project folders of one name or one chat history
+  name, no project gets another's home, history link or port" (`test/box-ownership.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing
@@ -662,13 +699,24 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
   (`test/built-in-boxes.test.ts`)
-- "B29: a Podman step that fails ends the job refused, never with Podman's output" (`test/built-in-boxes.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log
+  line, never with Podman's output" (`test/built-in-boxes.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
   (`test/built-in-boxes.test.ts`)
-- "B29: without the image nothing is given to the box's user and nothing runs but the image check"
+- "B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there
+  no build runs" (`test/built-in-boxes.test.ts`)
+- "B150 B76 box mode: on a host without the plugin's image, which reads the own Containerfile, the image counts as
+  buildable and Create Box builds both images, then makes the box from the own one" (`test/own-files.test.ts`)
+- "B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation
+  is under way; a project's box does" (`test/built-in-boxes.test.ts`)
+- "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
   (`test/built-in-boxes.test.ts`)
+- "B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was
+  left when it began" (`test/built-in-boxes.test.ts`)
 - "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
   (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
@@ -713,6 +761,8 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
+- "B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's
+  data folder" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
   with nothing run" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home
@@ -849,7 +899,7 @@ In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) fi
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
 whose process is gone or whose pid another process has now) counts as `missing`, never as a box made, as such a
 creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
-otherwise leaves `missing` in it, unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
+otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
 makes up for. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's

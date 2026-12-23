@@ -12,12 +12,14 @@ import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { BUILT_IN_REFUSED, OwnStarter, type FinishWrap } from "./own-starter";
+import { BUILT_IN_REFUSED, OwnStarter, withClaudeRoute, type FinishWrap } from "./own-starter";
+import { runsClaude } from "./paseo-providers";
 import type { SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
+import type { StartKind } from "./start-env.mjs";
 
 /*
  * The start of an agent, a terminal or a command (S5, "Launch wrap"): the one module that prepares each start of the
@@ -99,6 +101,11 @@ interface Granted {
   projectId: string;
 }
 
+/** The variables a start builds on: in a built-in box without a way to Claude the request brought (invariant OS8). */
+function startEnv(env: Record<string, string>, wrap: FinishWrap | undefined): Record<string, string> {
+  return wrap?.inBox ? withClaudeRoute(env, null) : env;
+}
+
 /** Prepares every start of the three launch hooks. */
 export class Launches {
   private readonly starter: OwnStarter;
@@ -149,17 +156,20 @@ export class Launches {
   ): Promise<PluginHookResult<"agent.open.before">> {
     const { claude, log, vault } = this.options;
     // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request);
+    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request, () =>
+      this.agentKind(request.provider),
+    );
     // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
     const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
-    if (request.purpose === "history") return wrap ? { ...request, ...wrapped(request.env) } : undefined;
+    const given = startEnv(request.env, wrap);
+    if (request.purpose === "history") return wrap ? { ...request, env: given, ...wrapped(given) } : undefined;
     // The Claude account and the session are decided side by side; neither waits for the other.
-    const [account, granted] = await Promise.all([
+    const [opened, granted] = await Promise.all([
       claude.accountForOpen(paseo, request).catch((error: unknown) => {
         log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
         return null;
       }),
-      this.grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox),
+      this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox),
     ]);
     if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
     else vault.manager.untrackAgent(request.agentId);
@@ -176,8 +186,10 @@ export class Launches {
             ],
           }
         : {};
-    if (!granted && !account) return wrap ? { ...request, ...wrapped(request.env), ...instructions } : undefined;
-    const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
+    if (!granted && !opened) return wrap ? { ...request, env: given, ...wrapped(given), ...instructions } : undefined;
+    const named = { ...(granted?.env ?? given), ...(opened ? { [ACCOUNT_ENV]: opened.account } : {}) };
+    // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
+    const env = wrap?.inBox && opened ? withClaudeRoute(named, opened.route) : named;
     try {
       return { ...request, env, ...wrapped(env), ...instructions };
     } catch (error) {
@@ -210,13 +222,25 @@ export class Launches {
         throw new RpcError(UNKNOWN_PURPOSE);
       }
     }
-    const wrap = await this.wrapOf(hook, deadline, limit, paseo, request);
-    const granted = await this.grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
-    if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
+    const kind = hook === "terminal.create.before" ? "terminal" : "command";
+    const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
+    const given = startEnv(request.env, wrap);
+    const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox);
+    if (!granted) return wrap ? { ...request, env: given, wrap: wrap(given) } : undefined;
     const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
     if (hook === "terminal.create.before")
       this.options.vault.manager.trackTerminal(granted.projectId, granted.session.id);
     return { ...request, env: granted.env, ...wrapped };
+  }
+
+  /** The kind of an agent's start: Claude Code's own variables go to no other provider. */
+  private async agentKind(provider: string): Promise<StartKind> {
+    try {
+      return (await runsClaude(this.options.daemonEnv, provider)) ? "claude" : "agent";
+    } catch (error) {
+      this.options.log(logLine`Paseo's config could not be read for ${outside(provider)}: ${failure(error)}`);
+      return "agent";
+    }
   }
 
   /**
@@ -234,6 +258,7 @@ export class Launches {
     limit: Deadline,
     paseo: PaseoCalls,
     request: { workspaceId: string | null; cwd: string; wrap?: PluginLaunchWrap | undefined },
+    kind: () => Promise<StartKind>,
   ): Promise<FinishWrap | undefined> {
     const { checklist, daemonEnv, lifetime, log } = this.options;
     await checklist.gate(hook, limit, paseo);
@@ -250,6 +275,7 @@ export class Launches {
     }
     const prepared = this.starter.prepare(hook, {
       cwd: request.cwd,
+      startOf: async () => ({ kind: await kind(), workspace: Boolean(request.workspaceId) }),
       project: () => this.projectOf(hook, paseo, request.workspaceId),
       projects: () => this.options.projects(paseo),
     });
@@ -374,6 +400,7 @@ export class Launches {
         incoming,
         // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
         inBox ? {} : daemonEnv,
+        inBox,
       );
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };

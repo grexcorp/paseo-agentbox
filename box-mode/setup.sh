@@ -11,13 +11,16 @@
 # into a folder of the host user's (LIB, ~/.local/lib/paseo-box), links the CLI wrapper as `paseo` (BIN,
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
-# unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. The plugin's own starter wraps every start in its project's built-in box. Box mode runs only Claude
-# and Codex (both, or those --provider names): their commands get box mode's guard before them (no-host-start in LIB),
-# so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other provider
-# is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
-# off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
-# settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
+# unit and the running built-in boxes, copies PASEO_HOME with every owner for `off`, changes Paseo's config and the
+# plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and starts box mode. The plugin's own
+# starter wraps every start in its project's built-in box. Box mode runs only Claude and Codex (both, or those
+# --provider names): their commands get box mode's guard before them (no-host-start in LIB), so a start Paseo makes
+# without the plugin's hook runs in the neutral box, never on the host, and every other provider is turned off in
+# Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
+# again.
+# off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, the copy of PASEO_HOME
+# comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
+# config and settings with it, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
 # What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
 # exits 78.
@@ -135,6 +138,15 @@ STAT
     chmod 700 -- "$aside"
   }
 
+  # Stops the running built-in boxes (the plugin's label, BOX_LABEL in server/podman-boxes.ts): each holds the folders of
+  # PASEO_HOME it mounted at its start, so one that ran on would write into a home while it is copied, and after `off`
+  # into the folder aside. The next start in a box starts it again, with the folders that lie there then.
+  stop_boxes() {
+    running=$(podman ps -q --filter label=paseo-agentbox.box) || return 1
+    # shellcheck disable=SC2086
+    [ -z "$running" ] || podman stop $running >/dev/null
+  }
+
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -154,22 +166,25 @@ STAT
     for unit in $NEW_UNITS; do rm -f -- "$units/$unit"; done
     systemctl --user daemon-reload || true
     systemctl --user reset-failed $NEW_UNITS >/dev/null 2>&1 || true
-    # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
-    if [ -d "$home" ]; then
-      podman unshare chown -R -h 0:0 "$home"
-    fi
     # PASEO_HOME comes back whole as `on` copied it, before it changed anything: the old daemon runs as you, and the
     # boxes' user could have written anything there (a provider's command, a plugin's code, an agent's MCP servers).
     # PASEO_HOME as box mode left it goes aside whole, beside it, with the date in its name, closed to everyone but
-    # you, and nothing reads it. Without the copy (`on` stopped before it) the config is as it was.
+    # you, and nothing reads it. Without the copy (`on` stopped before it, or an `off` before this one put it back)
+    # PASEO_HOME is as it was, also the homes of boxes made outside box mode, which are the box's user's: no owner
+    # changes there.
     aside=
     if [ -d "$state/home" ]; then
+      stop_boxes ||
+        printf '%s\n' "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
       if [ -d "$home" ]; then
+        # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
+        podman unshare chown -R -h 0:0 "$home"
         aside=$(mktemp -d -- "$home-box-mode-$(date +%Y-%m-%d-%H%M%S)-XXXXXX")
         mv -T -- "$home" "$aside"
         note_handed
       fi
-      mv -T -- "$state/home" "$home"
+      # In the namespace: on another file system mv copies, and only its root reads and keeps files of other owners.
+      podman unshare mv -T -- "$state/home" "$home"
     fi
     if [ -d "$state/patch-backup" ]; then
       [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
@@ -186,6 +201,8 @@ STAT
     # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+    # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
+    [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
     rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$copies"
   }
@@ -491,13 +508,20 @@ STAT
   [ -w "$(dirname -- "$home")" ] || no "you cannot write the folder $(dirname -- "$home") above PASEO_HOME, where off moves it aside"
   [ "$(stat -c %d -- "$home")" = "$(stat -c %d -- "$(dirname -- "$home")")" ] ||
     no "PASEO_HOME $home is a mount point, which off cannot move aside"
-  # `on` copies PASEO_HOME whole (cp -a) only after the old unit stopped: every file and folder in it must be yours to
-  # read (and each folder to pass) now. Links, pipes and sockets cp makes anew without reading them.
-  unreadable=$(find "$home" \( -type f ! -readable -o -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
+  # `on` copies PASEO_HOME whole (cp -a) only after the old unit stopped, as root of your namespace (podman unshare): the
+  # homes of boxes made outside box mode are the box's user's there and closed to you. So every file and folder in it
+  # must be readable to that root now (and each folder to pass), and its owner and group known to the namespace: the
+  # copy could not keep another, nor could `on` hand it over. Links, pipes and sockets cp makes anew without reading.
+  no_uid=$(podman unshare cat /proc/sys/kernel/overflowuid) && no_gid=$(podman unshare cat /proc/sys/kernel/overflowgid) ||
+    no "podman unshare does not run"
+  unreadable=$(podman unshare find "$home" \( -uid "$no_uid" -o -gid "$no_gid" -o -type f ! -readable -o \
+    -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
   [ -z "$unreadable" ] ||
-    no "cannot read $unreadable in PASEO_HOME, which on copies whole; make it readable (chmod u+r, a folder u+rx) or remove it"
-  size=$(du -s -B1 -- "$home" 2>/dev/null) || no "cannot read all of PASEO_HOME $home to copy it"
+    no "cannot copy $unreadable in PASEO_HOME with its owner: your user namespace (podman unshare) cannot read it or does not know its owner or group; its owner or root has to give it to you (chown) or take it out of PASEO_HOME"
+  # The old daemon and the boxes still run: a file that goes away meanwhile fails du, which names the size all the same.
+  size=$(podman unshare du -s -B1 -- "$home" 2>/dev/null) || :
   size=${size%%[!0-9]*}
+  [ -n "$size" ] || no "cannot measure PASEO_HOME $home to copy it"
   path=$lib
   while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
   free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')
@@ -675,10 +699,14 @@ STAT
   # shellcheck disable=SC1091
   [ "$old_enabled" != 1 ] || systemctl --user disable "$old_unit"
 
+  step="stop the running boxes"
+  stop_boxes
+
   step="copy PASEO_HOME into $state/home"
-  # As it is now, with the old daemon stopped: `off` puts it back whole.
-  rm -rf -- "$state/home.new"
-  cp -a -- "$home" "$state/home.new"
+  # As it is now, with the old daemon and the boxes stopped: `off` puts it back whole. As root of the namespace, which
+  # reads the homes of boxes made outside box mode and keeps each file's owner.
+  podman unshare rm -rf -- "$state/home.new"
+  podman unshare cp -a -- "$home" "$state/home.new"
   mv -T -- "$state/home.new" "$state/home"
 
   step="change Paseo's config and the plugin's settings"

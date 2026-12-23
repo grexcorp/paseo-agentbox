@@ -97,6 +97,8 @@ const orList = (words: readonly string[]) =>
 export const SETUP_SENTENCES = Object.freeze({
   wrapReady: "Every enabled provider of Paseo applies the plugin's wrap.",
   wrapMissing: "A provider of Paseo cannot apply a launch wrap: update Paseo, or turn that provider off.",
+  wrapNoProvider:
+    "Paseo found no provider it can start: install Claude Code or Codex on the host, on the daemon's PATH, or turn it on in Paseo, then refresh Paseo's providers. The host needs it also when your agents run in boxes.",
   wrapUnknown: "Paseo's provider list could not be read.",
   wrapOtherProvider: "Box mode runs only Claude and Codex: turn the other providers off in Paseo's config.json.",
   podmanReady: "Podman runs rootless in a version that builds the box image.",
@@ -104,6 +106,12 @@ export const SETUP_SENTENCES = Object.freeze({
   podmanUnreadable: "Podman did not say how it runs (podman info).",
   podmanNotRootless: "Podman runs as root: boxes need rootless Podman.",
   podmanOld: `Podman is older than ${LEAST_PODMAN.join(".")}, which the image build needs.`,
+  /**
+   * The program check (B26) refused the line's program: most often a folder of the daemon's PATH that group or others
+   * can write (umask 002, docs/setup.md). The daemon log names the folder; the line never does.
+   */
+  programRefused:
+    "The plugin refused to start a program of this check, most often because a folder on the daemon's PATH can be written by group or others: run chmod go-w on that folder; the daemon log names it and why.",
   imageReady: "The box image of this plugin version is there.",
   imageBuilding: "The box image is being built.",
   imageMissing: "The box image is not built yet: build it here, or the first box builds it.",

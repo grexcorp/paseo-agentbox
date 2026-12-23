@@ -9,6 +9,14 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Built-in boxes: a start now gets the variables Paseo and Claude's Agent SDK set for it. They were missing in the box, so
+  *Rewind* of files failed with "File rewinding is not enabled", Claude wrote no chat titles, and a worktree's setup
+  could not use `$PASEO_SOURCE_CHECKOUT_PATH`. With the general proxy, a box also reaches its own servers on `localhost`
+  directly. No *Set Up Again* is needed (invariants OS10 and OS11).
+- Box mode: `setup.sh on` also moves a host whose built-in boxes were made outside box mode. It refused such a host
+  ("cannot read ... in PASEO_HOME"), as a box's home belongs to the box's user, and the only way on was to delete each
+  box with its logins and chats. `on` now copies `PASEO_HOME` with every owner, `off` puts the homes back as they were,
+  and both stop the running boxes first (each starts again at its next use).
 - Box mode: Paseo's terminal worker no longer runs from a folder the boxes' user can change. Paseo copied it with
   node-pty into `PASEO_HOME/terminal-worker/` and started it from there, where that user could swap its files and the
   next worker would run them as the daemon. Box mode's starter now makes the copy as you in
@@ -24,7 +32,11 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   mapping no address to the host, which needs a pasta release after 9 April 2025. Boxes made before keep their old
   network until made anew: the guard covers their way to the host's other addresses, not to its loopback where an older
   Podman maps their gateway, so delete them once (invariant BM36). Boxes no longer reach a service that listens on this
-  host's own LAN or tailnet address either.
+  host's own LAN or tailnet address either. At Tailscale's service addresses (`100.100.100.100` and
+  `fd7a:115c:a1e0::53`) boxes and your own programs reach only DNS, no longer the host's Tailscale web client nor
+  Taildrive. A host set up before: run `setup.sh off`, install the plugin anew (`off` brings its old
+  folder back), run `setup.sh on` (the guard's command runs the copy `on` makes), then
+  `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`.
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its
@@ -57,6 +69,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   `/etc/localtime`) and, with Switchboard on, its badge (`SWITCHBOARD_BADGE`; none while the daemon's own environment
   holds one). Before, times in a box stood in UTC and an agent's requests to Switchboard failed for lack of a badge
   (invariant OS6).
+- Setup checklist: the line *Paseo can wrap starts* is red while Paseo finds no provider it can start, and says to
+  install Claude Code or Codex on the host (Paseo needs it also when the agents run in boxes) or to turn it on. Before, the checklist
+  was green and no agent could start. The line closes no start for this: terminals and commands go on.
 - Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
   lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then
   starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's
@@ -97,6 +112,13 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   `get_agent_activity` and `send_agent_prompt` reached every agent on the host from inside a box. A host set up
   before refuses to start until `off`, a new install of the plugin and `on` again (Setup, "Box mode: set up and
   back"; Security, "Box mode: the boundary between daemon and boxes"; invariants BM22 and BM26).
+- Built-in boxes: an agent starts in a box also when Claude Code or Codex lies in another folder on the host than in
+  the box's image. Paseo hands over the program's path on the host, and before, the agent then ended at once with
+  `not found` (exit code 127); now the box runs its own program of that name (invariant OS3).
+- Built-in boxes: Claude accounts work there without a launcher. An agent with an account gets its account's gateway
+  route and a placeholder where the token goes (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`); before, Claude in a box
+  only worked with `/login` there. No Claude token, key or address of the host goes into a box
+  ([Claude accounts](docs/claude-accounts.md#built-in-boxes), invariant OS8).
 - Built-in mode (Podman on the daemon's PATH): every agent, terminal and worktree command
   of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
   by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for

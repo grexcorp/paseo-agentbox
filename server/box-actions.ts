@@ -4,8 +4,11 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
   OWN_RULES_INVALID,
+  NO_SYSTEMD_RUN,
   PASTA_TOO_OLD,
+  PODMAN_STEP_REFUSED,
   boxActionPlan,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
@@ -14,7 +17,15 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import type { BoxCommand, RunFailure } from "./box-command";
-import { aloneOnBox, endCreating, markCreating } from "./box-lock";
+import {
+  aloneOnBox,
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  endCreating,
+  markCreating,
+  type MissingMark,
+} from "./box-lock";
 import type { BoxOutcome, BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
@@ -32,6 +43,11 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
  * replaces it.
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
+/**
+ * The most *Create Box* (and a start's creation) takes (B150): a creation's limit (`BOX_ACTION_TIMEOUT_MS.new`), and
+ * when the image is not there yet the build's before it, which has a limit of its own (`BuiltInBoxes.create`).
+ */
+export const BUILT_IN_NEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.new;
 /** The most actions under way at once, over all boxes. */
 export const BOX_JOB_LIMIT = 4;
 /** How long a finished job stays in the boxes answer, unless the box's next job replaces it. */
@@ -172,11 +188,7 @@ export class BoxActions {
         ? marked.then(async (unmarked) => {
             if (unmarked !== null) return unmarked;
             const result = await act();
-            await endCreating(
-              stateFolder(plan.name),
-              result.kind === "done",
-              result.kind === "failed" && result.failure === "pastaTooOld",
-            );
+            await endCreating(stateFolder(plan.name), result.kind === "done", missingMark(result));
             return result;
           })
         : act();
@@ -251,11 +263,13 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   noProjectFolder: "no project folder",
   otherProjectData: OTHER_PROJECTS_DATA,
+  sharedHistoryName: SHARED_HISTORY_NAME,
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
   ownRules: OWN_RULES_INVALID,
   pastaTooOld: PASTA_TOO_OLD,
+  noSystemdRun: NO_SYSTEMD_RUN,
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",
@@ -264,8 +278,22 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   stopped: STOPPED_WITH_PLUGIN,
 };
 
-/** How an action ended, as a job state, a fixed reason and a detail for the log made from the failure's reason. */
+/** The mark a creation that ended as `result`, not done, leaves for its starters: why, where they have a sentence. */
+function missingMark(result: BoxOutcome): MissingMark {
+  if (result.kind !== "failed") return CREATE_MISSING;
+  if (result.build === true) return CREATE_IMAGE_FAILED;
+  return result.failure === "pastaTooOld" ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
+}
+
+/**
+ * How an action ended, as a job state, a fixed reason and a detail for the log: a failure's reason, or a refused step
+ * with its exit code (B150).
+ */
 function jobEnd(result: BoxOutcome): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
   if (result.kind === "failed") return { state: "failed", reason: FAILURES[result.failure], detail: result.reason };
+  if (result.kind === "refused") {
+    const reason = PODMAN_STEP_REFUSED[result.step];
+    return { state: "refused", reason, detail: logLine`${outside(reason)}, exit ${outside(result.code)}` };
+  }
   return { state: result.kind, reason: null, detail: null };
 }

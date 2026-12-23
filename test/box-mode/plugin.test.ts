@@ -1,20 +1,35 @@
 // Box mode with the real plugin (a copy of its package files, as npm publishes them) as the daemon's plugin, instead
 // of the stand-in wrap of test/box-mode/boxwrap.ts: the Infisical connection works against the fake Infisical
 // (test/mock-infisical.ts) with credential files in PASEO_HOME, and the Switchboard part reads Paseo's schedules through
-// Paseo's CLI. Starts in the project's box through the plugin's own starter: test/box-mode/own-starter.test.ts. Not
+// Paseo's CLI. The box's uid has no entry in /etc/passwd here, as on a host without a user of that number: what runs as
+// that uid without HOME and asks Node for the home folder fails, as Paseo's CLI does for a daemon on a Unix socket, so
+// the daemon listens on one (B159). Starts in the project's box through the plugin's own starter: test/box-mode/own-starter.test.ts. Not
 // part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
-import { nodeFolder, removeNodeFolder, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import {
+  hostPaseo,
+  nodeFolder,
+  NS_UID_OF_BOX_USER,
+  removeNodeFolder,
+  sh,
+  startBoxDaemon,
+  workerCopies,
+  type BoxDaemon,
+  type Client,
+} from "./daemon";
 
 const NAME = "pnplug";
+/** Finished copies of Paseo's terminal worker from before the start: a worker record names the first, none the second. */
+const USED_COPY = "0.0.0-000000000001";
+const OLD_COPY = "0.0.0-000000000002";
 
 let daemon: BoxDaemon | undefined;
 let infisical: MockInfisical | undefined;
@@ -40,11 +55,33 @@ before(async () => {
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
   daemon = await startBoxDaemon(NAME, {
+    noPasswdEntry: true,
+    listenOnSocket: true,
     config: () => ({
       pluginsEnabled: true,
       plugins: { agentbox: { source: "directory", path: plugin } },
     }),
     files: (layout) => {
+      for (const name of [USED_COPY, OLD_COPY]) {
+        mkdirSync(join(workerCopies(layout.base), name));
+        writeFileSync(join(workerCopies(layout.base), name, "paseo-terminal-worker-runtime.json"), "{}");
+      }
+      mkdirSync(join(layout.home, "terminal-worker"));
+      writeFileSync(
+        join(layout.home, "terminal-worker", "4000000.json"),
+        JSON.stringify({
+          recordId: "b159",
+          pid: 4_000_000,
+          bootId: null,
+          createdAt: "2026-12-22T00:00:00.000Z",
+          protocolVersion: 1,
+          paseoVersion: "0.0.0",
+          socketPath: join(layout.home, "tw-b159.sock"),
+          secret: "s",
+          runtime: USED_COPY,
+          terminals: [],
+        }),
+      );
       // The plugin's settings, with the credential files in PASEO_HOME, as box mode's setup leaves them.
       const creds = join(layout.home, "box-mode-credentials");
       mkdirSync(creds);
@@ -96,6 +133,26 @@ test("box mode with the plugin: the Switchboard part reads Paseo's schedules thr
     listed: boolean;
   };
   assert.equal(result.listed, true, `${JSON.stringify(result)}\n${pluginLog()}`);
+});
+
+test("B159 box mode: without a passwd entry for the box's uid, the host user's paseo ls and the plugin's schedule list reach the daemon", async () => {
+  // The case itself: the daemon's uid has no entry where the daemon runs (getent exits 2 for a key not found).
+  const entry = daemon!.asDaemon(`getent passwd ${NS_UID_OF_BOX_USER}`);
+  assert.equal(entry.status, 2, `${entry.stdout}${entry.stderr}`);
+  const r = hostPaseo(daemon!, ["ls", "--json"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(Array.isArray(JSON.parse(r.stdout)), r.stdout);
+  const result = (await c().invokePluginRpc("agentbox", "agentbox.sb.agent-schedules", {})) as { listed: boolean };
+  assert.equal(result.listed, true, `${JSON.stringify(result)}\n${pluginLog()}`);
+});
+
+test("B159 box mode: without a passwd entry for the box's uid, the starter reads the worker records: the copy one names stays, an old one goes", () => {
+  const copies = workerCopies(daemon!.base);
+  assert.deepEqual(
+    [USED_COPY, OLD_COPY].map((name) => existsSync(join(copies, name))),
+    [true, false],
+    daemon!.output(),
+  );
 });
 
 test("B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the real daemon from the guard's folder and rules", async () => {
