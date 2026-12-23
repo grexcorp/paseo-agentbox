@@ -644,6 +644,17 @@ version and the cause in an annotation; a run of this skill on that version then
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.
 
+Until ticket B174 is resolved, box mode takes no Paseo newer than 0.22.4 as checked, also when that job is green: the
+patch does not hold `execLifecycleCommand` (`utils/worktree.js`) whole, so a run of a worktree command without the wrap
+could pass it, with the allocator's hash unchanged and so already on the allowlist. For each new stable release, a run of
+this skill then:
+
+- reads the change of that function between the two releases (`paseo-worktrees.diff`); a start in it that does not go
+  behind the wrap is a finding of question 3, with a deadline: Paseo's update button takes the release by itself;
+- names B174 in its report as what must be done before that release is taken as checked.
+
+The pull request of B174 removes this step.
+
 The same job then measures which variables the release sets for each kind of start (`test/box-mode/start-env.test.ts`,
 invariant OS11), on that Paseo unpatched, so also when the patch misfits. What to do on a red run there:
 
