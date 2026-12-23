@@ -587,6 +587,39 @@ test("Check Again never passes the list from before off as new: it waits for its
   await stopOnManualClock(stop, advance);
 });
 
+test("a refresh that waited for a connection replaced meanwhile lays no error on the list the new one has read", async () => {
+  let made = 0;
+  let failFirst: ((error: Error) => void) | null = null;
+  class FirstHeld extends InfisicalClient {
+    private readonly first = ++made === 1;
+    override async listServices(signal?: AbortSignal) {
+      if (this.first) await new Promise<void>((_resolve, reject) => (failFirst = reject));
+      return super.listServices(signal);
+    }
+  }
+  const { h, stop } = start(
+    { projectId: "another-project" },
+    {
+      createApi: (s: any) =>
+        new FirstHeld({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
+    },
+  );
+  const asked = h.rpc("agentbox.catalog", { refresh: true });
+  await until(() => failFirst !== null, "the first connection is asked");
+  h.setSettings({ projectId: PROJECT_ID });
+  await until(() => made === 2, "the connection is replaced");
+  await until(async () => (await h.rpc("agentbox.catalog", {})).fetchedAt !== null, "the new connection's list");
+  failFirst!(new Error("no answer"));
+  const answer = await asked;
+  assert.ok(answer.fetchedAt !== null);
+  assert.deepEqual([answer.error, answer.failure], [null, null]);
+  await stop();
+});
+
 test("no token in logs, status or settings", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await settle();

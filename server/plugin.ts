@@ -819,6 +819,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
+    const asked = connection?.vault;
     let unanswered = false;
     try {
       // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
@@ -844,7 +845,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
     // The list from before is not passed off as read anew. Before the first list the app asks again by itself.
-    const late = unanswered && snap?.error === null && snap.fetchedAt !== null;
+    const late = unanswered && current?.vault === asked && snap?.error === null && snap.fetchedAt !== null;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
