@@ -29,9 +29,9 @@ a box of its own for its coding agents, and services without handing out the tok
 - **What you need:** Paseo 0.22.4 or later, its app too, and rootless Podman on Linux. The rest of the list is in
   [Setup](docs/setup.md#before-you-start-and-install).
 - **A project's files belong to its box** once the box is made: you no longer write them yourself, and files only their
-  owner may read, such as an `.env`, are closed to you ([how to take a project back](docs/setup.md#take-a-project-back)).
-  In box mode the same holds, but there you hand the folders over yourself, before the first box
-  ([how](docs/setup.md#box-mode-hand-over-the-folders)).
+  owner may read, such as an `.env`, are closed to you
+  ([how to take a project back](docs/setup.md#take-a-project-back)). In box mode the same holds, but there you hand the
+  folders over yourself, before the first box ([how](docs/setup.md#box-mode-hand-over-the-folders)).
 - **Preview addresses:** a box has one, and you can set up to five in the *Boxes* tab. The number holds for new boxes,
   and for a box you already have after *Set Up Again*.
 - **A proxy CA file of your own** may hold only certificates, comment lines that begin with `#` and empty lines. With
