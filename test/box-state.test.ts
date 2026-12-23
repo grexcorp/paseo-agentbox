@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { boxListState, boxStates, type BoxesRead } from "../client/box-state";
+import { boxCounts, boxListState, boxStates, type BoxesRead } from "../client/box-state";
 import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsModel } from "../client/connections-model";
@@ -39,6 +39,14 @@ function readOf(known: Known<BoxesRead>): BoxesRead {
 
 /** Each project's dot and word as the module says it: the state line, else the hint without a dot. */
 const shown = (read: BoxesRead) => read.projects.map((p) => [p.line?.word ?? p.hint, p.line?.dot ?? null]);
+
+test("B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is Stopped", () => {
+  const without = (state: string) => ({ ...box("web-shop", state), noNetwork: true as const });
+  const line = (state: string) => readOf(boxStates(projects.slice(0, 1), answer([without(state)]))).projects[0]!.line;
+  assert.deepEqual(line("running"), { word: "No network", dot: "bad" });
+  assert.deepEqual(line("exited"), { word: BOX_TEXTS.stopped, dot: "off" });
+  assert.equal(boxCounts([without("running"), box("docs")]), "1 running · 0 stopped · 1 not working");
+});
 
 test("a box's state: Running, Stopped for every state but running and dead, Not working; a missing box, a folder name that is no box name, one two projects share", () => {
   const list = answer([box("web-shop"), box("billing-api", "exited"), box("research-notes", "dead"), box("docs")]);

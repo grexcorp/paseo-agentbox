@@ -24,6 +24,8 @@ succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSc
 One exception runs outside the daemon: the own starter of built-in boxes (`server/own-starter.ts`) is a program of
 its own that Paseo starts, so it cannot use `runInGroup`; it starts only Podman, by the path the plugin's program
 check found, without a shell, with only the box runner's variables and the named ones (invariants OS1 to OS6).
+What a child leaves running past the daemon (pasta, a box's network) lies in a scope of its own, decided in
+`server/podman-scope.ts` alone (OS9).
 
 **Covered by:**
 

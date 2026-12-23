@@ -306,6 +306,11 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   ]) {
     assert.doesNotMatch(readFileSync(join(unitsDir(m), name), "utf8"), /@[A-Z]+@/, name);
   }
+  // B154: a restart of the Podman service leaves pasta, the boxes' network, running.
+  assert.match(
+    readFileSync(join(unitsDir(m), "paseo-box-podman.service"), "utf8"),
+    /^\[Service\]\n(?:.+\n)*KillMode=process$/m,
+  );
   const providers = JSON.parse(config(m)).agents.providers;
   for (const id of ["claude", "codex"]) {
     // The guard from the copy in LIB before Paseo's default command: a start without the plugin's hook runs nothing.

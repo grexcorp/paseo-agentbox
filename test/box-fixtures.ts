@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostProfile } from "../server/host-profile";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -62,6 +62,34 @@ export function paseoFixture(folder: string, mode = 0o755): string {
   writeFileSync(path, `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)});\n`);
   chmodSync(path, mode);
   return path;
+}
+
+/** `/proc/self/cgroup` of a daemon in a systemd user unit, and of one outside any (also a host without systemd). */
+export const IN_UNIT = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n";
+export const NO_UNIT = "0::/\n";
+
+/** The options `systemd-run` gets for a scope of its own (server/podman-scope.ts). */
+export const SCOPE_OPTIONS = ["--user", "--scope", "--quiet", "--collect"];
+
+/**
+ * A folder with a stand-in `systemd-run`: it notes its arguments as one line of $XDG_RUNTIME_DIR/systemd-runs, then
+ * becomes the command after its options, as `systemd-run --scope` does.
+ */
+export function systemdRunFolder(): string {
+  const folder = tempDir("av-systemd-run-");
+  const path = join(folder, "systemd-run");
+  writeFileSync(
+    path,
+    '#!/bin/sh\necho "$*" >> "$XDG_RUNTIME_DIR/systemd-runs"\nwhile :; do case "$1" in -*) shift ;; *) break ;; esac; done\nexec "$@"\n',
+  );
+  chmodSync(path, 0o755);
+  return folder;
+}
+
+/** What the stand-in `systemd-run` was started with, one line per run. */
+export function systemdRuns(runtimeDir: string): string[] {
+  const file = join(runtimeDir, "systemd-runs");
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
 }
 
 /**
