@@ -35,13 +35,13 @@ import {
 } from "../client/colors";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { CORNERS, cardDivider, cardEdge, openEdge } from "../client/edges";
-import { SWITCH } from "../client/shapes";
+import { SWITCH, TARGET } from "../client/shapes";
 import { typeScale, UI_BASE } from "../client/type-scale";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
-import { importGraph, nodesIn, parseSource } from "./source-code";
+import { functionIn, importGraph, initializers, jsxIn, nodesIn, objectOf, parseSource } from "./source-code";
 import { ROOT } from "./sources";
 import { themeColorsAt, unwrap } from "./theme-colors-check";
 import { propertyOptions } from "./property";
@@ -305,26 +305,46 @@ test("in a dark theme the tint is stronger", () => {
   });
 });
 
-test("muted, pending and active pills sit on the raised surface with a border, each with its own icon", () => {
-  // In a light theme the quiet text and the line are the stronger ones (T2).
+test("L17: no tone gives a pill an edge: muted, pending and active pills are a tint of their own colour too, each with its own icon", () => {
   assert.deepEqual(pillColors("muted", LIGHT), {
     text: "#4d4d4d",
-    fill: "#eeeeee",
-    border: "#8f8f8f",
+    fill: "#4d4d4d1f",
+    border: "transparent",
     icon: "CircleDashed",
   });
   assert.deepEqual(pillColors("pending", LIGHT), {
     text: "#7b5d39",
-    fill: "#eeeeee",
-    border: "#8f8f8f",
+    fill: "#7b5d391f",
+    border: "transparent",
     icon: "CircleDotDashed",
   });
   assert.deepEqual(pillColors("active", LIGHT), {
     text: "#111111",
-    fill: "#eeeeee",
-    border: "#8f8f8f",
+    fill: "#1111111f",
+    border: "transparent",
     icon: "Activity",
   });
+  const tones: Tone[] = ["success", "warning", "danger", "muted", "pending", "active"];
+  for (const colors of PASEO_THEMES)
+    for (const tone of tones) {
+      const { fill, border } = pillColors(tone, colors);
+      assert.equal(border, "transparent", tone);
+      // A tint: the colour itself, seen through, so it lies on whatever holds the pill.
+      assert.match(fill, darkTheme(colors) ? /^#[0-9a-f]{6}29$/ : /^#[0-9a-f]{6}1f$/, tone);
+    }
+  // Nor does the pill draw one, and it is 22 high at scale 1, at every tone.
+  const pill = functionIn("client/visuals.tsx", "StatusPill");
+  const style = objectOf(jsxIn(pill, "View")[0]!.values.get("style"));
+  assert.deepEqual(
+    [...style.keys()].filter((key) => /border.*(Width|Color)|padding(Vertical|Top|Bottom)?$/.test(key)),
+    [],
+  );
+  assert.equal(style.get("height"), "scale.px(PILL_HEIGHT)");
+  const source = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
+  assert.deepEqual(
+    initializers(source, "PILL_HEIGHT").map((n) => n.getText()),
+    ["22"],
+  );
 });
 
 test("a status colour in another form gets its tint too; one that cannot be read gets none", () => {
@@ -337,7 +357,7 @@ test("a status colour in another form gets its tint too; one that cannot be read
   assert.deepEqual(pillColors("success", { ...LIGHT, statusSuccess: "var(--green)" }), {
     text: "var(--green)",
     fill: "#eeeeee",
-    border: "#8f8f8f",
+    border: "transparent",
     icon: "CircleCheck",
   });
 });
@@ -534,9 +554,65 @@ test("F6: the plugin's one switch is sized as Paseo's and drawn by Toggle alone:
   }
   assert.deepEqual(low, []);
   const toggle = component("Toggle", "visuals.tsx");
-  assert.match(toggle, /const size = SWITCH\[useControlSizing\(\)\];/);
+  assert.match(toggle, /const sizing = useControlSizing\(\);\s*const size = SWITCH\[sizing\];/);
   assert.match(toggle, /const colors = switchColors\(on, theme\.colors\);/);
   assert.match(toggle, /accessibilityRole="switch"/);
+});
+
+test("L20: the save line stands only while something is not saved, with Save and Discard, and leaves no empty row in the plugin's card", () => {
+  const line = functionIn("client/visuals.tsx", "SaveLine");
+  const first = line.body!.statements[0]!;
+  assert.equal(first.getText(), "if (unsaved === null) return null;", "nothing typed, or all saved: no line");
+  const row = jsxIn(line, "SettingsRow")[0]!;
+  assert.deepEqual(
+    [row.attributes.get("label"), row.attributes.get("error")],
+    ["SAVE_TEXTS.unsaved", "unsaved"],
+    "what is not saved, by the fields' labels",
+  );
+  assert.deepEqual(
+    jsxIn(line, "Button").map((b) => [b.attributes.get("label"), b.attributes.get("disabled")]),
+    [
+      ["SAVE_TEXTS.discard", "saving"],
+      ["SAVE_TEXTS.saveButton", "locked"],
+    ],
+  );
+  // The card puts a line above each row it draws: none above a save line that draws nothing.
+  const card = functionIn("client/visuals.tsx", "AttentionCard");
+  assert.match(card.getText(), /Children\.toArray\(children\)\s*\.filter\(\(child\) => !isSaved\(child\)\)\s*\.map\(/);
+  assert.match(
+    component("isSaved", "visuals.tsx"),
+    /isValidElement<\{ unsaved\?: string \| null \}>\(child\) && child\.type === SaveLine && child\.props\.unsaved === null/,
+  );
+});
+
+test("L13: what a press hits of the switch and of a folding section's head is padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", () => {
+  const visuals = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
+  assert.deepEqual(
+    nodesIn(visuals)
+      .filter((n) => ts.isJsxAttribute(n) && n.name.getText() === "hitSlop")
+      .map((n) => n.getText()),
+    [],
+  );
+  const styleOf = (name: string) =>
+    objectOf(jsxIn(functionIn("client/visuals.tsx", name), "Pressable")[0]!.values.get("style"));
+  const roomOf = (name: string) =>
+    initializers(functionIn("client/visuals.tsx", name), "room").map((n) => n.getText().replace(/\s+/g, " "));
+  assert.deepEqual(roomOf("Toggle"), ["(TARGET[sizing] - size.height) / 2"]);
+  const toggle = styleOf("Toggle");
+  assert.deepEqual([toggle.get("paddingVertical"), toggle.get("marginVertical")], ["room", "-room"]);
+  // Its padding and its track are the target's height, and its track alone as wide.
+  for (const sizing of ["touch", "pointer"] as const) {
+    assert.ok(SWITCH[sizing].height <= TARGET[sizing], sizing);
+    assert.ok(SWITCH[sizing].width >= TARGET[sizing], sizing);
+  }
+  // The head is as high as its count (`CountPill`), or higher with an account's mark.
+  assert.deepEqual(roomOf("FoldingSection"), ["Math.max(0, (TARGET[sizing] - scale.px(COUNT_LINE)) / 2)"]);
+  const head = styleOf("FoldingSection");
+  assert.deepEqual(
+    [head.get("paddingVertical"), head.get("marginTop"), head.get("marginBottom")],
+    ["room", "-room", "12 - room"],
+  );
+  assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(COUNT_LINE\)/);
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -1637,7 +1713,8 @@ function colorSheet(colors: Colors): Record<string, unknown> {
 
 test("T2: in every dark Paseo theme each colour of client/colors.ts is the one it was before the light theme got more contrast", () => {
   // test/fixtures/dark-theme-colors.json holds `colorSheet` of each dark built-in theme as main gave it at 0242c64;
-  // only the grey button's is newer (framed there), and with it the frame's colour is gone from the stronger ones.
+  // newer are the grey button's (framed there), and with it the frame's colour is gone from the stronger ones, and the
+  // muted, pending and active pills', a tint without an edge as the others' (L17).
   const before = JSON.parse(readFileSync(join(ROOT, "test/fixtures/dark-theme-colors.json"), "utf8")) as unknown[];
   const dark = PASEO_THEMES.filter(darkTheme);
   assert.equal(before.length, dark.length);
@@ -1673,7 +1750,6 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
       "paseo tab": cardLineColor(colors, "paseo"),
       themeLineColor: themeLineColor(colors),
       "unchosen tile": selectionColors("tile", false, colors).edge,
-      "muted pill": pillColors("muted", colors).border,
     };
     for (const [what, color] of Object.entries(lines))
       assert.ok(ratio(color, card) >= 3, `${what} ${color} on ${card}: ${ratio(color, card).toFixed(2)}:1`);

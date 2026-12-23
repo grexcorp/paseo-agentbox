@@ -56,6 +56,12 @@ export type { ButtonKind, CardLines, Tone };
  */
 const NOTICE_PADDING = 12;
 
+/** The height of a state pill at scale 1 (`StatusPill`), the same at every tone; it grows with its word. */
+const PILL_HEIGHT = 22;
+
+/** The height of a group's count at scale 1 (`CountPill`), and so of a folding section's heading. */
+const COUNT_LINE = 16;
+
 const PhoneContext = createContext(false);
 
 /**
@@ -85,8 +91,8 @@ export function usePhone(): boolean {
 }
 
 /**
- * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
- * icon carry the state, so colour is never the only signal.
+ * A short state word with an icon on a pill, coloured as Paseo's status badges: a tint of the state's colour, never an
+ * edge (L17). The word and the icon carry the state, so colour is never the only signal.
  */
 export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
   const colors = pillColors(tone, theme.colors);
@@ -99,12 +105,10 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord
         flexDirection: "row",
         alignItems: "center",
         gap: 4,
+        height: scale.px(PILL_HEIGHT),
         borderRadius: 9999,
-        borderWidth: 1,
-        borderColor: colors.border,
         backgroundColor: colors.fill,
         paddingHorizontal: 8,
-        paddingVertical: 3,
       }}
     >
       <Icon name={colors.icon} size={scale.small} color={colors.text} />
@@ -157,7 +161,10 @@ export function Toggle({
   onChange(on: boolean): void;
   theme: PluginTheme;
 }) {
-  const size = SWITCH[useControlSizing()];
+  const sizing = useControlSizing();
+  const size = SWITCH[sizing];
+  // What a finger hits is higher than the track; that room takes none in the layout.
+  const room = (TARGET[sizing] - size.height) / 2;
   const colors = switchColors(on, theme.colors);
   const inset = (size.height - size.thumb) / 2;
   return (
@@ -167,9 +174,8 @@ export function Toggle({
       accessibilityState={{ checked: on, disabled }}
       aria-checked={on}
       disabled={disabled}
-      hitSlop={8}
       onPress={() => onChange(!on)}
-      style={{ opacity: disabled ? 0.5 : 1 }}
+      style={{ paddingVertical: room, marginVertical: -room, opacity: disabled ? 0.5 : 1 }}
     >
       <View
         style={{
@@ -815,9 +821,9 @@ export function Prose({
 }
 
 /**
- * The save line (L20): the last row of the card whose typed values it saves, never a card of its own between others.
- * It says Saved, or Not saved yet with what is not (`unsaved`, the fields' labels) as the row's error, with Save as the
- * card's main button and, while something is unsaved and the screen can go back, Discard beside it.
+ * The save line (L20): the last row of the card whose typed values it saves, never a card of its own between others, and
+ * there only while something is typed that is not saved. It says Not saved yet with what is not (`unsaved`, the fields'
+ * labels) as the row's error, with Save as the card's main button and, where the screen can go back, Discard beside it.
  */
 export function SaveLine({
   unsaved,
@@ -828,7 +834,7 @@ export function SaveLine({
   onDiscard,
   theme,
 }: {
-  /** What is typed but not saved yet, as the fields' labels; null while everything is saved. */
+  /** What is typed but not saved yet, as the fields' labels; null while everything is saved, and then there is no line. */
   unsaved: string | null;
   /** Whether a save runs: Save says so, and neither button can be pressed. */
   saving: boolean;
@@ -839,27 +845,29 @@ export function SaveLine({
   onDiscard?: () => void;
   theme: PluginTheme;
 }) {
+  if (unsaved === null) return null;
   return (
-    <SettingsRow
-      label={unsaved === null ? SAVE_TEXTS.saved : SAVE_TEXTS.unsaved}
-      hint={hint}
-      error={unsaved ?? undefined}
-    >
+    <SettingsRow label={SAVE_TEXTS.unsaved} hint={hint} error={unsaved}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {unsaved !== null && onDiscard !== undefined ? (
+        {onDiscard !== undefined ? (
           <Button label={SAVE_TEXTS.discard} disabled={saving} onPress={onDiscard} theme={theme} />
         ) : null}
         <Button
           kind="main"
           label={SAVE_TEXTS.saveButton}
           work={{ word: SAVE_TEXTS.saving, now: saving }}
-          disabled={unsaved === null || locked}
+          disabled={locked}
           onPress={onSave}
           theme={theme}
         />
       </View>
     </SettingsRow>
   );
+}
+
+/** Whether a card's child is a save line with nothing to save, which draws nothing, so the card keeps no row for it. */
+function isSaved(child: ReactNode): boolean {
+  return isValidElement<{ unsaved?: string | null }>(child) && child.type === SaveLine && child.props.unsaved === null;
 }
 
 /**
@@ -1214,6 +1222,9 @@ export function FoldingSection({
 }) {
   const quiet = strongerColors(theme.colors).quietText;
   const scale = typeScale(theme.fontSize);
+  const sizing = useControlSizing();
+  // What a finger hits is higher than the heading, which is as high as its count; that room takes none in the layout.
+  const room = Math.max(0, (TARGET[sizing] - scale.px(COUNT_LINE)) / 2);
   return (
     <View style={{ marginBottom: 24 }}>
       <Pressable
@@ -1221,13 +1232,14 @@ export function FoldingSection({
         accessibilityLabel={label}
         accessibilityState={{ expanded: !collapsed }}
         onPress={onToggle}
-        hitSlop={6}
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
           alignSelf: "flex-start",
-          marginBottom: 12,
+          paddingVertical: room,
+          marginTop: -room,
+          marginBottom: 12 - room,
           marginLeft: 4,
         }}
       >
@@ -1263,7 +1275,13 @@ export function CountPill({
       accessibilityLabel={accessibilityLabel}
       style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}
     >
-      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.px(16) }}>
+      <Text
+        style={{
+          color: strongerColors(theme.colors).quietText,
+          fontSize: scale.small,
+          lineHeight: scale.px(COUNT_LINE),
+        }}
+      >
         {count}
       </Text>
     </View>
@@ -1359,14 +1377,16 @@ export function AttentionCard({
   return (
     <CardLinesContext.Provider value={lines}>
       <View style={{ ...cardEdge(theme, lines), overflow: "hidden", backgroundColor: theme.colors.surface1 }}>
-        {Children.toArray(children).map((child, index) => (
-          <View
-            key={isValidElement(child) && child.key !== null ? child.key : index}
-            style={index ? cardDivider(theme, lines) : undefined}
-          >
-            {child}
-          </View>
-        ))}
+        {Children.toArray(children)
+          .filter((child) => !isSaved(child))
+          .map((child, index) => (
+            <View
+              key={isValidElement(child) && child.key !== null ? child.key : index}
+              style={index ? cardDivider(theme, lines) : undefined}
+            >
+              {child}
+            </View>
+          ))}
       </View>
     </CardLinesContext.Provider>
   );

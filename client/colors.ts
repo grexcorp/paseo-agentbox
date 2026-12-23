@@ -125,17 +125,20 @@ export function darkTheme(colors: Colors): boolean {
 /** The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`). */
 export function pillColors(tone: Tone, colors: Colors): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
-  const shell = { fill: colors.surface2, border: themeLineColor(colors), icon };
-  const on = (text: string, fill: string) => legible(text, fill, colors);
-  if (tone === "muted") return { text: on(mutedTextColor(colors), shell.fill), ...shell };
-  // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
-  if (tone === "active") return { text: on(colors.foreground, shell.fill), ...shell };
-  if (tone === "pending") return { text: on(colors.statusWarning, shell.fill), ...shell };
-  const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
-  const shown = solid(text, ground(colors));
-  if (!shown) return { text, ...shell };
+  const border = "transparent";
+  const own = {
+    success: colors.statusSuccess,
+    warning: colors.statusWarning,
+    danger: colors.statusDanger,
+    muted: quietTextColor(colors),
+    pending: colors.statusWarning,
+    // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
+    active: colors.foreground,
+  }[tone];
+  const shown = solid(own, ground(colors));
+  if (!shown) return { text: own, fill: colors.surface2, border, icon };
   const fill = `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`;
-  return { text: on(text, fill), fill, border: "transparent", icon };
+  return { text: legible(own, fill, colors), fill, border, icon };
 }
 
 /**
