@@ -8,7 +8,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { CORNERS } from "./edges";
 import { SPACE } from "./shapes";
 import type { ProjectRefs } from "./tab-projects";
-import { AccountMark, ProjectMark, ToneIcon } from "./visuals";
+import { AccountMark, ProjectMark, ToneIcon, usePressHeight } from "./visuals";
 import { grow, Words } from "./words";
 
 /*
@@ -23,7 +23,6 @@ export function Picks({
   sections,
   empty,
   marked,
-  touch,
   refs,
   theme,
   line,
@@ -33,8 +32,6 @@ export function Picks({
   empty: FocusView["empty"];
   /** Whether the thing in the middle is marked; not on a phone before one is chosen, where nothing is in the middle yet. */
   marked: boolean;
-  /** Lines as high as a finger needs. */
-  touch: boolean;
   refs: ProjectRefs;
   theme: PluginTheme;
   /** The chosen line, which the list keeps in sight. */
@@ -91,7 +88,6 @@ export function Picks({
               <PickLine
                 key={`${pick.thing.kind} ${pick.thing.key}`}
                 pick={{ ...pick, chosen, linked: marked && pick.linked }}
-                touch={touch}
                 refs={refs}
                 theme={theme}
                 line={chosen ? line : undefined}
@@ -108,14 +104,12 @@ export function Picks({
 /** One line of the list. */
 function PickLine({
   pick,
-  touch,
   refs,
   theme,
   line,
   onPress,
 }: {
   pick: Pick;
-  touch: boolean;
   refs: ProjectRefs;
   theme: PluginTheme;
   line: Ref<View> | undefined;
@@ -137,7 +131,6 @@ function PickLine({
       title={pick.title}
       said={T.said(pick.title, pick.linked, pick.needsLook)}
       chosen={pick.chosen}
-      touch={touch}
       theme={theme}
       line={line}
       onPress={onPress}
@@ -165,20 +158,21 @@ export function BackLine({ theme, onPress }: { theme: PluginTheme; onPress(): vo
     <Line
       lead={<Icon name="ChevronLeft" size={grow(theme).px(16)} color={quietTextColor(theme.colors)} />}
       title={T.back}
-      touch
       theme={theme}
       onPress={onPress}
     />
   );
 }
 
-/** What is pressed: a mark, a name, which breaks into lines where it is long, and its signs. */
+/**
+ * What is pressed: a mark, a name, which breaks into lines where it is long, and its signs; at least as high as what
+ * points at it needs, a finger or a mouse.
+ */
 function Line({
   lead,
   title,
   said = title,
   chosen = false,
-  touch,
   theme,
   line,
   onPress,
@@ -189,13 +183,13 @@ function Line({
   /** Its name as it is read out, with what its signs say. */
   said?: string;
   chosen?: boolean;
-  touch: boolean;
   theme: PluginTheme;
   line?: Ref<View>;
   onPress(): void;
   children?: ReactNode;
 }) {
   const [over, setOver] = useState(false);
+  const minHeight = usePressHeight();
   const { colors } = theme;
   return (
     <Pressable
@@ -211,8 +205,8 @@ function Line({
         flexDirection: "row",
         alignItems: "center",
         gap: SPACE.m,
-        paddingHorizontal: SPACE.s,
-        paddingVertical: touch ? SPACE.m : SPACE.s,
+        minHeight,
+        padding: SPACE.s,
         ...CORNERS.field,
         backgroundColor: chosen || pressed ? colors.surface2 : over ? colors.surface1 : "transparent",
       })}

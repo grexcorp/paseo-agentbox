@@ -1144,6 +1144,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ToneIcon",
       "WordSlot",
       "usePhone",
+      "usePressHeight",
     ],
     "client/words.tsx": ["Field", "SearchField", "Words", "grow"],
     "shared/assignment.ts": [

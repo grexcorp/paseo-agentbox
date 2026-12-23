@@ -902,6 +902,13 @@ test("L13: every button is at least as high as Paseo's own at its size, and what
       .map((r) => printed(r.expression!)),
     ["controlSizing(width, TOUCH_PRIMARY)"],
   );
+  // What a line that a screen draws itself takes.
+  assert.deepEqual(
+    nodesIn(functionIn("client/visuals.tsx", "usePressHeight", visuals))
+      .filter(ts.isReturnStatement)
+      .map((r) => printed(r.expression!)),
+    ["TARGET[useControlSizing()]"],
+  );
   const button = functionIn("client/visuals.tsx", "Button", visuals);
   assert.deepEqual(initializers(button, "sizing").map(printed), ["useControlSizing()"]);
   assert.deepEqual(initializers(button, "height").map(printed), ["BUTTON_HEIGHT[size][sizing]"]);

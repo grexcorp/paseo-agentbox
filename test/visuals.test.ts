@@ -590,7 +590,7 @@ test("L20: the save line stands only while something is not saved, with Save and
   );
 });
 
-test("L13: what a press hits of the switch and of a folding section's head is padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", () => {
+test("L13: what a press hits of the switch, of a segment and of a folding section's head is padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", () => {
   const visuals = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
   assert.deepEqual(
     nodesIn(visuals)
@@ -601,7 +601,7 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
   const styleOf = (name: string) =>
     objectOf(jsxIn(functionIn("client/visuals.tsx", name), "Pressable")[0]!.values.get("style"));
   const roomOf = (name: string) => initializers(functionIn("client/visuals.tsx", name), "room").map(printed);
-  for (const name of ["Toggle", "FoldingSection"])
+  for (const name of ["Toggle", "Segments", "FoldingSection"])
     assert.deepEqual(
       initializers(functionIn("client/visuals.tsx", name), "sizing").map(printed),
       ["useControlSizing()"],
@@ -615,6 +615,13 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
     assert.ok(SWITCH[sizing].height <= TARGET[sizing], sizing);
     assert.ok(SWITCH[sizing].width >= TARGET[sizing], sizing);
   }
+  // A segment's pill is as high as its word, with 4 of its own and its edge above and below.
+  assert.deepEqual(roomOf("Segments"), ["Math.max(0, (TARGET[sizing] - scale.smallLine - 10) / 2)"]);
+  const segment = styleOf("Segments");
+  assert.deepEqual([segment.get("paddingVertical"), segment.get("marginVertical")], ["room", "-room"]);
+  const [pill] = jsxIn(functionIn("client/visuals.tsx", "Segments"), "View").slice(1);
+  const drawn = objectOf(pill!.values.get("style"));
+  assert.deepEqual([drawn.get("paddingVertical"), drawn.get("borderWidth")], ["4", "1"]);
   // The head is as high as its count (`CountPill`), or higher with an account's mark.
   assert.deepEqual(roomOf("FoldingSection"), ["Math.max(0, (TARGET[sizing] - scale.px(16)) / 2)"]);
   const head = styleOf("FoldingSection");

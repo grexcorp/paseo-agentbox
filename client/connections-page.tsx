@@ -182,7 +182,6 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
         sections={view.sections}
         empty={view.empty}
         marked={!phone || state.chosen !== null}
-        touch={phone}
         refs={refs}
         theme={theme}
         line={kept.line}

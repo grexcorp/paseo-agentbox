@@ -413,14 +413,15 @@ and the button), the button is Paseo's own `SettingsAction` in Paseo's `Settings
 accounts); `Button` stands where none fits (a list's row, a card's head, a More line, a summary line, a dialog), since
 Paseo hands plugins no bare button. Two whole rows that
 open what they name are named and keep the button role for a screen reader: a line of Connections' list
-(`Line` in `client/connections-picks.tsx`) and a thread's row
+(`Line` in `client/connections-picks.tsx`, its least height from `usePressHeight`) and a thread's row
 (`ThreadItem`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
 *normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
 controls (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
 pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
-(`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`) and the head of a
-folding section (`FoldingSection`): padding of their own, which their margin takes back, never a `hitSlop`. Where the
+(`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`), a segment
+(`Segments`) and the head of a folding section (`FoldingSection`): padding of their own, which their margin takes
+back, never a `hitSlop`. Where the
 head's room reaches over the card under it, it lies above that card, so it is hit there too.
 
 **Test:**
@@ -435,9 +436,10 @@ head's room reaches over the card under it, it lies above that card, so it is hi
   the list draw them, and only the named rows and chips take the button role"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
-- In `test/visuals.test.ts`: "L13: what a press hits of the switch and of a folding section's head is padding of its
-  own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
-  more on its fill, and it is drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
+- In `test/visuals.test.ts`: "L13: what a press hits of the switch, of a segment and of a folding section's head is
+  padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout",
+  "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is
+  drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
   stands out from the page, a card and a row under the mouse"
 
 ### L14
@@ -446,8 +448,8 @@ A choice among a few is drawn by a block, never by a screen: a tile of which one
 Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
 not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
 pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
-Messages, Claude accounts); `Segments` stands only in a tab's head line beside its title, where no settings row fits,
-since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
+Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page, since Paseo
+hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
 (`client/colors.ts`), their
 words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
 edge, however the colour is reached (read with the type checker, as the card line check of L7).
@@ -660,7 +662,8 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup are drawn by it; a tab's rows drawn before it are moved to it when the
-tab is.
+tab is. One list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines
+without a card, each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
