@@ -138,11 +138,10 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on
 the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the
 whole daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
-provider behind the wrap, so no agent of those providers has them, also one outside a box. The starter checks that
-only at each start: Paseo takes a provider's settings changed while it runs, so tools turned on again then reach the
-agents started after it until the next start refuses. Outside box mode the plugin turns nothing off itself and
-writes nothing into Paseo's `config.json`: while a provider behind the wrap (with a starter or in built-in mode) has
-them on, the setup's check "Paseo's agent tools off" is red and every start is refused
+provider behind the wrap, so no agent of those providers has them, also one outside a box. Outside box mode the plugin
+turns nothing off itself and writes nothing into Paseo's `config.json`. In either mode, while a provider behind the wrap
+(with a starter or in built-in mode) has them on, also when turned on while the daemon runs, the setup's check "Paseo's
+agent tools off" is red and every start is refused
 ([Recommended hardening](hardening.md#simple-agent-tools-off)). The global switch counts for every provider: in Paseo
 0.21.6 (`dist/server/server/` of `@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled &&
 initialTools.enabled` and hands it to `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the
@@ -237,9 +236,7 @@ boxes"). In such a box:
 
 ## Box mode: what the network guard costs
 
-Box mode's network guard ([Setup](setup.md#box-mode-the-network-guard)) is an nftables rule on the host that drops every
-new connection of the host user's processes to an address of the host other than loopback, and to Tailscale's service
-addresses `100.100.100.100` and `fd7a:115c:a1e0::53` except DNS on port 53. The rule matches the host
+What the rule drops stands in [Setup](setup.md#box-mode-the-network-guard). It matches the host
 user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
 user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
 the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet

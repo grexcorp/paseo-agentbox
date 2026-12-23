@@ -15,8 +15,8 @@
 - **Session at launch:** before an agent opens, a terminal starts or a `paseo.json` setup/teardown command
   or port script (from Paseo 0.22.4 on) runs, the plugin fetches a session for the project's services and passes it as environment variables.
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
-  one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is reused, launches
-  get exactly the same variables, so a plugin reload does not reopen agents for nothing.
+  one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is
+  reused, launches get exactly the same variables. A restart of the plugin ends all sessions ([Limits](limits.md)).
 - **Revocation:** when a project's assignment changes (in the settings or the panel), from the panel's
   *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
   A session that holds a service the assignment no longer reaches, such as one taken out of a whole bundle in
@@ -37,11 +37,9 @@
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
   [Setup](setup.md#boxes).
-- **Pull and push in box mode:** from the app they use the access of the project's bundles, over `https://` remotes
-  only. When Git fails at the access, the message starts with what is missing ([Limits](limits.md)).
-- **Box mode's network guard** is turned on with `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`;
-  run again, it replaces the loaded rules in one step, and if that fails the old ones stay in force
-  ([Setup](setup.md#box-mode-the-network-guard)).
+- **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
+  *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
+  with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
 Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
 turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
@@ -231,7 +229,8 @@ there. A path set there is used as is and nothing is fetched.
 ## Sessions in Infisical
 
 Each session carries the label `paseo <project name>` and the metadata `app=paseo`, `paseo-host=<host id>`,
-`paseo-project=<Paseo project id>` and, unless switched off, `paseo-project-name`. Label and metadata stay in
+`paseo-project=<Paseo project id>` and `paseo-project-name`. With the project name switched off in the settings, the label
+has the project ID instead and the last value is left out. Label and metadata stay in
 Infisical's logs. The host ID (machine name plus a hash of the Paseo home) lets several daemons share one
 identity: at start each one revokes only its own leftovers. If Infisical cannot be reached then, the plugin
 tries again every five minutes. A session request that gets no clear answer may still have created a session;
@@ -302,8 +301,8 @@ the box name is typed exactly (case counts, no spaces trimmed).
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
 until a list read that began after the job ended, so the state never jumps back. While a job runs, or was just sent, the
 tab reads the list every 2 seconds, else every minute. How a job ended shows as one sentence under its row until it is
-closed or the box's next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure,
-whose fixed reason stands in the opened row (*Last error*). A call the daemon refuses (the box busy, too many boxes
+closed, the box's next job replaces it or ten minutes have passed: *in use* (a chat or terminal is open in the box), a
+refusal, or a failure; where the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too many boxes
 changing at once) says so in one sentence under the row, and so does a preview that didn't open. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") in the opened row.
@@ -346,15 +345,16 @@ instead, never a clear.
 
 ## Calls of the Boxes tab
 
-- `agentbox.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
-  call; a box has `name`, `state`, `imageCurrent` and `preview`; and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
-  latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state`
-  (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: one of `BOX_JOB_FAILURES` in
-  `shared/box-actions.ts`, such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`),
-  `startedAt` and `endedAt`.
-- `agentbox.boxes.action`, input `{ action, name, data?, project? }` and no other key: `action` is `new`, `renew`,
+- `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
+  field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
+  minutes, one per box (the latest), at most 50 finished ones (the oldest are dropped first). A job's `state` is
+  `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
+  such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
+  Podman refused.
+- `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
-  chats and settings, `project` (only with `new`) the Paseo project the box is for. `rm` of `none` is refused. It
+  chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
+  of a box home already there without a record: `takeOver` or `setAside`. `rm` of `none` is refused. It
   starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a
   `new` without a project), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
@@ -418,8 +418,8 @@ service, are read or can't be read, the latter when a messages service is chosen
 its row; the words themselves stand as pills in the project's sheet. The Messages tab and its row on the Overview count a
 route as working exactly when it works here: both check its projects' messages service in the Agent Vault settings.
 
-While the job is not here (with routes or none, messages on or off), while messages are off or while a read of the Messages
-tab keeps the routes from being checked, one row above the middle says so once and leads to the Messages tab. When only the
+While the job is not here (with routes or none, messages on or off), while messages are off and a route is set, or while a
+read of the Messages tab keeps the routes from being checked, one row above the middle says so once and leads to the Messages tab. When only the
 Agent Vault settings can't be read, their own row says it and leads to the Agent Vault tab, and the Messages tab says
 under its switch that the routes can't be checked while those settings can't be read. Where the job is comes from the
 messages document, as on every tab: the job is here from the start and until *Turn Off*.
@@ -439,7 +439,7 @@ always work.
   agents may message that project; ticking gives the route the agent a new route starts
   ([Routes](messages.md#routes)).
   Unticking a route that ticking again would not bring back as it was (an agent of its own, *Archive when done*, a second
-  rule) asks first and names what goes with it.  A route to a project without a root path, or one Paseo no longer lists, stands
+  rule) asks first and names what goes with it. A route to a project without a root path, or one Paseo no longer lists, stands
   below, only to untick. No route can be added while the most routes are set, or while Paseo's providers are read,
   can't be read or offer none.
 - **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
@@ -474,8 +474,9 @@ has agent schedules (delete them first) and while Paseo's project or schedule li
 While a source is being read, what it gives says *Checking…*. Without a box overview (no Podman, or it failed), or when the
 box list, the Claude accounts or the Agent Vault settings can't be read, what they give says so in its place, and one row
 above the middle says it once and leads to the tab that says what is wrong; the page never reads an unknown state as "no
-accounts" or "no services". The page shows names only (project titles, box state words, account names, service and bundle
-names, a route's reason), never an address, a port, a token, a folder path or a credential.
+accounts" or "no services". The page itself shows names only (project titles, box state words, account names, service and
+bundle names, a route's reason), never an address, a port, a token, a folder path or a credential; the services editor
+behind *Change…*, the Agent Vault tab's own, also shows each service's host.
 
 ### Project icons
 

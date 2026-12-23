@@ -113,15 +113,13 @@ never named by a setting:
 - reading at most 1 MiB of its standard output (more counts as a failure, and the process group is killed then, as at
   an error of the run after it started); the error output is not read. It has to exit with 0.
 
-**What rights it needs.** The `podman` file and every folder above it (also where a symlink points) have to belong to
-root or the daemon user, and group and others must not be able to write them; `/tmp`-like folders (root's, with the
-sticky bit) count as safe above it. Every folder of the `PATH` it gets, where it finds its helpers, has to pass too,
-and there a sticky folder such as `/tmp` does not count as safe; a folder that is not there yet passes when nobody else
-could make it (such as `~/.local/bin`), and an empty or relative `PATH` entry or a symlink that points nowhere or to no
-folder is refused. The exact rule is invariant B26. A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
+**What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
+gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
 that fails is not started: the tab's setup says *A program isn't safe to start*, an action fails, and the daemon log
 names the path and why, such as `box list: /opt/podman/bin is writable by group or others`. After a fix (such as `chmod go-w`),
 the next read works again, without a restart.
+
+<a id="umask-002"></a>
 
 **umask 002.** Debian gives each new user the umask 002 (with `USERGROUPS_ENAB yes` in `/etc/login.defs`, through
 `pam_umask`), so `npm -g` with the prefix `~/.local` and the daemon make their folders with mode 775, writable by the
@@ -231,9 +229,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   - **Folders.** When the box image is not built yet (with an own Containerfile, the own image of its text now),
     *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
     images, also when only the own one is missing); a build that fails ends the job with its reason, and nothing of the box is made. The
-    project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one, nor inside
-    Paseo's home, the data folder or a hidden folder of your home (`~/.config`, `~/.claude`, …), links resolved;
-    `~/code/shop` is fine. The box's
+    project folder may not be, hold or lie in a folder that is not for a box, such as your home itself or `~/.config`
+    ([which ones](security.md#built-in-create)); `~/code/shop` is fine. The box's
     home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
     box): the project's files become the box's, and you read them but no longer write them. Before that, each file that shares
@@ -368,14 +365,14 @@ cannot be read.
 A check whose program the [program check](#boxes) refused (Podman for Podman and the box image, Git for the Git
 identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so rather than "no answer"
 (`programRefused` in `shared/setup-checklist.ts`), with the fix behind *Show How ↗* and in the report: most often a folder of the daemon's `PATH` group or others can
-write ([umask 002](#boxes)). Neither the tab nor the report names the folder; the daemon log does.
+write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
-close starts only with *Block on failure* on, through that setting as before, and their step says so only where it
+close starts only with *When no session can be fetched* set to *Refuse the start*, and their step says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
 lets starts go on without a session or without the CA. The admin group and the Git identity close nothing and are yellow
@@ -412,10 +409,8 @@ another program. Each call runs:
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
-may run, and starts that file by its path. It needs the same rights as `podman`
-([Boxes](#boxes)), and so does every folder of the `PATH` it gets, also after it, where the
-`node` it runs with is looked up, by the same rule as Podman's `PATH`. The `node` file itself is not
-checked. A run whose `paseo` fails is not started: the schedules screens say the call
+may run, and starts that file by its path. It needs the same rights as `podman`, and so does every folder of the `PATH` it
+gets ([what is checked, and what not](security.md#paseo-cli-check)). A run whose `paseo` fails is not started: the schedules screens say the call
 failed, and the daemon log names the path and why, such as `paseo cli: /opt/paseo/bin is writable by group or others`.
 After a fix (such as `chmod go-w`, or taking the folder out of the daemon's `PATH`), the next run works again,
 without a restart.
