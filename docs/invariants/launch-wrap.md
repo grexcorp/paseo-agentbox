@@ -349,7 +349,8 @@ A running built-in box keeps its network over a restart of the daemon, and a sta
 Where the daemon runs in a systemd user unit, each Podman call that may start pasta (`run` with a network, `start`:
 `startsNetwork` in `server/podman-boxes.ts`) runs through `systemd-run --user --scope`, decided in `podmanScope`
 (`server/podman-scope.ts`) alone: by the one runner of Podman for the box actions, by the words of the wrap for the own
-starter. Without a `systemd-run` that passes the program check such a call does not run, with a fixed reason. Outside a
+starter. Without a `systemd-run` that passes the program check such a call does not run, with a fixed reason; *Create Box* and
+*Set Up Again* end so before they change anything. Outside a
 user unit and in box mode there is no scope and `systemd-run` is not looked for; in box mode the unit of the host
 user's Podman service leaves pasta running (`KillMode=process`).
 After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
@@ -361,8 +362,9 @@ a network, *Stop*, *Start* and *Set Up Again* take the mark away.
 
 - "B154: with the daemon in a systemd user unit, podman run and podman start of a box run in a scope of their own, no
   other step does", "B154: no scope outside a unit, systemd-run there or not, nor in box mode, where the network is the
-  Podman service's", "B154: in a unit without systemd-run a box is neither made nor started, with the fixed reason; Stop
-  still works", "B154: Stop, Start and Set Up Again each take the mark of a box without a network away"
+  Podman service's", "B154: in a unit without systemd-run a box is neither made, set up again nor started, with the fixed
+  reason and nothing changed; Stop still works", "B154: a user service counts whatever its name, and with a cgroup of
+  its own below it", "B154: Stop, Start and Set Up Again each take the mark of a box without a network away"
   (`test/built-in-boxes.test.ts`)
 - "B154: a start in a systemd user unit gets its scope in the wrap, elsewhere none; in a unit without systemd-run it is
   refused with the sentence and nothing is created", "B154: the list names a running box the own starter found without a

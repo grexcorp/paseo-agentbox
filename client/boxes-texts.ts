@@ -196,8 +196,10 @@ export const BOX_TEXTS = {
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
+  /** A running box the last start found without a network (B154). */
+  noNetworkNotice: (name: string) =>
+    `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
-  noNetworkNotice: (name: string) => `${name} has no network, so no new chat starts in it. Stop it and start it again.`,
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
   details: DISCLOSURE_TEXTS.details,

@@ -638,6 +638,9 @@ export class BuiltInBoxes {
     if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
     // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
     if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
+    // Without the scope the box's network needs nothing is run or handed over (B154).
+    const refusal = await this.options.command.networkRefusal();
+    if (refusal !== null) return failedRun(refusal);
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -818,6 +821,9 @@ export class BuiltInBoxes {
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
 
+    // The scope the new box's network needs, before any step: without it the box is left as it was (B154).
+    const refusal = await this.options.command.networkRefusal();
+    if (refusal !== null) return failedRun(refusal);
     // The profile before any step: without it the box is left as it was (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;

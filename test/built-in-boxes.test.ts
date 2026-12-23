@@ -993,15 +993,42 @@ test("B154: no scope outside a unit, systemd-run there or not, nor in box mode, 
   }
 });
 
-test("B154: in a unit without systemd-run a box is neither made nor started, with the fixed reason; Stop still works", async () => {
+test("B154: in a unit without systemd-run a box is neither made, set up again nor started, with the fixed reason and nothing changed; Stop still works", async () => {
   const w = world(undefined, undefined, false, { cgroup: IN_UNIT });
-  w.project("web");
-  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([made.state, made.reason], ["failed", NO_SYSTEMD_RUN]);
-  const started = await w.act({ action: "start", name: "web" });
-  assert.deepEqual([started.state, started.reason], ["failed", NO_SYSTEMD_RUN]);
-  assert.equal((await w.act({ action: "stop", name: "web" })).state, "done");
-  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "start" || argv.includes("--detach")));
+  const web = w.project("web");
+  // The box of an earlier version of the plugin.
+  mkdirSync(w.boxHome("old"), { recursive: true });
+  const old = w.project("old");
+  writeFileSync(w.record("old"), JSON.stringify({ port: 47101, project: old, worktrees: null }));
+  for (const request of [
+    { action: "new", name: "web", project: "prj_web" },
+    { action: "renew", name: "old" },
+    { action: "start", name: "old" },
+  ]) {
+    const job = await w.act(request);
+    assert.deepEqual([job.state, job.reason], ["failed", NO_SYSTEMD_RUN], request.action);
+  }
+  assert.deepEqual(w.podmanRuns(), [], "no owner changed, no box removed");
+  assert.equal(existsSync(w.boxHome("web")), false);
+  assert.ok(existsSync(web));
+  assert.equal((await w.act({ action: "stop", name: "old" })).state, "done");
+});
+
+test("B154: a user service counts whatever its name, and with a cgroup of its own below it", async () => {
+  const slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
+  for (const [cgroup, scoped] of [
+    [`${slice}/app-paseo\\x2ddesktop@autostart.service\n`, true],
+    [`${slice}/paseo.service/main\n`, true],
+    [`1:name=systemd:/user.slice/user-1000.slice/user@1000.service/paseo.service\n`, true],
+    [`${slice}/app-terminal.scope\n`, false],
+    ["0::/user.slice/user-1000.slice/session-3.scope\n", false],
+    ["0::/system.slice/paseo.service\n", false],
+    ["", false],
+  ] as const) {
+    const w = world(undefined, undefined, false, { cgroup, systemdRun: true });
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    assert.equal(systemdRuns(w.run).length, scoped ? 1 : 0, cgroup);
+  }
 });
 
 test("B154: Stop, Start and Set Up Again each take the mark of a box without a network away", async () => {

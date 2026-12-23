@@ -1,5 +1,5 @@
 import type { HostProfile } from "./host-profile";
-import { daemonUnit, ownCgroup } from "./daemon-unit";
+import { inUserService, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
 import { checkProgram } from "./program-check";
 
@@ -32,7 +32,7 @@ export async function podmanScope(given: {
   cgroup?: (() => Promise<string>) | undefined;
 }): Promise<PodmanScope> {
   if (given.profile.kind !== "host") return NO_SCOPE;
-  if (daemonUnit(await (given.cgroup ?? ownCgroup)()) === null) return NO_SCOPE;
+  if (!inUserService(await (given.cgroup ?? ownCgroup)())) return NO_SCOPE;
   const check = await checkProgram({
     program: "systemd-run",
     pathValue: given.daemonEnv.PATH,
