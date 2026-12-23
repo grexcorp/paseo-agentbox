@@ -183,15 +183,36 @@ test("D1: a client ID and secret typed in the Agent Vault tab go with their fiel
     { ...files, clientIdFile: "/run/secrets/id" },
   ])
     assert.notEqual(pairSource(paths, status, true), "stored", JSON.stringify(paths));
-  // Where files are named instead, what was typed is dropped.
+  // Where files are named instead, what was typed is dropped, also what was typed over files named before (`over`).
   const hook = functionIn(file, "usePair");
   const value = (name: string) => initializers(hook, name).map(printed);
-  assert.deepEqual(value("typing"), ["replacing || filled.clientId || filled.clientSecret"]);
-  assert.deepEqual(value("source"), ["pairSource(paths, status ?? undefined, typing)"]);
+  assert.deepEqual(value("over"), ["replacing === named"]);
+  assert.deepEqual(value("named"), ["`${paths.clientIdFile}\\n${paths.clientSecretFile}`"]);
+  assert.deepEqual(value("typing"), ["over || filled.clientId || filled.clientSecret"]);
+  assert.deepEqual(value("source"), ['over ? "typed" : pairSource(paths, status ?? undefined, typing)']);
   assert.deepEqual(value("hidden"), ['typing && source === "files"']);
   const effects = nodesIn(hook).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useEffect");
   assert.deepEqual(
     effects.map((n) => printed(n).replace(/\s+/g, " ")),
     ["useEffect(() => { if (hidden) replace(false); }, [hidden, replace])"],
+  );
+});
+
+test("D1: once connected, the paths of files and the fields of a new client ID and secret never stand together in the Agent Vault tab, so no press saves the one and drops the other", () => {
+  const part = functionIn("client/credentials.tsx", "CredentialsPart");
+  const shown = nodesIn(part)
+    .filter((n): n is ts.ConditionalExpression => ts.isConditionalExpression(n) && printed(n.whenTrue) === "paths")
+    .map((n) => [printed(n.condition), printed(n.whenFalse)]);
+  assert.deepEqual(shown, [["pathsTyped || (own && !typing)", "null"]]);
+  // The one way to the fields is locked while a path is typed.
+  const [lines] = nodesIn(part).filter(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "pairLines",
+  );
+  assert.equal(objectOf(lines!.arguments[2]).get("locked"), "locked || pathsTyped");
+  assert.deepEqual(
+    nodesIn(functionIn("client/settings-screen.tsx", "Connected"))
+      .filter((n) => ts.isIfStatement(n) && printed(n).includes("pair.replace"))
+      .map(printed),
+    ['if (pair.source === "stored" && !pathsTyped) pair.replace(true);'],
   );
 });

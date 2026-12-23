@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { storeOver, type CredentialFiles } from "../client/connection-state";
+import { connect, type ConnectSteps } from "../client/connection-state";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
 import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
@@ -13,6 +13,7 @@ import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, unti
 import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
+import { MAX_CATALOG } from "../shared/rpc";
 import { testedSettings } from "../shared/settings";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
@@ -381,29 +382,90 @@ test("connection test of entered values: credential files named in the app are r
   await stop();
 });
 
-test("a pair typed in place of files the user manages: the daemon takes it in the order the app stores it, and one it can't store leaves the user's files named", async () => {
+test("a pair typed in place of files the user manages: tested, stored beside them and only then named by the settings; one that can't be stored leaves the user's files in use", async () => {
   const { h, stop } = await notSetUp();
   const own = { clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") };
-  h.setSettings(own);
+  const { identity: _, ...addresses } = ENTERED();
+  h.setSettings({ ...addresses, ...own });
   const status = await h.rpc("agentbox.credentials", {});
   assert.equal(status.setByHand, true);
-  const store = () => h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  await assert.rejects(store(), /set by hand/);
-  const name = async (files: CredentialFiles) => {
-    h.setSettings({ clientIdFile: files.clientIdFile, clientSecretFile: files.clientSecretFile });
-    return true;
+  const named = () => ({ clientIdFile: h.settings().clientIdFile, clientSecretFile: h.settings().clientSecretFile });
+  const namedAtStore: object[] = [];
+  const steps: ConnectSteps = {
+    test: (entered) => h.rpc("agentbox.test-connection", { entered }),
+    passed: () => {},
+    store: (typed) => {
+      namedAtStore.push(named());
+      return h.rpc("agentbox.credentials.save", { ...typed, besideOwnFiles: true });
+    },
+    write: async ({ clientIdFile, clientSecretFile }) => {
+      h.setSettings({ clientIdFile, clientSecretFile });
+      return true;
+    },
   };
-  const named = () => [h.settings().clientIdFile, h.settings().clientSecretFile];
+  const typed = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
   // A file stands where the daemon's folder for them would be.
   writeFileSync(status.dir, "");
-  await assert.rejects(storeOver(own, status, name, store));
-  assert.deepEqual(named(), [own.clientIdFile, own.clientSecretFile]);
+  const full = await connect(addresses, typed, steps, true);
+  assert.deepEqual([full.trouble?.at, full.stored, named()], ["save", null, own]);
   rmSync(status.dir);
-  await storeOver(own, status, name, store);
-  assert.deepEqual(named(), [status.clientIdFile, status.clientSecretFile]);
+  assert.equal((await connect(addresses, typed, steps, true)).trouble, null);
+  assert.deepEqual(namedAtStore, [own, own]);
+  assert.deepEqual(named(), { clientIdFile: status.clientIdFile, clientSecretFile: status.clientSecretFile });
   assert.equal(readFileSync(status.clientSecretFile, "utf8").trim(), CLIENT_SECRET);
   assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
   await stop();
+});
+
+test("connection test: a certificate this host does not trust and a catalog past the plugin's cap have their own cause, so neither reads as a wrong address, saved or entered", async () => {
+  const codes = [
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "UNABLE_TO_GET_ISSUER_CERT",
+    "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+    "CERT_HAS_EXPIRED",
+    "CERT_NOT_YET_VALID",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+  ];
+  /** A fetch that fails as Node's does, with this code. */
+  const failing = (code: string) =>
+    (() => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code } }))) as typeof fetch;
+  let code = "";
+  const createApi: ConnectionTestDeps["createApi"] = (s, id, secret) =>
+    new InfisicalClient({
+      baseUrl: s.infisicalUrl,
+      projectId: s.projectId,
+      readCredentials: async () => ({ id, secret }),
+      relogin: false,
+      fetch: failing(code),
+    });
+  const fetchCa: ConnectionTestDeps["fetchCa"] = (url, signal) => fetchProxyCa(url, signal, failing(code));
+  const said = (result: any) => [failed(result).id, result.field, result.cause];
+  const [noInfisical, noProxy] = [
+    await notSetUp({ connectionTest: { createApi } }),
+    await notSetUp({ connectionTest: { fetchCa } }),
+  ];
+  for (code of codes) {
+    assert.deepEqual(said(await noInfisical.enter({})), ["login", "infisicalUrl", "certificate"], code);
+    assert.deepEqual(said(await noProxy.enter({})), ["proxy", "proxyUrl", "certificate"], code);
+  }
+  // Not there at all: the address is to blame.
+  for (code of ["ECONNREFUSED", "ENOTFOUND"]) {
+    assert.deepEqual(said(await noInfisical.enter({})), ["login", "infisicalUrl", null], code);
+    assert.deepEqual(said(await noProxy.enter({})), ["proxy", "proxyUrl", null], code);
+  }
+  await noInfisical.stop();
+  await noProxy.stop();
+
+  mock.services = Array.from({ length: MAX_CATALOG + 1 }, (_, i) => ({ name: `s-${i}`, hostPattern: `s${i}.test` }));
+  const saved = start();
+  await startedUp();
+  const entered = await notSetUp();
+  for (const result of [await saved.test(), await entered.enter({})])
+    assert.deepEqual(said(result), ["catalog", "clientId", "many-services"]);
+  await saved.stop();
+  await entered.stop();
 });
 
 test("the services read again after a save are those of the connection as saved, also while the sessions of the one before are still being revoked", async () => {

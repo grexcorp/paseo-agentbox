@@ -446,6 +446,10 @@ test("L2: Agent Vault says how old its services are and reads them again once, i
     return action === undefined ? [] : [[holderOf(section.node), section.attributes.get("title"), action]];
   });
   assert.deepEqual(heads, [["Connected", '"Status"', "readAgainHead({ ...again, press: readAll })"]]);
+  // All the tab asks the plugin for, so nothing it could not read stays unread after the press.
+  assert.deepEqual(initializers(source, "again").map(printed), ["useReadAgain(STATUS_KEYS)"]);
+  assert.deepEqual(initializers(source, "STATUS_KEYS").map(printed), ["[CATALOG_KEY, ...TEST_READS]"]);
+  assert.deepEqual(initializers(source, "TEST_READS").map(printed), ["[CREDENTIALS_KEY, PROXY_CA_KEY]"]);
   assert.deepEqual(
     nodesIn(source).filter((n) => ts.isIdentifier(n) && n.text === "SUMMARY_TEXTS"),
     [],
@@ -1949,7 +1953,7 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
       [
         '{address("infisicalUrl")}',
         '{address("projectId")}',
-        '{pairLines(pair, connecting, "normal", locked, theme)}',
+        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, locked, theme})}',
         '{address("proxyUrl")}',
         "<ConnectLine>",
       ],

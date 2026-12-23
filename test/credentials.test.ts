@@ -114,6 +114,27 @@ test("hand-set credential paths: the form stores nothing", async () => {
   await stop();
 });
 
+test("a pair stored beside files set by hand: only when the app says so, and those files stay in use with their sessions until the settings name the stored ones", async () => {
+  const { h, stop, open } = start();
+  h.setSettings({ clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") });
+  await open();
+  assert.equal(mock.activeSessions().length, 1);
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  await assert.rejects(h.rpc("agentbox.credentials.save", pair), /set by hand/);
+  const logins = mock.calls.filter((c) => c.path.endsWith("/login")).length;
+  const stored = await h.rpc("agentbox.credentials.save", { ...pair, besideOwnFiles: true });
+  await settle(100);
+  assert.equal(mock.activeSessions().length, 1, "nothing is revoked yet");
+  assert.equal(mock.calls.filter((c) => c.path.endsWith("/login")).length, logins, "nor connected anew");
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, false);
+
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await settle(100);
+  assert.equal(mock.activeSessions().length, 0, "the settings revoke, as any change of the connection does");
+  assert.ok((await open()).AGENT_VAULT_PROXY, "the stored pair works");
+  await stop();
+});
+
 test("replacing or deleting the credentials revokes this host's sessions", async () => {
   const { h, stop, open } = start();
   const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });

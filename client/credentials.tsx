@@ -21,23 +21,23 @@ import {
   type ConnectField,
   type CredentialsStatus,
 } from "../shared/rpc";
-import { credentialsUsedWith, type Settings } from "../shared/settings";
+import type { Settings } from "../shared/settings";
 import { messageOf } from "../shared/one-line";
 import { yearClock } from "./clock";
 import { quietTextColor } from "./colors";
 import { useEnteredTest } from "./connection-test";
 import {
+  awayText,
   connect,
   CONNECT_ROWS,
   connectLacks,
   connectRow,
-  credentialsReplaced,
+  forgetTest,
   hostOf,
   NOT_READ,
   pairSource,
-  storeOver,
-  withFiles,
   type Addresses,
+  type ConnectRow,
   type ConnectRowView,
   type ConnectTrouble,
   type CredentialFiles,
@@ -53,7 +53,8 @@ import { ROW_PADDING, SPACE } from "./shapes";
 import { AttentionCard, Button, Facts, usePhone } from "./visuals";
 import { Field, grow, Words } from "./words";
 
-const CREDENTIALS_KEY = ["agentbox", "credentials"];
+/** Where the client ID and secret are (`useCredentialStatus`), for what reads it again. */
+export const CREDENTIALS_KEY = ["agentbox", "credentials"];
 
 /** What the stored credentials' Delete asks. */
 const DELETE_CREDENTIALS: RemoveDialog = {
@@ -289,6 +290,8 @@ export function Opened({ theme, children }: { theme: PluginTheme; children: Reac
 /** The client ID and secret as the tab holds them. */
 export interface Pair {
   source: PairSource;
+  /** Where they come from while no new ones are typed over them; `typed` where there are none yet. */
+  there: PairSource;
   /** Where they are; undefined while it is read, null where it could not be. */
   status: CredentialsStatus | undefined | null;
   /** What was typed, outside React's state, so no state of the app ever holds the secret. */
@@ -298,31 +301,38 @@ export interface Pair {
   round: number;
   /** The files that hold them when nothing is typed. */
   files: CredentialFiles;
-  /** The files of the user's own that the saved settings name: while they do, the daemon stores no pair (`storeOver`). */
-  own: CredentialFiles | null;
+  /** The saved settings name files of the user's own: the daemon stores a pair only beside them. */
+  own: boolean;
   type(key: keyof TypedPair, text: string): void;
-  /** Whether new ones are typed over the stored ones; false also drops what was typed. */
+  /** Whether new ones are typed over those there are; false also drops what was typed. */
   replace(on: boolean): void;
 }
 
 const NOTHING_TYPED: PairFilled = { clientId: false, clientSecret: false };
 
-/** `paths`: the files the settings name, as typed. */
+/** `paths`: the files the settings name; as typed in the form, as saved once connected. */
 export function usePair(values: Settings, paths: CredentialFiles): Pair {
   const read = useCredentialStatus(values);
   const status = read.data ?? (read.isError ? null : undefined);
   const typed = useRef<TypedPair>({ clientId: "", clientSecret: "" });
   const [filled, setFilled] = useState(NOTHING_TYPED);
-  const [replacing, setReplacing] = useState(false);
+  // The files named when new ones were asked for in their place (`replace`): where others are named since, those count.
+  const named = `${paths.clientIdFile}\n${paths.clientSecretFile}`;
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [round, setRound] = useState(0);
-  const typing = replacing || filled.clientId || filled.clientSecret;
-  const source = pairSource(paths, status ?? undefined, typing);
-  const replace = useCallback((on: boolean) => {
-    Object.assign(typed.current, { clientId: "", clientSecret: "" });
-    setFilled(NOTHING_TYPED);
-    setRound((n) => n + 1);
-    setReplacing(on);
-  }, []);
+  const over = replacing === named;
+  const typing = over || filled.clientId || filled.clientSecret;
+  const there = pairSource(paths, status ?? undefined, false);
+  const source = over ? "typed" : pairSource(paths, status ?? undefined, typing);
+  const replace = useCallback(
+    (on: boolean) => {
+      Object.assign(typed.current, { clientId: "", clientSecret: "" });
+      setFilled(NOTHING_TYPED);
+      setRound((n) => n + 1);
+      setReplacing(on ? named : null);
+    },
+    [named],
+  );
   // Files named since take the fields away, and with them what was typed: nothing is kept or used out of sight.
   const hidden = typing && source === "files";
   useEffect(() => {
@@ -330,6 +340,7 @@ export function usePair(values: Settings, paths: CredentialFiles): Pair {
   }, [hidden, replace]);
   return {
     source,
+    there,
     status,
     typed: typed.current,
     filled,
@@ -338,10 +349,7 @@ export function usePair(values: Settings, paths: CredentialFiles): Pair {
       source === "stored" && status
         ? { clientIdFile: status.clientIdFile, clientSecretFile: status.clientSecretFile }
         : { clientIdFile: paths.clientIdFile.trim(), clientSecretFile: paths.clientSecretFile.trim() },
-    own:
-      status?.setByHand === true
-        ? { clientIdFile: values.clientIdFile, clientSecretFile: values.clientSecretFile }
-        : null,
+    own: status?.setByHand === true,
     type: (key, text) => {
       typed.current[key] = text;
       const there = text.trim() !== "";
@@ -368,7 +376,8 @@ function useUnrevoked() {
 
 /**
  * Connecting with what is typed (`connect`): what its row says, what stands under a field, and the press. `shown` are
- * the fields the caller draws; what any other is to blame for stands in the row.
+ * the fields the caller draws; what any other is to blame for stands in the row. A press that fails once the tab is left
+ * says so in a toast: neither row nor field is there to say it.
  */
 function useConnect({
   pair,
@@ -376,24 +385,30 @@ function useConnect({
   shown,
   idle,
   wrongElsewhere = null,
-  update,
   write,
   lock,
 }: {
   pair: Pair;
   addresses: Addresses;
   shown: readonly ConnectField[];
-  idle: (typeof CONNECT_ROWS)[keyof typeof CONNECT_ROWS];
+  idle: ConnectRow;
   /** Why a press can't help yet though nothing is empty, such as another field that is wrong. */
   wrongElsewhere?: string | null;
-  update: Update;
   write(files: CredentialFiles): Promise<boolean>;
   lock: Lock;
 }) {
   const test = useEnteredTest();
   const saveCredentials = useRpc(saveCredentialsRpc);
   const queryClient = useQueryClient();
+  const toast = useToast();
   const sayUnrevoked = useUnrevoked();
+  const inSight = useRef(true);
+  useEffect(() => {
+    inSight.current = true;
+    return () => {
+      inSight.current = false;
+    };
+  }, []);
   const [phase, setPhase] = useState<"Testing…" | "Saving…" | null>(null);
   const typing = pair.source === "typed";
   // The files the pair is read from, as part of what a failed press was about.
@@ -404,26 +419,33 @@ function useConnect({
     ? pair.filled
     : { clientId: pair.files.clientIdFile !== "", clientSecret: pair.files.clientSecretFile !== "" };
 
-  const store = (typed: TypedPair): Promise<CredentialFiles> => {
-    const put = async () => {
-      const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({ ...typed });
-      // Also when the settings can't be saved after this: sessions come from the replaced pair from here on.
-      credentialsReplaced(queryClient);
-      sayUnrevoked(unrevoked);
-      await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
-      return { clientIdFile, clientSecretFile };
-    };
-    if (!pair.status || pair.own === null) return put();
-    return storeOver(pair.own, pair.status, (files) => update((v) => withFiles(v, files)), put);
+  const store = async (typed: TypedPair): Promise<CredentialFiles> => {
+    const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({
+      ...typed,
+      ...(pair.own ? { besideOwnFiles: true } : {}),
+    });
+    // Also when the settings can't be saved after this: sessions come from the replaced pair from here on. Files of the
+    // user's own stay in use until the settings are.
+    if (!pair.own) forgetTest(queryClient);
+    sayUnrevoked(unrevoked);
+    await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
+    return { clientIdFile, clientSecretFile };
   };
   const press = () =>
     void lock(async () => {
       setPhase("Testing…");
       setFailed(null);
-      const passed = () => setPhase("Saving…");
-      const end = await connect(addresses, typing ? pair.typed : pair.files, { test, passed, store, write });
-      if (end.stored !== null) pair.replace(false);
-      setFailed(end.trouble && { trouble: end.trouble, from });
+      const steps = { test, passed: () => setPhase("Saving…"), store, write };
+      const { trouble, stored } = await connect(
+        addresses,
+        typing ? pair.typed : pair.files,
+        steps,
+        pair.there === "files",
+      );
+      if (stored !== null) pair.replace(false);
+      if (trouble === null) forgetTest(queryClient);
+      else if (!inSight.current) toast.error(awayText(idle, trouble));
+      setFailed(trouble && { trouble, from });
       setPhase(null);
     });
   return {
@@ -453,63 +475,62 @@ function troubleNow(
 ): ConnectTrouble | null {
   if (trouble.field === null) return trouble;
   if (!sameFiles && PAIR_FIELDS.includes(trouble.field)) return null;
-  return shown.includes(trouble.field) ? trouble : { ...trouble, field: null };
+  return shown.includes(trouble.field) ? trouble : { ...trouble, field: null, text: trouble.alone };
 }
 
 type Connecting = ReturnType<typeof useConnect>;
 
-/**
- * The lines for the client ID and secret, by where they come from; a list, so the lines between them are drawn. `size`
- * is that of the buttons where they stand: normal in the form, small in what a row opens.
- */
+/** How the lines for the client ID and secret look where they stand. */
+interface PairLook {
+  /** Of the buttons: normal in the form, small in what a row opens. */
+  size: "normal" | "small";
+  /** What the line of files the user manages says. */
+  ownHint: string;
+  /** New ones can be typed in place of files the user manages: once connected, beside the lines of their paths. */
+  overOwn: boolean;
+  locked: boolean;
+  theme: PluginTheme;
+}
+
+/** The line that says where the client ID and secret are while no new ones are typed; null where there are none yet. */
+function thereLine({ there, status }: Pair, ownHint: string): { title: string; hint: string } | null {
+  if (there === "typed") return null;
+  const title = "Client ID and secret";
+  if (there === "stored") return { title, hint: "Stored in files only the daemon user can read" };
+  if (status) return { title: "Files you manage", hint: ownHint };
+  return { title, hint: status === null ? NOT_READ : "Loading…" };
+}
+
+/** The lines for the client ID and secret, by where they come from; a list, so the lines between them are drawn. */
 function pairLines(
   pair: Pair,
   connecting: Connecting,
-  size: "normal" | "small",
-  locked: boolean,
-  theme: PluginTheme,
+  { size, ownHint, overOwn, locked, theme }: PairLook,
 ): ReactElement[] {
-  const { source, status } = pair;
-  const filesWrong = source === "typed" ? null : connecting.wrong("clientId", "clientSecret");
-  if (source === "files") {
-    return [
-      <TypedLine
-        key="files"
-        title={status ? "Files you manage" : "Client ID and secret"}
-        hint={
-          status
-            ? "Client ID and secret are read from the files named under More settings"
-            : status === null
-              ? NOT_READ
-              : "Loading…"
-        }
-        error={filesWrong}
-        theme={theme}
-      />,
-    ];
-  }
-  const stored = (status?.storedAt ?? null) !== null;
+  const { source, there, status } = pair;
   const typing = source === "typed";
+  const line = thereLine(pair, ownHint);
   return [
-    ...(stored
+    ...(line !== null
       ? [
           <TypedLine
-            key="stored"
-            title="Client ID and secret"
-            hint="Stored in files only the daemon user can read"
-            error={filesWrong}
+            key="there"
+            {...line}
+            error={typing ? null : connecting.wrong("clientId", "clientSecret")}
             theme={theme}
           >
-            <Button
-              size={size}
-              label={typing ? "Cancel" : "Replace"}
-              disabled={locked}
-              onPress={() => {
-                pair.replace(!typing);
-                connecting.touched(null);
-              }}
-              theme={theme}
-            />
+            {there === "stored" || (overOwn && status) ? (
+              <Button
+                size={size}
+                label={typing ? "Cancel" : "Replace"}
+                disabled={locked}
+                onPress={() => {
+                  pair.replace(!typing);
+                  connecting.touched(null);
+                }}
+                theme={theme}
+              />
+            ) : null}
           </TypedLine>,
         ]
       : []),
@@ -526,7 +547,7 @@ function pairLines(
               connecting.touched("clientId");
             }}
             disabled={locked}
-            focus={stored}
+            focus={line !== null}
             theme={theme}
           />,
           <FieldRow
@@ -565,7 +586,6 @@ export function ConnectForm({
   edit,
   pair,
   wrongElsewhere,
-  update,
   write,
   lock,
   locked,
@@ -576,7 +596,6 @@ export function ConnectForm({
   edit(field: keyof Addresses): (text: string) => void;
   pair: Pair;
   wrongElsewhere: string | null;
-  update: Update;
   /** Writes everything typed with these files; false when it could not be written. */
   write(files: CredentialFiles): Promise<boolean>;
   lock: Lock;
@@ -591,7 +610,6 @@ export function ConnectForm({
     shown: CONNECT_FIELDS,
     idle: CONNECT_ROWS.connect,
     wrongElsewhere,
-    update,
     write,
     lock,
   });
@@ -610,7 +628,7 @@ export function ConnectForm({
     />
   );
   const openGuide = () =>
-    void openDocs(SETUP_GUIDE_URL, openExternalUrl)?.catch(() => toast.error("The page could not be opened"));
+    void openDocs(SETUP_GUIDE_URL, openExternalUrl)?.catch(() => toast.error("The page didn't open. Try again."));
   return (
     <Section
       title="Connect Agent Vault"
@@ -620,7 +638,13 @@ export function ConnectForm({
       <AttentionCard lines="paseo" theme={theme}>
         {address("infisicalUrl")}
         {address("projectId")}
-        {pairLines(pair, connecting, "normal", locked, theme)}
+        {pairLines(pair, connecting, {
+          size: "normal",
+          ownHint: "Client ID and secret are read from the files named under More settings",
+          overOwn: false,
+          locked,
+          theme,
+        })}
         {address("proxyUrl")}
         <ConnectLine row={row} theme={theme}>
           <Button
@@ -640,7 +664,8 @@ export function ConnectForm({
 
 /**
  * What the Credentials row opens once Agent Vault is connected: where they are, new ones in their place (tested before
- * they replace anything), and deleting them. `paths` are the lines for files the user manages.
+ * they replace anything), and deleting the stored ones. `paths` are the lines for files the user manages; they and the
+ * fields for new ones never stand together, so no press saves the one and drops the other.
  */
 export function CredentialsPart({
   values,
@@ -650,6 +675,7 @@ export function CredentialsPart({
   lock,
   locked,
   paths,
+  pathsTyped,
   theme,
 }: {
   values: Settings;
@@ -660,19 +686,21 @@ export function CredentialsPart({
   lock: Lock;
   locked: boolean;
   paths: ReactNode;
+  /** One of the paths is typed and not saved yet. */
+  pathsTyped: boolean;
   theme: PluginTheme;
 }) {
   const deleteCredentials = useRpc(deleteCredentialsRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
   const sayUnrevoked = useUnrevoked();
-  const { source, status } = pair;
+  const { source, there, status } = pair;
+  const own = there === "files";
   const connecting = useConnect({
     pair,
     addresses: values,
     shown: PAIR_FIELDS,
-    idle: CONNECT_ROWS.replace,
-    update,
+    idle: own ? CONNECT_ROWS.instead : CONNECT_ROWS.replace,
     write,
     lock,
   });
@@ -703,28 +731,41 @@ export function CredentialsPart({
     return gone;
   };
 
-  if (source === "files") return <Opened theme={theme}>{paths}</Opened>;
   const { row, phase, press } = connecting;
   const typing = source === "typed";
+  const infisical = hostOf(values.infisicalUrl);
   return (
     <Opened theme={theme}>
-      <Facts
-        facts={[
-          ...(status?.storedAt
-            ? [
-                { label: "Stored", value: storedAtText(status.storedAt) },
-                { label: "Folder", value: status.dir },
-              ]
-            : []),
-          // Which Infisical a secret goes to is said before it is typed.
-          {
-            label: "Infisical",
-            value: typing ? credentialsUsedWith(values.infisicalUrl) : hostOf(values.infisicalUrl),
-          },
-        ]}
-        theme={theme}
-      />
-      {pairLines(pair, connecting, "small", locked, theme)}
+      {own && !typing ? null : (
+        <Facts
+          facts={[
+            ...(there === "stored" && status?.storedAt
+              ? [
+                  { label: "Stored", value: storedAtText(status.storedAt) },
+                  { label: "Folder", value: status.dir },
+                ]
+              : []),
+            // Which Infisical a secret goes to is said before it is typed.
+            {
+              label: "Infisical",
+              value: typing ? `${infisical}. To use another, change the URL under Connection first.` : infisical,
+            },
+          ]}
+          theme={theme}
+        />
+      )}
+      {pairLines(pair, connecting, {
+        size: "small",
+        ownHint: pathsTyped
+          ? "Save or discard the changed paths first"
+          : typing
+            ? "In use until the new ones are stored"
+            : "Client ID and secret are read from these files",
+        overOwn: true,
+        locked: locked || pathsTyped,
+        theme,
+      })}
+      {pathsTyped || (own && !typing) ? paths : null}
       {typing ? (
         <ConnectLine row={row} theme={theme}>
           <Button
@@ -736,7 +777,7 @@ export function CredentialsPart({
             theme={theme}
           />
         </ConnectLine>
-      ) : (
+      ) : own ? null : (
         <RemoveRow
           label="Delete"
           hint="Deletes both files and revokes this host's sessions"

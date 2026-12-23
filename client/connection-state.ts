@@ -3,6 +3,7 @@ import { bundleGroups } from "../shared/assignment";
 import { messageOf } from "../shared/one-line";
 import {
   CONNECT_FIELDS,
+  MAX_CATALOG,
   type CatalogFailure,
   type CatalogResult,
   type CatalogService,
@@ -11,9 +12,11 @@ import {
   type CredentialsStatus,
   type EnteredConnection,
   type ProxyCaStatus,
+  type TestCause,
 } from "../shared/rpc";
 import {
   connectionProblems,
+  DEFAULT_SETTINGS,
   infisicalUrlProblem,
   proxyUrlProblem,
   testProblems,
@@ -22,6 +25,7 @@ import {
 import { clock, date } from "./clock";
 import { count, listOf } from "./count";
 import type { Tone } from "./colors";
+import { applyDraft, toDraft } from "./draft";
 import { CONNECTION_TEST_KEY } from "./keys";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
@@ -95,12 +99,30 @@ function clockOf(iso: string): string {
   return clock(Date.parse(iso), Date.now());
 }
 
+/** What a test that did not pass says of why: the step, the value it points at, and its cause (`TEST_CAUSES`). */
+interface FailedStep {
+  /** `run` where the plugin did not answer at all. */
+  step: string;
+  field: ConnectField | null;
+  cause: TestCause | null;
+}
+
+function failedStep({ steps, field, cause }: ConnectionTestResult): FailedStep {
+  return { step: steps.find((s) => s.status === "failed")?.id ?? "run", field, cause };
+}
+
+const WAIT = "Infisical asks to wait after too many requests";
+
 /**
- * Why a step of the test failed, by the step and the value it points at (`fieldOf` in server/connection-test.ts): one
- * thought, the same in the form, under the field it blames, and in the status row, which names the address itself.
+ * Why a step of the test failed (`fieldOf` and `causeOf` in server/connection-test.ts): one thought, the same in the
+ * form, under the field it blames, and in the status row, which names the address itself.
  */
-function stepReason(step: string, field: ConnectField | null, at: { infisical: string; proxy: string }): string {
+function stepReason({ step, field, cause }: FailedStep, at: { infisical: string; proxy: string }): string {
   if (step === "run") return "The plugin didn't answer";
+  if (cause === "certificate")
+    return `This host doesn't trust the certificate at ${field === "proxyUrl" ? at.proxy : at.infisical}`;
+  if (cause === "many-services")
+    return `This identity has more than ${MAX_CATALOG} services; grant it fewer in Infisical`;
   switch (field) {
     case "infisicalUrl":
       return `No Infisical answers at ${at.infisical}`;
@@ -115,50 +137,79 @@ function stepReason(step: string, field: ConnectField | null, at: { infisical: s
     case "clientId":
       return "This identity has no services; grant it a bundle in Infisical";
     case null:
-      return step === "session"
-        ? "Only the test session failed; try again, else check the identity's bundles"
-        : "Infisical asks to wait after too many requests";
+      return step === "session" ? "Only the test session failed; try again, else check the identity's bundles" : WAIT;
   }
 }
 
 const OUTAGE = "Infisical doesn't answer right now";
 
-/** What puts right what `field` is to blame for; null where nothing typed here does, such as a bundle not granted. */
-function fixOf(field: ConnectField | null): StatusDoes | null {
+/**
+ * What puts right what `field` is to blame for; null where nothing typed here does, such as a bundle not granted or a
+ * certificate not trusted (`cause`).
+ */
+function fixOf({ field, cause }: Pick<FailedStep, "field" | "cause">): StatusDoes | null {
+  if (cause !== null) return null;
   if (field === "infisicalUrl" || field === "proxyUrl" || field === "projectId") return { kind: "change", field };
   return field === "clientSecret" ? { kind: "credentials" } : null;
 }
 
-/** Why the last read of the service list failed, by its kind (`catalogFailureSchema`); `worked`: it was read before. */
+/**
+ * Why the last read of the service list failed, by its kind (`catalogFailureSchema`); `worked`: it was read before. Where
+ * the answer can come from the address, the project or a gateway before Infisical, no value is blamed: the button runs
+ * the connection test, which goes step by step and can tell.
+ */
 function unreadReason(
   { kind, status }: CatalogFailure,
   worked: boolean,
   settings: Settings | null,
 ): Pick<Wrong, "reason" | "does"> {
   const read: StatusDoes = { kind: "read" };
-  const as = (step: string, field: ConnectField) => ({
-    reason: stepReason(step, field, addresses(settings)),
-    does: fixOf(field) ?? read,
-  });
+  const test: StatusDoes = { kind: "test" };
+  const code = status === null ? "" : ` (${status})`;
+  const as = (step: string, field: ConnectField) => {
+    const failed = { step, field, cause: null };
+    return { reason: stepReason(failed, addresses(settings)), does: fixOf(failed) ?? read };
+  };
   switch (kind) {
     case "unreachable":
       // An address that gave the list before is no wrong one.
       return worked ? { reason: OUTAGE, does: read } : as("login", "infisicalUrl");
     case "unavailable":
-      return { reason: `${OUTAGE}${status === null ? "" : ` (${status})`}`, does: read };
+      return { reason: `${OUTAGE}${code}`, does: read };
     case "denied":
       return status === 403 ? as("catalog", "projectId") : as("login", "clientSecret");
     case "refused":
-      return as("catalog", "projectId");
+      return status === 429 ? { reason: WAIT, does: read } : { reason: `${NO_LIST}${code}`, does: test };
     case "not-granted":
       return { reason: "A service is no longer granted; grant its bundle again in Infisical", does: read };
     case "other":
-      return { reason: "The service list can't be read", does: read };
+      return { reason: NO_LIST, does: test };
   }
 }
 
-function addresses(settings: Settings | null): { infisical: string; proxy: string } {
+const NO_LIST = "The service list can't be read";
+
+function addresses(settings: Pick<Settings, "infisicalUrl" | "proxyUrl"> | null): { infisical: string; proxy: string } {
   return { infisical: hostOf(settings?.infisicalUrl ?? ""), proxy: hostOf(settings?.proxyUrl ?? "") };
+}
+
+/**
+ * Whether the services, read after a failed test, show that what failed then works again. The plugin reads them with the
+ * login it holds, so they say nothing of the client ID and secret, nor of the proxy or a session.
+ */
+function outlived(test: ConnectionTestResult, { error, fetchedAt, services }: CatalogResult): boolean {
+  if (error !== null || fetchedAt === null || Date.parse(fetchedAt) <= Date.parse(test.ranAt)) return false;
+  switch (failedStep(test).step) {
+    case "run":
+    case "catalog":
+      return true;
+    case "login":
+      return test.field !== "clientSecret";
+    case "services":
+      return services.length > 0;
+    default:
+      return false;
+  }
 }
 
 /** The verdict from what `connectionState` takes; its order says what outranks what. */
@@ -183,18 +234,17 @@ function verdictOf(
   if (problems.length > 0) return { is: "notSetUp", problems };
   if (!cat) return { is: "checking", line: "Reading the service list…" };
   const worked = cat.fetchedAt !== null;
-  if (test !== null && !test.ok) {
-    const step = test.steps.find((s) => s.status === "failed");
-    const id = step?.id ?? "run";
+  if (test !== null && !test.ok && !outlived(test, cat)) {
+    const { field, cause } = test;
     // The address gave the service list before, or its Infisical says itself that it is down: then it is not wrong.
-    const down = test.field === "infisicalUrl" && (worked || cat.failure?.kind === "unavailable");
+    const down = field === "infisicalUrl" && cause === null && (worked || cat.failure?.kind === "unavailable");
     return {
       is: "wrong",
       label: `Test failed at ${clockOf(test.ranAt)}`,
       pill: "Test failed",
-      reason: down ? OUTAGE : stepReason(id, test.field, addresses(settings)),
-      does: (down ? null : fixOf(test.field)) ?? { kind: "test" },
-      detail: step?.detail ?? null,
+      reason: down ? OUTAGE : stepReason(failedStep(test), addresses(settings)),
+      does: (down ? null : fixOf(test)) ?? { kind: "test" },
+      detail: test.steps.find((s) => s.status === "failed")?.detail ?? null,
     };
   }
   if (cat.error) {
@@ -214,7 +264,7 @@ const granted = (services: number, bundles: number) => `${count(services, "servi
  * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
  * is still missing is told from those settings, never from the list, which was read before the last save; only while
  * they are not read yet does the list's own word hold. A test that failed shows on the pill once the settings are set
- * up, until a test passes again or a setting it read is changed.
+ * up, until a test passes again, a setting it read is changed or the services read since show that it works (`outlived`).
  */
 export function connectionState(
   cat: CatalogResult | undefined,
@@ -272,6 +322,8 @@ export interface StatusRowView {
   /** What is under way, in the line's place. */
   busy: string | null;
   line: string;
+  /** The line asks for a look, though the services are there. */
+  look: boolean;
   button: StatusButton;
   /** The raw message of a failure, shown only where the row is opened. */
   detail: string | null;
@@ -300,6 +352,7 @@ export function statusRow({
   last,
   settings,
   proxyWorked,
+  proxyError,
   testing,
   reading,
   unsaved,
@@ -310,6 +363,8 @@ export function statusRow({
   settings: Settings;
   /** The proxy at the saved address has answered before (`ProxyCaView`): then it is down, not its address wrong. */
   proxyWorked: boolean;
+  /** Why the plugin's own last check of the proxy failed (`ProxyCaView`); null where it did not. */
+  proxyError: string | null;
   /** A connection test runs. */
   testing: boolean;
   /** The services are read again. */
@@ -329,24 +384,29 @@ export function statusRow({
     const saysProxy = does.kind === "change" && does.field === "proxyUrl";
     const next: StatusDoes = saysProxy && proxyWorked ? { kind: "test" } : does;
     const button: StatusButton = { label: fixLabel(next), does: next, disabled: busy !== null };
-    return { tone: "danger", title: "Not connected", busy, line: reason, button, detail, saysProxy };
+    return { tone: "danger", title: "Not connected", busy, line: reason, look: false, button, detail, saysProxy };
   }
   const known = verdict.is === "connected";
+  // Said here only where nothing else is; else the Proxy CA's own row says it.
+  const proxy = known && !unsaved ? proxyError : null;
   const line = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
-    : !known
-      ? verdict.line
-      : test?.ok === true
-        ? `${granted(verdict.services, verdict.bundles)}, test passed at ${clockOf(test.ranAt)}`
-        : `${granted(verdict.services, verdict.bundles)} granted to this host`;
+    : proxy !== null
+      ? "The last check of the proxy failed"
+      : !known
+        ? verdict.line
+        : test?.ok === true
+          ? `${granted(verdict.services, verdict.bundles)}, test passed at ${clockOf(test.ranAt)}`
+          : `${granted(verdict.services, verdict.bundles)} granted to this host`;
   return {
     tone: known ? "success" : "muted",
     title: known ? "Connected" : "Checking the connection",
     busy,
     line,
+    look: proxy !== null,
     button: { label: "Test", does: { kind: "test" }, disabled: busy !== null || unsaved },
-    detail: null,
-    saysProxy: false,
+    detail: proxy,
+    saysProxy: proxy !== null,
   };
 }
 
@@ -430,14 +490,17 @@ export interface ConnectTrouble {
   /** Whether something the test found is wrong, or it passed and only what comes after it failed. */
   at: "test" | "save";
   field: ConnectField | null;
+  /** As it stands under that field. */
   text: string;
+  /** The same where that field is not in sight: it names the value itself. */
+  alone: string;
 }
 
 /** A failed test of entered values as the form says it. */
 function connectTrouble(result: ConnectionTestResult, entered: EnteredConnection): ConnectTrouble {
-  const step = result.steps.find((s) => s.status === "failed")?.id ?? "run";
-  const { field } = result;
-  const said = (text: string): ConnectTrouble => ({ at: "test", field, text });
+  const failed = failedStep(result);
+  const { step, field } = failed;
+  const said = (text: string, alone = text): ConnectTrouble => ({ at: "test", field, text, alone });
   if (step === "settings" && field !== null) {
     const problem =
       field === "infisicalUrl"
@@ -445,12 +508,14 @@ function connectTrouble(result: ConnectionTestResult, entered: EnteredConnection
         : field === "proxyUrl"
           ? proxyUrlProblem(entered.proxyUrl)
           : null;
-    return said(problem ?? `Enter the ${FIELD_NAMES[field]}`);
+    const name = FIELD_NAMES[field];
+    return problem === null ? said(`Enter the ${name}`) : said(problem, `Check the ${name}: ${problem}`);
   }
   // Typed, a value is refused for how it looks, before any login; the files are read by the daemon.
   if (step === "credentials" && field !== null && isTyped(entered.identity))
     return said(`This is no ${FIELD_NAMES[field]}; paste it without spaces or line breaks`);
-  return said(stepReason(step, field, { infisical: "this address", proxy: "this address" }));
+  const here = stepReason(failed, { infisical: "this address", proxy: "this address" });
+  return said(here, stepReason(failed, addresses(entered)));
 }
 
 /** What `connect` runs, one after the other. */
@@ -465,57 +530,50 @@ export interface ConnectSteps {
   passed(): void;
 }
 
-/** How connecting ended; `stored` names the files once the typed pair is in them, also when the settings are not saved. */
+/** How connecting ended; `stored` names the files that hold the pair from here on, null while what is typed still does. */
 export interface ConnectEnd {
   trouble: ConnectTrouble | null;
   stored: CredentialFiles | null;
 }
 
+/** The addresses as a save writes them (`applyDraft`), so what is tested is what is saved. */
+function asSaved({ infisicalUrl, projectId, proxyUrl }: Addresses): Addresses {
+  const typed = { ...toDraft(DEFAULT_SETTINGS), infisicalUrl, projectId, proxyUrl };
+  const saved = applyDraft(DEFAULT_SETTINGS, typed, ["infisicalUrl", "projectId", "proxyUrl"]);
+  return { infisicalUrl: saved.infisicalUrl, projectId: saved.projectId, proxyUrl: saved.proxyUrl };
+}
+
 /**
- * Connects: tests the values as typed, and only when every step passed puts the pair into its files, then writes the
- * settings. The typed pair is emptied as soon as it is in its files; when the settings can't be written after that,
- * those files stand in for it, so another try needs nothing typed again.
+ * Connects: tests the values as a save would write them, and only when every step passed puts the pair into its files,
+ * then writes the settings. The typed pair is emptied as soon as it is in its files; when the settings can't be written
+ * after that, those files stand in for it, so another try needs nothing typed again. In place of files of the user's own
+ * (`overOwn`) they can't: the settings name those until they are written, so what is typed stays until then.
  */
 export async function connect(
   addresses: Addresses,
   identity: TypedPair | CredentialFiles,
   steps: ConnectSteps,
+  overOwn = false,
 ): Promise<ConnectEnd> {
-  const entered: EnteredConnection = { ...addresses, identity: { ...identity } };
+  const entered: EnteredConnection = { ...asSaved(addresses), identity: { ...identity } };
   const result = await steps.test(entered);
   if (!result.ok) return { trouble: connectTrouble(result, entered), stored: null };
   steps.passed();
+  const notSaved = (text: string): ConnectTrouble => ({ at: "save", field: null, text, alone: text });
+  const empty = () => {
+    if (isTyped(identity)) Object.assign(identity, { clientId: "", clientSecret: "" });
+  };
   let files: CredentialFiles;
   try {
     files = isTyped(identity) ? await steps.store(identity) : identity;
   } catch (error) {
-    return { trouble: { at: "save", field: null, text: messageOf(error) }, stored: null };
+    return { trouble: notSaved(messageOf(error)), stored: null };
   }
-  if (isTyped(identity)) Object.assign(identity, { clientId: "", clientSecret: "" });
-  if (await steps.write(files)) return { trouble: null, stored: files };
-  return { trouble: { at: "save", field: null, text: NOT_WRITTEN }, stored: files };
-}
-
-const NOT_WRITTEN = "The settings could not be written";
-
-/**
- * Stores a typed pair (`store`) while the settings name files of the user's own. The daemon takes none then, so they
- * name its files first (`name`, false when they could not be written), and the user's again when storing fails: what
- * worked before the press works after it too.
- */
-export async function storeOver(
-  own: CredentialFiles,
-  daemons: CredentialFiles,
-  name: (files: CredentialFiles) => Promise<boolean>,
-  store: () => Promise<CredentialFiles>,
-): Promise<CredentialFiles> {
-  if (!(await name(daemons))) throw new Error(NOT_WRITTEN);
-  try {
-    return await store();
-  } catch (error) {
-    await name(own);
-    throw error;
-  }
+  if (!overOwn) empty();
+  if (!(await steps.write(files)))
+    return { trouble: notSaved("The settings could not be written"), stored: overOwn ? null : files };
+  empty();
+  return { trouble: null, stored: files };
 }
 
 /** The settings with these files; as they are where they name them already, so nothing is written (`updateDocument`). */
@@ -534,24 +592,51 @@ export interface ConnectRowView {
   disabled: boolean;
 }
 
-/** What the row says before a press: for all five values of the form, and for a new client ID and secret alone. */
+const NOT_IN_USE = "The new client ID and secret aren't in use";
+
+/**
+ * What the row says before a press: for all five values of the form, for a new client ID and secret in place of the
+ * stored ones, and for one in place of files of the user's own. `failed` is what a toast says first (`awayText`).
+ */
 export const CONNECT_ROWS = {
-  connect: { title: "Tests everything once, then saves", line: null, button: "Connect" },
+  connect: {
+    title: "Tests everything once, then saves",
+    line: null,
+    button: "Connect",
+    failed: "Agent Vault isn't connected",
+  },
   replace: {
     title: "Tests both once, then stores them",
     line: "Replaces the stored ones and revokes this host's sessions",
     button: "Store",
+    failed: NOT_IN_USE,
+  },
+  instead: {
+    title: "Tests both once, then stores them",
+    line: "Takes the place of your files and revokes this host's sessions",
+    button: "Store",
+    failed: NOT_IN_USE,
   },
 } as const;
+
+export type ConnectRow = (typeof CONNECT_ROWS)[keyof typeof CONNECT_ROWS];
+
+/**
+ * What a toast says of a press that failed after its tab was left, where neither the row nor a field is in sight: what
+ * did not happen, then why.
+ */
+export function awayText({ failed }: ConnectRow, { alone }: ConnectTrouble): string {
+  return `${failed}. ${alone}${/[.!?]$/.test(alone) ? "" : "."}`;
+}
 
 /** `lacks`: what is still missing before a press can help, null when nothing is. */
 export function connectRow(
   trouble: ConnectTrouble | null,
   lacks: string | null,
-  idle: (typeof CONNECT_ROWS)[keyof typeof CONNECT_ROWS] = CONNECT_ROWS.connect,
+  { title, line, button }: ConnectRow = CONNECT_ROWS.connect,
 ): ConnectRowView {
   const disabled = lacks !== null;
-  if (trouble === null) return { ...idle, line: lacks ?? idle.line, wrong: false, disabled };
+  if (trouble === null) return { title, line: lacks ?? line, wrong: false, button, disabled };
   // What a field is to blame for stands there, and only there.
   const text = trouble.field === null ? trouble.text : null;
   return {
@@ -588,6 +673,21 @@ export function dayOf(iso: string | null): string {
   return iso === null ? "unknown" : date(Date.parse(iso));
 }
 
+/**
+ * The result of a test the plugin did not answer: one failed step, with the raw message where one may be shown. `cat` is
+ * the service list known by then. Its time is the daemon's, which this device's clock can be behind: a list read before
+ * must not count as read after (`outlived`).
+ */
+export function unanswered(
+  detail: string | null,
+  ranWith: ConnectionTestResult["ranWith"],
+  cat?: CatalogResult,
+): ConnectionTestResult {
+  const steps: ConnectionTestResult["steps"] = [{ id: "run", label: "Test", status: "failed", detail }];
+  const ranAt = new Date(Math.max(Date.now(), Date.parse(cat?.fetchedAt ?? "") || 0)).toISOString();
+  return { ok: false, field: null, cause: null, ranAt, steps, ranWith };
+}
+
 /** The number of the latest connection test, per client; the result of one before it is not shown. */
 const latestTest = new WeakMap<QueryClient, number>();
 
@@ -600,7 +700,7 @@ function nextTest(client: QueryClient): number {
 
 /**
  * A connection test begins. Answers what takes its result and shows it in every tab; it answers false and shows
- * nothing once a newer test began or other credentials were stored meanwhile (`credentialsReplaced`).
+ * nothing once a newer test began or the connection became another meanwhile (`forgetTest`).
  */
 export function testBegins(client: QueryClient): (result: ConnectionTestResult) => boolean {
   const mine = nextTest(client);
@@ -612,10 +712,11 @@ export function testBegins(client: QueryClient): (result: ConnectionTestResult) 
 }
 
 /**
- * Another client ID and secret were stored: the last test's result was for the ones before, which the settings do not
- * show (the files keep their paths), so it goes, and that of a test still running is not shown.
+ * The connection is another one than the last test ran with, though the settings need not show it: another client ID and
+ * secret were stored (the files keep their paths), or the form connected, whose own test passed. So the last result goes,
+ * and that of a test still running is not shown.
  */
-export function credentialsReplaced(client: QueryClient): void {
+export function forgetTest(client: QueryClient): void {
   nextTest(client);
   client.setQueryData(CONNECTION_TEST_KEY, null);
 }

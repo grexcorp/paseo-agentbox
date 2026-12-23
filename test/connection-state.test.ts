@@ -6,29 +6,32 @@ import fc from "fast-check";
 import { QueryClient } from "@tanstack/react-query";
 import {
   asksToConnect,
+  awayText,
   connect,
   CONNECT_ROWS,
   connectionState,
   connectLacks,
   connectRow,
-  credentialsReplaced,
   dayOf,
+  forgetTest,
   listedServices,
   pairSource,
   proxyCaLine,
   statusRow,
-  storeOver,
   testBegins,
   testFailed,
+  unanswered,
   type ConnectSteps,
   type CredentialFiles,
   type PairSource,
   type StatusRowView,
 } from "../client/connection-state";
+import { applyDraft, toDraft } from "../client/draft";
 import { CONNECTION_TEST_KEY } from "../client/keys";
 import { DEFAULT_SETTINGS, testedSettings, type Settings } from "../shared/settings";
 import {
   CONNECT_FIELDS,
+  TEST_CAUSES,
   type CatalogFailure,
   type CatalogResult,
   type ConnectField,
@@ -67,6 +70,7 @@ const step = (id: string, label: string, status: TestStep["status"], detail: str
 const PROXY_404: ConnectionTestResult = {
   ok: false,
   field: "proxyUrl",
+  cause: null,
   ranAt: RAN_AT,
   ranWith: {},
   steps: [
@@ -91,6 +95,7 @@ const row = (
     last,
     settings,
     proxyWorked: false,
+    proxyError: null,
     testing: false,
     reading: false,
     unsaved: false,
@@ -123,6 +128,7 @@ const anyTest: fc.Arbitrary<ConnectionTestResult | null> = fc.option(
     ok: fc.boolean(),
     ranAt: fc.constant(RAN_AT),
     field: fc.constantFrom(null, ...CONNECT_FIELDS),
+    cause: fc.constantFrom(null, ...TEST_CAUSES),
     ranWith: fc.constant({}),
     steps: fc.array(
       fc
@@ -176,7 +182,13 @@ test("one state of the Agent Vault connection: for any settings, service list an
       fc.option(fc.constant("Cannot reach the daemon")),
       anyTest,
       anySettings,
-      fc.record({ testing: fc.boolean(), reading: fc.boolean(), unsaved: fc.boolean(), proxyWorked: fc.boolean() }),
+      fc.record({
+        testing: fc.boolean(),
+        reading: fc.boolean(),
+        unsaved: fc.boolean(),
+        proxyWorked: fc.boolean(),
+        proxyError: fc.constantFrom(null, "The proxy is not reachable"),
+      }),
       (cat, failed, last, settings, now) => {
         const head = connectionState(cat, failed, last, settings);
         // Not set up exactly when a saved setting is missing or wrong, whatever the list says, as it was read before.
@@ -209,6 +221,7 @@ const failedCatalog = (failure: CatalogFailure, error: string, fetchedAt: string
 
 test("F19: a failed read of the service list says one plain sentence per kind of failure and the one button that helps, the raw message only as the detail", () => {
   const retry = { label: "Try Again", does: { kind: "read" } };
+  const test = { label: "Try Again", does: { kind: "test" } };
   const project = { label: "Change Project ID", does: { kind: "change", field: "projectId" } };
   const noProject = "No Agent Vault project with this ID that the identity is a member of";
   const cases: [CatalogFailure, string, string, object][] = [
@@ -242,13 +255,21 @@ test("F19: a failed read of the service list says one plain sentence per kind of
       "No Infisical answers at app.infisical.com",
       { label: "Change Address", does: { kind: "change", field: "infisicalUrl" } },
     ],
+    // Infisical's own limit, and answers that may come from the address, the project or a gateway before Infisical: the
+    // list can't say which value is to blame, so its button runs the test, which can.
+    [
+      { kind: "refused", status: 429 },
+      "Infisical refused GET /api/v1/agent-vault/services (HTTP 429)",
+      "Infisical asks to wait after too many requests",
+      retry,
+    ],
     [
       { kind: "refused", status: 404 },
       "Infisical refused GET /api/v1/agent-vault/services (HTTP 404)",
-      noProject,
-      project,
+      "The service list can't be read (404)",
+      test,
     ],
-    [{ kind: "other", status: null }, "Cannot read the client secret file", "The service list can't be read", retry],
+    [{ kind: "other", status: null }, "Cannot read the client secret file", "The service list can't be read", test],
   ];
   for (const [failure, raw, sentence, button] of cases) {
     const cat = failedCatalog(failure, raw);
@@ -356,6 +377,31 @@ test("each kind of failure is one line with one button, and its reason stands on
   );
 });
 
+test("the proxy's last check failed while the services are there: the status row asks for a look with the reason behind it, and the Proxy CA's row does not say it again", () => {
+  const error = "The proxy is not reachable at http://192.0.2.10:17323 (ECONNREFUSED)";
+  const asks = row(CONNECTED, null, null, SET_UP, { proxyError: error });
+  assert.deepEqual(asks, {
+    tone: "success",
+    title: "Connected",
+    busy: null,
+    line: "The last check of the proxy failed",
+    look: true,
+    button: { label: "Test", does: { kind: "test" }, disabled: false },
+    detail: error,
+    saysProxy: true,
+  });
+  // The row has another thing to say first: then the Proxy CA's own row says this one.
+  const typed = row(CONNECTED, null, null, SET_UP, { proxyError: error, unsaved: true });
+  const down = row(failedCatalog({ kind: "unavailable", status: 503 }, "raw"), null, null, SET_UP, {
+    proxyError: error,
+  });
+  assert.deepEqual([typed.look, typed.detail, typed.saysProxy], [false, null, false]);
+  assert.deepEqual([down.look, down.detail, down.saysProxy], [false, "raw", false]);
+  // A test that failed at the proxy says it in red, once.
+  const red = row(CONNECTED, null, PROXY_404, SET_UP, { proxyError: error });
+  assert.deepEqual([red.tone, red.look, red.detail, red.saysProxy], ["danger", false, "The proxy answered 404", true]);
+});
+
 test("a plugin that does not answer, and an address for Git that is not valid: one line, one button each", () => {
   const silent = row(undefined, "Request timed out", null, SET_UP);
   assert.deepEqual([silent.button.does, silent.detail], [{ kind: "read" }, "Request timed out"]);
@@ -385,6 +431,7 @@ test("B112: a test's result holds only for the settings it ran with: once correc
     title: "Connected",
     busy: null,
     line: "0 services in 0 bundles granted to this host",
+    look: false,
     button: { label: "Test", does: { kind: "test" }, disabled: false },
     detail: null,
     saysProxy: false,
@@ -440,12 +487,73 @@ const ADDRESSES = {
   proxyUrl: "http://192.0.2.10:17323",
 };
 const FILES = { clientIdFile: "/data/client-id", clientSecretFile: "/data/client-secret" };
-const PASSED: ConnectionTestResult = { ok: true, field: null, steps: [], ranAt: RAN_AT, ranWith: {} };
-const failedAt = (id: string, field: ConnectField | null): ConnectionTestResult => ({
-  ...PASSED,
-  ok: false,
-  field,
-  steps: [step(id, id, "failed")],
+const PASSED: ConnectionTestResult = {
+  ok: true,
+  field: null,
+  cause: null,
+  steps: [],
+  ranAt: RAN_AT,
+  ranWith: {},
+};
+const failedAt = (
+  id: string,
+  field: ConnectField | null,
+  cause: ConnectionTestResult["cause"] = null,
+): ConnectionTestResult => ({ ...PASSED, ok: false, field, cause, steps: [step(id, id, "failed")] });
+
+test("a failed test is over once the services were read after it, as far as that read proves it: an outage, the project, the identity's services; never the client ID and secret, as the plugin reads with the login it holds, nor the proxy or a session", () => {
+  const service = { name: "github", type: "http", bundles: ["dev"] } as unknown as CatalogResult["services"][number];
+  const later: CatalogResult = { ...CONNECTED, services: [service], fetchedAt: "2026-12-21T10:01:00.000Z" };
+  const titles = (cat: CatalogResult, last: ConnectionTestResult) => [
+    row(cat, null, last, SET_UP).title,
+    connectionState(cat, null, last, SET_UP).pill,
+  ];
+  const works = ["Connected", "Ready"];
+  const failed = ["Not connected", "Test failed"];
+  const over: [string, ConnectField | null][] = [
+    ["run", null],
+    ["login", "infisicalUrl"],
+    ["login", null],
+    ["catalog", "infisicalUrl"],
+    ["catalog", "projectId"],
+    ["catalog", null],
+    ["services", "clientId"],
+  ];
+  for (const [id, field] of over) {
+    const last = failedAt(id, field);
+    assert.deepEqual(titles(later, last), works, `${id} ${field}`);
+    // Read before the test, or the read after it failed too: the test stands.
+    assert.deepEqual(titles({ ...later, fetchedAt: CONNECTED.fetchedAt }, last), failed, `${id} ${field}`);
+    const failure: CatalogFailure = { kind: "unavailable", status: 503 };
+    assert.deepEqual(titles({ ...later, error: "raw", failure }, last), failed, `${id} ${field}`);
+  }
+  const stands: [string, ConnectField | null][] = [
+    ["settings", "projectId"],
+    ["credentials", "clientSecret"],
+    ["login", "clientSecret"],
+    ["proxy", "proxyUrl"],
+    ["session", null],
+  ];
+  for (const [id, field] of stands) assert.deepEqual(titles(later, failedAt(id, field)), failed, `${id} ${field}`);
+  // Still no service in the newer list: the identity has none, as the test said.
+  assert.deepEqual(titles({ ...later, services: [] }, failedAt("services", "clientId")), failed);
+});
+
+test("a test the plugin did not answer stands until the services are read after it, also where this device's clock is behind the daemon's", () => {
+  const daemonTime = (ms: number) => new Date(Date.now() + 600_000 + ms).toISOString();
+  const known: CatalogResult = { ...CONNECTED, fetchedAt: daemonTime(0) };
+  const last = unanswered("Request timed out", testedSettings(SET_UP), known);
+  const now = row(known, null, last, SET_UP);
+  assert.deepEqual(
+    [now.title, now.line, now.detail],
+    ["Not connected", "The plugin didn't answer", "Request timed out"],
+  );
+  assert.equal(row({ ...known, fetchedAt: daemonTime(60_000) }, null, last, SET_UP).title, "Connected");
+  // Where no list is known, or an older one, it is of now.
+  for (const cat of [undefined, { ...CONNECTED, fetchedAt: null }, CONNECTED]) {
+    const age = Date.now() - Date.parse(unanswered(null, {}, cat).ranAt);
+    assert.ok(age >= 0 && age < 60_000, `${age}`);
+  }
 });
 
 /** What `connect` runs, with each call noted in order. */
@@ -488,6 +596,9 @@ test("Connect tests first, then stores the client ID and secret, then writes the
 });
 
 test("Connect: while a step fails nothing is stored or written, and what was typed stays; each failure stands under the one field to blame, in one short line, and beside the button only when none is", async () => {
+  /** The same said away from its field, where that names the value itself. */
+  const named = (text: string, field: ConnectField | null) =>
+    text.replace("this address", field === "proxyUrl" ? "192.0.2.10:17323" : "infisical.example.com");
   const cases: [string, ConnectField | null, string][] = [
     ["login", "infisicalUrl", "No Infisical answers at this address"],
     ["catalog", "infisicalUrl", "No Infisical answers at this address"],
@@ -507,7 +618,7 @@ test("Connect: while a step fails nothing is stored or written, and what was typ
     const { trouble, stored } = await connect(ADDRESSES, pair, steps);
     assert.deepEqual(calls, ["test"], id);
     assert.deepEqual([pair, stored], [typedPair(), null]);
-    assert.deepEqual(trouble, { at: "test", field, text });
+    assert.deepEqual(trouble, { at: "test", field, text, alone: named(text, field) });
     assert.ok(text.length <= 80, text);
     const last = connectRow(trouble, null);
     assert.deepEqual(last, {
@@ -519,19 +630,34 @@ test("Connect: while a step fails nothing is stored or written, and what was typ
     });
   }
   // The daemon's own check of the addresses, in the words the settings say them with.
-  const wrong: [Partial<typeof ADDRESSES>, ConnectField, string][] = [
-    [{ infisicalUrl: "infisical" }, "infisicalUrl", "Enter a URL such as https://app.infisical.com"],
-    [{ infisicalUrl: "http://infisical.example.com" }, "infisicalUrl", "Use https://; plain http only for localhost"],
-    [{ proxyUrl: "ftp://192.0.2.10" }, "proxyUrl", "Use http:// or https://"],
+  const wrong: [Partial<typeof ADDRESSES>, ConnectField, string, string?][] = [
+    [
+      { infisicalUrl: "infisical" },
+      "infisicalUrl",
+      "Enter a URL such as https://app.infisical.com",
+      "Check the Infisical URL: Enter a URL such as https://app.infisical.com",
+    ],
+    [
+      { infisicalUrl: "http://infisical.example.com" },
+      "infisicalUrl",
+      "Use https://; plain http only for localhost",
+      "Check the Infisical URL: Use https://; plain http only for localhost",
+    ],
+    [
+      { proxyUrl: "ftp://192.0.2.10" },
+      "proxyUrl",
+      "Use http:// or https://",
+      "Check the proxy URL: Use http:// or https://",
+    ],
     [{ projectId: "" }, "projectId", "Enter the project ID"],
   ];
-  for (const [values, field, text] of wrong) {
+  for (const [values, field, text, alone = text] of wrong) {
     const { trouble } = await connect(
       { ...ADDRESSES, ...values },
       typedPair(),
       daemon(failedAt("settings", field)).steps,
     );
-    assert.deepEqual(trouble, { at: "test", field, text });
+    assert.deepEqual(trouble, { at: "test", field, text, alone });
   }
   // Files the daemon can't read are no value typed wrong.
   const { trouble } = await connect(ADDRESSES, FILES, daemon(failedAt("credentials", "clientSecret")).steps);
@@ -559,38 +685,103 @@ test("Connect: when only the settings can't be written the row says so, and anot
   const kept = typedPair();
   const end = await connect(ADDRESSES, kept, full.steps);
   assert.deepEqual([full.calls, kept, end.stored], [["test", "passed", "store"], typedPair(), null]);
-  assert.deepEqual(end.trouble, { at: "save", field: null, text: "The folder can't be written" });
+  const text = "The folder can't be written";
+  assert.deepEqual(end.trouble, { at: "save", field: null, text, alone: text });
 });
 
-test("a typed pair in place of files the user manages: what worked before still works when it can't be stored, and once it is stored nothing is left to write", async () => {
-  const own: CredentialFiles = { clientIdFile: "/run/secrets/client-id", clientSecretFile: "/run/secrets/secret" };
-  /** A settings document and a daemon that, as the real one, stores no pair while the settings name files of the user's own. */
-  const host = ({ writes = true, stores = true } = {}) => {
-    const doc = { files: own, stored: false };
-    return {
-      doc,
-      name: async (files: CredentialFiles) => {
-        if (writes) doc.files = files;
-        return writes;
+test("Connect tests the addresses as a save writes them, so no field is blamed for a blank pasted along with its value", async () => {
+  const blank = fc.constantFrom("", " ", "\n", " \t");
+  const pasted = (value: string, ...ends: string[]) =>
+    fc.tuple(blank, fc.constantFrom("", ...ends), blank).map(([before, end, after]) => before + value + end + after);
+  await fc.assert(
+    fc.asyncProperty(
+      fc.record({
+        infisicalUrl: pasted(ADDRESSES.infisicalUrl, "/"),
+        projectId: pasted(ADDRESSES.projectId),
+        proxyUrl: pasted(ADDRESSES.proxyUrl, "/"),
+      }),
+      async (typed) => {
+        const { seen, steps } = daemon(PASSED);
+        await connect(typed, typedPair(), steps);
+        const { infisicalUrl, projectId, proxyUrl } = applyDraft(
+          DEFAULT_SETTINGS,
+          { ...toDraft(DEFAULT_SETTINGS), ...typed },
+          ["infisicalUrl", "projectId", "proxyUrl"],
+        );
+        assert.deepEqual(seen.entered, [{ infisicalUrl, projectId, proxyUrl, identity: typedPair() }]);
+        assert.deepEqual({ infisicalUrl, projectId, proxyUrl }, ADDRESSES);
       },
-      store: async () => {
-        const { clientIdFile, clientSecretFile } = doc.files;
-        if ((clientIdFile !== "" || clientSecretFile !== "") && doc.files !== FILES) throw new Error("Set by hand");
-        if (!stores) throw new Error("The folder can't be written");
-        doc.stored = true;
-        return FILES;
-      },
-    };
-  };
-  const works = host();
-  assert.deepEqual(await storeOver(own, FILES, works.name, works.store), FILES);
-  assert.deepEqual(works.doc, { files: FILES, stored: true });
-  const full = host({ stores: false });
-  await assert.rejects(storeOver(own, FILES, full.name, full.store), /^Error: The folder can't be written$/);
-  assert.deepEqual(full.doc, { files: own, stored: false });
-  const locked = host({ writes: false });
-  await assert.rejects(storeOver(own, FILES, locked.name, locked.store), /^Error: The settings could not be written$/);
-  assert.deepEqual(locked.doc, { files: own, stored: false });
+    ),
+    propertyOptions({ seed: 20261223, numRuns: 200 }),
+  );
+});
+
+test("a pair typed in place of files the user manages stays typed until the settings name the stored one: till then those files hold, and another try needs nothing typed again", async () => {
+  const locked = daemon(PASSED, { writes: false });
+  const pair = typedPair();
+  const first = await connect(ADDRESSES, pair, locked.steps, true);
+  assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write"], typedPair()]);
+  assert.deepEqual([first.trouble?.text, first.stored], ["The settings could not be written", null]);
+  const again = daemon(PASSED);
+  assert.deepEqual(await connect(ADDRESSES, pair, again.steps, true), { trouble: null, stored: FILES });
+  assert.deepEqual([again.calls, pair], [["test", "passed", "store", "write"], { clientId: "", clientSecret: "" }]);
+});
+
+test("where the field alone does not say why, the test's cause does: a certificate this host does not trust, and more services than the plugin reads; neither is put right by another address", async () => {
+  const cases: [string, ConnectField, ConnectionTestResult["cause"], string, string][] = [
+    [
+      "login",
+      "infisicalUrl",
+      "certificate",
+      "This host doesn't trust the certificate at this address",
+      "This host doesn't trust the certificate at infisical.example.com",
+    ],
+    [
+      "proxy",
+      "proxyUrl",
+      "certificate",
+      "This host doesn't trust the certificate at this address",
+      "This host doesn't trust the certificate at 192.0.2.10:17323",
+    ],
+    [
+      "catalog",
+      "clientId",
+      "many-services",
+      "This identity has more than 1000 services; grant it fewer in Infisical",
+      "This identity has more than 1000 services; grant it fewer in Infisical",
+    ],
+  ];
+  const saved: Settings = { ...SET_UP, ...ADDRESSES };
+  for (const [id, field, cause, text, alone] of cases) {
+    const last = failedAt(id, field, cause);
+    const { trouble } = await connect(ADDRESSES, typedPair(), daemon(last).steps);
+    assert.deepEqual(trouble, { at: "test", field, text, alone });
+    // Also where the address gave the list before: its certificate has run out since.
+    for (const cat of [CONNECTED, failedCatalog({ kind: "unreachable", status: null }, "raw")]) {
+      const status = row(cat, null, last, saved);
+      assert.deepEqual([status.line, status.button.label, status.button.does], [alone, "Try Again", { kind: "test" }]);
+    }
+  }
+});
+
+test("a press that fails after its tab was left is told in a toast: what did not happen and why, in full sentences that name the value themselves", async () => {
+  const told = async (row: (typeof CONNECT_ROWS)[keyof typeof CONNECT_ROWS], result: ConnectionTestResult, does = {}) =>
+    awayText(row, (await connect(ADDRESSES, typedPair(), daemon(result, does).steps)).trouble!);
+  assert.equal(
+    await told(CONNECT_ROWS.connect, failedAt("login", "infisicalUrl")),
+    "Agent Vault isn't connected. No Infisical answers at infisical.example.com.",
+  );
+  assert.equal(
+    await told(CONNECT_ROWS.replace, failedAt("login", "clientSecret")),
+    "The new client ID and secret aren't in use. Infisical refused this ID and secret; repeated failures lock it for minutes.",
+  );
+  assert.equal(
+    await told(CONNECT_ROWS.instead, PASSED, { writes: false }),
+    "The new client ID and secret aren't in use. The settings could not be written.",
+  );
+  // A message of the daemon that is a sentence already keeps its one full stop.
+  const own = { at: "save", field: null, text: "It failed.", alone: "It failed." } as const;
+  assert.equal(awayText(CONNECT_ROWS.connect, own), "Agent Vault isn't connected. It failed.");
 });
 
 test("Connect waits and names what is still empty; blanks count as empty", () => {
@@ -611,7 +802,7 @@ test("Connect waits and names what is still empty; blanks count as empty", () =>
   assert.equal(connectLacks(ADDRESSES, all), null);
   assert.equal(connectRow(null, null).disabled, false);
   // A value emptied after a failed try is named too, and the button waits for it.
-  const after = connectRow({ at: "test", field: "proxyUrl", text: "x" }, "Still missing: proxy URL");
+  const after = connectRow({ at: "test", field: "proxyUrl", text: "x", alone: "x" }, "Still missing: proxy URL");
   assert.deepEqual([after.button, after.disabled, after.line], ["Try Again", true, "Still missing: proxy URL"]);
 });
 
@@ -626,7 +817,12 @@ test("a new client ID and secret say before the press what becomes of the stored
   });
   const lacks = connectLacks(ADDRESSES, { clientId: true, clientSecret: false });
   assert.deepEqual([said(null, lacks).line, said(null, lacks).disabled], ["Still missing: client secret", true]);
-  const failed = said({ at: "test", field: "clientSecret", text: "x" }, null);
+  // In place of the user's own files nothing stored is replaced.
+  assert.equal(
+    connectRow(null, null, CONNECT_ROWS.instead).line,
+    "Takes the place of your files and revokes this host's sessions",
+  );
+  const failed = said({ at: "test", field: "clientSecret", text: "x", alone: "x" }, null);
   assert.deepEqual(
     [failed.title, failed.line, failed.button],
     ["Nothing is saved until every step works", null, "Try Again"],
@@ -671,7 +867,7 @@ test("a new client ID and secret drop the last test's result, and that of a test
   assert.equal(first(failed), true);
   assert.equal(shown(), failed);
   const before = testBegins(client);
-  credentialsReplaced(client);
+  forgetTest(client);
   assert.equal(shown(), null);
   // The test that began with the ones before ends only now: it says nothing about the new ones.
   assert.equal(before(failed), false);

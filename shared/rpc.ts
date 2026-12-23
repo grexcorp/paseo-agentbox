@@ -126,10 +126,20 @@ export type TestStepAnswer = z.input<typeof testStepSchema>;
 export const CONNECT_FIELDS = ["infisicalUrl", "projectId", "clientId", "clientSecret", "proxyUrl"] as const;
 export type ConnectField = (typeof CONNECT_FIELDS)[number];
 
+/**
+ * Why a step of the connection test failed where its field alone does not say it: the daemon host does not trust the
+ * certificate at that address (`certificate`), or the identity is granted more services than the plugin reads
+ * (`many-services`, `MAX_CATALOG`).
+ */
+export const TEST_CAUSES = ["certificate", "many-services"] as const;
+export type TestCause = (typeof TEST_CAUSES)[number];
+
 export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
   /** The value the failed step points at; null when it passed, or when none of the five is to blame. */
   field: z.enum(CONNECT_FIELDS).nullable().default(null),
+  /** What more there is to say of why it failed; null where the field says it all. */
+  cause: z.enum(TEST_CAUSES).nullable().default(null),
   steps: z.array(testStepSchema),
   ranAt: z.string(),
   /**
@@ -216,7 +226,15 @@ export const credentialsRpc = defineRpc({
  */
 export const saveCredentialsRpc = defineRpc({
   name: "agentbox.credentials.save",
-  input: z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }),
+  input: z.object({
+    clientId: z.string().max(1024),
+    clientSecret: z.string().max(4096),
+    /**
+     * The settings name files of the user's own, and the app has them name the stored ones right after this: without
+     * it such a save is refused, with it those files stay in use until the settings are written.
+     */
+    besideOwnFiles: z.boolean().optional(),
+  }),
   output: z.object({
     clientIdFile: z.string(),
     clientSecretFile: z.string(),

@@ -52,6 +52,7 @@ import { useSbLists } from "./connections-sheet-reads";
 import { count } from "./count";
 import {
   ConnectForm,
+  CREDENTIALS_KEY,
   CredentialsPart,
   Opened,
   SETTING_TEXTS,
@@ -63,7 +64,7 @@ import {
 import { CATALOG_KEY } from "./keys";
 import { List, RowMore, Section, type ListRow } from "./list";
 import { ProjectsSection } from "./project-services";
-import { useProxyCaRows } from "./proxy-ca";
+import { PROXY_CA_KEY, useProxyCaRows } from "./proxy-ca";
 import { readAgainHead, readCatalogAnew, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
@@ -97,8 +98,11 @@ const MORE_FIELDS: readonly Field[] = [...PARTS.behavior, ...PARTS.ca, ...PARTS.
 /** Settings that are chosen, not typed: saved at once when connected, else with everything typed by the form. */
 type Choices = Partial<Pick<Settings, "onFailure" | "generalProxy" | "includeProjectName">>;
 
-/** What the status row and Check Again are about. */
-const STATUS_KEYS = [CATALOG_KEY];
+/** What the tab reads again after each connection test, beside the services, which a test that passed reads itself. */
+const TEST_READS = [CREDENTIALS_KEY, PROXY_CA_KEY];
+
+/** What the status row and Check Again are about: all the plugin was asked for, so nothing stays unread after them. */
+const STATUS_KEYS = [CATALOG_KEY, ...TEST_READS];
 
 const PROJECTS_INFO = "Projects are kept apart only if their agents run in separate boxes or as separate users.";
 const LIST_NOT_READ = "The service list has not been read yet; read it again under Status";
@@ -287,7 +291,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
 
 /** The tab while something the connection needs is missing: the form, and what else can be set behind one row. */
 function NotConnected(tab: Tab) {
-  const { values, current, changed, edit, saving, lock, update, write, hostId, theme } = tab;
+  const { values, current, changed, edit, saving, lock, write, hostId, theme } = tab;
   const pair = usePair(values, current);
   const [open, setOpen] = useState(false);
   const [choices, setChoices] = useState<Choices>(() => keptChoices.get(hostId) ?? {});
@@ -312,7 +316,6 @@ function NotConnected(tab: Tab) {
             ? "Fix the marked value under More settings"
             : null
         }
-        update={update}
         write={async (files) => {
           // Also the addresses nobody edited: the test passed with these, whatever another client saved meanwhile.
           const fields = [...new Set([...changed, ...PARTS.connection])];
@@ -357,11 +360,16 @@ function NotConnected(tab: Tab) {
 function Connected(tab: Tab) {
   const { values, current, edits, changed, discard, saving, lock, update, write, hostId, theme } = tab;
   const toast = useToast();
+  const queryClient = useQueryClient();
   const catalog = useCatalog();
   const again = useReadAgain(STATUS_KEYS);
   const test = useConnectionTest();
-  const pair = usePair(values, current);
+  // A test reads the credentials and asks the proxy too, so what the tab says of both is read again after one.
+  const runTest = () =>
+    void test.run().then(() => Promise.all(TEST_READS.map((queryKey) => queryClient.invalidateQueries({ queryKey }))));
+  const pair = usePair(values, values);
   const unsaved = changed.length > 0;
+  const pathsTyped = changed.some((field) => (PARTS.credentials as readonly Field[]).includes(field));
   const proxyCa = useProxyCaRows(values.proxyUrl, values.caFile, theme, saving);
   const status = statusRow({
     cat: catalog.data,
@@ -369,6 +377,7 @@ function Connected(tab: Tab) {
     last: test.result,
     settings: values,
     proxyWorked: proxyCa.worked,
+    proxyError: proxyCa.error,
     testing: test.running,
     reading: again.disabled,
     unsaved,
@@ -393,12 +402,13 @@ function Connected(tab: Tab) {
   const press = (what: StatusDoes) => {
     switch (what.kind) {
       case "test":
-        return void test.run();
+        return runTest();
       case "read":
         return again.press();
       case "credentials":
-        // Pressed again it only leads there: what is typed by then stays.
-        if (pair.source !== "typed") pair.replace(true);
+        // Pressed again it only leads there: what is typed by then stays. For files of the user's own both ways stand
+        // there, their paths and new ones in their place.
+        if (pair.source === "stored" && !pathsTyped) pair.replace(true);
         return open("credentials", true);
       case "change":
         setAsked((was) => ({ field: what.field, round: (was?.round ?? 0) + 1 }));
@@ -408,7 +418,7 @@ function Connected(tab: Tab) {
   const readAll = () => {
     again.press();
     // A test that failed runs again too: what it found may have been put right outside Paseo.
-    if (testFailed(test.result, values)) void test.run();
+    if (testFailed(test.result, values)) runTest();
   };
   const choose = (change: Choices) =>
     void update((v) => ({ ...v, ...change })).then((ok) => {
@@ -420,7 +430,7 @@ function Connected(tab: Tab) {
       const ok = await write((v) => applyDraft(v, current, changed), afterSave(edits, changed));
       if (!ok) return void toast.error(SETTINGS_TEXTS.notSaved);
       const complete = !asksToConnect(applyDraft(values, current, changed));
-      if (complete && changed.some((field) => TESTED_FIELDS.includes(field))) void test.run();
+      if (complete && changed.some((field) => TESTED_FIELDS.includes(field))) runTest();
     });
 
   const typed = (field: Field) => typedLine(tab, field, asked?.field === field ? asked.round : 0);
@@ -475,12 +485,13 @@ function Connected(tab: Tab) {
         lock={lock}
         locked={saving}
         paths={[typed("clientIdFile"), typed("clientSecretFile")]}
+        pathsTyped={pathsTyped}
         theme={theme}
       />,
       {
         held:
           pair.filled.clientId || pair.filled.clientSecret
-            ? "Store or cancel the new ones before you close this"
+            ? "Store the new ones or empty both fields before you close this"
             : null,
       },
     ),
@@ -664,7 +675,7 @@ function chosenLines(values: Settings, choose: (change: Choices) => void, disabl
 
 /** The one row that says how the connection is, why, and what comes next (`statusRow`). */
 function statusListRow(
-  { tone, title, busy, line, button, detail }: StatusRowView,
+  { tone, title, busy, line, look, button, detail }: StatusRowView,
   press: (does: StatusDoes) => void,
   theme: PluginTheme,
 ): ListRow {
@@ -672,17 +683,17 @@ function statusListRow(
     key: "status",
     lead: { tone },
     title,
-    line: busy === null ? { text: line } : { state: { word: busy, dot: "busy" } },
+    line: busy !== null ? { state: { word: busy, dot: "busy" } } : look ? { look: line } : { text: line },
     action: { label: button.label, disabled: button.disabled, onPress: () => press(button.does) },
     ...(detail === null ? {} : { more: <RowMore notes={[detail]} actions={[]} theme={theme} /> }),
   };
 }
 
 /** What the Credentials row says while it is closed. */
-function credentialsLine({ source, status }: Pair): string {
+function credentialsLine({ there, status }: Pair): string {
   if (status === undefined) return "Loading…";
   if (status === null) return NOT_READ;
-  if (source === "files") return "Files you manage";
+  if (there === "files") return "Files you manage";
   return status.storedAt === null ? "Not stored" : `Stored on ${storedAtText(status.storedAt)}`;
 }
 

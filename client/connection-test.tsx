@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { testConnectionRpc, type ConnectionTestResult, type EnteredConnection } from "../shared/rpc";
+import {
+  testConnectionRpc,
+  type CatalogResult,
+  type ConnectionTestResult,
+  type EnteredConnection,
+} from "../shared/rpc";
 import { CATALOG_KEY, CONNECTION_TEST_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
-import { testBegins, testPassed } from "./connection-state";
+import { testBegins, testPassed, unanswered } from "./connection-state";
 import { useVaultSettings } from "./settings-store";
 import { testedSettings, type Settings } from "../shared/settings";
-
-/** The result of a test the plugin did not answer: one failed step, with the raw message where one may be shown. */
-function noAnswer(detail: string | null, ranWith: ConnectionTestResult["ranWith"]): ConnectionTestResult {
-  const steps: ConnectionTestResult["steps"] = [{ id: "run", label: "Test", status: "failed", detail }];
-  return { ok: false, field: null, ranAt: new Date().toISOString(), steps, ranWith };
-}
 
 /**
  * Runs the server's connection test; the last result is shared between screens, with the settings it ran with
@@ -49,7 +48,8 @@ export function useConnectionTest() {
       return result;
     } catch (error) {
       // The saved settings as the call ended, which a save just before the run has reached.
-      const failed = noAnswer(messageOf(error), testedSettings(latest.current ?? started));
+      const ranWith = testedSettings(latest.current ?? started);
+      const failed = unanswered(messageOf(error), ranWith, queryClient.getQueryData<CatalogResult>(CATALOG_KEY));
       show(failed);
       return failed;
     } finally {
@@ -66,5 +66,5 @@ export function useConnectionTest() {
  */
 export function useEnteredTest(): (entered: EnteredConnection) => Promise<ConnectionTestResult> {
   const invoke = useRpc(testConnectionRpc);
-  return useCallback((entered) => invoke({ entered }).catch(() => noAnswer(null, {})), [invoke]);
+  return useCallback((entered) => invoke({ entered }).catch(() => unanswered(null, {})), [invoke]);
 }

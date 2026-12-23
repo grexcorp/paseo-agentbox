@@ -986,10 +986,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  host.handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
+  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, besideOwnFiles }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
-      if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
+      const own = state.status === "ready" && credentials.setByHand(state.values as Settings);
+      if (own && besideOwnFiles !== true) {
         throw new RpcError(
           logLine`The credential files are set by hand. Clear both of their paths in the settings to store the credentials here.`,
         );
@@ -1004,8 +1005,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         log(logLine`stored new client credentials in ${outside(credentials.dir)}`);
         return { ...stored, unrevoked };
       } finally {
-        // Also after a failed write when the old client was set aside.
-        if (saved || setAside) await reconnect();
+        // Also after a failed write when the old client was set aside. Beside files of the user's own nothing changes
+        // for the connection until the settings name the stored ones, which connects anew as any change of them does.
+        if (setAside || (saved && !own)) await reconnect();
       }
     }),
   );

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ConnectField, ConnectionTestAnswer, EnteredConnection, TestStepAnswer } from "../shared/rpc";
+import type { ConnectField, ConnectionTestAnswer, EnteredConnection, TestCause, TestStepAnswer } from "../shared/rpc";
 import { infisicalUrlProblem, testedSettings, testProblems, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
 import { InfisicalClient, InfisicalError } from "./infisical";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
-import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
+import { fetchProxyCa, ProxyError, type FetchedCa } from "./proxy-ca";
 import { errorText, RpcError } from "./stop";
 
 export const TEST_STEPS = [
@@ -102,6 +102,7 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
   };
 
   let field: ConnectField | null = null;
+  let cause: TestCause | null = null;
 
   async function step<T>(id: StepId, run: () => Promise<{ value: T; detail: LogText | null }>): Promise<T> {
     const entry = steps.find((s) => s.id === id)!;
@@ -112,7 +113,8 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
       return value;
     } catch (error) {
       entry.status = "failed";
-      field = fieldOf(id, error, settings);
+      cause = causeOf(id, error);
+      field = fieldOf(id, error, cause, settings);
       if (!deps.entered)
         entry.detail =
           error instanceof DeadlineError
@@ -184,6 +186,7 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
   return {
     ok: steps.every((s) => s.status === "ok"),
     field,
+    cause,
     steps,
     ranAt: new Date(now()).toISOString(),
     ranWith: deps.entered ? {} : testedSettings(settings),
@@ -255,14 +258,28 @@ function wrongSetting(settings: Settings): ConnectField {
   return "proxyUrl";
 }
 
+/** Node's codes for a certificate it does not trust, as the errors of Infisical's and the proxy's calls end with them. */
+const UNTRUSTED = /\((?:[A-Z_]*CERT[A-Z_]*|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\)/;
+
+/** What more a failed step's error says of why than the value it points at. */
+function causeOf(id: StepId, error: unknown): TestCause | null {
+  const status = error instanceof InfisicalError ? error.status : undefined;
+  // No answer of Infisical's at all, or the proxy's: only there does a certificate stand in the way.
+  if ((status === null || error instanceof ProxyError) && UNTRUSTED.test((error as Error).message))
+    return "certificate";
+  // The catalog that is answered and still not read lists more than the plugin takes (`listServices`).
+  return id === "catalog" && status === 200 ? "many-services" : null;
+}
+
 /**
  * The value a failed step points at. Infisical that gives no answer, one of its own errors or a page that is not its API
  * points at its address; a refused login at the secret, as Infisical does not say which of the pair is wrong; an
- * identity without services at the client ID, which names it. Null where no value is to blame: a rate limit, or a test
- * session that could not be fetched though everything before it worked.
+ * identity without services, or with more than the plugin reads, at the client ID, which names it. Null where no value
+ * is to blame: a rate limit, or a test session that could not be fetched though everything before it worked.
  */
-function fieldOf(id: StepId, error: unknown, settings: Settings): ConnectField | null {
+function fieldOf(id: StepId, error: unknown, cause: TestCause | null, settings: Settings): ConnectField | null {
   if (error instanceof EnteredValueError) return error.field;
+  if (cause === "many-services") return "clientId";
   const status = error instanceof InfisicalError ? error.status : null;
   const refused = status === 400 || status === 401 || status === 403;
   switch (id) {

@@ -9,7 +9,9 @@ import { dayOf, proxyCaLine } from "./connection-state";
 import { RowMore, type RowLine, type RowNote } from "./list";
 import { Button, Facts, type Fact } from "./visuals";
 
-const caKey = (proxyUrl: string, caFile: string) => ["agentbox", "proxy-ca", proxyUrl, caFile];
+/** The proxy's CA as the plugin holds it, for what reads it again. */
+export const PROXY_CA_KEY = ["agentbox", "proxy-ca"];
+const caKey = (proxyUrl: string, caFile: string) => [...PROXY_CA_KEY, proxyUrl, caFile];
 
 /** Fetched without TLS, the CA is as open to a swap on the way as the session token. */
 const PLAIN_HTTP =
@@ -25,6 +27,8 @@ export interface ProxyCaRow {
 export interface ProxyCaView {
   /** The proxy at this address has answered before: the plugin holds the CA it gave. */
   worked: boolean;
+  /** Why the plugin's last check of the proxy failed; null where it did not, or none is made. */
+  error: string | null;
   /** `said`: the status row says already that the proxy does not answer (`proxyCaLine`). */
   row(said: boolean): ProxyCaRow;
 }
@@ -99,12 +103,12 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
       ),
     };
   };
-  return { worked: fetched, row };
+  return { worked: fetched, error: ca?.error ?? null, row };
 
   function copyFingerprint(fingerprint: string) {
     void copyText(fingerprint).then(
       () => toast.show("Fingerprint copied"),
-      () => toast.error("The fingerprint could not be copied; select it instead"),
+      () => toast.error("The fingerprint couldn't be copied. Select it instead."),
     );
   }
 }
