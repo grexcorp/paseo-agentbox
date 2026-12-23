@@ -9,6 +9,7 @@ import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { AccountDialog, ServicesDialog } from "./connections-dialogs";
 import { chose, FIRST, focusView, KINDS, type FocusState, type Offered, type Thing } from "./connections-focus";
+import { noticesOf } from "./connections-list";
 import { connectionsModel } from "./connections-model";
 import { BackLine, Picks } from "./connections-picks";
 import { Picture, type Change } from "./connections-picture";
@@ -224,15 +225,16 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
       />
     </Head>
   );
+  const unread = noticesOf(model);
   const notices =
-    view.notices.length === 0 ? null : (
+    unread.length === 0 ? null : (
       <List
-        rows={view.notices.map(({ key, text, hint, jump: to }) => ({
+        rows={unread.map(({ key, text, hint, tab }) => ({
           key,
           lead: { tone: "warning" as const },
           title: thought(text),
           line: { text: thought(hint) },
-          go: () => jump(to.tab),
+          go: () => jump(tab),
         }))}
         lines="strong"
         theme={theme}

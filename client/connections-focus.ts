@@ -1,4 +1,3 @@
-import { markOf, noticesOf, type Notice } from "./connections-list";
 import {
   projectIndex,
   type ConnectionsModel,
@@ -13,6 +12,7 @@ import { CONNECTION_TEXTS, thought } from "./connections-texts";
 import type { Tone } from "./colors";
 import { bundleOf, isBundleEntry } from "../shared/assignment";
 import { count } from "./count";
+import type { Mark } from "./claude-view";
 
 /*
  * What the Connections page shows (`client/connections-page.tsx`), worked out without React from the model
@@ -56,7 +56,12 @@ export const chose = (state: FocusState, thing: Thing, beside: boolean): FocusSt
 });
 
 /** An account's mark and name. */
-export type AccountName = ReturnType<typeof markOf>;
+export interface AccountName {
+  mark: Mark;
+  name: string;
+}
+
+const markOf = (a: ModelAccount): AccountName => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
 
 /** One line of the list. */
 export interface Pick {
@@ -153,7 +158,6 @@ export interface FocusView {
   empty: { label: string; hint: string | null } | null;
   troubles: Trouble[];
   middle: Middle | null;
-  notices: Notice[];
 }
 
 /** Whether Agent Vault no longer has what an entry names; never said while that is not known. */
@@ -424,7 +428,6 @@ export function focusView(model: ConnectionsModel, offered: Offered | null, stat
     empty: found > 0 ? null : search !== "" ? { label: T.noMatch, hint: null } : nothing(model, state.kind),
     troubles: bad,
     middle,
-    notices: noticesOf(model),
   };
 }
 
