@@ -140,6 +140,46 @@ export const CONNECTION_TEXTS = {
   removedTitle: "Removed projects",
   removedHint: "Paseo no longer lists these projects. Their settings for messages are still here.",
 
+  /** The Connections page (client/connections-page.tsx). */
+  page: {
+    title: tabTitle("connections"),
+    kinds: { project: BOX_TEXTS.projects, service: SERVICES, account: "Accounts" },
+    kindsLabel: "What the list shows",
+    search: "Find a project or service",
+    noMatch: "Nothing matches",
+    /** The button that lists what needs a look, and the title of what it opens. */
+    needLook: (n: number) => titleCase(`${n} ${n === 1 ? "Needs" : "Need"} a Look`),
+    needLookTitle: titleCase("What Needs a Look"),
+    /** A line of the list read aloud: its name, then its signs. */
+    said: (title: string, linked: boolean, needsLook: boolean) =>
+      [title, ...(linked ? ["connected"] : []), ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : [])].join(", "),
+    /** What stands beside the middle. */
+    from: "Can be messaged by",
+    uses: "Can use",
+    to: "Can message",
+    users: "Used by",
+    noProject: "No project yet",
+    groupTitle: (title: string, n: number) => (n === 0 ? title : `${title} · ${n}`),
+    boxFails: "Its box doesn't work",
+    gone: "Not in Agent Vault any more",
+    goneFrom: (service: string) => `${service} isn't in Agent Vault any more`,
+    service: "Agent Vault service",
+    bundle: "Agent Vault bundle",
+    account: "Claude account",
+    noBox: BOX_TEXTS.noOverview,
+    change: titleCase("Change…"),
+    /** Buttons of one word, read out with what they change. */
+    changeSaid: (what: string, title: string) => `${titleCase("Change")} ${what} of ${quoted(title)}`,
+    back: titleCase("All Connections"),
+    servicesTitle: (title: string) => `${titleCase("Change Services of")} ${quoted(title)}`,
+    accountTitle: (title: string) => `${titleCase("Choose an Account for")} ${quoted(title)}`,
+    accountActive: "The active account",
+    accountHint: "Agents that run keep their account until they are restarted.",
+    choose: titleCase("Choose"),
+    choosing: "Saving…",
+    notRead: "The services can't be read right now, so they can't be changed.",
+  },
+
   /** The sheet "Change" of a project (client/connections-sheet.tsx). */
   sheet: {
     sub: "Messages and schedules set by agents",

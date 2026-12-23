@@ -203,7 +203,10 @@ export const accountFacts = (a: ModelAccount): { extra: string | null; empty: st
 /** No Claude account listed: the sentence, with the jump to add one. */
 export const NO_ACCOUNTS: { text: string; jump: Jump } = { text: CONNECTION_TEXTS.noAccounts, jump: JUMPS.addAccount };
 
-export const markOf = (a: ModelAccount): AccountPart => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
+export const markOf = (a: ModelAccount): AccountPart & { mark: Mark } => ({
+  mark: { initial: a.initial, slot: a.slot },
+  name: a.label,
+});
 
 /** What could not be read, one sentence per source, boxes first; the map shows the settings' sentences in their columns. */
 export function noticesOf(model: ConnectionsModel): Notice[] {
