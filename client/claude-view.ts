@@ -25,6 +25,7 @@ import { accountJudge, gatewaySet, recommendation, type Standing } from "./claud
 import { clock, utcDay, yearClock } from "./clock";
 import type { Tone } from "./colors";
 import { count, listOf } from "./count";
+import type { Known } from "./known";
 import type { RowLine } from "./list";
 import type { OverviewPart } from "./overview-view";
 import type { RemoveDialog } from "./remove-row";
@@ -97,8 +98,8 @@ const SHORT: MeterWords = {
     long
       .replace(/^Weekly limit/, "Week")
       .replace(/^(\d+)-(hour|day) limit/, (_, size: string, unit: string) => count(Number(size), unit)),
-  line: (resets, runsOut) =>
-    runsOut === null ? `Resets ${resets}` : `Runs out ${runsOut} at this pace, resets ${resets}`,
+  // Short enough for one line beside the other limit, also where Paseo's details stand beside the tab.
+  line: (resets, runsOut) => (runsOut === null ? `Resets ${resets}` : `Runs out ${runsOut}, resets ${resets}`),
 };
 
 function meter(
@@ -173,7 +174,10 @@ export interface AccountRow extends AccountView {
   look: string | null;
   /** Who gets it; null while nobody does. */
   uses: string | null;
-  /** What asks for a look, else that it is the active one; null on another account with room. */
+  /**
+   * What asks for a look, else that it is the active one, also where it is not checked; null on another account that has
+   * room or of which nothing is read yet.
+   */
   shown: { tone: Tone; word: PillWord } | null;
   /** What stands under its limits: each model at a limit of its own, then why there are no numbers. */
   notes: { text: string; tone: "warning" | "danger" }[];
@@ -184,21 +188,26 @@ export interface AccountRow extends AccountView {
 /** Each listed account as its row on the Claude accounts tab, in the list's order. */
 export function accountRows(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountRow[] {
   // Without a gateway nothing is checked, which its section, first on the tab then, says once for all of them.
-  const gateway = gatewaySet(settings);
+  const told = status !== null && gatewaySet(settings);
   return viewsIn(SHORT, settings, status, now).map((view, slot) => ({
     ...view,
     look: tokenLook(settings.accounts[slot]!.tokenCreated, now),
     uses: usesLine(view.active, view.projects),
-    shown: view.standing !== "room" ? view.pill : view.active ? { tone: "success", word: "Active" } : null,
+    shown: shownOf(view, status !== null),
     notes: [
       ...view.models.map((text) => ({ text, tone: "warning" as const })),
-      ...(view.notice !== null && gateway ? [view.notice] : []),
+      ...(view.notice !== null && told ? [view.notice] : []),
     ],
     kept:
       view.behind === 0
         ? null
         : `${count(view.behind, "agent")} still ${view.behind === 1 ? "uses" : "use"} ${view.title}`,
   }));
+}
+
+function shownOf({ active, standing, pill }: AccountView, answered: boolean): AccountRow["shown"] {
+  if (active && (standing === "room" || standing === "unchecked")) return { tone: "success", word: "Active" };
+  return standing === "room" || !answered ? null : pill;
 }
 
 /** What a token's end asks for in its account's line: only from the day the shared model warns (`tokenExpiry`). */
@@ -222,8 +231,8 @@ export function usedNote(title: string): string {
 }
 
 /**
- * How old what the rows show is: the oldest of the accounts' latest checks, and whether the last answer or check failed;
- * null while there is no answer yet.
+ * How old what the rows show is: the oldest of the accounts' latest checks; null while the first answer is awaited, and
+ * where that failed (`failed`) that there is none. Why it failed is a row of its own under the head (`usageProblem`).
  */
 export function checkedLine(
   settings: ClaudeSettings,
@@ -231,13 +240,21 @@ export function checkedLine(
   failed: boolean,
   now: number,
 ): string | null {
-  const said: string[] = failed ? [SUMMARY_TEXTS.notAllRead] : [];
-  if (status !== null) {
-    const judge = accountJudge(settings, status, now);
-    const checks = settings.accounts.flatMap((a) => judge(a.name).checkedAt ?? []);
-    said.unshift(checks.length === 0 ? "Not checked yet" : `Checked ${clock(Math.min(...checks), now)}`);
-  }
-  return said.length === 0 ? null : said.join(". ");
+  if (status === null) return failed ? "Not read yet" : null;
+  const judge = accountJudge(settings, status, now);
+  const checks = settings.accounts.flatMap((a) => judge(a.name).checkedAt ?? []);
+  return checks.length === 0 ? "Not checked yet" : `Checked ${clock(Math.min(...checks), now)}`;
+}
+
+/**
+ * Why the usage shown may be old; null while there is nothing to say. What a press on Check Again got for an answer
+ * (`pressed`) holds until the usage was read after it, by itself every minute too; else why the last read failed.
+ */
+export function usageProblem(
+  pressed: { text: string; at: number } | null,
+  read: { answeredAt: number; error: string | null },
+): string | null {
+  return pressed !== null && read.answeredAt <= pressed.at ? pressed.text : read.error;
 }
 
 /** What the accounts are, which one an agent gets and how the usage is checked, behind the section's info sign. */
@@ -296,6 +313,20 @@ export function accountEdit(
   );
 }
 
+/**
+ * An account whose typed texts are done with, so they go: they change nothing any more (saved, or typed back), or it is
+ * off the list. Else one added under the same name would find them in its fields.
+ */
+export function typedDone(
+  accounts: readonly ClaudeAccount[],
+  typed: Readonly<Record<string, Typed<"label" | "tokenCreated">>>,
+): string | undefined {
+  return Object.keys(typed).find((name) => {
+    const account = accounts.find((a) => a.name === name);
+    return account === undefined || accountEdit(account, typed[name]!).unsaved === null;
+  });
+}
+
 /** What the texts typed for the gateway change in the settings. */
 export function gatewayEdit(
   settings: ClaudeSettings,
@@ -318,7 +349,7 @@ export function gatewayEdit(
 /**
  * What Remove asks for the account `name`: who loses it and what they get then, as the settings give it once it is gone
  * (`removeAccount`, `chosenAccount`): its projects the active account, or none while none is active. Projects with
- * another account of their own keep it, also when the active one goes.
+ * another account of their own keep it, also when the active one goes, which stands under the two sentences (L27).
  */
 export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
   const projects = Object.values(settings.projectAccounts).filter((own) => own === name).length;
@@ -327,15 +358,13 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
   const next = chosenAccount(after, null);
   const keep = Object.keys(after.projectAccounts).filter((id) => chosenAccount(after, id) !== null).length;
   const kept =
-    keep === 0
-      ? ""
-      : keep === 1
-        ? " The project with another account of its own keeps that one."
-        : ` The ${count(keep, "project")} with another account of their own keep that one.`;
+    keep === 1
+      ? "The project with another account of its own keeps that one."
+      : `The ${count(keep, "project")} with another account of their own keep that one.`;
   const theirs = projects === 1 ? "the project that uses" : `the ${which} that use`;
   const then =
     settings.activeAccount === name
-      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.${kept}`
+      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.`
       : projects === 0
         ? null
         : next === null
@@ -345,6 +374,7 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
     open: "Remove Account…",
     title: `Remove ${quoted(accountLabel(settings, name))}?`,
     text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
+    items: settings.activeAccount === name && keep > 0 ? [kept] : [],
     confirm: "Remove Account",
     working: "Removing…",
   };
@@ -355,9 +385,10 @@ export const RESET_ACCOUNTS: RemoveDialog = {
   open: "Reset…",
   title: "Restore the Default Settings?",
   text: [
-    "The list of Claude accounts, the active one and each project's own are cleared on this host. The Agent Vault settings stay.",
+    "The list of Claude accounts, the active one and each project's own are cleared on this host.",
     "Running agents keep their account until they are opened again.",
   ],
+  items: ["The Agent Vault settings stay."],
   confirm: "Restore Defaults",
   working: "Restoring…",
 };
@@ -370,8 +401,8 @@ export type RecommendationView =
 /**
  * What stands above the accounts: the one new agents had best get now (the one that lasts longest), with one click to
  * choose it, but only where it is better than the active one: while that has no room (running low, at its limit or
- * failing) and would not be the pick itself. Else which account is free first while none can be picked, or that none is
- * active. Nothing while nothing is checked yet or no account but the active one can be chosen.
+ * failing) and would not be the pick itself, nor as good as it. Else which account is free first while none can be
+ * picked, or that none is active. Nothing while nothing is checked yet or no account but the active one can be chosen.
  */
 export function recommendationView(
   settings: ClaudeSettings,
@@ -400,7 +431,8 @@ export function recommendationView(
       text: `${accountLabel(settings, pick.firstFree.name)} is free first, at ${clock(pick.firstFree.at, now)}`,
     };
   }
-  if (pick.name === active?.name) return nothing;
+  // Its own numbers, or the same ones: then only the name put the other account first.
+  if (active !== undefined && weight(judge(active.name).state) === weight(judge(pick.name).state)) return nothing;
   const title = accountLabel(settings, pick.name);
   if (active === undefined)
     return {
@@ -420,6 +452,12 @@ export function recommendationView(
   };
 }
 
+/** What the recommendation goes by before an account's name (`recommend` in shared/claude-model.ts); null without numbers. */
+function weight(state: AccountState): string | null {
+  if (state.kind !== "ok") return null;
+  return [state.lastsUntil, state.reading.week?.used ?? 0, state.reading.fiveHour?.used ?? 0].join();
+}
+
 /** What the plugin does when an account is at its limit, behind the section's info sign. */
 export const AT_THE_LIMIT_INFO: readonly string[] = [
   "When an agent stops because its account is at the limit, the plugin moves it to the account that lasts longest, opens it again and tells it to go on. The conversation stays; the first answer after the move takes a little longer.",
@@ -427,6 +465,11 @@ export const AT_THE_LIMIT_INFO: readonly string[] = [
   `${MOVED_AT_MOST} When every account is at its limit, nothing moves, and a notice says when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.`,
   "Accounts with Can be chosen automatically off are never chosen. Every move is listed here and sent as a notification.",
 ];
+
+/** The switches the tab lists, the last ones, newest first as the daemon answers them. */
+export function lastSwitches(status: ClaudeStatus | null): readonly SwitchEvent[] {
+  return (status?.switches ?? []).slice(0, 5);
+}
 
 /** A line of the switch log: when, which agent, from and to. No text of the agent. */
 export function switchLine(settings: ClaudeSettings, event: SwitchEvent, now: number): string {
@@ -442,16 +485,24 @@ export function switchLine(settings: ClaudeSettings, event: SwitchEvent, now: nu
 
 export type WaitingAgent = ClaudeStatus["waiting"][number];
 
+/** When an agent left waiting goes on, as the daemon decides it (`resumeAccount` in shared/claude-model.ts). */
+function goesOn(settings: ClaudeSettings): string {
+  if (!settings.autoSwitch) return "goes on once automatic switching is on again.";
+  return chosenAccount(settings, null) === null
+    ? "goes on by itself once it has an account with room."
+    : GOES_ON_BY_ITSELF;
+}
+
 /** A line about an agent that waits for an account with room. No text of the agent. */
 export function waitingLine(settings: ClaudeSettings, waiting: WaitingAgent, now: number): string {
   const agent = waiting.projectName ? `An agent in ${waiting.projectName}` : `Agent ${waiting.agentId.slice(0, 8)}`;
-  return `${agent} has waited since ${clock(waiting.since, now)}, when ${accountLabel(settings, waiting.from)} was at its limit and every other account too. It ${GOES_ON_BY_ITSELF}`;
+  return `${agent} has waited since ${clock(waiting.since, now)}, when ${accountLabel(settings, waiting.from)} was at its limit and every other account too. It ${goesOn(settings)}`;
 }
 
 /**
- * The overview's row for the Claude accounts: their state; agents that wait for an account with room come first unless
- * an account has a problem (F23: one row per tab, so automatic switching speaks in this row). With none active nothing
- * works by itself: new agents get no account.
+ * The overview's row for the Claude accounts, in the words of their own tab: an account with a problem first, then that
+ * none is active, as nothing works by itself then, then agents that wait for an account with room (F23: one row per
+ * tab, so automatic switching speaks in this row), then how the active one stands.
  */
 export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): OverviewPart {
   const views = accountViews(settings, status, now);
@@ -464,25 +515,27 @@ export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null
   const active = views.find((v) => v.active);
   const problems = views.filter((v) => v.standing === "problem");
   const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
-  const head = active ? `New agents get ${active.title}` : "New agents get no account from the plugin";
+  const low = active?.standing === "low" ? ", which is running low" : "";
+  const head = active ? `New agents get ${active.title}${low}` : "New agents get no account from the plugin";
   const line = `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
   if (problems.length > 0) {
     const error = accountJudge(settings, status, now)(problems[0]!.name).checkError;
     const what = error !== null ? `: ${checkErrorShort(error)}` : "";
     return { line: `${problems[0]!.title}${what}. ${line}`, tone: "danger", pill: "Not working" };
   }
+  if (!active) return { line, tone: "warning", pill: "Needs a look" };
   const waiting = status?.waiting.length ?? 0;
   if (waiting > 0)
     return {
       line:
         waiting === 1
-          ? `1 agent waits for an account with room. It ${GOES_ON_BY_ITSELF}`
-          : `${waiting} agents wait for an account with room. Each ${GOES_ON_BY_ITSELF}`,
+          ? `1 agent waits for an account with room. It ${goesOn(settings)}`
+          : `${waiting} agents wait for an account with room. Each ${goesOn(settings)}`,
       tone: "pending",
       pill: "Waiting",
     };
-  if (!active) return { line, tone: "warning", pill: "Needs a look" };
-  if (active.standing === "limited") return { line, tone: "warning", pill: "At limit" };
+  if (active.standing === "limited" || active.standing === "low")
+    return { line, tone: active.pill.tone, pill: active.pill.word };
   if (views.every((v) => v.standing === "unchecked")) return { line, tone: "muted", pill: "Not checked" };
   return { line, tone: "success", pill: "Working" };
 }
@@ -501,11 +554,21 @@ export function usageSwitch(settings: ClaudeSettings): { on: boolean; locked: bo
   return { on: !locked && settings.probe, locked };
 }
 
-/** The gateway in one line; `first`: its address still has to be set, so it stands before everything else. */
-export function gatewayView(settings: ClaudeSettings): { first: boolean; title: string; line: string } {
+/**
+ * The gateway in one line; `first`: its address still has to be set, so it stands before everything else, and `notice`
+ * says what that means for the accounts there are.
+ */
+export function gatewayView(settings: ClaudeSettings): {
+  first: boolean;
+  title: string;
+  line: string;
+  notice: string | null;
+} {
+  const first = !gatewaySet(settings);
   return {
-    first: !gatewaySet(settings),
+    first,
     title: settings.gatewayUrl,
+    notice: first && settings.accounts.length > 0 ? "No account is checked without a valid address." : null,
     line:
       settings.accounts.length === 0
         ? "Nothing to check before you add an account"
@@ -528,7 +591,7 @@ export const PROJECTS_INFO: readonly string[] = [
 
 /** The projects of the tab: a row for each with an account of its own, and one for all the others together. */
 export interface ProjectRows<Project> {
-  own: { project: Project; line: string }[];
+  own: { project: Project; line: RowLine }[];
   rest: { title: string; line: string; projects: Project[] } | null;
 }
 
@@ -536,9 +599,15 @@ export function projectRows<Project extends { id: string }>(
   settings: ClaudeSettings,
   projects: readonly Project[],
 ): ProjectRows<Project> {
-  const own = projects.flatMap((project) => {
+  const own = projects.flatMap((project): ProjectRows<Project>["own"] => {
     const name = settings.projectAccounts[project.id];
-    return name === undefined ? [] : [{ project, line: `Always ${accountLabel(settings, name)}` }];
+    if (name === undefined) return [];
+    // As its box says it: an account taken off the list meanwhile is given to nobody.
+    const given = chosenAccount(settings, project.id) !== null;
+    const line = given
+      ? { text: `Always ${accountLabel(settings, name)}` }
+      : { look: "Its account isn't in the list, so new agents get none" };
+    return [{ project, line }];
   });
   const others = projects.filter(({ id }) => settings.projectAccounts[id] === undefined);
   if (others.length === 0) return { own, rest: null };
@@ -560,28 +629,54 @@ export function projectRows<Project extends { id: string }>(
 /** What a blocked workspace gets, whatever session its project has: the panel's line, and what the badge is read as. */
 const NO_SESSION = "No session: you haven't allowed this workspace";
 
+/** A message of the daemon as a sentence of its own: with its full stop, which some bring. */
+const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+/** A project's last error, as it stands under its session. */
+function lastErrorNotice({ lastError, session, assigned }: ProjectStatus): PanelRow["notice"] {
+  if (lastError === null) return null;
+  return {
+    text: asSentence(`Last error, ${yearClock(Date.parse(lastError.at))}: ${lastError.message}`),
+    // A failed renewal leaves the current session running, and without services there is none to miss.
+    tone: session === null && assigned.length > 0 ? "danger" : "warning",
+  };
+}
+
 /**
- * The session of a workspace's project in one line, with a word where it asks for a look. `untrusted`: the workspace
- * came from a fork's change request and nobody allowed it yet, so it gets none.
+ * The session of a workspace's project in one line, with a word where it asks for a look, and under it (`notice`) what
+ * went wrong, which has no room in a line. `untrusted`: the workspace came from a fork's change request and nobody
+ * allowed it yet, so it gets none.
  */
 export function sessionView(
-  status: ProjectStatus | undefined,
+  status: Known<ProjectStatus>,
   untrusted: boolean,
-): { line: string; pill: { tone: Tone; word: PillWord } | null } {
-  if (untrusted) return { line: NO_SESSION, pill: { tone: "warning", word: "Blocked" } };
-  if (!status) return { line: SUMMARY_TEXTS.checking, pill: { tone: "muted", word: "Checking" } };
-  if (status.assigned.length === 0) return { line: "No services assigned, so launches get no session", pill: null };
-  if (status.session === null)
+): { line: RowLine; pill: { tone: Tone; word: PillWord } | null; notice: PanelRow["notice"] } {
+  const notice = status.state === "read" ? lastErrorNotice(status.value) : null;
+  if (untrusted) return { line: { text: NO_SESSION }, pill: { tone: "warning", word: "Blocked" }, notice };
+  if (status.state === "reading")
+    return { line: { text: SUMMARY_TEXTS.checking }, pill: { tone: "muted", word: "Checking" }, notice };
+  if (status.state === "failed") {
+    const why = status.error === undefined ? null : ({ text: asSentence(status.error), tone: "danger" } as const);
+    return { line: { look: "Can't be read" }, pill: null, notice: why };
+  }
+  const { assigned, usable, conflicts, session, lastError } = status.value;
+  if (assigned.length === 0)
+    return { line: { text: "No services assigned, so launches get no session" }, pill: null, notice };
+  if (session === null) {
+    // A start is refused while services chosen one by one can't be together, or none is granted any more.
+    const next = lastError === null && conflicts.length === 0 && usable.length > 0;
     return {
-      line: "The next agent or terminal start fetches one",
-      pill: status.lastError ? { tone: "danger", word: "Not working" } : null,
+      line: { text: next ? "The next agent or terminal start fetches one" : "No session yet" },
+      pill: lastError === null ? null : { tone: "danger", word: "Not working" },
+      notice,
     };
-  const { expiresAt, services } = status.session;
+  }
+  const { expiresAt, services } = session;
   const until = expiresAt === null ? "without an end" : `until ${yearClock(Date.parse(expiresAt))}`;
   return {
-    line: `Valid ${until} for ${count(services.length, "service")}`,
-    // A failed renewal leaves the current session running; that is a warning, not a failure.
-    pill: status.lastError ? { tone: "warning", word: "Needs a look" } : null,
+    line: { text: `Valid ${until} for ${count(services.length, "service")}` },
+    pill: lastError === null ? null : { tone: "warning", word: "Needs a look" },
+    notice,
   };
 }
 
@@ -592,6 +687,8 @@ export interface PanelRow {
   line: RowLine;
   pill?: { tone: Tone; word: PillWord } | null;
   button?: { label: string; act: "trust" | "reopen" };
+  /** What went wrong, in sentences that always stand under the row. */
+  notice?: { text: string; tone: "warning" | "danger" } | null;
   /** What it opens: what else there is to say, one sentence each, or the plugin's settings. */
   opens?: readonly string[] | "settings";
 }
@@ -601,18 +698,16 @@ export interface PanelRow {
  * `problems`: what the connection still lacks (`connectionProblems`). Of the sessions a blocked workspace's project
  * has it says nothing: they are not this workspace's.
  */
-export function panelRows(
-  status: ProjectStatus | undefined,
-  untrusted: boolean,
-  problems: readonly string[],
-): PanelRow[] {
-  const { line, pill } = sessionView(status, untrusted);
+export function panelRows(status: Known<ProjectStatus>, untrusted: boolean, problems: readonly string[]): PanelRow[] {
   const rows: PanelRow[] = [];
   if (problems.length > 0)
     rows.push({
       key: "setup",
       title: "Not set up on this host",
-      line: { look: `${problems[0]}${problems.length === 1 ? "" : `, and ${problems.length - 1} more`}` },
+      line: {
+        look: `${problems[0]}${problems.length === 1 ? "" : `, and ${problems.length - 1} more`}`,
+        text: "in the Agent Vault settings",
+      },
       opens: "settings",
     });
   if (untrusted)
@@ -622,16 +717,16 @@ export function panelRows(
       line: { text: "From a fork's change request. Allow it only after you checked the code." },
       button: { label: "Allow Sessions", act: "trust" },
     });
-  const services = untrusted ? [] : (status?.session?.services ?? []);
+  const read = status.state === "read" ? status.value : null;
+  const services = untrusted ? [] : (read?.session?.services ?? []);
   rows.push({
     key: "session",
     title: "Session",
-    line: { text: line },
-    pill,
+    ...sessionView(status, untrusted),
     ...(services.length === 0 ? {} : { opens: [`It gives access to ${listOf(services)}.`] }),
   });
-  if (!status) return rows;
-  const older = untrusted ? 0 : status.liveSessions - 1;
+  if (read === null) return rows;
+  const older = untrusted ? 0 : read.liveSessions - 1;
   if (older > 0)
     rows.push({
       key: "older",
@@ -640,22 +735,24 @@ export function panelRows(
         text: `${older === 1 ? "Stays valid until it expires" : "Stay valid until they expire"}, or you revoke all`,
       },
     });
-  if (status.lastError)
-    rows.push({
-      key: "error",
-      title: "Last error",
-      line: { look: status.lastError.message, text: yearClock(Date.parse(status.lastError.at)) },
-    });
-  if (status.dropped.length > 0)
+  if (read.dropped.length > 0)
     rows.push({
       key: "dropped",
       title: NOT_GRANTED,
-      line: { look: status.dropped.map(entryLabel).join(", "), text: "New sessions leave them out" },
+      line: {
+        look: read.dropped.map(entryLabel).join(", "),
+        text: `New sessions leave ${read.dropped.length === 1 ? "it" : "them"} out`,
+      },
     });
-  if (status.conflicts.length > 0)
-    rows.push({ key: "conflict", title: "Conflict", line: { look: status.conflicts.join(" ") } });
-  if (status.restartNeeded) {
-    const { agents, terminals, reason } = status.restartNeeded;
+  if (read.conflicts.length > 0)
+    rows.push({
+      key: "conflict",
+      title: "Conflict",
+      line: { look: "Some services can't be in one session" },
+      opens: read.conflicts,
+    });
+  if (read.restartNeeded) {
+    const { agents, terminals, reason } = read.restartNeeded;
     const ended = `${count(terminals, "terminal")} started with a session that has ended`;
     rows.push({
       key: "restart",

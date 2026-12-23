@@ -4,19 +4,22 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { Loading, ScrollView } from "@getpaseo/plugin/client/ui";
 import { messageOf } from "../shared/one-line";
-import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc } from "../shared/rpc";
-import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
+import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
+import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { panelRows, type PanelRow } from "./claude-view";
 import { yearClock } from "./clock";
 import { quietTextColor } from "./colors";
 import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
+import type { Known } from "./known";
 import { List, RowMore, Section, type ListRow, type RowNote } from "./list";
 import { ProjectServicesEditor } from "./project-services";
 import { readCatalogAnew } from "./read-again";
+import { known } from "./sb-route-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetOffered } from "./settings-update";
 import { ROW_PADDING, SPACE } from "./shapes";
+import { Notice } from "./visuals";
 import { Words } from "./words";
 
 export function VaultPanel({
@@ -168,9 +171,12 @@ function ProjectPanel({
     reopen: () => press("restart", "Reopening…", reopen),
   };
 
+  // An answer stays shown while it can't be read again; without one the row says why (L25).
+  const read: Known<ProjectStatus> =
+    status.data === undefined && status.isError ? { state: "failed", error: messageOf(status.error) } : known(status);
   // The metadata, or the plugin's own record when the metadata write failed.
   const blocked = untrusted || status.data?.untrusted === true;
-  const rows = panelRows(status.data, blocked, catalog.data?.configProblems ?? []);
+  const rows = panelRows(read, blocked, values === null ? [] : connectionProblems(values));
   const off = saving || work !== null;
   const fetchedAt = catalog.data?.fetchedAt ?? null;
   const sessions: ListRow[] = [
@@ -198,11 +204,12 @@ function ProjectPanel({
     line: work?.key === row.key ? { state: { word: work.word, dot: "busy" } } : row.line,
     notes: said !== null && noteAt === row.key ? [{ ...said, onDismiss: () => setSaid(null) }] : [],
   });
-  const rowOf = ({ key, title, line, pill, button, opens }: PanelRow): ListRow => ({
+  const rowOf = ({ key, title, line, pill, notice, button, opens }: PanelRow): ListRow => ({
     key,
     title,
     line,
     pill,
+    below: notice ? <Notice text={notice.text} tone={notice.tone} theme={theme} /> : null,
     action:
       button === undefined ? null : { label: button.label, disabled: off, onPress: () => void acts[button.act]() },
     ...(opens === undefined
@@ -227,8 +234,10 @@ function ProjectPanel({
                 title: "The settings can't be read",
                 line: {
                   look: resetOffered(settings) !== null ? "Invalid settings" : "Not available",
-                  text: "error" in settings ? String(settings.error) : "Fix or reset them in the plugin's settings",
+                  text: "The Agent Vault settings say what to do",
                 },
+                below:
+                  "error" in settings ? <Notice text={String(settings.error)} tone="danger" theme={theme} /> : null,
                 go: openSettings,
               },
             ]}

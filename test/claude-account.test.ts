@@ -163,13 +163,15 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
         const judge = accountJudge(s, st, NOW);
         for (const row of accountRows(s, st, NOW)) {
           const judged = judge(row.name);
-          // Room needs no word of its own: the row says then that it is the active one, or nothing.
-          const quiet = row.name === active ? { tone: "success", word: "Active" } : null;
-          assert.deepEqual(row.shown, judged.standing === "room" ? quiet : judged.pill, `the row of ${row.name}`);
+          // Room needs no word of its own, and not being checked asks for nothing: the active one says that it is active.
+          const calm = judged.standing === "room" || judged.standing === "unchecked";
+          const own = judged.standing === "room" ? null : judged.pill;
+          const said = row.name === active && calm ? { tone: "success", word: "Active" } : own;
+          assert.deepEqual(row.shown, said, `the row of ${row.name}`);
           assert.equal(row.standing, judged.standing, `the row of ${row.name}`);
           // Without a gateway its section says so once for all of them.
-          const said = gatewayUrl === "" || judged.reason === null ? [] : [judged.reason];
-          assert.deepEqual(row.notes.slice(row.models.length), said, `the row of ${row.name}`);
+          const why = gatewayUrl === "" || judged.reason === null ? [] : [judged.reason];
+          assert.deepEqual(row.notes.slice(row.models.length), why, `the row of ${row.name}`);
           const box = claudeProjectView(s, st, `/p/${row.name}`, NOW);
           assert.equal(box?.kind, "account");
           if (box?.kind === "account") {
@@ -184,6 +186,7 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
         if (standings.includes("problem")) assert.equal(tile.pill, "Not working", "the overview's pill");
         else if (active === "") assert.equal(tile.pill, "Needs a look", "the overview's pill");
         else if (judge(active).standing === "limited") assert.equal(tile.pill, "At limit", "the overview's pill");
+        else if (judge(active).standing === "low") assert.equal(tile.pill, "Needs a look", "the overview's pill");
         else if (standings.every((x) => x === "unchecked")) assert.equal(tile.pill, "Not checked");
         else assert.equal(tile.pill, "Working");
         const shown = recommendationView(s, st, NOW);

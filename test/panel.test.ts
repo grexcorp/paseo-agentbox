@@ -7,6 +7,8 @@ import { join } from "node:path";
 import ts from "typescript";
 import { badgeView, panelRows, sessionView, type PanelRow } from "../client/claude-view";
 import { yearClock } from "../client/clock";
+import type { Known } from "../client/known";
+import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
 import { DEFAULT_SETTINGS, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { functionIn, holderOf, jsxIn, nodesIn, parseSource, printed, returnedJsx } from "./source-code";
@@ -29,22 +31,33 @@ const status = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   ...patch,
 });
 
+/** The status as the panel has it once the daemon answered. */
+const answered = (patch: Partial<ProjectStatus> = {}): Known<ProjectStatus> => ({
+  state: "read",
+  value: status(patch),
+});
+const READING: Known<ProjectStatus> = { state: "reading" };
+
+/** A row's quiet line as it is read. */
+const lineOf = ({ look, text }: PanelRow["line"]) => [look, text].filter(Boolean).join(" · ");
+
 /** A row as it is read: its title, its line, and its pill and its button where it has them. */
 const read = ({ title, line, pill, button }: PanelRow) =>
-  [title, [line.look, line.text].filter(Boolean).join(" · "), pill?.word, button?.label].filter(Boolean).join(" | ");
+  [title, lineOf(line), pill?.word, button?.label].filter(Boolean).join(" | ");
 
 const code = (file: string) => parseSource(file, readFileSync(join(ROOT, file), "utf8"));
 
 test("the panel of a blocked workspace says it gets no session, never until when one is valid", () => {
   for (const [what, answer] of [
-    ["the project has a session", status()],
-    ["the project has older ones too", status({ liveSessions: 3 })],
-    ["the project has none", status({ session: null, liveSessions: 0 })],
-    ["the project has no services", status({ assigned: [], session: null })],
-    ["the status is not read yet", undefined],
+    ["the project has a session", answered()],
+    ["the project has older ones too", answered({ liveSessions: 3 })],
+    ["the project has none", answered({ session: null, liveSessions: 0 })],
+    ["the project has no services", answered({ assigned: [], session: null })],
+    ["the status is not read yet", READING],
+    ["the status can't be read", { state: "failed", error: "The plugin did not answer" }],
   ] as const) {
     const { line, pill } = sessionView(answer, true);
-    assert.equal(line, "No session: you haven't allowed this workspace", what);
+    assert.equal(lineOf(line), "No session: you haven't allowed this workspace", what);
     assert.deepEqual(pill, { tone: "warning", word: "Blocked" }, what);
     // Nor does another row speak of a session that is not this workspace's.
     const rows = panelRows(answer, true, []);
@@ -58,60 +71,92 @@ test("the panel of a blocked workspace says it gets no session, never until when
     );
     assert.ok(!rows.some((row) => row.opens !== undefined), what);
   }
-  assert.match(sessionView(status(), false).line, /^Valid until /);
+  assert.match(lineOf(sessionView(answered(), false).line), /^Valid until /);
 });
 
 test("the panel's session in one line, with a pill only where it asks for a look", () => {
   const until = yearClock(Date.parse(UNTIL));
-  const cases: [ProjectStatus | undefined, string][] = [
-    [undefined, "Session | Checking… | Checking"],
-    [status(), `Session | Valid until ${until} for 1 service`],
-    [status({ session: { ...status().session!, expiresAt: null } }), "Session | Valid without an end for 1 service"],
-    [status({ lastError: FAILED }), `Session | Valid until ${until} for 1 service | Needs a look`],
-    [status({ session: null }), "Session | The next agent or terminal start fetches one"],
-    [
-      status({ session: null, lastError: FAILED }),
-      "Session | The next agent or terminal start fetches one | Not working",
-    ],
-    [status({ assigned: [], session: null }), "Session | No services assigned, so launches get no session"],
+  const cases: [Known<ProjectStatus>, string][] = [
+    [READING, "Session | Checking… | Checking"],
+    [{ state: "failed", error: "The plugin did not answer" }, "Session | Can't be read"],
+    [answered(), `Session | Valid until ${until} for 1 service`],
+    [answered({ session: { ...status().session!, expiresAt: null } }), "Session | Valid without an end for 1 service"],
+    [answered({ lastError: FAILED }), `Session | Valid until ${until} for 1 service | Needs a look`],
+    [answered({ session: null }), "Session | The next agent or terminal start fetches one"],
+    [answered({ assigned: [], session: null }), "Session | No services assigned, so launches get no session"],
   ];
+  const session = (answer: Known<ProjectStatus>) => panelRows(answer, false, []).find((row) => row.key === "session")!;
   assert.deepEqual(
-    cases.map(([answer]) => read(panelRows(answer, false, []).find((row) => row.key === "session")!)),
+    cases.map(([answer]) => read(session(answer))),
     cases.map(([, said]) => said),
   );
   // Which services it is for stands in the opened row.
-  const session = { ...status().session!, services: ["github", "gitea"] };
-  assert.deepEqual(panelRows(status({ session }), false, [])[0]!.opens, ["It gives access to github and gitea."]);
+  const both = { ...status().session!, services: ["github", "gitea"] };
+  assert.deepEqual(session(answered({ session: both })).opens, ["It gives access to github and gitea."]);
+});
+
+test("the panel promises a session only where the next start can fetch one: not after a failed one, with services in conflict or with none granted", () => {
+  const conflict = describeConflict({ a: "github", b: "gitea", keys: ["git.example.com:443"] });
+  for (const [what, patch, pill] of [
+    ["the last start got none", { lastError: FAILED }, "Not working"],
+    ["two services can't be in one session", { conflicts: [conflict] }, undefined],
+    ["none of its services is granted any more", { usable: [], dropped: ["github"] }, undefined],
+  ] as const) {
+    const said = sessionView(answered({ session: null, ...patch } as Partial<ProjectStatus>), false);
+    assert.deepEqual([lineOf(said.line), said.pill?.word], ["No session yet", pill], what);
+  }
+});
+
+test("what went wrong with the panel's session stands under its row in whole sentences: why it can't be read, the last error", () => {
+  const notice = (answer: Known<ProjectStatus>, untrusted = false) => sessionView(answer, untrusted).notice;
+  const last = `Last error, ${yearClock(Date.parse(FAILED.at))}: Infisical answers 403.`;
+  assert.deepEqual(notice({ state: "failed", error: "The plugin did not answer" }), {
+    text: "The plugin did not answer.",
+    tone: "danger",
+  });
+  assert.equal(notice({ state: "failed" }), null);
+  assert.deepEqual(notice(answered({ session: null, lastError: FAILED })), { text: last, tone: "danger" });
+  assert.deepEqual(notice(answered({ lastError: FAILED })), { text: last, tone: "warning" }, "the session still runs");
+  // It can say why the workspace counts as blocked, such as a list of untrusted ones that can't be read.
+  assert.deepEqual(notice(answered({ session: null, lastError: FAILED }), true), { text: last, tone: "danger" });
+  const whole = notice(answered({ lastError: { ...FAILED, message: "One session cannot hold both." } }));
+  assert.match(whole!.text, /both\.$/, "a sentence keeps its one full stop");
+  assert.equal(notice(answered()), null);
+  assert.equal(notice(READING), null);
 });
 
 test("the panel says first what has to be done, then the session, then what is wrong with it, one row each", () => {
-  const everything = status({
+  const conflict = describeConflict({ a: "github", b: "gitea", keys: ["git.example.com:443"] });
+  const everything = answered({
     liveSessions: 3,
     lastError: FAILED,
     dropped: ["mail"],
-    conflicts: ["Both reach git.example."],
+    conflicts: [conflict],
     restartNeeded: { agents: 2, terminals: 1, reason: "the session expired" },
   });
   const rows = panelRows(everything, false, ["Set the Infisical URL", "Set the proxy URL"]);
   assert.deepEqual(rows.map(read), [
-    "Not set up on this host | Set the Infisical URL, and 1 more",
+    // The whole row leads to that tab of the settings, so it names it.
+    "Not set up on this host | Set the Infisical URL, and 1 more · in the Agent Vault settings",
     `Session | Valid until ${yearClock(Date.parse(UNTIL))} for 1 service | Needs a look`,
     "2 older sessions | Stay valid until they expire, or you revoke all",
-    `Last error | Infisical answers 403 · ${yearClock(Date.parse(FAILED.at))}`,
-    "Not granted any more | mail · New sessions leave them out",
-    "Conflict | Both reach git.example.",
+    "Not granted any more | mail · New sessions leave it out",
+    "Conflict | Some services can't be in one session",
     "Restart needed | 2 agents have no access. Reopening interrupts a running step. | Reopen Agents",
   ]);
   const opens = (key: string) => rows.find((row) => row.key === key)!.opens;
   assert.equal(opens("setup"), "settings", "the whole row leads to the settings");
+  assert.deepEqual(opens("conflict"), [conflict], "which ones, and why");
   assert.deepEqual(opens("restart"), [
     "Why: the session expired.",
     "1 terminal started with a session that has ended.",
     "Close the terminals that are still open and open them again.",
   ]);
+  const two = panelRows(answered({ dropped: ["mail", "wiki"] }), false, []);
+  assert.equal(read(two.at(-1)!), "Not granted any more | mail, wiki · New sessions leave them out");
   // Terminals alone can't be opened again from here, only forgotten.
   const terminals = panelRows(
-    status({ restartNeeded: { agents: 0, terminals: 2, reason: "you revoked it" } }),
+    answered({ restartNeeded: { agents: 0, terminals: 2, reason: "you revoked it" } }),
     false,
     [],
   );
@@ -122,6 +167,20 @@ test("the panel says first what has to be done, then the session, then what is w
   ]);
   // Each row's key stands once: what a press left to say is shown under the row of its key.
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
+});
+
+test("L25: the panel tells what the connection lacks from the saved settings, and that its status can't be read from the read itself", () => {
+  const panel = functionIn("client/panel.tsx", "ProjectPanel");
+  const calls = nodesIn(panel).flatMap((n) =>
+    ts.isCallExpression(n) && printed(n.expression) === "panelRows" ? [n.arguments.map(printed)] : [],
+  );
+  assert.deepEqual(calls, [["read", "blocked", "values === null ? [] : connectionProblems(values)"]]);
+  assert.ok(!nodesIn(panel).some((n) => ts.isIdentifier(n) && n.text === "configProblems"));
+  const [read] = nodesIn(panel).filter((n) => ts.isVariableDeclaration(n) && n.name.getText() === "read");
+  assert.match(
+    printed(read!),
+    /status\.isError \? \{ state: "failed", error: messageOf\(status\.error\) \} : known\(status\)/,
+  );
 });
 
 test("a workspace's row has a badge only where the workspace is blocked and its project has services it would get", () => {

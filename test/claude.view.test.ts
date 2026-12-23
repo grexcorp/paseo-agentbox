@@ -6,6 +6,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import { clock, clockFormat, dayClock, utcDay } from "../client/clock";
+import type { Known } from "../client/known";
 import {
   accountEdit,
   accountOptions,
@@ -20,11 +21,15 @@ import {
   FIRST_ACCOUNT,
   gatewayEdit,
   gatewayView,
+  lastSwitches,
   panelRows,
   projectRows,
   recommendationView,
   removeAccountDialog,
+  RESET_ACCOUNTS,
   switchLine,
+  typedDone,
+  usageProblem,
   usageSwitch,
   usedNote,
   waitingLine,
@@ -32,6 +37,8 @@ import {
 import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
+import { describeLeftOut } from "../shared/assignment";
+import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
 import { connectionProblems, DEFAULT_SETTINGS, MAX_PROJECTS } from "../shared/settings";
 import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
@@ -236,6 +243,7 @@ test("the recommendation stands there only for an account better than the active
       { work: [full(NOW + HOUR)], studio: [room] },
       none,
     ],
+    ["both the same, so only the name would put the other one first", two(), { work: [low], studio: [low] }, none],
     ["the active one is not checked yet", two(), { studio: [room] }, none],
     ["the other one is not checked yet", two(), { work: [low] }, none],
     ["no gateway to check through", two({ gatewayUrl: "" }), { work: [low], studio: [room] }, none],
@@ -295,6 +303,17 @@ test("an account's row says who uses it, has a pill only where there is somethin
   );
   assert.deepEqual(work!.notes, []);
   assert.equal(work!.kept, null);
+  // Not checked asks for nothing, so it takes no pill's place; what is said of the checks waits for the first answer.
+  const seen = (now: ClaudeStatus | null) => accountRows(two(), now, NOW).map((row) => [row.shown?.word, row.notes]);
+  const why = [{ text: NOT_CHECKED, tone: "warning" }];
+  assert.deepEqual(seen(status({})), [
+    ["Active", why],
+    ["Not checked", why],
+  ]);
+  assert.deepEqual(seen(null), [
+    ["Active", []],
+    [undefined, []],
+  ]);
   const uses = (patch: Partial<ClaudeSettings>) => accountRows(two(patch), null, NOW).map((row) => row.uses);
   assert.deepEqual(uses({}), ["New agents use it", null], "nobody uses the other one");
   assert.deepEqual(uses({ projectAccounts: { p1: "work", p2: "studio", p3: "studio" } }), [
@@ -313,7 +332,7 @@ test("an account's row at a pace that ends before the reset says when it runs ou
   assert.deepEqual(row!.meters[0], {
     ...card!.meters[0]!,
     label: "5 hours",
-    line: `Runs out ${ends} at this pace, resets ${clock(NOW + 2 * HOUR, NOW)}`,
+    line: `Runs out ${ends}, resets ${clock(NOW + 2 * HOUR, NOW)}`,
   });
   assert.equal(card!.meters[0]!.label, "5-hour limit");
   assert.match(card!.meters[0]!.line, /^Resets at .+\. At this pace it runs out at /);
@@ -374,7 +393,7 @@ test("agents that keep an account they would no longer get are said on its row",
   assert.deepEqual(kept([agent("a"), agent("b")]), ["2 agents still use Work", null]);
 });
 
-test("the accounts' head says how old the oldest of their latest checks is, and when not everything could be read", () => {
+test("the accounts' head says how old the oldest of their latest checks is, and before the first answer that there is none", () => {
   const line = (histories: ClaudeStatus["histories"] | null, failed = false) =>
     checkedLine(settings(), histories === null ? null : status(histories), failed, NOW);
   const at = (minutes: number) => clock(NOW - minutes * MINUTE, NOW);
@@ -387,8 +406,20 @@ test("the accounts' head says how old the oldest of their latest checks is, and 
   );
   assert.equal(line({}), "Not checked yet");
   assert.equal(line(null), null, "still being read");
-  assert.equal(line(null, true), "Not everything could be read");
-  assert.equal(line({ work: [broken] }, true), `Checked ${at(1)}. Not everything could be read`);
+  assert.equal(line(null, true), "Not read yet", "it can be asked again");
+  // Why the last answer failed is a row of its own under the head, which has no room for it on a phone.
+  assert.equal(line({ work: [broken] }, true), `Checked ${at(1)}`);
+});
+
+test("a press on Check Again that got no answer is said only until the usage was read again", () => {
+  const press = { text: "The host is not connected", at: NOW };
+  const read = (answeredAt: number, error: string | null = null) => usageProblem(press, { answeredAt, error });
+  assert.equal(read(NOW - MINUTE), press.text);
+  assert.equal(read(0), press.text, "nothing was read at all");
+  assert.equal(read(NOW + MINUTE), null, "the read of each minute answered since");
+  assert.equal(read(NOW + MINUTE, "Request timed out"), "Request timed out", "a read by itself failed after that");
+  assert.equal(usageProblem(null, { answeredAt: NOW, error: null }), null);
+  assert.equal(usageProblem(null, { answeredAt: 0, error: "Request timed out" }), "Request timed out");
 });
 
 test("what is typed for an account or the gateway changes only the values that differ, and says which", () => {
@@ -417,13 +448,28 @@ test("what is typed for an account or the gateway changes only the values that d
   assert.equal(gatewayEdit(settings(), { providers: " , " }).problems.providers, "At least one provider");
 });
 
+test("typed texts of an account go once they change nothing: saved, typed back, or their account is gone", () => {
+  const { accounts } = two();
+  assert.equal(typedDone(accounts, {}), undefined);
+  assert.equal(typedDone(accounts, { studio: { label: "Office" } }), undefined, "still to be saved");
+  assert.equal(typedDone(accounts, { studio: { label: " Studio " } }), "studio", "saved, or typed back");
+  assert.equal(typedDone(accounts, { studio: {} }), "studio", "discarded");
+  assert.equal(typedDone(accounts.slice(0, 1), { studio: { label: "Office" } }), "studio", "removed meanwhile");
+  assert.equal(typedDone(accounts, { work: { label: "Home" }, spare: { label: "Spare" } }), "spare");
+});
+
 test("the gateway stands first while its address is missing or not usable, else last, in one line", () => {
-  for (const gatewayUrl of ["", "http://gateway.example.com/no-placeholder"])
-    assert.equal(gatewayView(settings({ gatewayUrl })).first, true, gatewayUrl);
+  for (const gatewayUrl of ["", "http://gateway.example.com/no-placeholder"]) {
+    const { first, notice } = gatewayView(settings({ gatewayUrl }));
+    // It says for all accounts why none is checked, which their rows leave out then.
+    assert.deepEqual([first, notice], [true, "No account is checked without a valid address."], gatewayUrl);
+  }
+  assert.equal(gatewayView(settings({ gatewayUrl: "", accounts: [], activeAccount: "" })).notice, null);
   assert.deepEqual(gatewayView(settings()), {
     first: false,
     title: GATEWAY,
     line: "Usage is checked every 10 minutes",
+    notice: null,
   });
   assert.equal(gatewayView(settings({ probe: false })).line, "Usage is checked only when you ask for it");
   assert.equal(
@@ -436,7 +482,7 @@ test("16 projects, one with an account of its own, are two rows, and opened ever
   const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: `Project ${i}` }));
   const values = two({ projectAccounts: { p3: "studio" } });
   const { own, rest } = projectRows(values, projects);
-  assert.deepEqual(own, [{ project: projects[3], line: "Always Studio" }]);
+  assert.deepEqual(own, [{ project: projects[3], line: { text: "Always Studio" } }]);
   assert.deepEqual([rest!.title, rest!.line], ["15 other projects", "Follow the active account"]);
   const shown = [...own.map((row) => row.project), ...rest!.projects].map((p) => p.id);
   assert.deepEqual(shown.sort(), projects.map((p) => p.id).sort(), "each of them once");
@@ -454,6 +500,10 @@ test("16 projects, one with an account of its own, are two rows, and opened ever
   );
   assert.equal(rows(1, { p0: "work" }).rest, null);
   assert.deepEqual(rows(0, {}), { own: [], rest: null });
+  // Another app can have removed the account just before this one chose it: Boxes says none of its agents gets one.
+  assert.deepEqual(rows(1, { p0: "gone" }).own[0]!.line, {
+    look: "Its account isn't in the list, so new agents get none",
+  });
 });
 
 /**
@@ -527,11 +577,13 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
         }
         const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: "" }));
         const { own, rest } = projectRows(values, projects.slice(0, of === 1 ? 2 : 16));
-        lines.push(...own.map((row) => row.line), ...(rest === null ? [] : [rest.line]));
+        lines.push(...own.map((row) => drawn(row.line)), ...(rest === null ? [] : [rest.line]));
         if (rest !== null) titles.push(rest.title);
       }
   for (const patch of [{}, { probe: false }, { accounts: [], activeAccount: "" }])
     lines.push(gatewayView(settings(patch)).line);
+  notes.push(gatewayView(settings({ gatewayUrl: "" })).notice!);
+  lines.push(drawn(projectRows(settings({ projectAccounts: { p0: "gone" } }), [{ id: "p0" }]).own[0]!.line));
 
   const at = "2026-12-11T09:00:00.000Z";
   const project: ProjectStatus = {
@@ -546,24 +598,35 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
     restartNeeded: null,
     untrusted: false,
   };
-  const states: (ProjectStatus | undefined)[] = [
-    undefined,
-    project,
-    { ...project, assigned: [], session: null },
-    { ...project, session: null, lastError: { message: "", at } },
-    { ...project, liveSessions: 2, dropped: ["x"], conflicts: [""] },
-    { ...project, liveSessions: 100, session: { ...project.session!, expiresAt: null } },
-    { ...project, restartNeeded: { agents: 1, terminals: 1, reason: "" } },
-    { ...project, restartNeeded: { agents: 100, terminals: 0, reason: "" } },
-    { ...project, restartNeeded: { agents: 0, terminals: 100, reason: "" } },
+  // As the daemon writes them: sentences of any length, which have no room in a quiet line.
+  const conflicts = [
+    describeConflict({ a: "x", b: "y", keys: ["git.example.com:443"] }),
+    describeLeftOut({ service: "x", bundle: "y", with: "z", keys: ["git.example.com:443", "api.example.com:443"] }),
+  ];
+  const message = `Conflicting services: ${conflicts[0]!}`;
+  const states: Known<ProjectStatus>[] = [
+    { state: "reading" },
+    { state: "failed", error: "The plugin did not answer" },
+    ...[
+      project,
+      { ...project, assigned: [], session: null },
+      { ...project, session: null, lastError: { message, at } },
+      { ...project, lastError: { message: "Infisical answers 403", at } },
+      { ...project, liveSessions: 2, dropped: ["x"], conflicts },
+      { ...project, liveSessions: 100, session: { ...project.session!, expiresAt: null }, dropped: ["x", "y"] },
+      { ...project, restartNeeded: { agents: 1, terminals: 1, reason: "" } },
+      { ...project, restartNeeded: { agents: 100, terminals: 0, reason: "" } },
+      { ...project, restartNeeded: { agents: 0, terminals: 100, reason: "" } },
+    ].map((value) => ({ state: "read", value }) as const),
   ];
   const problems = connectionProblems(DEFAULT_SETTINGS);
   assert.ok(problems.length > 1);
   for (const answer of states)
     for (const untrusted of [false, true])
-      for (const { title, line } of panelRows(answer, untrusted, problems)) {
+      for (const { title, line, notice } of panelRows(answer, untrusted, problems)) {
         titles.push(title);
         lines.push(drawn(line));
+        if (notice) notes.push(notice.text);
       }
 
   for (const file of ["client/claude-screen.tsx", "client/panel.tsx"]) {
@@ -591,6 +654,24 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
   );
 });
 
+test("L27: a dialog of the Claude accounts tab says what happens in at most two sentences; what stays stands under them", () => {
+  const sentences = (texts: readonly string[]) => texts.join(" ").split(/(?<=[.!?]) /).length;
+  const own: Record<string, string>[] = [
+    {},
+    { p1: "work" },
+    { p1: "work", p2: "private" },
+    { p1: "private", p2: "private", p3: "work" },
+  ];
+  const dialogs = ["", "work", "private"].flatMap((activeAccount) =>
+    own.flatMap((projectAccounts) =>
+      ["work", "private"].map((name) => removeAccountDialog(settings({ activeAccount, projectAccounts }), name)),
+    ),
+  );
+  for (const { title, text } of [...dialogs, RESET_ACCOUNTS])
+    assert.ok(sentences(text) <= 2, `${title} ${text.join(" ")}`);
+  assert.deepEqual(RESET_ACCOUNTS.items, ["The Agent Vault settings stay."]);
+});
+
 test("Remove asks first and says who loses the account: its projects go back to the active one, and without an active one new agents get none", () => {
   const list = settings({
     accounts: [
@@ -604,6 +685,7 @@ test("Remove asks first and says who loses the account: its projects go back to 
     open: "Remove Account…",
     title: "Remove “Studio”?",
     text: ["1 project goes back to the active account, Work.", KEEP],
+    items: [],
     confirm: "Remove Account",
     working: "Removing…",
   });
@@ -627,13 +709,17 @@ test("Remove asks first and says who loses the account: its projects go back to 
   assert.deepEqual(text({ projectAccounts: { p1: "work", p2: "work" } }, "work"), [
     `${NONE}, also in the 2 projects that use this one.`,
   ]);
-  // A project with another account of its own keeps it, so "no account" is not said of it.
-  assert.deepEqual(text({ projectAccounts: { p1: "work", p2: "studio" } }, "work"), [
-    `${NONE}, also in the project that uses this one. The project with another account of its own keeps that one.`,
+  // A project with another account of its own keeps it, so "no account" is not said of it: a line under the two sentences.
+  const stays = (projectAccounts: Record<string, string>) =>
+    removeAccountDialog({ ...list, projectAccounts }, "work").items;
+  const some = { p1: "work", p2: "studio" };
+  assert.deepEqual(text({ projectAccounts: some }, "work"), [`${NONE}, also in the project that uses this one.`]);
+  assert.deepEqual(stays(some), ["The project with another account of its own keeps that one."]);
+  assert.deepEqual(text({ projectAccounts: { p1: "studio", p2: "studio" } }, "work"), [`${NONE}.`]);
+  assert.deepEqual(stays({ p1: "studio", p2: "studio" }), [
+    "The 2 projects with another account of their own keep that one.",
   ]);
-  assert.deepEqual(text({ projectAccounts: { p1: "studio", p2: "studio" } }, "work"), [
-    `${NONE}. The 2 projects with another account of their own keep that one.`,
-  ]);
+  assert.deepEqual(stays({ p1: "work" }), []);
 });
 
 test("a switch line names the agent's project and the accounts, and says when the agent could not be told to go on", () => {
@@ -655,6 +741,25 @@ test("a switch line names the agent's project and the accounts, and says when th
   );
 });
 
+test("the tab lists the last five switches, the newest first, as the daemon hands them out", () => {
+  // The daemon answers the newest first, twenty at most (`status` in server/claude-accounts.ts).
+  const switches = Array.from({ length: 7 }, (_, i): SwitchEvent => ({
+    at: NOW - i * HOUR,
+    agentId: `agent-${7 - i}`,
+    projectName: null,
+    from: "work",
+    to: "private",
+    reason: "limit",
+    continued: true,
+  }));
+  assert.deepEqual(
+    lastSwitches(status({}, { switches })).map((event) => event.agentId),
+    ["agent-7", "agent-6", "agent-5", "agent-4", "agent-3"],
+  );
+  assert.deepEqual(lastSwitches(status({}, { switches: switches.slice(0, 2) })).length, 2);
+  assert.deepEqual(lastSwitches(null), []);
+});
+
 test("F23: the overview's one Claude row: no accounts is muted; a problem shows first, then agents that wait", () => {
   assert.deepEqual(claudeTile(settings({ accounts: [], activeAccount: "" }), null, NOW).pill, "Not set up");
   const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "token-rejected", status: 401, retryAt: null };
@@ -668,30 +773,46 @@ test("F23: the overview's one Claude row: no accounts is muted; a problem shows 
   assert.match(problem.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
   const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
   assert.equal(calm.pill, "Working");
+  // The active account's own word on its tab, never Working above it (one thing has one verdict), and why.
+  const low = claudeTile(settings(), status({ work: [ok(0.1, 0.99)], private: [ok(0.2, 0.2)] }), NOW);
+  assert.deepEqual([low.tone, low.pill], ["warning", "Needs a look"]);
+  assert.equal(low.line, "New agents get Work, which is running low. 2 of 2 accounts have room.");
 });
 
 test("accounts with none active: the overview's Claude row asks for a look, never says Working", () => {
   const room = { work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] };
-  for (const histories of [room, {}]) {
-    const tile = claudeTile(settings({ activeAccount: "" }), status(histories), NOW);
-    assert.deepEqual([tile.tone, tile.pill], ["warning", "Needs a look"]);
-    assert.match(tile.line, /^New agents get no account from the plugin\. /);
+  const waiting = [{ agentId: "agent-1", projectName: null, from: "work", since: NOW - HOUR }];
+  const cases: [string, ClaudeStatus][] = [
+    ["each has room", status(room)],
+    ["none is checked", status({})],
+    // It would get no account to go on with, so that it waits is not the news.
+    ["an agent waits", status(room, { waiting })],
+  ];
+  for (const [what, now] of cases) {
+    const tile = claudeTile(settings({ activeAccount: "", autoSwitch: true }), now, NOW);
+    assert.deepEqual([tile.tone, tile.pill], ["warning", "Needs a look"], what);
+    assert.match(tile.line, /^New agents get no account from the plugin\. /, what);
   }
 });
 
 test("waiting agents: each one's line, and the overview's Claude row says how many wait", () => {
   const waiting = [{ agentId: "agent-1234567890", projectName: "Demo", from: "work", since: NOW - HOUR }];
+  const on = settings({ autoSwitch: true });
   assert.match(
-    waitingLine(settings(), waiting[0]!, NOW),
-    /An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\./,
+    waitingLine(on, waiting[0]!, NOW),
+    /^An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\.$/,
   );
-  const tile = claudeTile(
-    settings({ autoSwitch: true }),
-    status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting }),
-    NOW,
-  );
-  assert.deepEqual([tile.tone, tile.pill], ["pending", "Waiting"]);
-  assert.match(tile.line, /^1 agent waits for an account with room\./);
+  const tile = (values: ClaudeSettings, agents = waiting) =>
+    claudeTile(values, status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting: agents }), NOW);
+  assert.deepEqual([tile(on).tone, tile(on).pill], ["pending", "Waiting"]);
+  assert.equal(tile(on).line, "1 agent waits for an account with room. It goes on by itself once an account has room.");
+  // C7: it goes on by itself only while automatic switching is on, and only with an account it would get.
+  const off = settings({ autoSwitch: false });
+  assert.match(waitingLine(off, waiting[0]!, NOW), / It goes on once automatic switching is on again\.$/);
+  assert.match(tile(off).line, / It goes on once automatic switching is on again\.$/);
+  assert.match(tile(off, [...waiting, ...waiting]).line, / Each goes on once automatic switching is on again\.$/);
+  const none = settings({ autoSwitch: true, activeAccount: "" });
+  assert.match(waitingLine(none, waiting[0]!, NOW), / It goes on by itself once it has an account with room\.$/);
 });
 
 test("C10: further windows show as meters, and a model at its own limit as a line of its own", () => {

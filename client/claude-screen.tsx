@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -42,12 +42,15 @@ import {
   GATEWAY_INFO,
   gatewayEdit,
   gatewayView,
+  lastSwitches,
   projectRows,
   PROJECTS_INFO,
   recommendationView,
   removeAccountDialog,
   RESET_ACCOUNTS,
   switchLine,
+  typedDone,
+  usageProblem,
   usageSwitch,
   usedNote,
   waitingLine,
@@ -57,6 +60,7 @@ import {
 } from "./claude-view";
 import { meterColor, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
+import { CORNERS } from "./edges";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { List, type HeadAction, type ListRow } from "./list";
 import { readAgainHead } from "./read-again";
@@ -87,8 +91,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const check = useRpc(claudeCheckRpc);
   const [checking, setChecking] = useState(false);
-  /** Why the last press on Check Again got no answer; null after one that did. */
-  const [checkError, setCheckError] = useState<string | null>(null);
+  /** Why the last press on Check Again got no answer, and when; null after one that did. */
+  const [unanswered, setUnanswered] = useState<{ text: string; at: number } | null>(null);
 
   const save = useCallback(
     async (change: (values: ClaudeSettings) => ClaudeSettings, failed: string = SETTINGS_TEXTS.notSaved) => {
@@ -109,11 +113,11 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
 
   const checkAll = useCallback(async () => {
     setChecking(true);
-    setCheckError(null);
+    setUnanswered(null);
     try {
       queryClient.setQueryData(CLAUDE_STATUS_KEY, await check({}));
     } catch (error) {
-      setCheckError(messageOf(error));
+      setUnanswered({ text: messageOf(error), at: Date.now() });
     } finally {
       setChecking(false);
     }
@@ -150,7 +154,10 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
   const values = settings.values;
   const data = status.data ?? null;
   const now = data?.now ?? Date.now();
-  const failed = checkError ?? (status.isError ? messageOf(status.error) : null);
+  const failed = usageProblem(unanswered, {
+    answeredAt: status.dataUpdatedAt,
+    error: status.isError ? messageOf(status.error) : null,
+  });
   const gateway = gatewayView(values);
   const shared = { values, save, saveChanged, theme };
   const hasAccounts = values.accounts.length > 0;
@@ -261,7 +268,15 @@ function Accounts({
 }) {
   // What is typed stands here, not in the opened row, which is gone while it is closed.
   const [typed, setTyped] = useState<Readonly<Record<string, Typed<"label" | "tokenCreated">>>>({});
+  const done = typedDone(values.accounts, typed);
+  useEffect(() => {
+    if (done !== undefined)
+      setTyped((all) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== done)));
+  }, [done]);
   const [newName, setNewName] = useState("");
+  // Adding goes through the dialogs' hook (D4): one at a time, the field and Add disabled meanwhile, and the field
+  // emptied only once the account was added, also where its row was closed meanwhile.
+  const adding = useDialogWrite(() => undefined);
   /** The account last chosen here: its row says what that means for agents until it is dismissed. */
   const [used, setUsed] = useState<string | null>(null);
   const use = (name: string): ListRow["action"] => ({
@@ -341,6 +356,7 @@ function Accounts({
               <AddAccount
                 name={newName}
                 setName={setNewName}
+                adding={adding}
                 values={values}
                 saveChanged={saveChanged}
                 isNext={addIsNext}
@@ -405,9 +421,9 @@ function Limits({ meters, theme }: { meters: readonly MeterView[]; theme: Plugin
             </Words>
             <View
               style={{
+                ...CORNERS.chip,
                 flex: 1,
                 height: 6,
-                borderRadius: 9999,
                 backgroundColor: theme.colors.surface2,
                 overflow: "hidden",
               }}
@@ -485,6 +501,8 @@ function AccountEditor({
   const { change, unsaved, problems } = accountEdit(account, typed);
   const { busy, send } = useDialogWrite(() => undefined);
   const [discarded, setDiscarded] = useState(0);
+  /** What a field starts with where it is drawn anew: what was typed only while it changes something. */
+  const start = (field: "label" | "tokenCreated") => (field in change ? typed[field] : undefined) ?? account[field];
   const write = (values: Partial<ClaudeAccount>) =>
     save((v) => ({ ...v, accounts: v.accounts.map((a) => (a.name === account.name ? { ...a, ...values } : a)) }));
   return (
@@ -497,7 +515,7 @@ function AccountEditor({
             ? "Shown instead of its name, such as Work or Private"
             : `Shown instead of the name the gateway knows, ${account.name}`
         }
-        initialValue={typed.label ?? account.label}
+        initialValue={start("label")}
         disabled={busy}
         onChangeText={(label) => onTyped({ ...typed, label })}
       />
@@ -508,7 +526,7 @@ function AccountEditor({
           account.tokenCreated === "" ? "The day claude setup-token made its token, which works for one year" : token
         }
         placeholder="e.g. 2026-11-02"
-        initialValue={typed.tokenCreated ?? account.tokenCreated}
+        initialValue={start("tokenCreated")}
         disabled={busy}
         onChangeText={(tokenCreated) => onTyped({ ...typed, tokenCreated })}
         error={problems.tokenCreated}
@@ -518,7 +536,7 @@ function AccountEditor({
           unsaved={unsaved}
           saving={busy}
           locked={problems.tokenCreated !== null}
-          onSave={() => send(() => write(change), { stay: true, then: () => onTyped({}) })}
+          onSave={() => send(() => write(change), { stay: true })}
           onDiscard={() => {
             onTyped({});
             setDiscarded((n) => n + 1);
@@ -611,14 +629,17 @@ function WideField({
 function AddAccount({
   name,
   setName,
+  adding: { busy, send },
   values,
   saveChanged,
   isNext,
   theme,
-}: Pick<Shared, "values" | "saveChanged" | "theme"> & { name: string; setName(name: string): void; isNext: boolean }) {
-  // A form, not a dialog: it never closes. Its write goes through the dialogs' hook (D4): one at a time, the field
-  // and Add disabled meanwhile, and the field emptied only once the account was added.
-  const { busy, send } = useDialogWrite(() => undefined);
+}: Pick<Shared, "values" | "saveChanged" | "theme"> & {
+  name: string;
+  setName(name: string): void;
+  adding: ReturnType<typeof useDialogWrite>;
+  isNext: boolean;
+}) {
   const trimmed = name.trim();
   const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
   const disabled = busy || trimmed === "" || problem !== null;
@@ -655,7 +676,7 @@ function Projects({ hostId, values, saveChanged, theme }: Shared & { hostId: str
     key: project.id,
     lead: { project: project.id, refs },
     title: project.title,
-    line: { text: line },
+    line,
     more: <ProjectAccount id={project.id} label="Claude account" values={values} saveChanged={saveChanged} />,
   }));
   if (rest !== null)
@@ -706,7 +727,7 @@ function ProjectAccount({
 /** What happens at an account's limit: one switch, then who waits for an account with room and who was moved. */
 function AtTheLimit({ values, save, theme, status, now }: Shared & { status: ClaudeStatus | null; now: number }) {
   const waiting = status?.waiting ?? [];
-  const recent = (status?.switches ?? []).slice(-5).reverse();
+  const recent = lastSwitches(status);
   return (
     <Part title="At the limit" info={AT_THE_LIMIT_INFO} theme={theme}>
       <SettingsCard>
@@ -783,6 +804,7 @@ function Gateway({ values, save, theme, view }: Shared & { view: ReturnType<type
     <Part title="Gateway" info={GATEWAY_INFO} theme={theme}>
       {view.first ? (
         <AttentionCard lines="paseo" theme={theme}>
+          {view.notice === null ? null : <Notice text={view.notice} theme={theme} />}
           {fields}
         </AttentionCard>
       ) : (
