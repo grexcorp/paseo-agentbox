@@ -7,7 +7,6 @@ import {
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
   setupCloses,
-  setupLineWord,
   setupLink,
   setupReport,
   setupStep,
@@ -75,7 +74,7 @@ export interface SetupStepView {
   opens: { tab: TabId } | { more: string; said?: string; link: string } | null;
 }
 
-/** A word of the setup's (`setupLineWord`) in a pill. */
+/** How the setup stands while something is open: it does not work, or it is only worth a look. */
 export interface SetupPill {
   tone: Tone;
   label: PillWord;
@@ -112,7 +111,9 @@ export interface SetupView {
   boxModeUnit: string | null;
   /** Why what was asked for did not start, each under the row `at` until it is dismissed. */
   notes: Array<{ of: SetupRequest; at: string; text: string }>;
-  /** What the Overview says of the setup, with the worst word of its steps; no pill while none is left. */
+  /** Whether a step closes every start. */
+  closes: boolean;
+  /** What the Overview says of the setup, with the word of its worst step; no pill while none is left. */
   summary: string;
   pill: SetupPill | null;
 }
@@ -209,14 +210,14 @@ export function setupView(
       ...stepsOf(linesFromList(list, sent), list, sent),
     ];
     const notes = notesOf(sent, steps, null);
-    return { ...UNREAD, steps, next: nextOf(steps), notes, summary: words.failed, pill: PROBLEM };
+    return { ...UNREAD, steps, next: nextOf(steps), notes, summary: words.failed, pill: NOT_WORKING };
   }
   const lines = linesShown(answer.value.lines, list, sent);
   const open = lines.filter((line) => line.light !== "green" && setupStep(line) !== null);
   const steps = stepsOf(open, list, sent, unreadBoxes(list));
   const left = steps.filter(asks).length;
   const closes = setupCloses(lines);
-  const light = steps.some((step) => step.tone === "danger") ? "red" : "yellow";
+  const worst = steps.some((step) => step.tone === "danger");
   const rest = restOf(lines, open, steps.length === 0, list, sent);
   return {
     title: left === 0 ? words.title : words.stepsLeft(left),
@@ -227,7 +228,8 @@ export function setupView(
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
     notes: notesOf(sent, steps, rest),
     summary: rest.done ? rest.title : left === 0 ? words.underWay : words.left(left, closes),
-    pill: rest.done ? null : pillOf({ light, closes }),
+    closes,
+    pill: rest.done ? null : closes || worst ? NOT_WORKING : WORTH_A_LOOK,
   };
 }
 
@@ -245,10 +247,8 @@ const orReading = <T>(answer: Known<T>): Known<T> => (answer.state === "failed" 
 const isRed = (line: SetupLine) => line.light === "red";
 const isFine = (line: SetupLine) => line.light === "green";
 
-const pillOf = (line: Pick<SetupLine, "light" | "closes">): SetupPill => ({
-  tone: TONES[line.light],
-  label: setupLineWord(line),
-});
+const NOT_WORKING: SetupPill = { tone: "danger", label: "Not working" };
+const WORTH_A_LOOK: SetupPill = { tone: "warning", label: "Needs a look" };
 
 /** Whether a step asks for something: it has a button to press, or leads to the tab where it is put right. */
 const asks = ({ button, opens }: SetupStepView) =>
@@ -272,14 +272,13 @@ function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRe
   ];
 }
 
-const PROBLEM: SetupPill = { tone: "danger", label: "Problem" };
-
 /** What a view says while the checks can't be shown. */
 const UNREAD = {
   title: BOX_TEXTS.setup.title,
   rest: null,
   report: null,
   boxModeUnit: null,
+  closes: false,
   pill: null,
 } as const;
 
@@ -415,7 +414,7 @@ function restOf(
               ...(job === "running" ? [image.building] : job === null ? [] : [job.failed]),
             ]),
       ].join(" "),
-      pill: isFine(line) ? null : pillOf(line),
+      pill: isFine(line) ? null : isRed(line) || line.closes ? NOT_WORKING : WORTH_A_LOOK,
     })),
     buttons: [
       ...(runs ? [goBack] : []),

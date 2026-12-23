@@ -111,6 +111,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
           onToggle: () => setExplained(!explained),
           children: <About theme={theme} />,
         }}
+        reading={view.reading ? { rows: 3, lines: "strong" } : null}
         theme={theme}
       >
         <View style={{ gap: SPACE.m }}>

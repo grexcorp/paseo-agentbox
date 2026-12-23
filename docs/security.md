@@ -410,9 +410,12 @@ with what it allows fixed by the starter once at the start, never by a setting:
     project, and one Paseo lists no workspace for get no session.
   - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
     wrapper, an argument, the log or an answer.
+- A connected app holds a subscription to the plugin open (`client/connected.ts`). It carries no data and only gives the
+  plugin Paseo's calls after a restart; which workspace gets a session is decided for each call as before.
 - **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) goes the same
   way, but the plugin really fetches at most every 15 minutes per repository, only while the box runs and only with a
-  remote `origin`; after failures the pause doubles, up to an hour. Paseo always hears "nothing new", also when
+  remote `origin`; after failures the pause doubles, up to an hour; a fetch the box refuses because it is being set up
+  again, stopped or deleted counts as no failure. Paseo always hears "nothing new", also when
   the fetch failed (the log says so once), so no text from a box reaches Paseo's plan of refs. The app's ahead and
   behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
   another form.

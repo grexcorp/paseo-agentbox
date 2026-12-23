@@ -30,7 +30,7 @@ export function checkErrorText(error: CheckError, status: number | null): string
   switch (error) {
     case "unreachable":
     case "timeout":
-      return "Can't reach the Claude gateway. Check the gateway address under Advanced, and whether the gateway runs.";
+      return "Can't reach the Claude gateway. Check its address under Gateway, and whether the gateway runs.";
     case "unknown-account":
       return "The gateway doesn't know this account. The name has to match the gateway's list of accounts.";
     case "route-broken":
@@ -92,7 +92,7 @@ export const ADD_ACCOUNT = "Add an account";
 export const NOT_CHECKED = `Not checked yet. The plugin checks every account every ${CHECK_EVERY}.`;
 
 export const NO_GATEWAY =
-  "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";
+  "Set the gateway address under Settings, Claude accounts, Gateway, so the plugin can check this account.";
 
 /**
  * The token's end in words; `write` writes its day: the app passes the reader's language (`utcDay` of clock.ts), the

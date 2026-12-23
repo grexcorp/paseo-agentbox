@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard } from "@getpaseo/plugin/client/ui";
+import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -27,14 +27,14 @@ import { readAgainHead, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { known } from "./sb-route-reads";
-import { loaded } from "./known";
+import { loaded, type Known } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { useNav } from "./nav";
 import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
 import { SPACE } from "./shapes";
-import { Prose } from "./visuals";
+import { AttentionCard, Button, Prose } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** Every query the rows read, by its key: what Check Again reads again. */
@@ -43,17 +43,32 @@ const OVERVIEW_KEYS = [...MESSAGES_KEYS, SB_SCHEDULES_KEY, CLAUDE_STATUS_KEY, SE
 /** The welcome, once per device until hidden. */
 function Intro({ onDone, theme }: { onDone(): void } & Pick<PluginSurfaceProps, "theme">) {
   return (
-    <SettingsCard>
+    <AttentionCard lines="paseo" theme={theme}>
       <Prose title={OVERVIEW_TEXTS.welcome} lines={OVERVIEW_TEXTS.welcomeLines} theme={theme} />
-      <SettingsAction label={OVERVIEW_TEXTS.shownOnce} actionLabel={OVERVIEW_TEXTS.gotIt} onPress={onDone} />
-    </SettingsCard>
+      <SettingsRow label={OVERVIEW_TEXTS.shownOnce}>
+        <Button size="small" label={OVERVIEW_TEXTS.gotIt} onPress={onDone} theme={theme} />
+      </SettingsRow>
+    </AttentionCard>
   );
+}
+
+/**
+ * A read as a row takes it: once it has failed it stays failed while it is asked for again, so the row does not go back
+ * to Checking each time.
+ */
+function steady<T>(query: { isFetched: boolean }, read: Known<T>): Known<T> {
+  return read.state === "reading" && query.isFetched ? { state: "failed" } : read;
+}
+
+/** Whether a tile still says nothing for one of `reads`; one that says something needs none of them for it. */
+function waits({ pill }: SbTile, reads: readonly Known<unknown>[]): boolean {
+  return pill === "Checking" && reads.some((read) => read.state === "reading");
 }
 
 /**
  * The tiles of Scheduled runs and Messages: what each tab would say first, from the messages document, Paseo's schedule
  * list (read as the Scheduled runs tab reads it, so the two share it) and the Messages tab's reads; and whether one of
- * these has neither answered nor failed yet (`reading`).
+ * the two still waits for these (`reading`; the reads the other rows share are theirs to wait for).
  */
 function useSbTiles(): { tiles: SbTile[]; reading: boolean } {
   const settings = useSettings(messagesDefinition);
@@ -73,13 +88,13 @@ function useSbTiles(): { tiles: SbTile[]; reading: boolean } {
   );
   if (messagesDocument.state !== "read")
     return { tiles: unreadTiles(messagesDocument.state), reading: messagesDocument.state === "reading" };
-  const { status, listener, token, notes, threads } = reads;
+  const { status, listener, token, notes } = reads;
+  const schedules = steady(list, known(list));
+  const runs = runsTile(messagesDocument.value, schedules, status, new Date());
+  const messages = messagesTile(messagesDocument.value, reads);
   return {
-    tiles: [
-      runsTile(messagesDocument.value, known(list), status, new Date()),
-      messagesTile(messagesDocument.value, reads),
-    ],
-    reading: !list.isFetched || [status, listener, token, notes, threads].some((read) => read.state === "reading"),
+    tiles: [runs, messages],
+    reading: waits(runs, [schedules, status]) || waits(messages, [status, listener, token, notes]),
   };
 }
 
@@ -105,11 +120,31 @@ function NextStep({ row, theme }: { row: Row } & Pick<PluginSurfaceProps, "theme
   return <List rows={[line]} next={row.tab} lines="paseo" theme={theme} />;
 }
 
-/** What the Claude accounts row says until the accounts and their state were read. */
-const CLAUDE_READING: OverviewPart = { line: OVERVIEW_TEXTS.checking, tone: "muted", pill: "Checking" };
+/** What the rows of Agent Vault and Claude accounts say until what they go by was read. */
+const READING: OverviewPart = { line: OVERVIEW_TEXTS.checking, tone: "muted", pill: "Checking" };
 
-/** The hosts whose rows were read once: there they are not grey again, also when the tab is left and opened anew (L28). */
-const readOnce = new Set<string>();
+/** Where the query cache keeps that the rows stood (`useStood`); nothing is asked for under it. */
+const STOOD_KEY = ["agentbox", "overview-stood"];
+
+/**
+ * Whether the rows stood once, from `read` on: kept in the query cache like the answers they show, which drops both
+ * some minutes after the tab was left. So opened again before that it shows its rows at once, and later it reads them
+ * for the first time again (L28).
+ */
+function useStood(read: boolean): boolean {
+  const client = useQueryClient();
+  const { data: stood } = useQuery({
+    queryKey: STOOD_KEY,
+    queryFn: () => false,
+    enabled: false,
+    staleTime: Infinity,
+    initialData: false,
+  });
+  useEffect(() => {
+    if (read && !stood) client.setQueryData(STOOD_KEY, true);
+  }, [client, read, stood]);
+  return stood;
+}
 
 /**
  * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
@@ -125,7 +160,9 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const connectionTest = useConnectionTest();
   const saved = loaded(useVaultSettings());
   const setup = useSetup();
+  const setupNow = steady(setup.query, setup.answer);
   const boxes = useBoxList(host.id);
+  const boxesNow = steady(boxes.query, boxes.answer);
   const { projects } = useTabProjects(host.id);
   const intro = useDeviceSetting("introDone");
   const vault = connectionState(
@@ -135,32 +172,31 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     connectionTest.settings,
   );
   const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
-  const claudeRead = claude.status !== "loading" && status.isFetched;
+  // Without an account the row says so whatever the plugin answers about them.
+  const claudeRead = claude.status !== "loading" && (settings.accounts.length === 0 || status.isFetched);
   const sb = useSbTiles();
   const [runs, messages] = sb.tiles;
-  const reading =
-    !readOnce.has(host.id) &&
-    (saved.state === "reading" ||
-      sb.reading ||
-      !claudeRead ||
-      ![catalog, setup.query, boxes.query].every((read) => read.isFetched));
-  useEffect(() => {
-    if (!reading) readOnce.add(host.id);
-  }, [reading, host.id]);
+  const read =
+    saved.state !== "reading" &&
+    claudeRead &&
+    !sb.reading &&
+    [catalog, setup.query, boxes.query].every((query) => query.isFetched);
+  const stood = useStood(read);
+  const reading = !read && !stood;
   // The welcome stands as soon as this device's settings are read, never above rows that stand already without it.
   const [without, setWithout] = useState(false);
   if (!reading && !intro.ready && !without) setWithout(true);
   const rows = overviewRows(
     {
       connections: connectionsPart(projects.length),
-      vault: vaultPart(vault),
-      claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : CLAUDE_READING,
-      boxes: boxesPart(setupView(setup.answer, boxes.answer), setup.answer.state, boxes.answer),
+      // Until the saved settings are read the connection's state goes by a list that can be older than they are.
+      vault: saved.state === "reading" ? READING : vaultPart(vault),
+      claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING,
+      boxes: boxesPart(setupView(setupNow, boxesNow), setupNow.state, boxesNow),
       runs: runs!,
       messages: messages!,
     },
-    // By the last answers that could be read, so neither reading again nor a read that fails moves the step; only the
-    // saved settings say that Agent Vault is not connected, since a service list read before them can say so wrongly.
+    // By the last answers that could be read, so neither reading again nor a read that fails moves the step.
     saved.state === "reading"
       ? null
       : {

@@ -2,7 +2,7 @@ import { Children, isValidElement, useEffect, useRef, useState, type ReactNode }
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Loading, SettingsRow, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { SettingsRow, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import {
   setMessagesService,
@@ -16,7 +16,16 @@ import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { loaded, type Known } from "./known";
-import { List, RowMore, Section, type ListRow, type RowAction, type RowLine, type RowNote } from "./list";
+import {
+  List,
+  ReadingSection,
+  RowMore,
+  Section,
+  type ListRow,
+  type RowAction,
+  type RowLine,
+  type RowNote,
+} from "./list";
 import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
@@ -131,7 +140,8 @@ function Messages({ theme, host }: PluginSurfaceProps) {
   // The form stays from its first write until messages are on, though nothing may be missing in between.
   const [held, setHeld] = useState(false);
 
-  if (document.state === "reading") return <Loading />;
+  if (document.state === "reading")
+    return <ReadingSection title={MESSAGES_TEXTS.status} rows={2} lines="strong" theme={theme} />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (

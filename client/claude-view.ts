@@ -65,7 +65,7 @@ export interface AccountView {
   mark: Mark;
   active: boolean;
   standing: Standing;
-  pill: { tone: Tone; word: PillWord };
+  pill: { tone: Tone; word: PillWord } | null;
   meters: MeterView[];
   /** A line for each model at a limit of its own on this account, while the account is not at a limit for every model. */
   models: string[];
@@ -301,7 +301,7 @@ export function accountEdit(
   account: ClaudeAccount,
   typed: Typed<"label" | "tokenCreated">,
 ): Edit<Pick<ClaudeAccount, "label" | "tokenCreated">> {
-  const label = (typed.label ?? account.label).trim().slice(0, 64);
+  const label = (typed.label ?? account.label).trim().slice(0, 64).trim();
   const tokenCreated = (typed.tokenCreated ?? account.tokenCreated).trim();
   const date = claudeAccountSchema.shape.tokenCreated.safeParse(tokenCreated);
   return editOf<Pick<ClaudeAccount, "label" | "tokenCreated">>(
@@ -535,10 +535,10 @@ export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null
       // It waits because of a limit; while switching is off it waits for someone to switch it on.
       pill: settings.autoSwitch ? "At limit" : "Needs a look",
     };
-  if (active.standing === "limited" || active.standing === "low")
+  if ((active.standing === "limited" || active.standing === "low") && active.pill !== null)
     return { line, tone: active.pill.tone, pill: active.pill.word };
   if (unchecked) return { line, tone: "muted", pill: "Not checked" };
-  return { line, tone: "success", pill: "Working" };
+  return { line, tone: "success", pill: null };
 }
 
 /** Account names for a list to choose from: the display name with the name after it. */
@@ -646,11 +646,12 @@ function lastErrorNotice({ lastError, session, assigned }: ProjectStatus): Panel
 /**
  * The session of a workspace's project in one line, with a word where it asks for a look, and under it (`notice`) what
  * went wrong, which has no room in a line. `untrusted`: the workspace came from a fork's change request and nobody
- * allowed it yet, so it gets none.
+ * allowed it yet, so it gets none. `reachable`: the connection is set up and gave the service list when last asked.
  */
 export function sessionView(
   status: Known<ProjectStatus>,
   untrusted: boolean,
+  reachable = true,
 ): { line: RowLine; pill: { tone: Tone; word: PillWord } | null; notice: PanelRow["notice"] } {
   const notice = status.state === "read" ? lastErrorNotice(status.value) : null;
   if (untrusted) return { line: { text: NO_SESSION }, pill: { tone: "warning", word: "Blocked" }, notice };
@@ -665,7 +666,7 @@ export function sessionView(
     return { line: { text: "No services assigned, so launches get no session" }, pill: null, notice };
   if (session === null) {
     // A start is refused while services chosen one by one can't be together, or none is granted any more.
-    const next = lastError === null && conflicts.length === 0 && usable.length > 0;
+    const next = reachable && lastError === null && conflicts.length === 0 && usable.length > 0;
     return {
       line: { text: next ? "The next agent or terminal start fetches one" : "No session yet" },
       pill: lastError === null ? null : { tone: "danger", word: "Not working" },
@@ -696,10 +697,16 @@ export interface PanelRow {
 
 /**
  * What there is to say about a workspace's project: what has to be done first, then its session, then what is wrong.
- * `problems`: what the connection still lacks (`connectionProblems`). Of the sessions a blocked workspace's project
+ * `problems`: what the connection still lacks (`connectionProblems`); `listFails`: the service list could not be read
+ * when it was last asked for. Of the sessions a blocked workspace's project
  * has it says nothing: they are not this workspace's.
  */
-export function panelRows(status: Known<ProjectStatus>, untrusted: boolean, problems: readonly string[]): PanelRow[] {
+export function panelRows(
+  status: Known<ProjectStatus>,
+  untrusted: boolean,
+  problems: readonly string[],
+  listFails = false,
+): PanelRow[] {
   const rows: PanelRow[] = [];
   if (problems.length > 0)
     rows.push({
@@ -723,7 +730,7 @@ export function panelRows(status: Known<ProjectStatus>, untrusted: boolean, prob
   rows.push({
     key: "session",
     title: "Session",
-    ...sessionView(status, untrusted),
+    ...sessionView(status, untrusted, problems.length === 0 && !listFails),
     ...(services.length === 0 ? {} : { opens: [`It gives access to ${listOf(services)}.`] }),
   });
   if (read === null) return rows;

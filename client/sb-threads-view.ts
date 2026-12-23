@@ -183,7 +183,8 @@ export interface ThreadsInput {
 export interface ThreadsView {
   /**
    * The screen's one sentence, which offers Open in Messages: the job's phase's while this plugin does not
-   * do the job (`phaseView`, as in every tab), that messages are off once it does; null while they are on.
+   * do the job (`phaseView`, as in every tab), that messages are off once it does; null while they are on or this is
+   * still read.
    */
   note: string | null;
   /** The first section's title: the open threads with their count, or the last days while there is none to group. */
@@ -191,7 +192,9 @@ export interface ThreadsView {
   finishedTitle: string;
   /** Why the threads can't be read; then no thread is shown. */
   notice: string | null;
-  /** What the screen says when there is no thread in the last 7 days, or while they are read. */
+  /** The threads are read for the first time: grey rows stand in their place. */
+  reading: boolean;
+  /** What the screen says when there is no thread in the last 7 days. */
   empty: string | null;
   open: ThreadLine[];
   finished: ThreadLine[];
@@ -199,9 +202,10 @@ export interface ThreadsView {
   noneOpen: string | null;
 }
 
-/** The screen's one sentence: where the job is while it is not here, then whether messages are on. */
+/** The screen's one sentence, once both are read: where the job is while it is not here, then whether messages are on. */
 function noteOf(document: Known<Settings>, status: Known<JobRead>): ThreadsView["note"] {
-  if (document.state !== "read") return document.state === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
+  if (document.state === "failed") return PHASE_TEXTS.unread;
+  if (document.state === "reading" || status.state === "reading") return null;
   const values = document.value;
   const { note, messagesOn } = phaseView(values, status);
   if (note !== null) return note;
@@ -217,7 +221,8 @@ export function threadsView({ document, status, read, now }: ThreadsInput): Thre
       title: THREADS_TEXTS.recent,
       finishedTitle: THREADS_TEXTS.finished,
       notice: read.state === "failed" ? (read.error ?? THREADS_TEXTS.unread) : null,
-      empty: read.state === "reading" ? THREADS_TEXTS.reading : null,
+      reading: read.state === "reading",
+      empty: null,
       open: [],
       finished: [],
       noneOpen: null,
@@ -230,6 +235,7 @@ export function threadsView({ document, status, read, now }: ThreadsInput): Thre
       read.value.length === 0 ? THREADS_TEXTS.recent : THREADS_TEXTS.section(THREADS_TEXTS.open, groups.open.length),
     finishedTitle: THREADS_TEXTS.section(THREADS_TEXTS.finished, groups.finished.length),
     notice: null,
+    reading: false,
     empty: read.value.length === 0 ? THREADS_TEXTS.none : null,
     open: groups.open.map((row) => threadLine(row, now)),
     finished: groups.finished.map((row) => threadLine(row, now)),

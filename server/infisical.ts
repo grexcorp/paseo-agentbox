@@ -26,6 +26,14 @@ export class InfisicalError extends Error {
   }
 }
 
+/** Node's codes for a certificate it does not trust, as the errors of Infisical's and the proxy's calls end with them. */
+const UNTRUSTED = /\((?:[A-Z_]*CERT[A-Z_]*|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\)/;
+
+/** Whether a call that got no answer failed on a certificate this host does not trust, by its error's message. */
+export function untrusted(message: string): boolean {
+  return UNTRUSTED.test(message);
+}
+
 export interface InfisicalOptions {
   baseUrl: string;
   projectId: string;

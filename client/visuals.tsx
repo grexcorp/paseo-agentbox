@@ -36,6 +36,7 @@ import {
   moreLabel,
   PHONE_MAX,
   PROJECT_MARK,
+  ROW,
   ROW_PADDING,
   SMALL_RADIUS,
   SPACE,
@@ -211,6 +212,21 @@ export interface ButtonWork {
   now: boolean;
 }
 
+/** How long (ms) a red button takes no press after it came up: as long as systems wait for the second one of a double click. */
+const ASKED_AFTER = 500;
+
+/**
+ * A button's press by its kind: a red one confirms what another press just asked, and may come up under that very press.
+ * The second one of a double click then answers nothing: who confirms has had the time to see the question.
+ */
+function usePress(kind: ButtonKind, onPress: () => void): () => void {
+  const [since] = useState(() => Date.now());
+  if (kind !== "delete") return onPress;
+  return () => {
+    if (Date.now() - since >= ASKED_AFTER) onPress();
+  };
+}
+
 /**
  * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
  * its kind (`buttonColors`), with an optional icon after the label, in one of Paseo's two sizes (`BUTTON`,
@@ -219,9 +235,7 @@ export interface ButtonWork {
  * `outside` it opens something outside Paseo: it carries Paseo's ↗ and is read as a link. Disabled, it takes the
  * disabled colours (`buttonColors`) and does nothing. With `work` it says itself that it works, where no row does: it
  * can't be pressed then, and is as wide as the longer of its two words at all times, so nothing moves.
- * Paseo's `SettingsAction` is the button wherever a whole settings row fits (Overview, Agent Vault, Claude accounts);
- * this one stands where none does (in a row, a card's head, a More line, a dialog), since Paseo hands plugins no bare
- * button.
+ * Paseo's `SettingsAction` draws its button with an edge, so it stands only in a card without one of these (L13).
  */
 export function Button({
   label,
@@ -250,6 +264,7 @@ export function Button({
   onPress(): void;
   theme: PluginTheme;
 }) {
+  const press = usePress(kind, onPress);
   const working = work?.now === true;
   const disabled = off || working;
   const colors = buttonColors(kind, theme.colors, disabled);
@@ -278,7 +293,7 @@ export function Button({
       accessibilityLabel={working ? work.word : (accessibilityLabel ?? label)}
       accessibilityState={{ disabled, busy: working, ...(expanded === undefined ? {} : { expanded }) }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={press}
       style={{ minHeight: target, marginVertical: (height - target) / 2, justifyContent: "center" }}
     >
       {({ pressed }) => (
@@ -766,24 +781,22 @@ export function Notice({
   text,
   theme,
   tone = "warning",
+  under = false,
 }: {
   text: string;
   theme: PluginTheme;
   tone?: "warning" | "danger";
+  /** It belongs to the list row with a mark above it: its icon stands under the mark, its text under the row's own. */
+  under?: boolean;
 }) {
   const { text: color, icon } = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
+  const place = under
+    ? { gap: SPACE.m, marginTop: -SPACE.xs, paddingBottom: SPACE.m }
+    : { gap: 8, paddingVertical: NOTICE_PADDING };
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 8,
-        paddingHorizontal: ROW_PADDING,
-        paddingVertical: NOTICE_PADDING,
-      }}
-    >
-      <View style={{ paddingTop: 2 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", paddingHorizontal: ROW_PADDING, ...place }}>
+      <View style={under ? { width: scale.px(ROW.lead), alignItems: "center", paddingTop: 2 } : { paddingTop: 2 }}>
         <Icon name={icon} size={scale.base} color={color} />
       </View>
       <Text style={{ flex: 1, color, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>

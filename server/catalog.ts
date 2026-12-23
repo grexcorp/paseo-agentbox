@@ -1,6 +1,6 @@
 import { timeoutSignal } from "./lifetime";
 import type { CatalogFailure, CatalogService } from "../shared/rpc";
-import { InfisicalError } from "./infisical";
+import { InfisicalError, untrusted } from "./infisical";
 import { SharedRead } from "./shared-read";
 import type { LogText } from "./log-text";
 import { errorText } from "./stop";
@@ -19,8 +19,8 @@ export interface CatalogSnapshot {
 export function failureOf(error: unknown): CatalogFailure {
   if (!(error instanceof InfisicalError)) return { kind: "other", status: null };
   const status = error.status;
-  // No answer at all: not reachable, or no answer in time.
-  if (status === null) return { kind: "unreachable", status };
+  // No answer at all: a certificate not trusted, not reachable, or no answer in time.
+  if (status === null) return { kind: untrusted(error.message) ? "certificate" : "unreachable", status };
   // An answer that refused nothing, such as one without an access token.
   if (status < 400) return { kind: "other", status };
   if (error.code === "ServiceNotGranted") return { kind: "not-granted", status };

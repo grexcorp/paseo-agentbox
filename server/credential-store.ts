@@ -44,7 +44,7 @@ export class CredentialStore {
     return settings.clientIdFile === this.clientIdFile && settings.clientSecretFile === this.clientSecretFile;
   }
 
-  /** Credential paths were set by hand; the form then stays out of it. */
+  /** Credential paths were set by hand: files the user manages, which *Store* never writes; new ones are stored beside them. */
   setByHand(settings: Settings): boolean {
     return (!!settings.clientIdFile || !!settings.clientSecretFile) && !this.inUse(settings);
   }

@@ -237,7 +237,7 @@ test("F23: the overview shows its next step above all else as a list's one main 
   // Told once this app has read the saved settings, by them alone whether Agent Vault is connected, never by a service
   // list read before them; the rest by the last answers that could be read and the newer one.
   assert.deepEqual(initializers(screen, "saved").map(printed), ["loaded(useVaultSettings())"]);
-  const [, from] = called(screen, "overviewRows");
+  const [parts, from] = called(screen, "overviewRows");
   assert.ok(from !== undefined && ts.isConditionalExpression(from));
   assert.deepEqual([from.condition, from.whenTrue].map(printed), ['saved.state === "reading"', "null"]);
   assert.deepEqual(Object.fromEntries(objectOf(from.whenFalse)), {
@@ -245,30 +245,51 @@ test("F23: the overview shows its next step above all else as a list's one main 
     vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
     setup: "setupView(setup.last, boxes.last)",
   });
+  assert.equal(objectOf(parts).get("vault"), 'saved.state === "reading" ? READING : vaultPart(vault)');
 });
 
-test("L28: the overview's rows are grey until each read they go by has answered or failed once, then never again, and the welcome never comes in above rows that stand", () => {
+test("L28: the overview's rows are grey until each read they go by has answered or failed once, never again while those answers are kept, and the welcome never comes in above rows that stand", () => {
   const screen = functionIn("client/overview.tsx", "Overview");
   const [section] = jsxIn(screen, "Section");
   assert.equal(section!.attributes.get("reading"), 'reading ? { rows: rows.length, lines: "paseo" } : null');
-  // By the reads, not by what a row says: one that answered that it has nothing yet holds nothing back.
-  assert.deepEqual(initializers(screen, "reading").map(printed), [
-    '!readOnce.has(host.id) && (saved.state === "reading" || sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched))',
+  assert.deepEqual(initializers(screen, "reading").map(printed), ["!read && !stood"]);
+  // Answered or failed: a list that answers that it has nothing yet holds nothing back.
+  assert.deepEqual(initializers(screen, "read").map(printed), [
+    'saved.state !== "reading" && claudeRead && !sb.reading && [catalog, setup.query, boxes.query].every((query) => query.isFetched)',
   ]);
+  // A read no row goes by holds nothing back either: the accounts' state without an account, and what a tile that says
+  // something without it (messages off) could ask for.
   assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
-    'claude.status !== "loading" && status.isFetched',
+    'claude.status !== "loading" && (settings.accounts.length === 0 || status.isFetched)',
   ]);
-  const reads = nodesIn(functionIn("client/overview.tsx", "useSbTiles"))
-    .filter(ts.isReturnStatement)
-    .map((r) => objectOf(r.expression).get("reading"));
-  assert.deepEqual(reads, [
-    'messagesDocument.state === "reading"',
-    '!list.isFetched || [status, listener, token, notes, threads].some((read) => read.state === "reading")',
-  ]);
-  // Kept for the host beyond the tab, so opening it anew shows the rows at once.
-  assert.deepEqual(called(screen, "useEffect").map(printed), [
-    "() => { if (!reading) readOnce.add(host.id); }",
-    "[reading, host.id]",
+  const tiles = functionIn("client/overview.tsx", "useSbTiles");
+  assert.deepEqual(
+    nodesIn(tiles)
+      .filter(ts.isReturnStatement)
+      .map((r) => objectOf(r.expression).get("reading")),
+    [
+      'messagesDocument.state === "reading"',
+      "waits(runs, [schedules, status]) || waits(messages, [status, listener, token, notes])",
+    ],
+  );
+  const waits = functionIn("client/overview.tsx", "waits");
+  assert.equal(
+    printed(waits.body!),
+    '{ return pill === "Checking" && reads.some((read) => read.state === "reading"); }',
+  );
+  // That the rows stood is kept beside those answers, so it is there when the tab is opened anew, and gone with them.
+  const stood = functionIn("client/overview.tsx", "useStood");
+  assert.deepEqual(initializers(screen, "stood").map(printed), ["useStood(read)"]);
+  assert.deepEqual(Object.fromEntries(objectOf(called(stood, "useQuery")[0])), {
+    queryKey: "STOOD_KEY",
+    queryFn: "() => false",
+    enabled: "false",
+    staleTime: "Infinity",
+    initialData: "false",
+  });
+  assert.deepEqual(called(stood, "useEffect").map(printed), [
+    "() => { if (read && !stood) client.setQueryData(STOOD_KEY, true); }",
+    "[client, read, stood]",
   ]);
   assert.deepEqual(
     nodesIn(screen)
@@ -277,6 +298,24 @@ test("L28: the overview's rows are grey until each read they go by has answered 
       .filter((said) => said.includes("setWithout")),
     ["if (!reading && !intro.ready && !without) setWithout(true);"],
   );
+});
+
+test("L28: a read that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as failed until they answer", () => {
+  const steady = functionIn("client/overview.tsx", "steady");
+  assert.equal(
+    printed(steady.body!),
+    '{ return read.state === "reading" && query.isFetched ? { state: "failed" } : read; }',
+  );
+  const screen = functionIn("client/overview.tsx", "Overview");
+  assert.deepEqual(
+    ["setupNow", "boxesNow"].map((name) => initializers(screen, name).map(printed)),
+    [["steady(setup.query, setup.answer)"], ["steady(boxes.query, boxes.answer)"]],
+  );
+  const [parts] = called(screen, "overviewRows");
+  assert.equal(objectOf(parts).get("boxes"), "boxesPart(setupView(setupNow, boxesNow), setupNow.state, boxesNow)");
+  assert.deepEqual(initializers(functionIn("client/overview.tsx", "useSbTiles"), "schedules").map(printed), [
+    "steady(list, known(list))",
+  ]);
 });
 
 test("L27: the overview's own texts are short: a quiet line of at most 80 characters, a next step of at most 40; one thought stands without its full stop, two sentences each with it", () => {
@@ -321,15 +360,15 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
         label: "Not set up yet",
         hint: "Set the proxy URL. The sections below go in order.",
       },
-      "Not set up yet. The Agent Vault tab goes through it step by step.",
+      "Not set up yet. The Agent Vault tab asks for all it needs.",
     ],
     [
       {
         tone: "danger",
-        label: "Cannot read the services",
+        label: "Can't read the services",
         hint: "Infisical is not reachable (503). Try Again in a moment.",
       },
-      "Cannot read the services. The Agent Vault tab says why and what to do.",
+      "Can't read the services. The Agent Vault tab says why and what to do.",
     ],
     [
       { tone: "danger", label: "Test failed at 12:05", hint: "Proxy: The proxy does not answer. Check the proxy URL." },
@@ -341,10 +380,10 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
     ],
   ];
   for (const [state, said] of cases) assert.equal(line(state), said);
-  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Ready" } as ConnectionState), {
+  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Active" } as ConnectionState), {
     line: cases[0]![1],
     tone: "success",
-    pill: "Ready",
+    pill: "Active",
   });
 });
 

@@ -84,6 +84,8 @@ export const LIST_TEXTS = {
   /** A row's button read aloud: what it does, then the row it does it to, so no two buttons of a list sound alike. */
   actionOn: (label: string, title: string) => `${label}, ${title}`,
   dismiss: "Dismiss",
+  /** The info sign after a section's title, read aloud. */
+  about: (title: string) => `About ${title}`,
   /** What a state's icon before a row says read aloud, where a pill would show it: the pill's word. */
   tones: { success: "OK", warning: "Check", danger: "Problem", muted: "Unknown" },
 } as const;
@@ -101,8 +103,7 @@ export const SUMMARY_TEXTS = {
 /**
  * Every word a state pill says (`StatusPill`, `RoutePill`, a row's pill in a view model), one list for the whole
  * client, so one state has one word in every tab ("UI texts" in CONTRIBUTING.md): a word outside it does not compile.
- * Eleven of them are to stay (L17 names them); the others are those of tabs not yet moved, and no new one is added.
- * Sentence case, as states are.
+ * What is fine has no pill. Sentence case, as states are.
  */
 export const PILL_WORDS = [
   "Active",
@@ -110,38 +111,12 @@ export const PILL_WORDS = [
   "At limit",
   "Blocked",
   "Busy",
-  "By hand",
-  "Check",
   "Checking",
-  "Done",
-  "Error",
-  "Failed",
-  "Gone",
-  "Has room",
-  "In use",
   "Needs a look",
-  "No services",
   "Not checked",
-  "Not finished",
-  "Not in use",
-  "Not ready",
   "Not set up",
-  "Not started",
-  "Not stored",
   "Not working",
-  "OK",
   "Off",
-  "On",
-  "Problem",
-  "Ready",
-  "Running low",
-  "Stored",
-  "Test failed",
-  "To do",
-  "Unknown",
-  "Waiting",
-  "Waits for first run",
-  "Working",
 ] as const;
 
 /** A state pill's word: one of `PILL_WORDS`. */

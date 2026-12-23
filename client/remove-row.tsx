@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { SettingsAction } from "@getpaseo/plugin/client/ui";
+import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { useDialogWrite } from "./dialog-write";
-import { Dialog, DialogButtons, DialogText } from "./visuals";
+import { Button, Dialog, DialogButtons, DialogText } from "./visuals";
 
 /*
  * The one settings row that takes something away for good: its button only opens a dialog, which names the thing and
@@ -45,13 +45,15 @@ export function RemoveRow({
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <SettingsAction
-        label={label}
-        hint={hint}
-        actionLabel={dialog.open}
-        disabled={disabled || asking}
-        onPress={() => setAsking(true)}
-      />
+      <SettingsRow label={label} hint={hint}>
+        <Button
+          size="small"
+          label={dialog.open}
+          disabled={disabled || asking}
+          onPress={() => setAsking(true)}
+          theme={theme}
+        />
+      </SettingsRow>
       {asking ? <RemoveAsk dialog={dialog} write={write} close={() => setAsking(false)} theme={theme} /> : null}
     </>
   );

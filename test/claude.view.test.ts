@@ -76,7 +76,7 @@ test("an account with room: its two limits as meters, the display name with the 
   assert.equal(work!.title, "Work");
   assert.equal(work!.sub, "work");
   assert.equal(work!.active, true);
-  assert.deepEqual(work!.pill, { tone: "success", word: "Has room" });
+  assert.equal(work!.pill, null);
   assert.deepEqual(
     work!.meters.map((m) => [m.label, m.percent, m.tone]),
     [
@@ -431,6 +431,11 @@ test("what is typed for an account or the gateway changes only the values that d
     unsaved: "Display name",
     problems: { tokenCreated: null },
   });
+  // Cut to what is stored, it ends without a space too, so once saved nothing typed is left over.
+  const long = `${"a".repeat(63)} and more`;
+  const cut = accountEdit(account, { label: long }).change.label!;
+  assert.equal(cut, "a".repeat(63));
+  assert.equal(accountEdit({ ...account, label: cut }, { label: long }).unsaved, null);
   const wrong = accountEdit(account, { label: "", tokenCreated: "2026-13-01" });
   assert.equal(wrong.unsaved, "Display name, Token made on");
   assert.equal(wrong.problems.tokenCreated, "Not a date");
@@ -812,7 +817,7 @@ test("F23: the overview's one Claude row: no accounts is muted; a problem shows 
   assert.deepEqual([problem.tone, problem.pill], ["danger", "Not working"]);
   assert.equal(problem.line, "private: token no longer works. New agents get Work.");
   const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
-  assert.equal(calm.pill, "Working");
+  assert.equal(calm.pill, null);
   // The active account's own word on its tab, never Working above it (one thing has one verdict), and why.
   const low = claudeTile(settings(), status({ work: [ok(0.1, 0.99)], private: [ok(0.2, 0.2)] }), NOW);
   assert.deepEqual([low.tone, low.pill], ["warning", "Needs a look"]);

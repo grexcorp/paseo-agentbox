@@ -23,22 +23,22 @@ import type { PillWord } from "./ui-texts";
  * is a line under the row, not the account's standing.
  */
 
-/** An account's state as the tabs tell it, in one word on its pill. */
+/** An account's state as the tabs tell it, in one word on its pill; one with room has none, as all that is fine. */
 export type Standing = "unchecked" | "problem" | "limited" | "low" | "room";
 
-const PILLS: Record<Standing, { tone: Tone; word: PillWord }> = {
+const PILLS: Record<Standing, { tone: Tone; word: PillWord } | null> = {
   unchecked: { tone: "muted", word: "Not checked" },
   problem: { tone: "danger", word: "Not working" },
   limited: { tone: "warning", word: "At limit" },
   low: { tone: "warning", word: "Needs a look" },
-  room: { tone: "success", word: "Has room" },
+  room: null,
 };
 
 export interface AccountJudgement {
   /** The account as its checks show it, by `stateFor` without a model. */
   state: AccountState;
   standing: Standing;
-  pill: { tone: Tone; word: PillWord };
+  pill: { tone: Tone; word: PillWord } | null;
   /** What went wrong and what to do, when a limit ends, or why there are no numbers; null while it has none to tell. */
   reason: { text: string; tone: "warning" | "danger" } | null;
   /** Below 70 percent of both limits and lasting until their resets at the recent pace, by the checks alone. */

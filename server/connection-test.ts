@@ -4,7 +4,7 @@ import { infisicalUrlProblem, testedSettings, testProblems, type Settings } from
 import type { CredentialPair } from "./credentials";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
-import { InfisicalClient, InfisicalError } from "./infisical";
+import { InfisicalClient, InfisicalError, untrusted } from "./infisical";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { fetchProxyCa, ProxyError, type FetchedCa } from "./proxy-ca";
 import { errorText, RpcError } from "./stop";
@@ -258,15 +258,11 @@ function wrongSetting(settings: Settings): ConnectField {
   return "proxyUrl";
 }
 
-/** Node's codes for a certificate it does not trust, as the errors of Infisical's and the proxy's calls end with them. */
-const UNTRUSTED = /\((?:[A-Z_]*CERT[A-Z_]*|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\)/;
-
 /** What more a failed step's error says of why than the value it points at. */
 function causeOf(id: StepId, error: unknown): TestCause | null {
   const status = error instanceof InfisicalError ? error.status : undefined;
   // No answer of Infisical's at all, or the proxy's: only there does a certificate stand in the way.
-  if ((status === null || error instanceof ProxyError) && UNTRUSTED.test((error as Error).message))
-    return "certificate";
+  if ((status === null || error instanceof ProxyError) && untrusted((error as Error).message)) return "certificate";
   // The catalog that is answered and still not read lists more than the plugin takes (`listServices`).
   return id === "catalog" && status === 200 ? "many-services" : null;
 }

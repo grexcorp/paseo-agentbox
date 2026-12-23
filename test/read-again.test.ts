@@ -60,7 +60,7 @@ test("Check Again says it reads while it does and cannot be pressed meanwhile; t
   // Something shown was never read: no time to say.
   assert.equal(readAgainView(false, null, false, NOW).hint, null);
   // Something could not be read again: said beside the time, which is then an older one, but not while it is asked again.
-  assert.match(readAgainView(false, NOW, true, NOW).hint ?? "", /^Updated \d.*\. Not everything could be read$/);
+  assert.match(readAgainView(false, NOW, true, NOW).hint ?? "", /^Updated \d.*\. Not everything could be read\.$/);
   assert.equal(readAgainView(false, null, true, NOW).hint, "Not everything could be read");
   assert.equal(readAgainView(true, NOW, true, NOW).hint, reading.hint);
 });

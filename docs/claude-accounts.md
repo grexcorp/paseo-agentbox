@@ -33,7 +33,7 @@ the login of every account and that your agents already reach Claude through. Th
   that reset. While the failed check is recent (30 minutes), the row says *Not working* with the limit, when it is free
   again and what went wrong; Paseo's usage card says the same, with how long the limit lasts.
 
-![Settings, Claude accounts tab: each account with its 5-hour and weekly limit, one at its limit](../assets/screenshot-claude.png)
+![Settings, Claude accounts tab: each account with its 5-hour and weekly limit](../assets/screenshot-claude.png)
 
 ![Paseo's usage list with one card per Claude account](../assets/screenshot-usage.png)
 

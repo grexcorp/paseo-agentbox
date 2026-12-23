@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -16,7 +16,7 @@ import {
 } from "../shared/switchboard/settings";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
-import { List, RowMore, Section, type ListRow, type RowAction, type RowLine } from "./list";
+import { List, ReadingSection, RowMore, Section, type ListRow, type RowAction, type RowLine } from "./list";
 import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
@@ -47,6 +47,9 @@ export function SbRunsScreen(props: PluginSurfaceProps) {
 
 /** What Check Again reads again: Paseo's schedules, whatever is set to tidy up. */
 const RUNS_KEYS = [SB_SCHEDULES_KEY];
+
+/** The schedules while they are read for the first time. */
+const GREY = { rows: 3, lines: "strong" } as const;
 
 /** What every row of the tab needs. */
 interface Shared {
@@ -87,7 +90,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     placeholderData: (previous) => previous,
   });
 
-  if (document.state === "reading") return <Loading />;
+  if (document.state === "reading") return <ReadingSection title={RUNS_TEXTS.listTitle} {...GREY} theme={theme} />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
@@ -152,7 +155,6 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const rows = view.entries.map((entry) =>
     answered(entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)),
   );
-  const says = view.reading ?? view.empty;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       {view.phase !== null ? (
@@ -179,6 +181,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
           onToggle: () => setExplained(!(explained ?? view.empty !== null)),
           children: <Steps theme={theme} copy={copy} />,
         }}
+        reading={view.reading ? GREY : null}
         theme={theme}
       >
         <View style={{ gap: SPACE.m }}>
@@ -187,9 +190,9 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
               <Notice text={notice.text} theme={theme} />
             </AttentionCard>
           ))}
-          {says !== null ? (
+          {view.empty !== null ? (
             <AttentionCard theme={theme} lines="strong">
-              <SettingsRow label={says} />
+              <SettingsRow label={view.empty} />
             </AttentionCard>
           ) : null}
           {rows.length > 0 ? (

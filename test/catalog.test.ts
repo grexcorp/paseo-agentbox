@@ -40,6 +40,13 @@ test("F19: a failed read of the service list keeps the kind of the failure besid
       status: null,
     },
   );
+  // An answer this host does not trust is no address that gives none.
+  assert.deepEqual(
+    await failureAfter(
+      new InfisicalError("Infisical is not reachable at https://192.0.2.10 (SELF_SIGNED_CERT_IN_CHAIN)", null, null),
+    ),
+    { kind: "certificate", status: null },
+  );
   assert.deepEqual(await failureAfter(new Error("boom")), { kind: "other", status: null });
   // An answer that is no refusal (200 without an access token) is no refusal of the service list.
   assert.deepEqual(await failureAfter(new InfisicalError("Infisical answered without an access token", 200, null)), {

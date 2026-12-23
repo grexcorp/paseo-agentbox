@@ -15,6 +15,7 @@ import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
 import type { Mark } from "./claude-view";
 import type { Known } from "./known";
+import { ROUTE_LOOKS } from "./sb-routes";
 
 /*
  * What the Connections page shows (`client/connections-page.tsx`), worked out without React from the model
@@ -198,7 +199,7 @@ const failing = (route: ModelRoute) => route.state.tone === "warning";
 
 /** Why it does not work, in a row's few words; `named` is the project the row names already, where it names one. */
 function reasonOf({ from, to, state }: ModelRoute, named: string | null): string {
-  if (state.lacks === undefined) return thought(state.reason ?? state.word);
+  if (state.lacks === undefined) return thought(state.reason ?? ROUTE_LOOKS["not-working"].word);
   const { id, service } = state.lacks;
   return T.lacks(id === named ? null : (id === from.id ? from : to).title, service);
 }

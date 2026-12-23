@@ -654,18 +654,20 @@ test("RT2: the tab's one sentence is the phase's, as in every tab: off where it 
     [starting.active, starting.phase],
     [true, "Agentbox is starting this job. The Messages tab says what it waits for."],
   );
+  // While the job's status is read, nothing that would go away again.
+  assert.equal(runsView(input({ status: { state: "reading" } })).phase, null);
 });
 
 test("the list: still reading, unread, Paseo's list unread, runs unread, empty; a failed read again keeps the rows read before", () => {
   const reading = runsView(input({ list: null }));
   assert.deepEqual(
     [reading.reading, reading.counts, reading.notices, reading.runs, reading.empty],
-    ["Reading Paseo's schedules…", null, [], [], null],
+    [true, null, [], [], null],
   );
   const failed = runsView(input({ list: null, failed: "The schedules could not be read" }));
   assert.deepEqual(
     [failed.reading, failed.counts, failed.notices.map((n) => n.text)],
-    [null, null, ["The schedules could not be read"]],
+    [false, null, ["The schedules could not be read"]],
   );
   const unlisted = runsView(input({ list: { listed: false, runsRead: false, schedules: [] } }));
   assert.deepEqual(
@@ -688,7 +690,7 @@ test("the list: still reading, unread, Paseo's list unread, runs unread, empty; 
     "Paseo lists no schedules.",
   );
   const again = runsView(input({ failed: "The schedules could not be read" }));
-  assert.deepEqual([again.reading, again.runs.length, again.notices.length], [null, 1, 1]);
+  assert.deepEqual([again.reading, again.runs.length, again.notices.length], [false, 1, 1]);
 });
 
 // ---- stage-rows and guide: the stage and its setup, as the tab explains them -----------------------------------

@@ -48,8 +48,8 @@ const standingOf = (histories: ClaudeStatus["histories"] | null, s = settings())
   accountJudge(s, histories === null ? null : status(histories), NOW)("work");
 
 test("the account module judges an account by its checks: room, running low, at its limit, a problem, not checked", () => {
-  const cases: [string, ClaudeStatus["histories"] | null, Standing, string, string][] = [
-    ["below 70 percent", { work: [ok(0.42, 0.61)] }, "room", "Has room", "success"],
+  const cases: [string, ClaudeStatus["histories"] | null, Standing, string | null, string | null][] = [
+    ["below 70 percent", { work: [ok(0.42, 0.61)] }, "room", null, null],
     ["above 70 percent", { work: [ok(0.75, 0.2)] }, "low", "Needs a look", "warning"],
     [
       "running out before the reset",
@@ -74,7 +74,7 @@ test("the account module judges an account by its checks: room, running low, at 
   for (const [what, histories, standing, word, tone] of cases) {
     const judged = standingOf(histories);
     assert.equal(judged.standing, standing, what);
-    assert.deepEqual(judged.pill, { word, tone }, what);
+    assert.deepEqual(judged.pill, word === null ? null : { word, tone }, what);
   }
 });
 
@@ -200,19 +200,23 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
         else if (judge(active).standing === "limited") assert.equal(tile.pill, "At limit", "the overview's pill");
         else if (judge(active).standing === "low") assert.equal(tile.pill, "Needs a look", "the overview's pill");
         else if (standings.every((x) => x === "unchecked")) assert.equal(tile.pill, "Not checked");
-        else assert.equal(tile.pill, "Working");
+        else assert.equal(tile.pill, null);
         const shown = recommendationView(s, st, NOW);
         const pick = recommend(s.accounts, histories, NOW);
         for (const name of [shown.kind === "use" ? shown.name : null, pick.kind === "pick" ? pick.name : null]) {
           if (name === null) continue;
-          const pill = judge(name).pill.word;
+          const pill = judge(name).pill?.word ?? null;
           assert.ok(
             pill !== "At limit" && pill !== "Not working",
             `${name} is recommended while its pill says ${pill}`,
           );
-          const roomy = s.accounts.find((a) => a.autoSelect && judge(a.name).pill.word === "Has room");
+          const roomy = s.accounts.find((a) => a.autoSelect && judge(a.name).standing === "room");
           if (roomy) {
-            assert.equal(pill, "Has room", `${name} is recommended (${pill}) over ${roomy.name}, which has room`);
+            assert.equal(
+              judge(name).standing,
+              "room",
+              `${name} is recommended (${pill}) over ${roomy.name}, which has room`,
+            );
           }
         }
         if (shown.kind === "use" && active !== "") {

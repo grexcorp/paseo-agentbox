@@ -15,8 +15,8 @@ that only passes service hosts would also cut agents off from their model.
 
 Setup: an Infisical machine identity with Universal Auth, added to the Agent Vault project with the role
 Member and the wanted access bundles granted to it. Enter its client ID and secret in the plugin settings
-(stored as files only the daemon user can read, never in the settings) or name files you manage. *Test the
-connection* checks login, project, services and proxy step by step. The proxy CA is fetched from the proxy
+(stored as files only the daemon user can read, never in the settings) or name files you manage. *Connect*
+tests login, project, services and proxy, and saves only when all of them work. The proxy CA is fetched from the proxy
 unless you set a path.
 
 Per-project separation is a security boundary only when agents run isolated, such as in separate containers

@@ -125,7 +125,7 @@ Its line is marked and says so to a screen reader (`aria-current`, the selected 
 lines of what it is connected to; a line is read as its name with its signs.
 A press beside the list (in the picture, the project's account included, or on what needs a look) turns the list to the
 kind of what was pressed and ends a search, so its line is there, marked; the list scrolls to it only where it is not
-all in sight, as little as it can (`kept` in `client/connections-place.ts`).
+all in sight, as little as it can (`kept` in `client/connections-place.ts`), also when a search ends any other way.
 Opened again, the page stands as it was left on that host, the search aside (`asLeft` in `client/connections-focus.ts`,
 kept while the plugin is loaded, never on the device): Paseo draws its whole page anew when the theme changes, and
 whoever comes back from a tab goes on where they were.
@@ -151,7 +151,8 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   behind for the next time", "N4: the page stands as it was when Paseo shows it again: hidden behind another screen it
   has no width, which divides nothing", "N4: the list scrolls to its chosen line; one that was away stands where it
   stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
-  scrolls to it again", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
+  scrolls to it again", "N4: the list scrolls to its chosen line also when a search ends, but not with every letter of
+  one", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
   its project in the middle, and what is typed is what the lists are searched for"
 
 ### N5
@@ -322,7 +323,8 @@ Where who may message the thing stands under its card, one arrow leads up into i
 curves beside it.
 Where the rows and the card stand is measured within the picture after every drawing and whenever one of them changes
 its size, never while the page is scrolled, since the picture moves with what is in it (`useSpots` in
-`client/connections-spots.ts`); a row not measured yet has no curve.
+`client/connections-spots.ts`); a row not measured yet has no curve. What a row is measured by lies right in the row's own
+box (`spot` in `client/list.tsx`), so the curve ends at the row's middle.
 A use has the colour of its project's account (`accountLineColor`), a message that of its state and what does not work
 the warning's (`routeLineColor`): no curve says what its row does not. The card in the middle names the account; where a
 service stands there, the row of each project that uses it does (`Link.about`).
@@ -335,6 +337,8 @@ service stands there, the row of each project that uses it does (`Link.about`).
   card, in no order" (`linearOnLongList` in `test/linear-cost.ts`), "N11: every curve's colour is explained: a route's
   is its state's, any other its project's account's; with a service in the middle the row of each project names that
   account"
+- in `test/connections-page.test.ts`: "N11: what a row beside the middle is measured by fills the row itself, so its curve
+  ends at the row's middle"
 - in `test/visuals.test.ts`: "the map's lines: faint ones faint but there, strong ones in the text colour or an
   account's mark, clearly apart in every Paseo theme"
 

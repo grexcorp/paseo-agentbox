@@ -43,7 +43,6 @@ export const RUNS_TEXTS = {
   copy: "Copy the Sentence",
   copied: "Copied",
   notCopied: "Could not copy; select the sentence instead.",
-  reading: "Reading Paseo's schedules…",
   unreadSettings:
     "The settings of scheduled runs can't be read right now. Read them again; if that does not help, the plugin log says why.",
   reload: "Reload",
@@ -467,7 +466,7 @@ export interface RunsView {
   active: boolean;
   /**
    * The job's phase's one sentence, the same as in every tab (`phaseView`), which offers Open in Messages: while this
-   * plugin does not do the job, or while the job's status is read or can't be read; null once done.
+   * plugin does not do the job, or while the job's status can't be read; null once done, or while it is still read.
    */
   phase: string | null;
   /** What the list's head counts, each count of none left out; null with nothing to count (F22). */
@@ -477,8 +476,8 @@ export interface RunsView {
   runs: RunRow[];
   /** Every schedule once: those that need a look, those that are gone, then the others, each group in Paseo's order. */
   entries: RunEntry[];
-  /** What stands in the list's place while Paseo's schedules are read the first time. */
-  reading: string | null;
+  /** Paseo's schedules are read for the first time: grey rows stand in their place. */
+  reading: boolean;
   /** What the list says when Paseo lists no schedules. */
   empty: string | null;
   /** Every schedule ID Paseo lists now, for Hide Question. */
@@ -614,7 +613,7 @@ export function runsView({ values, list, failed, now, zone, status }: RunsInput)
   const entries = runs.map((run) => ({ run, look: lookOf.get(run.id) ?? null }));
   return {
     active,
-    phase: phase.note,
+    phase: status.state === "reading" ? null : phase.note,
     counts: empty === null ? counts : null,
     notices,
     looks,
@@ -624,7 +623,7 @@ export function runsView({ values, list, failed, now, zone, status }: RunsInput)
       ...looks.filter((look) => look.kind === "gone").map((look) => ({ run: null, look })),
       ...entries.filter(({ look }) => look === null),
     ],
-    reading: list === null && failed === null ? RUNS_TEXTS.reading : null,
+    reading: list === null && failed === null,
     empty,
     listed: rows.map((row) => row.id),
   };

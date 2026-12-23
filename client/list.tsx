@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -9,13 +9,14 @@ import { buttonRoom, type ButtonWords } from "./list-room";
 import { ROW, ROW_PADDING, SMALL_RADIUS, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
-import { LIST_TEXTS, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { LIST_TEXTS, SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import {
   AccountMark,
   AttentionCard,
   Button,
   LearnMore,
   ProjectMark,
+  Prose,
   StateDot,
   StatusPill,
   Toggle,
@@ -92,10 +93,23 @@ export type ListRow = {
   pill?: { word: PillWord; tone: Tone } | null;
   action?: RowAction | null;
   toggle?: RowSwitch | null;
-  /** Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. */
+  /**
+   * Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. A
+   * press on it is one on the row, but on what takes one itself.
+   */
   below?: ReactNode;
+  /** Lies over the whole row, right in its box, so what measures it measures the row; it takes no press. */
+  spot?: ReactNode;
   notes?: readonly RowNote[];
-} & ({ more?: ReactNode; go?: undefined } | { more?: undefined; go(): void });
+} & ({ more?: ReactNode; opened?: RowOpened; go?: undefined } | { more?: undefined; opened?: undefined; go(): void });
+
+/** Whether a row is open, where the screen says so instead of the row itself. */
+export interface RowOpened {
+  open: boolean;
+  /** It holds something not saved: shown, and closed by no press, so nothing typed is ever out of sight. */
+  held: boolean;
+  onToggle(): void;
+}
 
 /** An explanation behind the info sign after a section's title, shown between the head and the card while open. */
 export interface HeadInfo {
@@ -104,6 +118,12 @@ export interface HeadInfo {
   open: boolean;
   onToggle(): void;
   children: ReactNode;
+}
+
+/** A card of grey rows: how many rows will most likely stand there, and the line of their card. */
+interface GreyCard {
+  rows: number;
+  lines: CardLines;
 }
 
 /** What stands at the right end of a section's head: one press for the whole section, such as reading it again. */
@@ -139,8 +159,8 @@ export function Section({
   action?: HeadAction | null;
   fold?: { open: boolean; onToggle(): void } | null;
   info?: HeadInfo | null;
-  /** While it is read for the first time: how many rows will most likely stand here, and the line of their card. */
-  reading?: { rows: number; lines: CardLines } | null;
+  /** While it is read for the first time: the grey rows in its card's place. */
+  reading?: GreyCard | null;
   theme: PluginTheme;
   children: ReactNode;
 }) {
@@ -176,7 +196,9 @@ export function Section({
         <Chevron down={fold.open} theme={theme} />
       </Pressable>
     );
-  const body = reading === null ? children : <GreyRows {...reading} theme={theme} />;
+  const body =
+    // Cards of one section stand apart alike, however many it holds.
+    reading === null ? <View style={{ gap: SPACE.m }}>{children}</View> : <GreyRows {...reading} theme={theme} />;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       <View
@@ -188,6 +210,8 @@ export function Section({
           rowGap: SPACE.m,
           marginLeft: SPACE.xs,
           marginBottom: SPACE.m,
+          // Where a finger's room reaches over the edge of the card below, the head is hit, not the card's first row.
+          zIndex: 1,
         }}
       >
         {info === null ? (
@@ -248,8 +272,56 @@ export function Section({
   );
 }
 
+/**
+ * A tab, or a part of a page, of which nothing was read yet: the section that will stand there first, its head saying
+ * that it is read, with as many grey rows as will most likely come.
+ */
+export function ReadingSection({ title, theme, ...reading }: { title: string; theme: PluginTheme } & GreyCard) {
+  const action: HeadAction = { label: SUMMARY_TEXTS.checking, icon: "RotateCw", busy: true, onPress: nothing };
+  return (
+    <Section title={title} action={action} reading={reading} theme={theme}>
+      {null}
+    </Section>
+  );
+}
+
+/** A section with sentences to explain it behind the info sign after its title, in a card of their own. */
+export function InfoSection({
+  title,
+  info,
+  lines,
+  theme,
+  ...rest
+}: {
+  title: string;
+  info: readonly string[];
+  /** The tab's card line (L7). */
+  lines: CardLines;
+  action?: HeadAction | null;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const about: HeadInfo = {
+    label: titleCase(LIST_TEXTS.about(title)),
+    open,
+    onToggle: () => setOpen(!open),
+    children: (
+      <AttentionCard theme={theme} lines={lines}>
+        <Prose lines={info} theme={theme} />
+      </AttentionCard>
+    ),
+  };
+  return <Section title={title} info={about} theme={theme} {...rest} />;
+}
+
+/** The edge of the text of a list's row with a mark, for what the row shows under it. */
+export function underText(theme: PluginTheme): number {
+  return ROW_PADDING + typeScale(theme.fontSize).px(ROW.lead) + SPACE.m;
+}
+
 /** The rows of a section while they are read (`Section`): one card of grey rows, read out as one word. */
-function GreyRows({ rows, lines, theme }: { rows: number; lines: CardLines; theme: PluginTheme }) {
+function GreyRows({ rows, lines, theme }: GreyCard & { theme: PluginTheme }) {
   return (
     <View
       accessible
@@ -333,6 +405,7 @@ export function List({
   next = null,
   room = [],
   over = null,
+  last = null,
   lines,
   theme,
 }: {
@@ -340,6 +413,8 @@ export function List({
   next?: string | null;
   room?: readonly ButtonWords[];
   over?: string | null;
+  /** Stands last in the card, such as the save line of what its rows hold. */
+  last?: ReactNode;
   lines: CardLines;
   theme: PluginTheme;
 }) {
@@ -352,6 +427,7 @@ export function List({
       {rows.map((row) => (
         <Row key={row.key} row={row} main={row.key === next} widths={widths} chevrons={chevrons} theme={theme} />
       ))}
+      {last}
     </AttentionCard>
   );
 }
@@ -472,6 +548,13 @@ const opens = (row: ListRow) => row.more !== undefined || row.go !== undefined;
 const spoken = (action: RowAction, row: ListRow) => LIST_TEXTS.actionOn(action.label, row.title);
 
 /**
+ * `pointerEvents` of what lies over a row's press area and takes no press itself, only the button or switch in it, whose
+ * own view says "auto". A style knows no "box-none" on the web: it is dropped there, and what lies over the row then takes
+ * every press meant for it. There "none" does the same, as "auto" lifts it for what stands within.
+ */
+export const OVER_ROW = Platform.OS === "web" ? "none" : "box-none";
+
+/**
  * A row, built as Paseo's own (`PressRow` in its `components/ui/press-row.tsx`): what is pressed lies under the row's
  * content and fills it, and the button is its sibling above it, since a button in a button is no valid markup and a
  * press on it would press the row too. A row that opens nothing is no button.
@@ -489,8 +572,10 @@ function Row({
   chevrons: boolean;
   theme: PluginTheme;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
   const [over, setOver] = useState(false);
+  const { open, held, onToggle } = row.opened ?? { open: own, held: false, onToggle: () => setOwn(!own) };
+  const shown = open || held;
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
   const pressed = opens(row);
@@ -500,20 +585,17 @@ function Row({
       <View
         onPointerEnter={() => setOver(true)}
         onPointerLeave={() => setOver(false)}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          padding: ROW_PADDING,
-          minHeight: ROW.minHeight[sizing],
-          backgroundColor: pressed && over ? theme.colors.surface2 : "transparent",
-        }}
+        style={{ backgroundColor: pressed && over ? theme.colors.surface2 : "transparent" }}
       >
         {pressed ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={row.title}
-            {...(row.go === undefined ? { accessibilityState: { expanded: open }, "aria-expanded": open } : {})}
-            onPress={row.go ?? (() => setOpen(!open))}
+            {...(row.go === undefined
+              ? { accessibilityState: { expanded: shown, disabled: held }, "aria-expanded": shown }
+              : {})}
+            disabled={held}
+            onPress={row.go ?? onToggle}
             style={(state) => ({
               position: "absolute",
               top: 0,
@@ -527,91 +609,108 @@ function Row({
         ) : null}
         <View
           style={{
-            flex: 1,
-            minWidth: 0,
             flexDirection: "row",
             alignItems: "center",
-            pointerEvents: pressed ? "none" : "auto",
+            padding: ROW_PADDING,
+            minHeight: ROW.minHeight[sizing],
+            pointerEvents: pressed ? OVER_ROW : "auto",
           }}
         >
-          {row.lead === undefined ? null : <LeadSlot lead={row.lead} theme={theme} />}
-          <View style={{ flexShrink: 1, minWidth: 0, maxWidth: scale.px(ROW.text) }}>
-            <Text
-              // The name of the button the row is; read once.
-              accessibilityElementsHidden={pressed}
-              importantForAccessibility={pressed ? "no" : "auto"}
-              aria-hidden={pressed}
-              style={{ color: theme.colors.foreground, ...textOf("base", undefined, scale) }}
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              pointerEvents: pressed ? "none" : "auto",
+            }}
+          >
+            {row.lead === undefined ? null : <LeadSlot lead={row.lead} theme={theme} />}
+            <View style={{ flexShrink: 1, minWidth: 0, maxWidth: scale.px(ROW.text) }}>
+              <Text
+                // The name of the button the row is; read once.
+                accessibilityElementsHidden={pressed}
+                importantForAccessibility={pressed ? "no" : "auto"}
+                aria-hidden={pressed}
+                style={{ color: theme.colors.foreground, ...textOf("base", undefined, scale) }}
+              >
+                {row.title}
+              </Text>
+              {row.line ? <Line line={row.line} theme={theme} /> : null}
+            </View>
+          </View>
+          {pill ? (
+            // A press on it is one on the row, as on the text.
+            <View style={{ flexShrink: 0, marginLeft: ROW.apart[sizing], pointerEvents: "none" }}>
+              <StatusPill tone={pill.tone} label={pill.word} theme={theme} />
+            </View>
+          ) : null}
+          {action ? (
+            // The button's own room above and below makes no row higher.
+            <View
+              style={{
+                marginVertical: -ROW_PADDING,
+                marginLeft: pill ? SPACE.s : ROW.apart[sizing],
+                pointerEvents: "auto",
+              }}
             >
-              {row.title}
-            </Text>
-            {row.line ? <Line line={row.line} theme={theme} /> : null}
-          </View>
+              <WordSlot
+                sizers={sizersOf(widths, theme)}
+                shown={
+                  main ? (
+                    <Button
+                      kind="main"
+                      size="small"
+                      label={action.label}
+                      outside={action.outside}
+                      disabled={action.disabled}
+                      accessibilityLabel={spoken(action, row)}
+                      onPress={action.onPress}
+                      theme={theme}
+                    />
+                  ) : (
+                    <Button
+                      size="small"
+                      label={action.label}
+                      outside={action.outside}
+                      disabled={action.disabled}
+                      accessibilityLabel={spoken(action, row)}
+                      onPress={action.onPress}
+                      theme={theme}
+                    />
+                  )
+                }
+                align="stretch"
+              />
+            </View>
+          ) : null}
+          {toggle ? (
+            <View style={{ marginLeft: ROW.apart[sizing], pointerEvents: "auto" }}>
+              <Toggle
+                on={toggle.on}
+                label={toggle.label}
+                disabled={toggle.disabled}
+                onChange={toggle.onChange}
+                theme={theme}
+              />
+            </View>
+          ) : null}
+          {pressed ? (
+            // Its ink ends where a button would, not its box.
+            <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
+              <Chevron down={shown} theme={theme} />
+            </View>
+          ) : (action || pill || toggle) && chevrons ? (
+            <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
+          ) : null}
         </View>
-        {pill ? (
-          // A press on it is one on the row, as on the text.
-          <View style={{ flexShrink: 0, marginLeft: ROW.apart[sizing], pointerEvents: "none" }}>
-            <StatusPill tone={pill.tone} label={pill.word} theme={theme} />
-          </View>
-        ) : null}
-        {action ? (
-          // The button's own room above and below makes no row higher.
-          <View style={{ marginVertical: -ROW_PADDING, marginLeft: pill ? SPACE.s : ROW.apart[sizing] }}>
-            <WordSlot
-              sizers={sizersOf(widths, theme)}
-              shown={
-                main ? (
-                  <Button
-                    kind="main"
-                    size="small"
-                    label={action.label}
-                    outside={action.outside}
-                    disabled={action.disabled}
-                    accessibilityLabel={spoken(action, row)}
-                    onPress={action.onPress}
-                    theme={theme}
-                  />
-                ) : (
-                  <Button
-                    size="small"
-                    label={action.label}
-                    outside={action.outside}
-                    disabled={action.disabled}
-                    accessibilityLabel={spoken(action, row)}
-                    onPress={action.onPress}
-                    theme={theme}
-                  />
-                )
-              }
-              align="stretch"
-            />
-          </View>
-        ) : null}
-        {toggle ? (
-          <View style={{ marginLeft: ROW.apart[sizing] }}>
-            <Toggle
-              on={toggle.on}
-              label={toggle.label}
-              disabled={toggle.disabled}
-              onChange={toggle.onChange}
-              theme={theme}
-            />
-          </View>
-        ) : null}
-        {pressed ? (
-          // Its ink ends where a button would, not its box.
-          <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
-            <Chevron down={open} theme={theme} />
-          </View>
-        ) : (action || pill || toggle) && chevrons ? (
-          <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
-        ) : null}
+        {row.below ? <View style={{ pointerEvents: pressed ? OVER_ROW : "auto" }}>{row.below}</View> : null}
+        {row.spot}
       </View>
-      {row.below}
       {(row.notes ?? []).map((note) => (
         <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />
       ))}
-      {row.more === undefined ? null : <SoftPart open={open}>{row.more}</SoftPart>}
+      {row.more === undefined ? null : <SoftPart open={shown}>{row.more}</SoftPart>}
     </View>
   );
 }

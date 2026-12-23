@@ -487,7 +487,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
       id: to,
       title,
       on,
-      pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
+      pill: route?.state.word == null ? null : { tone: route.state.tone, word: route.state.word },
       hint: gone ?? reason,
       disabled: !editable || (!on && addProblem !== null),
       lost: lostTo(to),

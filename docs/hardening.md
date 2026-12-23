@@ -261,7 +261,7 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
   host does not touch the others. Keep read-only and writing services for the same API in separate bundles, so a
   project that only reads does not get write access along with them.
 - **Short-lived, rotated secrets.** Give client secrets a TTL (such as 90 days) when you create them. To
-  rotate, create a new secret, click *Replace* under *Machine identity* in the plugin settings and store it,
+  rotate, create a new secret, click *Replace* under *Credentials* in the plugin settings and store it,
   wait for *Connected*, then revoke the old secret in Infisical. Replacing revokes the host's sessions, so
   running agents need a restart.
 - **Lockout.** Keep Universal Auth's lockout after failed logins switched on; the plugin stops retrying refused

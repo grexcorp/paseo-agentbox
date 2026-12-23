@@ -34,7 +34,8 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
   return {
     label: reading ? SUMMARY_TEXTS.checking : LABEL,
     disabled: reading,
-    hint: said.length === 0 ? null : said.join(". "),
+    // One thought stands without its full stop, two sentences each with it (L27).
+    hint: said.length === 0 ? null : said.length === 1 ? said[0]! : `${said.join(". ")}.`,
   };
 }
 

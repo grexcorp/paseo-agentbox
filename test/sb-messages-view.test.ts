@@ -705,7 +705,7 @@ test("the phase note in other tabs: Open in Messages wherever the job is not don
     assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "reading" }).note, "Reading where this job is…");
     assert.deepEqual(
       phaseView({ ...ON, activeIn }, { state: "failed" }).note,
-      "Where this job is can't be read right now; the plugin log says why.",
+      "Where this job is can't be read; the plugin log says why.",
     );
   }
 });
@@ -827,7 +827,13 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
       .map((assignments) => read(vaultSchema.parse({ defaultServices: [], assignments }))),
     fc.constantFrom<MessagesReads["vault"]>({ state: "reading" }, { state: "failed" }),
   );
-  const checked = { Working: "done", "Not working": "todo", Checking: "checking", Unknown: "unknown" } as const;
+  const checked = {
+    working: "done",
+    "not-working": "todo",
+    checking: "checking",
+    unknown: "unknown",
+    off: null,
+  } as const;
   fc.assert(
     fc.property(
       vaults,
@@ -847,7 +853,7 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
           connectionInputs({ projects: PROJECTS, vault, messages: read(values), listener, notes: ruleNotes }),
         ).routes!;
         assert.equal(shown.length, 1);
-        assert.equal(item.state, checked[shown[0]!.state.word as keyof typeof checked], shown[0]!.state.word);
+        assert.equal(item.state, checked[shown[0]!.state.key], shown[0]!.state.key);
         // What is still read or can't be read never counts as done (MT2), in either tab.
         if (messagesService !== null && typeof vault === "string") assert.notEqual(item.state, "done", vault);
       },
@@ -882,7 +888,7 @@ test("one state per route in both tabs: the checklist and tile count the routes 
         notes,
       }),
     ).routes!;
-    const working = shown.filter((route) => route.state.word === "Working").length;
+    const working = shown.filter((route) => route.state.key === "working").length;
     const hint =
       working === shown.length
         ? working === 1
@@ -1553,7 +1559,7 @@ test("MT2: a listener listening on another address or port than the saved docume
   }
   // The control: the saved address and port.
   assert.deepEqual(items(ON).listener, ["done", null]);
-  assert.equal(stateOf(read(LISTENING)).word, "Working");
+  assert.equal(stateOf(read(LISTENING)).word, null);
   // An answer from before the saved address and port were set: not the document's last word either.
   const before = { state: "not-listening" as const, reason: "missing" as const, code: null, text: "" };
   assert.deepEqual(items(ON, { listener: read(before) }).listener, ["checking", null]);
@@ -1580,7 +1586,6 @@ test("MT2: a lasting difference (a bind that failed for another reason than the 
     "port",
     "keys-refused",
     "store-refused",
-    "settings-unread",
     "settings-invalid",
     "apply-failed",
   ] as const) {
@@ -1590,6 +1595,13 @@ test("MT2: a lasting difference (a bind that failed for another reason than the 
       reason,
     );
   }
+});
+
+test("MT2: after a failed read of the settings, which the part repeats by itself, the listener is read again until it receives, so an open tab does not stay at Not working", () => {
+  const unread = { state: "not-listening" as const, reason: "settings-unread" as const, code: null, text: "" };
+  for (const answers of [1, 2, 20]) assert.equal(listenerPollMs(ON, read(STATUS), unread, answers), 2000);
+  assert.equal(routeStates(ON, reads({ listener: read(unread) }))[0]!.word, "Not working");
+  assert.equal(listenerPollMs(ON, read(STATUS), LISTENING, 3), false);
 });
 
 test("MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved document", () => {
@@ -1625,7 +1637,7 @@ test("MT2: the checklist, the routes and the reading again judge the listener by
         const item = items(values, { listener: read(answer) }).listener!;
         const route = routeStates(values, reads({ listener: read(answer) }))[0]!;
         assert.equal(item[0] === "done", fit === "matches");
-        assert.equal(route.word === "Working", fit === "matches");
+        assert.equal(route.key === "working", fit === "matches");
         assert.equal(item[0] === "checking", fit === "moving");
         assert.equal(route.word === "Checking", fit === "moving");
         assert.equal(listenerPollMs(values, read(STATUS), answer, 2) === false, fit === "matches" || fit === "settled");
@@ -1810,7 +1822,12 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
       assert.deepEqual({ tone: messages.tone, pill: messages.pill, line: messages.line }, view.tiles.messages, label);
     }
     const tab = runsView({ values, list: null, failed: null, now: NOW, zone: "UTC", status });
-    assert.deepEqual([tab.phase, tab.active], [view.note, view.settingsWritable], label);
+    // While the status is read the tab shows grey rows, and no sentence that would go away again.
+    assert.deepEqual(
+      [tab.phase, tab.active],
+      [view.key === "reading" ? null : view.note, view.settingsWritable],
+      label,
+    );
     const token = tokenView(read({ set: false, usable: true }), view);
     assert.deepEqual([token.writable, token.line], [view.tokenWritable, view.tokenLocked ?? "Not stored"], label);
   }

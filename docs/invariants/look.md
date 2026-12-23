@@ -146,7 +146,7 @@ and the check follows each to its text, also through a shorthand property, a nam
 a More line's jump (`FactJump.label`), a row's button (`RowAction.label`), a section head's (`HeadAction.label`) and the
 verb of a dialog (`DialogButtons`' `confirm`); a literal given to `titleCase` or `asWritten` is checked as written; a label it cannot follow (a
 template placeholder that is no text, a spread, a `let`, an object without a type) fails.
-Every disclosure toggle says *Less* while open and *More*, or what it opens (*Advanced*, *Choose*, *Details*), while
+Every disclosure toggle says *Less* while open and *More*, or what it opens (*Choose*, *Details*), while
 closed, in each screen: a `Button` with `expanded` (also on a negated state) and any choice between two disclosure words
 without it; a choice on another state than the toggle's fails as one the check cannot follow. `LearnMore`'s words are
 fixed (L19). A row of a list and a section that folds away need no such word: a chevron says it, and a screen reader
@@ -418,10 +418,9 @@ dialog's. No `Text` takes a press: what opens outside Paseo because it is the th
 page that says how a step is done) is a button too, with ↗ after its word and read as a link (`outside`); what only
 tells more is *Learn More* (L19). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
 the role *button* or *switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`, and what
-opens something a row or a section's head of the list (L26). Where a whole settings row fits (a label, a hint
-and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
-accounts); `Button` stands where none fits (a list's row, a card's head, a More line, a summary line, a dialog), since
-Paseo hands plugins no bare button. One whole row that opens what it names is named and keeps the button role for a
+opens something a row or a section's head of the list (L26). Paseo's own `SettingsAction` stands only in a card that holds none of the
+plugin's buttons (the bundle picker), since it draws its button with an edge and the plugin's are filled; everywhere else a
+row of Paseo's takes a `Button`. One whole row that opens what it names is named and keeps the button role for a
 screen reader: a line of Connections' list (`Line` in `client/connections-picks.tsx`, its least height from
 `usePressHeight`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
 *normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
@@ -432,6 +431,8 @@ pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's
 (`Segments`) and the head of a folding section (`FoldingSection`): padding of their own, which their margin takes
 back, never a `hitSlop`. Where the
 head's room reaches over the card under it, it lies above that card, so it is hit there too.
+A red button takes no press in its first half second (`usePress`): it may come up right under the press that asks, and
+the second press of a double click must not answer the question.
 
 **Test:**
 
@@ -447,8 +448,10 @@ head's room reaches over the card under it, it lies above that card, so it is hi
   while something typed is not saved"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
-- In `test/visuals.test.ts`: "L13: what a press hits of the switch, of a segment and of a folding section's head is
-  padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout",
+- In `test/visuals.test.ts`: "L13: the second press of a double click on what asks answers nothing: a red button takes
+  none in its first half second, every other one at once", "L13: what a press hits of the switch, of a segment and of a section's head is room
+  of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, takes none in the layout and lies above the
+  card under it",
   "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is
   drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
   stands out from the page, a card and a row under the mouse"
@@ -513,17 +516,16 @@ switch (its `Toggle` is for the composer only). React Native's `Switch` is liste
 A pill says a state with one word of one list, `PILL_WORDS` (`client/ui-texts.ts`), in sentence case: `StatusPill`,
 `RoutePill` and every view's pill take its type, `PillWord`, never a `string`, so a word outside the list does not
 compile. What is fine has no pill. A pill says one of eleven words: *Active*, *Needs a look*, *Not set up*, *At
-limit*, *Not working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not checked*. `PILL_WORDS` still holds the
-older words of the tabs not yet moved to these; no new one is added, and a tab that is moved takes none of them. The
-Overview repeats the word of each tab.
+limit*, *Not working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not checked*. Whatever doesn't work says *Not
+working*. The Overview repeats the word of each tab.
 A pill of every tone is a tint of its colour without an edge, 22 px high at scale 1, and reads at 4.5:1 on its fill in
 every Paseo theme, light and dark (`pillColors`); in a light theme the muted one reads at 7:1, as all quiet text (T2).
 Every text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
 
 **Test:**
 
-- In `test/ui-texts.test.ts`: "F16: the pill words stand once, in sentence case, each a single state: Not set up for
-  both setups, Not ready for a line that closes starts", "F16: every pill takes its word from the list: a word outside
+- In `test/ui-texts.test.ts`: "F16: a pill says one of eleven words, in sentence case; what is fine has none, and
+  whatever doesn't work says Not working", "F16: every pill takes its word from the list: a word outside
   it, or any string, does not compile in StatusPill, RoutePill or a view's pill", "F17: the text check finds three dots
   and a plural in brackets in a literal, a template and JSX text, never in code", "F17: no text of the client writes
   three dots or a plural in brackets: the ellipsis and the plural written out"
@@ -599,8 +601,6 @@ place through the code: up its JSX parents, through a const that holds it, throu
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`). What a press does for a whole section of lists stands in
 that section's head, which is no `Button` (L26).
-One head is Paseo's own (`Part` in `client/claude-screen.tsx`), drawn before the list's `Section` had an info sign:
-there it is a small `Button` at the head's right end (`trailing`), and the check lets it through in that head alone.
 
 **Test:**
 
@@ -691,12 +691,14 @@ width, its name, one quiet line under it (a state with its dot, what asks for a 
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
 pill stands before the button and only where there is something to say: a thing that is fine says so quietly or not at
 all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
-notes and what it opens; it is no part of what a press on the row hits.
+notes and what it opens; it takes the row's grey under the pointer, and a press on it is one on the row, but on what
+takes one itself.
+What lies over the pressed part of a row takes no press itself (`OVER_ROW` in `client/list.tsx`); only the views around its
+button and its switch do. A style knows no `box-none` on the web, so no other file writes it.
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
-while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it. The rows
-of Agent Vault's settings open by their one button, *More* or *Less*, instead: such a row is held open while something in
-it is not saved (D1), which the list's own opening, kept in the list, can't be told (`openingRow` in
-`client/settings-screen.tsx`).
+while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it. Where a
+screen holds whether a row is open (`opened`), the row is held open while something in it is not saved (D1), and its
+quiet line says what settles it (`openingRow` in `client/settings-screen.tsx`).
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
 with the thing, each a small button and all equally wide; where they break into lines, what a finger hits of two of them
 does not overlap.
@@ -720,7 +722,8 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 
 **Test:**
 
-- In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
+- In `test/look.test.ts`: "L26: a press on a row's words reaches the row on the web too: a style there knows no
+  box-none, so what lies over the row takes none and its button and switch take theirs", "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
   pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
   stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
   stands behind the info sign after a section's title", "L26: the distance check
@@ -790,7 +793,9 @@ Infisical doesn't answer), and what is only worth doing or turned off.
 - "L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one
   word instead of them"
 - In `test/overview.view.test.ts`: "L28: the overview's rows are grey until each read they go by has answered or failed
-  once, then never again, and the welcome never comes in above rows that stand", "F23: with nothing set up the overview
+  once, never again while those answers are kept, and the welcome never comes in above rows that stand", "L28: a read
+  that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as
+  failed until they answer", "F23: with nothing set up the overview
   says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
   names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
   Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,

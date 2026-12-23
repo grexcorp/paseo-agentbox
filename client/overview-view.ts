@@ -60,7 +60,7 @@ export const OVERVIEW_TEXTS = {
     `Next: ${/^(?:Infisical|Paseo|Podman)\b/.test(step) ? step : step.charAt(0).toLowerCase() + step.slice(1)}`,
   connectVault: "Connect Agent Vault",
   vaultWhy: "Agents get no services until then",
-  vaultNotSetUp: "Not set up yet. The Agent Vault tab goes through it step by step.",
+  vaultNotSetUp: "Not set up yet. The Agent Vault tab asks for all it needs.",
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
   connections: (projects: number) =>
     projects === 0
@@ -158,15 +158,15 @@ export function boxesPart(setup: SetupView, setupState: KnownState, answer: Know
   const list = boxListState(answer);
   if (setupState === "reading" || list === "reading")
     return { line: BOX_TEXTS.setup.reading, tone: "muted", pill: "Checking" };
-  if (setupState === "failed") return { line: setup.summary, tone: "danger", pill: "Problem" };
-  if (setup.pill?.label === "Not ready") return { line: setup.summary, tone: setup.pill.tone, pill: setup.pill.label };
+  if (setupState === "failed") return { line: setup.summary, tone: "danger", pill: "Not working" };
+  if (setup.closes) return { line: setup.summary, tone: "danger", pill: "Not working" };
   if (answer.state !== "read" || list !== "read")
-    return { line: BOX_TEXTS.noOverview, tone: "danger", pill: "Problem" };
+    return { line: BOX_TEXTS.noOverview, tone: "danger", pill: "Not working" };
   const line = sentences([boxCounts(answer.value.boxes), setup.summary]);
-  // A box that is not working outweighs a step that is only worth doing: never Ready or Check beside it.
+  // A box that is not working outweighs a step that is only worth doing: never Needs a look beside it.
   if (setup.pill?.tone !== "danger" && answer.value.boxes.some((b) => boxLine(b, null)?.dot === "bad"))
     return { line, tone: "danger", pill: BOX_TEXTS.broken };
   return setup.pill !== null
     ? { line, tone: setup.pill.tone, pill: setup.pill.label }
-    : { line, tone: "success", pill: "Ready" };
+    : { line, tone: "success", pill: null };
 }

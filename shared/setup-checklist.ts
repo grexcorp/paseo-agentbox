@@ -346,7 +346,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeHostFilesOld: {
     title: "Update box mode's files",
     why: "Run the command here, as the plugin is newer",
-    more: "Updating the plugin in the app leaves them as they are. The command restarts Paseo: agents and terminals end, boxes keep running.",
+    more: "Updating the plugin in the app leaves them as they are. The command restarts Paseo: agents and terminals end, boxes keep running. A prerelease needs --version and its number. A plugin from Git or a folder it refuses: there run setup.sh off, then setup.sh on from the new version, which starts box mode's projects and settings anew.",
     act: "copyUpdate",
   },
   boxModeRefusedNoBoxHomes: {

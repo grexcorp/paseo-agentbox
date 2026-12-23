@@ -41,7 +41,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
-import { functionIn, importGraph, initializers, jsxIn, nodesIn, objectOf, parseSource, printed } from "./source-code";
+import {
+  functionIn,
+  importGraph,
+  initializers,
+  jsxIn,
+  mounted,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  returnedJsx,
+} from "./source-code";
 import { ROOT } from "./sources";
 import { themeColorsAt, unwrap } from "./theme-colors-check";
 import { propertyOptions } from "./property";
@@ -590,7 +601,34 @@ test("L20: the save line stands only while something is not saved, with Save and
   );
 });
 
-test("L13: what a press hits of the switch, of a segment and of a folding section's head is padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", () => {
+test("L13: the second press of a double click on what asks answers nothing: a red button takes none in its first half second, every other one at once", () => {
+  let now = 1_000;
+  const pressed: ButtonKind[] = [];
+  const shown = (kind: ButtonKind) => {
+    const press = mounted<[ButtonKind, () => void], () => void>("client/visuals.tsx", "usePress", {
+      ASKED_AFTER: 500,
+      Date: { now: () => now },
+    });
+    return () => press(kind, () => pressed.push(kind))();
+  };
+  const [red, side] = [shown("delete"), shown("side")];
+  for (const wait of [0, 499]) {
+    now = 1_000 + wait;
+    red();
+    side();
+  }
+  assert.deepEqual(pressed.splice(0), ["side", "side"]);
+  now = 1_500;
+  red();
+  assert.deepEqual(pressed, ["delete"]);
+  // The button's press is that one, whatever its place: a dialog's end or a row that asks in itself.
+  assert.deepEqual(
+    jsxIn(functionIn("client/visuals.tsx", "Button"), "Pressable").map((e) => e.attributes.get("onPress")),
+    ["press"],
+  );
+});
+
+test("L13: what a press hits of the switch, of a segment and of a section's head is room of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, takes none in the layout and lies above the card under it", () => {
   const visuals = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
   assert.deepEqual(
     nodesIn(visuals)
@@ -632,6 +670,21 @@ test("L13: what a press hits of the switch, of a segment and of a folding sectio
   // Touch-sized it reaches 2 px over the card under it, 12 px away: there it stands above the card, so they are its own.
   assert.equal(head.get("zIndex"), "1");
   assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(16\)/);
+  // The head of a list's section, for what folds it and what it does (Check Again): the whole head stands above the card.
+  const section = functionIn("client/list.tsx", "Section");
+  const line = returnedJsx(section)[0]!.elements[0]!;
+  assert.equal(objectOf(line.values.get("style")).get("zIndex"), "1");
+  // What folds it (`name`), its info sign and what it does stand in it.
+  assert.equal(jsxIn(section, "Pressable").length, 3);
+  assert.equal(jsxIn(line.node, "Pressable").length, 2);
+  assert.match(printed(line.node), /\{name\}/);
+  const [target] = initializers(section, "target");
+  assert.ok(target !== undefined && ts.isAsExpression(target));
+  const room = objectOf(target.expression);
+  assert.deepEqual(
+    [room.get("minHeight"), room.get("marginVertical")],
+    ["TARGET[sizing]", "(scale.px(ROW.chevron) - TARGET[sizing]) / 2"],
+  );
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -1680,8 +1733,8 @@ test("T2: in Paseo 0.20.3's dark themes the fixed share alone reaches the floor,
   }
 });
 
-test("T4: every colour written in client/colors.ts is one of the plugin's own, each named with its reason: the accounts' marks and their letters, the switch's thumb and its shadow", () => {
-  const OWN = ["MARKS", "MARK_LETTERS", "THUMB_OFF", "THUMB_SHADOW"];
+test("T4: every colour written in client/colors.ts is one of the plugin's own, each named with its reason: the accounts' marks and their letters, the switch's thumb and its shadow, the line of a route that does not work", () => {
+  const OWN = ["MARKS", "MARK_LETTERS", "THUMB_OFF", "THUMB_SHADOW", "WARNING_LINES"];
   const file = "client/colors.ts";
   const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
   // A colour: a hex colour, or a CSS colour function, anywhere in a string.
@@ -1741,7 +1794,7 @@ function colorSheet(colors: Colors): Record<string, unknown> {
 test("T2: in every dark Paseo theme each colour of client/colors.ts is the one it was before the light theme got more contrast", () => {
   // test/fixtures/dark-theme-colors.json holds `colorSheet` of each dark built-in theme as main gave it at 0242c64;
   // newer are the grey button's (framed there), and with it the frame's colour is gone from the stronger ones, and the
-  // muted, pending and active pills', a tint without an edge as the others' (L17).
+  // muted, pending and active pills', a tint without an edge as the others' (L17), and the line of a route that does not work.
   const before = JSON.parse(readFileSync(join(ROOT, "test/fixtures/dark-theme-colors.json"), "utf8")) as unknown[];
   const dark = PASEO_THEMES.filter(darkTheme);
   assert.equal(before.length, dark.length);
@@ -1783,6 +1836,7 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
       "paseo tab": cardLineColor(colors, "paseo"),
       themeLineColor: themeLineColor(colors),
       "unchosen tile": selectionColors("tile", false, colors).edge,
+      "route that does not work": routeLineColor("warning", true, colors),
     };
     for (const [what, color] of Object.entries(lines))
       assert.ok(ratio(color, card) >= 3, `${what} ${color} on ${card}: ${ratio(color, card).toFixed(2)}:1`);
