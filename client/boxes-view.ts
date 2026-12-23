@@ -495,16 +495,12 @@ export function boxesView(
     answer.state === "read" && boxListState(answer) === "read" ? namesTwice(answer.value.boxes) : new Set<string>();
   const keys = projectKeys(projects, twice);
   const saved = groups.saved.state === "read" ? groups.saved.value : null;
-  const groupOf = saved === null ? null : groupsOf(saved);
   const placed = (row: Omit<RowBase, "move">): RowBase => ({
     ...row,
     move:
-      groupOf === null || row.group === null
+      saved === null || row.group === null
         ? null
-        : {
-            label: BOX_TEXTS.inGroupOr(groupOf(row.group)?.name ?? null),
-            act: { kind: "move", group: row.group, title: row.title },
-          },
+        : { label: BOX_TEXTS.moveToGroup, act: { kind: "move", group: row.group, title: row.title } },
   });
   const projectBase = ({ id, title, rootPath }: TabProject) =>
     placed({ key: id, group: keys.get(id) ?? null, projectId: id, title, rootPath });
@@ -584,6 +580,8 @@ export function boxesView(
 export interface ConfirmDialog {
   title: string;
   text: string;
+  /** What it takes, what stays and what goes, a line each. */
+  facts: ReadonlyArray<{ label: string; value: string }>;
   confirm: string;
   request: TabRequest;
 }
@@ -598,6 +596,7 @@ export function setUpDialog(name: string): ConfirmDialog | null {
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
     text: BOX_TEXTS.setUpWhat,
+    facts: BOX_TEXTS.setUpFacts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };

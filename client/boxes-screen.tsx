@@ -77,6 +77,7 @@ import {
   Choice,
   Dialog,
   DialogButtons,
+  DialogFacts,
   DialogText,
   Facts,
   Meter,
@@ -443,6 +444,7 @@ function SetUpModal({ name, theme, close, send }: ModalProps & { name: string })
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
       <DialogButtons
         confirm={dialog.confirm}
         onConfirm={() => (close(), send(dialog.request))}
@@ -459,6 +461,7 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
       <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), build())} close={close} theme={theme} />
     </Dialog>
   );
@@ -483,7 +486,7 @@ function BoxModeModal({
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <Facts facts={dialog.facts} inset={0} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
       <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
       <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
     </Dialog>

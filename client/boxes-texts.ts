@@ -10,7 +10,7 @@ import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } fro
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { SETUP_SENTENCES } from "../shared/setup-checklist";
 import { count, listOf } from "./count";
-import { asWritten, quoted } from "./ui-texts";
+import { quoted, SUMMARY_TEXTS } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -21,7 +21,7 @@ import { asWritten, quoted } from "./ui-texts";
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 /** How long an image build takes, in the build dialog and the Set Up Again dialog. */
-const BUILD_TAKES = `about ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
+const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Try again.";
@@ -49,7 +49,7 @@ export const BOX_TEXTS = {
       "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.",
     about: "Recommended hardening",
   },
-  /** What the setup list's image line adds from the box list (`BoxesResult.image`), and its build dialog. */
+  /** What the setup's image step says by the box list (`BoxesResult.image`), and its build dialog. */
   image: {
     building: `Building. This can take up to ${BUILD_MINUTES} minutes; boxes and agents keep running meanwhile.`,
     /** Why the last build failed, in plain words, by its fixed reason. */
@@ -66,11 +66,15 @@ export const BOX_TEXTS = {
     own: "With this computer's own additions.",
     build: "Build Image…",
     title: "Build the Box Image",
-    /** With `own` also this computer's additions, by the daemon's variable that names their Containerfile. */
-    what: (own: boolean) =>
-      "Podman downloads a Node base system, Git, Claude Code and Codex from the internet and builds the image boxes start from" +
-      (own ? ", with this computer's own additions on top (AGENTBOX_BOX_CONTAINERFILE). " : ". ") +
-      `This takes ${BUILD_TAKES}, and a few GB of disk space; boxes and agents keep running meanwhile.`,
+    what: "The image boxes start from is built on this computer. Boxes and agents keep running meanwhile.",
+    /** What else it means, one line each under `what`. */
+    takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
+    loads: {
+      label: "Downloads",
+      value: "A Node base system, Git, Claude Code and Codex, by Podman from the internet",
+    },
+    /** Only with an own Containerfile, by the daemon's variable that names it. */
+    adds: { label: "Adds", value: "This computer's own additions on top (AGENTBOX_BOX_CONTAINERFILE)" },
     confirm: "Build Image",
     /** A refused build call, one sentence. */
     refusals: {
@@ -146,10 +150,15 @@ export const BOX_TEXTS = {
   updateHow: "Choose Set Up Again… to get it",
   setUp: "Set Up Again…",
   remove: "Delete Box…",
-  /** Set Up Again builds the box image anew first; what stays and what goes. */
+  /** Set Up Again builds the box image anew first. */
   setUpWhat:
-    `The box image is built anew first, with current tools, which takes ${BUILD_TAKES}; the box keeps running meanwhile. ` +
-    "Then the box is set up fresh from it: your files, your chats and the preview address stay, programs you installed inside it are removed.",
+    "The box image is built anew first, with current tools. The box keeps running meanwhile and is then set up fresh.",
+  /** What else it means, one line each under `setUpWhat`. */
+  setUpFacts: [
+    { label: "Takes", value: BUILD_TAKES },
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Goes", value: "Programs you installed in the box" },
+  ],
 
   /** A refused action call, one sentence. */
   refusals: {
@@ -195,7 +204,7 @@ export const BOX_TEXTS = {
   removeConfirm: "Delete Box",
   removeAllConfirm: "Delete Box and Chats",
 
-  checking: "Checking…",
+  checking: SUMMARY_TEXTS.checking,
   noServices: "No services",
   servicesFailed: (message: string) => `Can't ask the plugin for the services: ${message}`,
   services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,
@@ -222,8 +231,8 @@ export const BOX_TEXTS = {
   groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
   /** In Edit Groups, once its list followed a change another app saved. */
   groupsChangedElsewhere: "Another app changed the groups. Check the list, then save.",
-  /** The opened row's button: where the row is, or "Move to Group…" when it is in none. */
-  inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
+  /** The opened row's button, also in a group: the head above the row says which. */
+  moveToGroup: "Move to Group…",
   moveTitle: (title: string) => `Move ${quoted(title)}`,
   noGroup: "No group",
   newGroupChoice: "New group:",

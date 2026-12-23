@@ -104,8 +104,8 @@ Edit Groups shows it.
 - "G5: no two rows share a group key, for any box list, jobs, projects and groups"
 - "no two rows share a row key, also when the box list names a box twice"
 - "G5: with or without groups, every row the tab has is shown in exactly one section, and no group without a row has one"
-- "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's
-  Move names its group"
+- "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and every row
+  that can have a group can be moved"
 - plus the examples "without groups the tab has two sections, the projects and the other boxes, and every opened row
   offers Move to Group" and "with groups: a section per group that holds a row, in the order made, with how many it
   holds, then Other; a group without a row has none"

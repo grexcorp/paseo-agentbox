@@ -77,6 +77,7 @@ import {
   setupView,
 } from "../client/setup-view";
 import type { RowLine } from "../client/list";
+import { buttonRoom } from "../client/list-room";
 import { tabTitle } from "../client/nav";
 import { boxesPart } from "../client/overview-view";
 import {
@@ -662,6 +663,7 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
   assert.deepEqual(setUpDialog("web-shop"), {
     title: "Set Up “web-shop” Again",
     text: BOX_TEXTS.setUpWhat,
+    facts: BOX_TEXTS.setUpFacts,
     confirm: "Set Up Again",
     request: { action: "renew", name: "web-shop" },
   });
@@ -1190,7 +1192,7 @@ test("with groups: a section per group that holds a row, in the order made, with
       ["other", 1],
     ],
   );
-  assert.deepEqual([moveOf(row(view, "worker")), moveOf(row(view, "Web shop"))], ["Group: Clients…", "Move to Group…"]);
+  assert.deepEqual([moveOf(row(view, "worker")), moveOf(row(view, "Web shop"))], ["Move to Group…", "Move to Group…"]);
   // Nothing in no group: no Other.
   const all = groupDoc([["g1", "Clients"]], { "box:web-shop": "g1", "box:research-notes": "g1" });
   assert.deepEqual(
@@ -1995,7 +1997,35 @@ test("B24: the Boxes tab's Claude card and services line at the schema's limits 
   );
 });
 
-test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {
+test("L26: buttons that are equally wide make room for each of their words once, one that opens outside Paseo apart from one that doesn't", () => {
+  const words = [
+    { label: "Start" },
+    { label: "Preview", outside: true },
+    { label: "Start", outside: false },
+    { label: "Preview" },
+    { label: "Preview", outside: true },
+  ];
+  assert.deepEqual(buttonRoom(words), [words[0], words[1], words[3]]);
+  assert.deepEqual(buttonRoom([]), []);
+});
+
+/**
+ * Input shapes (docs/classes/more-than-linear-work.md): a list has one button per row at most, and no cap, as Paseo's
+ * projects have none. The hit is at the end: the second half of the rows says a word the first half does not (*Create
+ * Box* behind *Start*), as a walk that stops at a word's first place walks the first half for each of them. Shared keys
+ * and duplicates: a handful of words stand for all rows. Chains do not apply: no button refers to another.
+ */
+test("L26: the words a list's buttons make room for are found in linear time: 1000 and 30000 rows, half of them with a word that comes first in the middle", () => {
+  linearOnLongList(
+    "buttonRoom",
+    "rows",
+    { at: [1000, 30_000], ceilingMs: 60 },
+    (n) => Array.from({ length: n }, (_, i) => ({ label: i < n / 2 ? "Start" : "Create Box" })),
+    (buttons) => void buttonRoom(buttons),
+  );
+});
+
+test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and every row that can have a group can be moved", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -2027,8 +2057,7 @@ test("G5: every section holds exactly the rows a walk over all rows finds for it
               [...held, ...(rest.length > 0 ? [["other", rest]] : [])],
             );
           else assert.deepEqual(view.sections[0]!.rows, view.projects);
-          for (const r of all)
-            assert.equal(moveOf(r), r.group === null ? null : BOX_TEXTS.inGroupOr(groupOfRow(r)?.name ?? null));
+          for (const r of all) assert.equal(moveOf(r), r.group === null ? null : BOX_TEXTS.moveToGroup);
         }
       },
     ),
@@ -2136,6 +2165,10 @@ test("B28 B150: a failed build says why in plain words by its fixed reason and o
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
 });
 
+/** All a dialog says: its sentences, then its facts. */
+const saidBy = (dialog: { text: string; facts: ReadonlyArray<{ label: string; value: string }> }) =>
+  [dialog.text, ...dialog.facts.map((fact) => `${fact.label}: ${fact.value}`)].join(" ");
+
 test("B28: with an own Containerfile the image's line says that this computer's additions are in it, and the build dialog that it builds them", () => {
   const T = BOX_TEXTS.image;
   const value = (own: boolean) =>
@@ -2143,9 +2176,8 @@ test("B28: with an own Containerfile the image's line says that this computer's 
   assert.equal(value(true), `${SETUP_SENTENCES.imageReady} ${T.own}`);
   assert.equal(value(false), SETUP_SENTENCES.imageReady);
   // The details stand behind the build button's click: the dialog names the daemon's variable.
-  assert.deepEqual([imageBuildDialog(false).text, imageBuildDialog(true).text], [T.what(false), T.what(true)]);
-  assert.match(T.what(true), /this computer's own additions on top \(AGENTBOX_BOX_CONTAINERFILE\)/);
-  assert.doesNotMatch(T.what(false), /additions/);
+  assert.match(saidBy(imageBuildDialog(true)), /This computer's own additions on top \(AGENTBOX_BOX_CONTAINERFILE\)/);
+  assert.doesNotMatch(saidBy(imageBuildDialog(false)), /additions/);
 });
 
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
@@ -2154,7 +2186,7 @@ test("B28: the build dialog says what the build does and about how long it takes
   assert.equal(dialog.confirm, "Build Image");
   const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
   for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
-    assert.ok(dialog.text.includes(part), part);
+    assert.ok(saidBy(dialog).includes(part), part);
   }
   // The limit the tab names is the build's own, from its constant.
   assert.ok(BOX_TEXTS.image.building.includes(`up to ${minutes} minutes`));
@@ -2168,14 +2200,13 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     [own?.title, own?.confirm, own?.request],
     ["Set Up “web-shop” Again", "Set Up Again", { action: "renew", name: "web-shop" }],
   );
-  for (const part of ["image", "10 to 20 minutes", `at most ${minutes};`, "keeps running"]) {
-    assert.ok(own?.text.includes(part), part);
+  for (const part of ["The box image is built anew first", "10 to 20 minutes", `at most ${minutes}`, "keeps running"]) {
+    assert.ok(saidBy(own!).includes(part), part);
   }
-  assert.ok(
-    own?.text.endsWith(
-      "your files, your chats and the preview address stay, programs you installed inside it are removed.",
-    ),
-  );
+  assert.deepEqual(own?.facts.slice(1), [
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Goes", value: "Programs you installed in the box" },
+  ]);
 
   const failed = row(
     boxesView(
@@ -2708,7 +2739,7 @@ test("the box mode dialog names the systemd user service the setup stops and tur
 /** What a row says in its quiet line, as it is drawn: its state, what asks for a look and the rest. */
 const drawn = ({ state, look, text }: RowLine) => [state?.word, look, text].filter((part) => part).join(" · ");
 
-test("L26: a row of the Boxes tab is short: a title of its own has at most 40 characters, the quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
+test("L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
   const said: Array<{ title: string | null; line: RowLine }> = [];
   const reasons = Object.keys(SETUP_SENTENCES) as SetupReason[];
   const setups = [
@@ -2772,7 +2803,7 @@ test("L26: a row of the Boxes tab is short: a title of its own has at most 40 ch
   }
 });
 
-test("a dialog of the Boxes tab says what happens in at most two sentences, and its title asks only before something is deleted", () => {
+test("L27: a dialog of the Boxes tab says what happens in at most two sentences, and its title asks only before something is deleted", () => {
   const saved = groupDoc([["g1", "Clients"]]);
   const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
   const edit = editGroupsDialog(saved, drafted(saved, { gone: ["g1"] }));

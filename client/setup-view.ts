@@ -394,9 +394,9 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
  * The build dialog: what the build does and about how long it takes, then Cancel or Build Image; with an own
  * Containerfile (`own`) also that it builds this computer's additions on top.
  */
-export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
-  const { title, what, confirm } = BOX_TEXTS.image;
-  return { title, text: what(own), confirm };
+export function imageBuildDialog(own = false): Omit<BoxModeDialog, "back"> {
+  const { title, what, takes, loads, adds, confirm } = BOX_TEXTS.image;
+  return { title, text: what, facts: [takes, loads, ...(own ? [adds] : [])], confirm };
 }
 
 /** A page of the docs, with or without a place on it. */
@@ -413,9 +413,9 @@ export function openDocs<T>(link: string | null, open: (url: string) => T): T | 
 
 export interface BoxModeDialog {
   title: string;
-  /** What box mode is, and that Paseo restarts. */
+  /** What happens, such as what box mode is and that Paseo restarts. */
   text: string;
-  /** What that means for what runs now, the providers, the service it stops, a failure and the way back, a line each. */
+  /** What that means, a line each: for box mode what ends, the providers, the service it stops, a failure, the way back. */
   facts: Array<{ label: string; value: string }>;
   /** The docs on the way back. */
   back: { label: string; href: string };
