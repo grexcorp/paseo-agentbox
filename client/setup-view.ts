@@ -1,5 +1,7 @@
 import {
+  BOX_MODE_OFF_COMMAND,
   BOX_MODE_OFFERED,
+  cliPathCommand,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
   setupCloses,
@@ -33,12 +35,17 @@ import { sentences, type PillWord } from "./ui-texts";
  * Podman did not answer the box list, the Podman and image lines turn red and say so in one step, whatever the daemon
  * judged before, unless the daemon itself found what is wrong with Podman (`PODMAN_FOUND`, the more exact reason, which
  * the box list cannot tell). A box list the app itself could not read is a step of its own, which blames nothing on this
- * computer. Every word is one of the fixed texts; nothing read on the host is shown, so the copyable report holds no
- * token, path or host name.
+ * computer. Every word is one of the fixed texts but the daemon variable's name and what box mode's setup said of
+ * its failure (`said`, in the opened step); neither goes into the copyable report, which holds no token, path or host
+ * name. A command to copy is made here from fixed words.
  */
 
 /** What a press in the setup does. The place it leads to stands here, so the screen can't send anyone elsewhere. */
-export type SetupDoes = { kind: "docs"; link: string } | { kind: "tab"; tab: TabId } | { kind: SetupRequest | "again" };
+export type SetupDoes =
+  | { kind: "docs"; link: string }
+  | { kind: "copy"; text: string }
+  | { kind: "tab"; tab: TabId }
+  | { kind: SetupRequest | "again" };
 
 /** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup. */
 export type SetupRequest = "build" | "boxMode";
@@ -59,8 +66,11 @@ export interface SetupStepView {
   title: string;
   line: RowLine;
   button: SetupButton | null;
-  /** What a press on the row opens: the tab that says more, or under it where to look further, with the docs; else null. */
-  opens: { tab: TabId } | { more: string; link: string } | null;
+  /**
+   * What a press on the row opens: the tab that says more, or under it where to look further, with the docs, and
+   * what the setup itself said (`said`: text from outside, shown as it is and nowhere else); else null.
+   */
+  opens: { tab: TabId } | { more: string; said?: string; link: string } | null;
 }
 
 /** A word of the setup's (`setupLineWord`) in a pill. */
@@ -309,13 +319,26 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
     tone: TONES[line.light],
     title: step.title,
     line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
-    button: step.act === null || step.act === "look" ? null : buttonOf(step.act, step.busy !== undefined, link),
-    opens: step.act === "look" ? { tab: VAULT_TAB } : step.more === undefined ? null : { more: step.more, link },
+    button: step.act === null || step.act === "look" ? null : stepButton(line, step.act, step.busy !== undefined, link),
+    opens:
+      step.act === "look"
+        ? { tab: VAULT_TAB }
+        : step.more === undefined
+          ? null
+          : { more: step.more, ...(line.said === undefined ? {} : { said: line.said }), link },
   };
 }
 
+/** The button of a step: a command to copy, for the profile the line names, or what `buttonOf` makes. */
+function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {
+  const copy = (text: string): SetupButton => ({ label: BOX_TEXTS.setup.copy, does: { kind: "copy", text }, disabled });
+  if (act === "copyOff") return copy(BOX_MODE_OFF_COMMAND);
+  if (act !== "copyPath") return buttonOf(act, disabled, link);
+  return line.profile === undefined ? null : copy(cliPathCommand(line.profile));
+}
+
 /** The word of each button of a step, by what it does (`SetupStepAct`). */
-const LABELS: Readonly<Record<Exclude<SetupStepAct, "look">, string>> = {
+const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff">, string>> = {
   docs: BOX_TEXTS.setup.show,
   connect: BOX_TEXTS.setup.connect,
   build: BOX_TEXTS.image.build,

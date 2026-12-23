@@ -58,6 +58,7 @@ import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
 import { AppGit } from "./app-git";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
+import type { HostUser } from "./login-path";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -129,6 +130,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
+  /** The host user's login shell and home folder, for box mode's setup; from the system's user list by default. */
+  hostUser?: () => HostUser;
   /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
   appGitRunner?: WrappedRunner;
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
@@ -287,6 +290,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
     ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
+    ...(deps.hostUser ? { hostUser: deps.hostUser } : {}),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
   function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {

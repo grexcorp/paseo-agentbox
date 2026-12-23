@@ -293,6 +293,10 @@ export const BOX_TEXTS = {
     show: "Show How",
     connect: "Connect…",
     again: "Try Again",
+    /** Copies a command to run on this computer. */
+    copy: "Copy Command",
+    commandCopied: "Command copied. Run it in a terminal on this computer.",
+    commandNotCopied: "The command couldn't be copied.",
     /** In box mode, in the opened last row: the docs on the way back, also linked in box mode's dialog. */
     goBack: "How to Go Back",
     copyReport: "Copy Report",

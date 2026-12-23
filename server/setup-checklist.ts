@@ -12,6 +12,7 @@ import {
   setupCloses,
   type SetupLight,
   type SetupLine,
+  type ProfileFile,
   type SetupReason,
 } from "../shared/setup-checklist";
 import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
@@ -97,6 +98,22 @@ export type BoxModeMissing =
 export type SetupUnitState = "running" | "failed" | null;
 
 /**
+ * Why the last setup from the app did not finish, as `box-mode/setup-from-app.sh` left it: `refused` before it changed
+ * anything, or a step that failed with everything put back (`back`) or not (`left`); with what the setup said, its
+ * sentence or the step's name (text from outside, cut and cleaned), null when it said nothing.
+ */
+export interface SetupEnd {
+  kind: "refused" | "back" | "left";
+  said: string | null;
+}
+
+/**
+ * Whether the CLI wrapper's folder comes first in the PATH of the host user's login shell, or in the daemon's while
+ * that shell's could not be read: then `profile` is null, else the file of the home folder a line for it goes into.
+ */
+export type CliPathFact = { ok: true } | { ok: false; profile: ProfileFile | null };
+
+/**
  * Why the plugin refuses box mode for its box homes' folder (`server/host-profile.ts`): none named, or one it cannot
  * use.
  */
@@ -118,6 +135,12 @@ export type BoxModeFacts =
       variable: string | null;
       /** The setup's unit; `refused` when the program check refused `systemctl`, which tells it. */
       unit: SetupUnitState | Refused;
+      /** Why the setup of a failed unit did not finish; null when it left nothing to read. */
+      end: SetupEnd | null;
+      /** Box mode is set up on this host (the setup's own note of it is there), though this daemon runs outside it. */
+      setUp: boolean;
+      /** Read only when nothing else keeps the setup from being offered; null otherwise. */
+      cliPath: CliPathFact | null;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
       daemonUnit: string | null;
     };
@@ -259,9 +282,11 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
- * guard, or when its state could not be read; a setup under way yellow; a program the program check refused red, before
+ * guard, or when its state could not be read; a setup under way yellow; one that failed and could not put everything
+ * back red, and one that is there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused red, before
  * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming
- * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Its red closes every
+ * the first value the setup lacks, then a PATH without the CLI wrapper's folder first, then how the last setup ended,
+ * or that it can be set up here. Its red closes every
  * start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
@@ -273,7 +298,10 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
     return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
   }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
-  const { kernel, missing } = boxMode;
+  const { kernel, missing, end, cliPath } = boxMode;
+  const failed = boxMode.unit === "failed";
+  // Only while the setup's note is there: `setup.sh off` by hand, which the line asks for, takes it away.
+  if (boxMode.setUp) return failed && end?.kind === "left" ? red("boxModeSetupStuck") : yellow("boxModeSetUpAlready");
   if (
     kernel.setpriv === "refused" ||
     kernel.landlockRefer === "refused" ||
@@ -287,8 +315,18 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (!kernel.userNamespaces) return red("boxModeUserNamespaces");
   if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
   if (missing !== null) return yellow(MISSING_REASONS[missing]);
-  return yellow(boxMode.unit === "failed" ? "boxModeFailed" : "boxModeOff");
+  if (cliPath?.ok === false) return yellow(cliPath.profile === null ? "boxModeNoCliPathUnit" : "boxModeNoCliPath");
+  if (!failed || end?.kind === "left") return yellow("boxModeOff");
+  if (end === null) return yellow("boxModeFailed");
+  return yellow(end.kind === "refused" ? "boxModeSetupRefused" : "boxModeSetupPutBack");
 }
+
+/** The reasons whose line brings what the setup itself said. */
+const SETUP_SAYS: readonly SetupReason[] = Object.freeze([
+  "boxModeSetupRefused",
+  "boxModeSetupPutBack",
+  "boxModeSetupStuck",
+]);
 
 /** Whether the box mode line offers its button: the one rule of the tab and of the button's request. */
 function boxModeOffered(boxMode: BoxModeFacts): boolean {
@@ -368,8 +406,13 @@ function setupLines(facts: SetupFacts): SetupLine[] {
   const nameable = variable !== null && SETUP_VARIABLE.test(variable);
   // The unit the setup stops goes with the button, for its dialog.
   const stops = BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
+  const { end, cliPath } = facts.boxMode;
+  const said = SETUP_SAYS.includes(boxMode.reason) ? (end?.said ?? null) : null;
+  const profile = boxMode.reason === "boxModeNoCliPath" && cliPath?.ok === false ? cliPath.profile : null;
   lines.push({
     ...boxMode,
+    ...(said === null ? {} : { said }),
+    ...(profile === null ? {} : { profile }),
     ...(nameable ? { variable } : {}),
     ...(stops === null ? {} : { daemonUnit: stops }),
   });
@@ -408,7 +451,7 @@ export class SetupChecklist {
     const reader = new SetupReader({
       ...host,
       inBoxMode: () => boxMode.on,
-      boxMode: (paseo) => boxMode.facts(paseo),
+      boxMode: (paseo) => boxMode.facts(paseo, boxModeOffered),
       boxModeOn: () => boxMode.onFacts(),
       hostCloses: (facts) => setupCloses(hostLines(facts)),
     });
