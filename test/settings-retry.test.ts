@@ -207,42 +207,52 @@ test("S8: a connection change taken back after its read failed connects anew, no
   }
 });
 
-test("S8: a retry whose read still answers from before a change does not undo that change", async () => {
-  let holding = false;
-  let failing = false;
-  let failed = 0;
-  const held: Array<() => void> = [];
-  const { h, open, advance, unread, stop } = start({ failing: false }, (harness) => {
-    harness.setSettings({ defaultServices: [] });
-    replaceSettingsRead(harness, async (real) => {
-      if (failing) {
-        failed++;
-        throw new Error("settings.read failed");
-      }
-      const state = await real();
-      if (holding) await new Promise<void>((resolve) => held.push(resolve));
-      return state;
+test("S8: a retry whose read still answers from before a change does not undo that change, whichever of its reads it is", async () => {
+  // A change of the connection reads three times: at its turn, with the launches held up, and before it connects.
+  for (const nth of [1, 2, 3]) {
+    let failing = false;
+    let failed = 0;
+    /** The reads until the one held; none is while 0. */
+    let untilHeld = 0;
+    let release: (() => void) | null = null;
+    const { h, open, advance, unread, stop } = start({ failing: false }, (harness) => {
+      harness.setSettings({ defaultServices: [] });
+      replaceSettingsRead(harness, async (real) => {
+        if (failing) {
+          failed++;
+          throw new Error("settings.read failed");
+        }
+        const state = await real();
+        if (untilHeld > 0 && --untilHeld === 0) await new Promise<void>((resolve) => (release = resolve));
+        return state;
+      });
     });
-  });
-  try {
-    assert.equal((await open()).session, false, "no service assigned");
-    failing = true;
-    h.setSettings({ defaultServices: ["test-b"] });
-    await unread("vault");
-    failing = false;
-    holding = true;
-    advance(PAST_RETRY_MS);
-    await until(() => held.length === 1, "the retry reads the settings");
-    // The service is taken away again, and the read of that change fails.
-    h.setSettings({ defaultServices: [] });
-    holding = false;
-    failing = true;
-    held[0]!();
-    await until(() => failed === 2, "the change's own read failed");
-    await flushed();
-    assert.equal((await open()).session, false, "the retry's older answer does not count");
-  } finally {
-    await stop();
+    try {
+      assert.equal((await open()).session, false, "no service assigned");
+      const original = join(h.dir, "client-id");
+      const moved = join(h.dir, "client-id-moved");
+      copyFileSync(original, moved);
+      failing = true;
+      h.setSettings({ defaultServices: ["test-b"], clientIdFile: moved });
+      await unread("vault");
+      failing = false;
+      untilHeld = nth;
+      advance(PAST_RETRY_MS);
+      await until(() => release !== null, `read ${nth} of the retry is under way`);
+      // The change is taken back, and the read of that fails.
+      h.setSettings({ defaultServices: [], clientIdFile: original });
+      failing = true;
+      release!();
+      await until(() => failed >= 2, "the change's own read failed");
+      await flushed();
+      assert.equal((await open()).session, false, `the older answer of read ${nth} does not count`);
+      failing = false;
+      advance(PAST_RETRY_MS);
+      await flushed();
+      assert.equal((await open()).session, false, "nor once the settings can be read");
+    } finally {
+      await stop();
+    }
   }
 });
 
