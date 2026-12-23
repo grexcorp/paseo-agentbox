@@ -794,6 +794,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CallRefusal",
       "GroupsState",
       "NO_TAB_STATE",
+      "PreviewLink",
       "RowAct",
       "RowButton",
       "SaidRow",
