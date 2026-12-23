@@ -638,7 +638,8 @@ version and the cause in an annotation; a run of this skill on that version then
   `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
   box mode runs that version;
 - a misfit of the terminal hook's anchor (its whole file, `TERMINAL_HOOK` and `TERMINAL_HOOK_FILE` in
-  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function):
+  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function),
+  or of a worktree command's start (`LIFECYCLE_RUN`; `execLifecycleCommand` up to its start is held whole):
   read the change; only when it starts nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line

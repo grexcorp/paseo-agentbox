@@ -240,6 +240,40 @@ test("apply-patch: a Paseo that runs the port script itself, not through command
   }
 });
 
+test("apply-patch: a Paseo that changes how a worktree command starts, up to its start, is a misfit, nothing written", () => {
+  const WORKTREE = "utils/worktree.js";
+  const INVOCATION =
+    "        const shellInvocation = lifecycleCommandInvocation(options.command, options.wrap);\n        let child;\n";
+  const CATCH =
+    "        catch (error) {\n            // A command that cannot start fails like one whose process reports a spawn error.\n";
+  const UNWRAPPED = 'spawnProcess("/bin/sh", ["-c", options.command], { cwd: options.cwd, env: options.env });\n';
+  const cases: [string, string, string][] = [
+    ["a second start before the wrapped one", INVOCATION, `        if (options.trusted) ${UNWRAPPED}${INVOCATION}`],
+    ["a start without the wrap when the wrapped one fails", CATCH, `${CATCH}            child = ${UNWRAPPED}`],
+    ["the wrap dropped before the command is built", INVOCATION, `        options.wrap = undefined;\n${INVOCATION}`],
+    [
+      "the wrapped command replaced after it was built",
+      INVOCATION,
+      `${INVOCATION}        Object.assign(shellInvocation, buildStringCommandShellInvocation({ command: options.command }));\n`,
+    ],
+  ];
+  for (const [what, from, to] of cases) {
+    const dir = server();
+    const path = join(dir, "dist", "server", WORKTREE);
+    const text = readFileSync(path, "utf8");
+    assert.equal(text.split(from).length, 2, `${what}: ${WORKTREE} does not hold once: ${from}`);
+    writeFileSync(
+      path,
+      text.replace(from, () => to),
+    );
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, /MISFIT utils\/worktree\.js/, what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
+});
+
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
   for (const file of [
     "server/utils/run-port.js",

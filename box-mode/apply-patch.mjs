@@ -246,8 +246,97 @@ import { applyLaunchWrap } from "../utils/launch-wrap.js";
 import { prepareLifecycleCommand, } from "../utils/worktree.js";`;
 
 /**
- * How Paseo runs each worktree command behind the wrap `prepareLifecycleCommand` gave: only read, each text as often as
- * the number says. Without one of them a command could be asked for a wrap and then run without it.
+ * How Paseo starts a worktree command, `execLifecycleCommand` from its first line through its one start and the `catch`
+ * of that start, as 0.22.4 has it: nothing in it may start the command another way, or change the wrap or what was
+ * built from it. The rest of the function only follows the started child.
+ */
+const LIFECYCLE_START = `async function execLifecycleCommand(options) {
+    return new Promise((resolvePromise) => {
+        const startedAt = Date.now();
+        const output = {
+            stdout: new OutputTail(MAX_LIFECYCLE_COMMAND_OUTPUT_CHARS_PER_STREAM),
+            stderr: new OutputTail(MAX_LIFECYCLE_COMMAND_OUTPUT_CHARS_PER_STREAM),
+        };
+        let settled = false;
+        let termination = null;
+        const emitOutput = (stream, chunk) => {
+            const text = stripAnsi(chunk);
+            if (!text) {
+                return;
+            }
+            output[stream].append(text);
+            options.onEvent?.({
+                type: "output",
+                index: options.index,
+                total: options.total,
+                command: options.command,
+                cwd: options.cwd,
+                stream,
+                chunk: text,
+            });
+        };
+        const finish = async (exitCode) => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            options.signal?.removeEventListener("abort", abort);
+            if (termination) {
+                await termination;
+                // A descendant can keep these pipes open after the shell exits.
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+            }
+            const result = {
+                command: options.command,
+                cwd: options.cwd,
+                stdout: output.stdout.toString(),
+                stderr: output.stderr.toString(),
+                exitCode,
+                durationMs: Date.now() - startedAt,
+            };
+            options.onEvent?.({
+                type: "command_completed",
+                index: options.index,
+                total: options.total,
+                command: options.command,
+                cwd: options.cwd,
+                exitCode: result.exitCode,
+                durationMs: result.durationMs,
+                stdout: result.stdout,
+                stderr: result.stderr,
+            });
+            resolvePromise(result);
+        };
+        options.onEvent?.({
+            type: "command_started",
+            index: options.index,
+            total: options.total,
+            command: options.command,
+            cwd: options.cwd,
+        });
+        const shellInvocation = lifecycleCommandInvocation(options.command, options.wrap);
+        let child;
+        try {
+            child = spawnProcess(shellInvocation.shell, shellInvocation.args, {
+                cwd: options.cwd,
+                env: options.env,
+                shell: false,
+                stdio: ["ignore", "pipe", "pipe"],
+            });
+        }
+        catch (error) {
+            // A command that cannot start fails like one whose process reports a spawn error.
+            emitOutput("stderr", error instanceof Error ? error.message : String(error));
+            void finish(null);
+            return;
+        }`;
+
+/**
+ * What holds each worktree command behind the wrap `prepareLifecycleCommand` gave: only read, each text as often as the
+ * number says. Whole are the function that puts a command behind the wrap and the start (LIFECYCLE_START); of setup's
+ * and teardown's own functions only the call that hands the wrap on. The two counts leave no second use, in the whole
+ * file, of what builds a shell command and what starts one (each its import and one use).
  */
 const LIFECYCLE_RUN = [
   [`import { applyLaunchWrap } from "./launch-wrap.js";`, 1],
@@ -260,8 +349,9 @@ const LIFECYCLE_RUN = [
     1,
   ],
   ["applyLaunchWrap", 2],
-  ["const shellInvocation = lifecycleCommandInvocation(options.command, options.wrap);", 1],
-  ["child = spawnProcess(shellInvocation.shell, shellInvocation.args, {", 1],
+  [LIFECYCLE_START, 1],
+  ["buildStringCommandShellInvocation", 2],
+  ["spawnProcess", 2],
   // Setup's run and teardown's (ONLY: no third).
   [
     `await execLifecycleCommand({
