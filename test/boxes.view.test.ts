@@ -2554,7 +2554,7 @@ test("the setup while its checks are read: one row that says so, as a project's 
   ]);
 });
 
-test("the setup stays where the last answers that could be read put it: a read that fails moves nothing, also while it is made again; before any, a read that fails puts it above the projects", () => {
+test("the setup stays where the last answers that could be read put it, before any below the projects: a read that fails moves nothing, also while it is made again", () => {
   const good = setupRead(ALL_GREEN);
   const red = setupRead([...ALL_GREEN, setupLine("proxy", "red", "proxyNotSetUp")]);
   const none = { state: "reading" } as const;
@@ -2564,10 +2564,14 @@ test("the setup stays where the last answers that could be read put it: a read t
     [setupLeads(none, READING), setupLeads(none, LISTED), setupLeads(good, READING)],
     [false, false, false],
   );
-  assert.deepEqual(
-    [setupLeads(failed, LISTED), setupLeads(good, FAILED), setupLeads(good, NO_PODMAN)],
-    [true, true, true],
-  );
+  assert.deepEqual([setupLeads(good, NO_PODMAN), setupLeads(failed, NO_PODMAN)], [true, true]);
+  // Read for the first time and failed, then read again, which drops the failure: one place for both.
+  for (const never of [none, failed])
+    assert.deepEqual(
+      [setupLeads(never, LISTED), setupLeads(good, never), setupLeads(never, never), setupLeads(red, never)],
+      [false, false, false, true],
+      never.state,
+    );
   // The screen asks it of the last readable answers, never of the latest read, which a failed poll takes away.
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
   assert.match(screen, /setupLeads\(checks\.last, last\)/);

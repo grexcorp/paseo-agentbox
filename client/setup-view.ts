@@ -215,11 +215,14 @@ export function setupView(
 
 /**
  * Whether the setup stands above the projects: while something does not work, by the last answers that could be read
- * (`known`), so neither reading again nor a read that failed moves it; before any, while they can't be read.
+ * (`known`), so neither reading again nor a read that failed moves it.
  */
 export function setupLeads(checks: Known<SetupResult>, list: Known<BoxesResult>): boolean {
-  return setupView(checks, list).steps.some((step) => step.tone === "danger");
+  return setupView(orReading(checks), orReading(list)).steps.some((step) => step.tone === "danger");
 }
+
+/** An answer never read is still being read here: each new try drops the failure (react-query), so it can't hold a place. */
+const orReading = <T>(answer: Known<T>): Known<T> => (answer.state === "failed" ? { state: "reading" } : answer);
 
 const isRed = (line: SetupLine) => line.light === "red";
 
