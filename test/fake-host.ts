@@ -279,6 +279,7 @@ export function createHost() {
   const dir = tempDir("av-host-test-");
   const hooks = new Map<string, Handler[]>();
   const rpcs = new Map<string, { contract: any; handler: Handler }>();
+  const subscriptions = new Map<string, { contract: any; handler: Handler }>();
   const documents = new Map<string, SettingsDocument>();
   const document = (id: string): SettingsDocument => {
     let doc = documents.get(id);
@@ -893,7 +894,8 @@ export function createHost() {
     on: unused("on"),
     before: unused("before"),
     handle(contract: { name: string }, handler: Handler) {
-      rpcs.set(contract.name, { contract, handler });
+      // As Paseo tells them apart: a subscription's contract names an event, an RPC's an output.
+      ("event" in contract ? subscriptions : rpcs).set(contract.name, { contract, handler });
     },
     registerProvider: unused("registerProvider"),
     registerUsageSource(source) {
@@ -1005,6 +1007,17 @@ export function createHost() {
       if (!checked) return entry.handler(input, { paseo });
       const parsed = entry.contract.input.parse(input);
       return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+    },
+    /**
+     * Subscribes to `name` as an app does through Paseo: the handler gets the input checked against its contract, and
+     * its subscription stays open, as when it returns nothing at once. Models no events.
+     */
+    subscribe(name: string, input: unknown): void {
+      const entry = subscriptions.get(name);
+      if (!entry) throw new Error(`no subscription ${name}`);
+      const push = unused("a subscription's push");
+      const answer: unknown = entry.handler(entry.contract.input.parse(input), { ...hookContext(), push });
+      if (answer !== undefined) throw new Error(`${name}: only a handler that returns nothing at once is modelled`);
     },
     /** The reloads or sends Paseo completed, in order: those of `calls` that did not fail. */
     completed(op: "agent.reload" | "agent.send") {

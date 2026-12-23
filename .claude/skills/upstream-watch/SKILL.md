@@ -455,7 +455,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   hit; `test/upstream-watch.test.ts` fails on a name it takes that is not named here). For the SDK's entries and
   what starts a program: `terminateProcess`, `child_process`, a value import `from "./server/`, and the entries of
   the SDK's `package.json` (`"./client/ui": {` with `"types": "./`, `"source": "./` and `"default": "./`). For the
-  hooks, RPCs and settings: `defineSettings`, `PluginSettings`, `defineRpc`, `PluginRpcContract`, `PluginHooks`,
+  hooks, RPCs and settings: `defineSettings`, `PluginSettings`, `defineRpc`, `PluginRpcContract`,
+  `defineSubscription`, `PluginSubscriptionContract` (a connected app's, client/connected.ts), `PluginHooks`,
   `PluginHookPayload`, `PluginHookResult`, `PluginHookEvents`, `PluginHookContext`, `PluginHandlerContext`,
   `PluginServerContext`, `PluginNotificationSend`, `hook.cancel` (the request's cancel), `saveError`, `reset(` and
   `scope: "device"`. For the agent and workspace calls and the Switchboard part's reads: `reload(`, `archive(`,
