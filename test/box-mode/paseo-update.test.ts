@@ -32,15 +32,15 @@ import { FLOOR } from "../../box-mode/paseo-updater.mjs";
 import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-/** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
-const FROM_CODE = "0.22.4-nightly.20261222.4";
+/** The Paseo the stand-in registry names as `latest`; it patches to a listed allocator. */
+const TO = "0.22.4";
 /**
- * The number FROM_CODE gets once installed (`renumber`): Paseo's button asks npm for the channel of the installed
- * version, from a nightly for `nightly`, which the updater never takes, and no release before TO has the port hook. So
- * the first Paseo is the nightly's real code under the number of the release before TO. TO comes from npm as it is.
+ * The number of the Paseo installed first: TO's own code under the number of the release before it (`renumber`), as no
+ * other Paseo serves. No release before TO has the port hook; from a nightly Paseo's button asks npm for `nightly`,
+ * which the updater never takes, and the nightlies with the hook keep their workspaces in a database TO cannot read.
+ * The update itself is real: the updater downloads TO from npm as it is, patches it and swaps it in.
  */
 const FROM = "0.22.3";
-const TO = "0.22.4";
 const NAME = "pnup";
 const REGISTRY = "https://registry.npmjs.org/";
 const npm = join(dirname(process.execPath), "npm");
@@ -163,15 +163,15 @@ function stopUnit(): void {
   systemctl("reset-failed", `${UNIT}.service`);
 }
 
-/** Gives the installed FROM_CODE the number FROM, in each of Paseo's own packages and where they name each other. */
+/** Gives the installed TO the number FROM, in each of Paseo's own packages and where they name each other. */
 function renumber(): void {
   const own = join(cliDir(), "node_modules", "@getpaseo");
   const packages = [cliDir(), ...readdirSync(own).map((name) => join(own, name))];
   for (const folder of packages) {
     const file = join(folder, "package.json");
     const text = readFileSync(file, "utf8");
-    assert.ok(text.includes(`"version": "${FROM_CODE}"`), `${file} is not of ${FROM_CODE}`);
-    writeFileSync(file, text.replaceAll(`"${FROM_CODE}"`, `"${FROM}"`));
+    assert.ok(text.includes(`"version": "${TO}"`), `${file} is not of ${TO}`);
+    writeFileSync(file, text.replaceAll(`"${TO}"`, `"${FROM}"`));
   }
 }
 
@@ -183,7 +183,7 @@ async function startDaemon(): Promise<void> {
 }
 
 before(async () => {
-  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${FROM_CODE}`, "version", `--registry=${REGISTRY}`], {
+  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${TO}`, "version", `--registry=${REGISTRY}`], {
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -209,7 +209,7 @@ before(async () => {
     "--no-audit",
     "--no-fund",
     `--registry=${REGISTRY}`,
-    `@getpaseo/cli@${FROM_CODE}`,
+    `@getpaseo/cli@${TO}`,
   ]);
   renumber();
   sh(process.execPath, [join(ROOT, "box-mode", "apply-patch.mjs"), serverDir()]);

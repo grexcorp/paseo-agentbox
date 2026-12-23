@@ -500,9 +500,9 @@ It prints one sentence, exits 78 and runs nothing when:
 
 ## Box mode: a Paseo patched for it
 
-Paseo runs `worktree.servicePorts.portScript` from a project's `paseo.json` without asking any plugin, and in box mode
-a box can write that file. So box mode runs only a Paseo whose port allocator runs a port script only behind a plugin's
-wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
+Paseo asks the plugins for a wrap before it runs `worktree.servicePorts.portScript` from a project's `paseo.json`, but
+runs it on the host when none gives one, and in box mode a box can write that file. So box mode runs only a Paseo
+patched to refuse a port script without a plugin's wrap ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
 the patch as `box-mode/apply-patch.mjs`:
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
@@ -521,7 +521,7 @@ allocator runs the port script only through that step and behind the wrap (with 
 getpaseo/paseo#14382), and each place it closes is the only one of its kind in the package's code (the allocator names
 `portScript`, one terminal manager, two runs of a worktree command). It writes the allocator last, and the allocator's
 line carries a digest of the patch, so its sha256 stands for the whole patch. It fits no Paseo without
-getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
+getpaseo/paseo#14382, so no release before 0.22.4 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
 the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
 prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
@@ -541,8 +541,8 @@ with the setup that turned it on before you install Paseo anew: the files it kee
 
 ## Box mode: Paseo's update button
 
-Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest`, and in box mode the
-daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
+Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest` (from a
+nightly `@nightly`, which the updater refuses), and in box mode the daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
 (`box-mode/paseo-updater.mjs`), with a user unit and its socket (`box-mode/paseo-box-updater.service` and
 `paseo-box-updater.socket`):
 

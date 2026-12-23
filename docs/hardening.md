@@ -210,8 +210,9 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
 
 ### No services from `paseo.json`
 
-A project's `paseo.json` can name services. Their `servicePorts.portScript` runs on the host as the daemon user,
-outside the box, and no plugin hook reaches it ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
+A project's `paseo.json` can name services. Before Paseo 0.22.4 their `servicePorts.portScript` runs on the host as the
+daemon user, outside the box, and no plugin hook reaches it; from 0.22.4 on it runs in the project's box, but still on
+the host while the plugin is off or Podman is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
 write that file, and can start the service itself through Paseo's tool `start_workspace_script`. Do not start such
 services from Paseo. Box mode closes this: its Paseo is patched to run a port script only behind the plugin's wrap
 and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names)).

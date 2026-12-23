@@ -136,7 +136,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/session.ts`, `packages/server/src/server/plugins/runtime.ts`,
   `packages/server/src/server/plugins/session-attachments.ts`,
   `packages/server/src/server/agent/providers/claude/agent.ts`,
-  `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git, `portScript`,
+  `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git,
   `worktree-include`, the provider checks and the draft listings run on the host without a hook (the provider's
   `command` setting replaces the program there). Box mode's guard (`box-mode/no-host-start`, docs/security.md "Box
   mode: what a project names") relies on three facts of these files: every start of Claude Code and Codex, the
@@ -164,7 +164,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   getpaseo/paseo#14382 does) and then behind the wrap (`PORT_SCRIPT`, which the patch reads but does not change), on
   `session/workspace-scripts/workspace-scripts-service.ts` asking the hook with purpose `port`, on the anchor in
   `bootstrap.ts`, and on `applyLaunchWrap` (`utils/launch-wrap.ts`) putting the wrap first, which it reads but does not
-  change. A Paseo without that run is a misfit (which versions: `FLOOR` in `box-mode/paseo-updater.mjs`). A new place that runs a port script, a changed anchor
+  change. A Paseo without that run is a misfit (the changes: `paseo-box-mode-patch.diff`; which versions: `FLOOR` in `box-mode/paseo-updater.mjs`). A new place that runs a port script, a changed anchor
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a

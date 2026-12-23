@@ -43,12 +43,12 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   built-in plugins on the host without a box, and an ACP provider could read and write any file of the daemon. A host
   set up before: run `setup.sh off`, then `setup.sh on` (invariant BM33).
 - Box mode needs a Paseo that runs the port script of `worktree.servicePorts` through the plugins' `command.run.before`
-  with purpose `port` (getpaseo/paseo#14382); a Paseo without it does not fit box mode's patch, so its setup, starter and
-  updater refuse them. The patch no longer rewrites how Paseo runs the port script; it only refuses one without a
+  with purpose `port` (getpaseo/paseo#14382): 0.22.4 or later. A Paseo without it does not fit box mode's patch, so its
+  setup, starter and updater refuse it. The patch no longer rewrites how Paseo runs the port script; it only refuses one without a
   plugin's wrap. Agentbox gives such a port script the same box and session as a worktree's setup, and in box mode
   refuses a `command.run.before` whose purpose it does not know and a start in a workspace without a project, which
-  such a Paseo has (invariant LW3). A host set up before: once Paseo has the hook, run
-  `setup.sh off`, install that Paseo, then run `setup.sh on` (invariants BM11 and BM14).
+  such a Paseo has (invariant LW3). A host set up before: run `setup.sh off`,
+  install Paseo 0.22.4 or later, then run `setup.sh on` (invariants BM11 and BM14).
 - Box mode: no terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon
   any more while the plugin is turned off, reloading, updating, crashed, or while Podman is missing from the daemon's
   `PATH`. Before, Paseo then started them without a box, in the daemon, which holds your Podman socket. Box mode's

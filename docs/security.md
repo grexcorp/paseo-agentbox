@@ -451,9 +451,9 @@ integrity check are trusted, as for every install of Paseo.
 
 ## Box mode: what a project names
 
-Paseo starts some programs a project names without any plugin hook: `worktree.servicePorts.portScript` from
-`paseo.json` each time a service starts (from the app, the CLI, or an agent through Paseo's tool
-`start_workspace_script`), Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
+Paseo starts some programs a project names on the host: when no plugin gives a wrap,
+`worktree.servicePorts.portScript` from `paseo.json` each time a service starts (from the app, the CLI, or an agent
+through Paseo's tool `start_workspace_script`); without any plugin hook, Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
 built-in plugin `worktree-include`, which copies the files `.worktreeinclude` names into each new worktree
 ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box can write `paseo.json` wherever it works: in the
 project, in every worktree, in a folder it makes and the app or an agent opens as a project. No lock on the file holds
