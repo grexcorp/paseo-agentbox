@@ -1,6 +1,6 @@
 // The tree checks over the client's code, read file by file (`sourcesIn`, a listing of client/): the actions only as
 // the view model's requests (B18), plain text and openPreview (B9), nothing of the groups on the action path (G7), one
-// hook for the box list (N12), one home per text, changes of several steps through allOrNone, the one composition of
+// hook for the box list (N7), one home per text, changes of several steps through allOrNone, the one composition of
 // a project's list (A8), no SVG. Each reads every file of a folder, so `npm run test:touched` runs this file beside
 // every change (CONTRIBUTING.md, "Where tests live").
 import { test } from "node:test";

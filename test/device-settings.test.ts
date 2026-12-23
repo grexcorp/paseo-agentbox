@@ -1,5 +1,5 @@
 // This device's own settings (`deviceSettings` in client/nav.tsx): written one value at a time through one helper
-// (`useDeviceSetting` in client/settings-store.ts), on the document as stored. Invariants N12 and G4.
+// (`useDeviceSetting` in client/settings-store.ts), on the document as stored. Invariant G4.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";

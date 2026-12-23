@@ -8,6 +8,7 @@ import { BOX_TEXTS } from "../client/boxes-texts";
 import { noticesOf } from "../client/connections-list";
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import type { Curve } from "../client/connections-place";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle } from "../client/nav";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { answer, inputs, JOB_ACTIVE, read, ROUTES, valueOf } from "./connections.fixtures";
@@ -604,6 +605,22 @@ test("a line of the list is a button that says its name with its signs, and that
   );
   const [said] = jsxIn(functionIn(PICKS, "PickLine"), "Line").map((e) => e.attributes.get("said"));
   assert.equal(said, "T.said(pick.title, pick.linked, pick.needsLook)");
+});
+
+test("N5: the number after a title is that of the lines under it, for a group of the list and a list of the picture alike; without any there is none", () => {
+  const { groupTitle } = CONNECTION_TEXTS.page;
+  assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work · 13", "Can use"]);
+  const heads = jsxIn(functionIn(PICKS, "Picks"), "Words").filter(
+    (e) => e.attributes.get("accessibilityRole") === '"header"',
+  );
+  assert.deepEqual(
+    heads.map((e) => e.children),
+    [["{T.groupTitle(section.title, section.picks.length)}"]],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn("client/connections-picture.tsx", "Picture"), "Section").map((e) => e.attributes.get("title")),
+    ["T.groupTitle(group.title, group.links.length)", "T.middle[middle.thing.kind]"],
+  );
 });
 
 test("a route's pill in the sheet stands in a slot as wide as the widest of the route words", () => {

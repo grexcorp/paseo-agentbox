@@ -57,7 +57,7 @@ import {
 } from "./connections.fixtures";
 import { sameData } from "../shared/same-data";
 import { linearOnLongList, type Sizes } from "./linear-cost";
-import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
 
@@ -1198,6 +1198,31 @@ test("D4: while a write of the sheet runs, and while the job is turned off, ever
   );
   assert.notEqual(weakField, code);
   assert.deepEqual(unlockedWrites(weakField).length, 2);
+});
+
+test("N15: the sheet can always be closed: Done, its dialog's own close and Cancel of the question about a route take no lock, also while a write runs", () => {
+  const source = parseSource(SHEET, readFileSync(join(ROOT, SHEET), "utf8"));
+  const closing = jsxIn(source).filter((e) => e.attributes.get("onPress") === "close");
+  assert.deepEqual(
+    closing.map((e) => [e.tag, e.attributes.get("label"), e.attributes.has("disabled"), e.attributes.has("work")]),
+    [["Button", "T.done", false, false]],
+  );
+  assert.deepEqual(
+    jsxIn(source, "Dialog").map((e) => e.attributes.get("close")),
+    ["() => setAsked(null)", "close"],
+  );
+  assert.deepEqual(
+    jsxIn(source, "DialogButtons").map((e) => e.attributes.get("close")),
+    ["() => setAsked(null)"],
+  );
+  // The dialog's buttons lock what they confirm, never Cancel.
+  const cancel = jsxIn(functionIn("client/visuals.tsx", "DialogButtons"), "Button").filter(
+    (e) => e.attributes.get("onPress") === "close",
+  );
+  assert.deepEqual(
+    cancel.map((e) => [...e.attributes.keys()]),
+    [["label", "onPress", "theme"]],
+  );
 });
 
 // ---- Cost at the schema's limits ---------------------------------------------------------------
