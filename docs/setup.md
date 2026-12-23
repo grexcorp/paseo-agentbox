@@ -56,9 +56,10 @@ such a path is set, the form asks for no client ID and secret.
 **Later.** *Status* says whether the connection works. When it does not, its one button leads on: *Change Address* opens
 the address that is wrong, *Change Credentials* asks for new ones, *Try Again* is for a service that is down. The
 settings are under *Settings*, each row with *More*. New credentials (*Credentials → Replace*) are tested before they
-replace the stored ones. To move the host to another Infisical, change the URL under *Connection* first, then the
-credentials: they are tested, and used, at the URL saved by then. To use credential files of your own instead, delete the
-stored ones first; the form then takes the paths under *More settings*. *Test* checks the saved settings again.
+take the place of the stored ones, or of credential files you manage yourself. To move the host to another Infisical,
+change the URL under *Connection* first, then the credentials: they are tested, and used, at the URL saved by then. To
+use credential files of your own instead of stored ones, delete those first; the form then takes the paths under *More
+settings*. *Test* checks the saved settings again.
 
 The proxy's CA certificate is fetched from the proxy, so there is nothing to enter for it. Read
 [Security](security.md) before you rely on the per-project assignment.
@@ -71,15 +72,19 @@ The form says it under the value to blame, *Status* in its row; a click on that 
 |---|---|---|
 | *No Infisical answers at …* | Wrong Infisical URL, or no network from the daemon host | Check the URL; cloud projects are on `app.infisical.com` (US) or `eu.infisical.com` (EU) |
 | *Infisical doesn't answer right now* | The address worked before, so Infisical or the network is down | Wait, then *Try Again* |
+| *This host doesn't trust the certificate at …* | Your own Infisical or an `https://` proxy shows a certificate from a private CA, an expired one or one for another name | Give it a certificate the host trusts, or start the daemon with `NODE_EXTRA_CA_CERTS` set to the CA's file |
 | *Infisical refused this ID and secret; repeated failures lock it for minutes* | Wrong client ID or secret, a revoked or expired secret, or an identity on another Infisical instance; or Infisical locked the login after repeated failures (by default 3 within 30 seconds, for 5 minutes) | Create a new client secret (step 2) and enter it. When the login is locked, wait for the lockout to end, then test once. The plugin does not send the same refused credentials again for a minute, to stay clear of the lockout |
 | *This is no client ID* or *client secret* | It holds a space or a line break | Copy it again |
 | *No Agent Vault project with this ID that the identity is a member of* | Wrong project ID, or the identity is not a member of the Agent Vault project | Check the project ID (step 4) and add the identity with the role Member (step 1) |
 | *This identity has no services* | No access bundle is granted to the identity, or the bundles hold no `http` or `mcp` service | Grant a bundle (step 3) |
-| *No Agent Vault proxy answers at …* | Wrong host or port, the proxy is down, or a firewall is in the way; the address points at something else, such as Infisical itself (HTTP 404 for `/_agent-vault/ca`); or an `https://` proxy with a certificate from a private CA | Check the address and that the proxy is *Healthy*. Give an `https://` proxy a certificate the host trusts, or start the daemon with `NODE_EXTRA_CA_CERTS` |
+| *This identity has more than 1000 services* | The plugin reads no list that is longer ([Limits](limits.md)) | Grant it fewer bundles (step 3) |
+| *The service list can't be read* | Infisical, or a gateway before it, answered with something other than the list; an HTTP status stands beside it | *Try Again* runs the connection test, which goes step by step and names the one that fails |
+| *No Agent Vault proxy answers at …* | Wrong host or port, the proxy is down, or a firewall is in the way; or the address points at something else, such as Infisical itself (HTTP 404 for `/_agent-vault/ca`) | Check the address and that the proxy is *Healthy* |
+| *The last check of the proxy failed* | The daemon asks the proxy for its CA every few hours, and the last time it got none; the services are still there | Check that the proxy is *Healthy*, then *Test* |
 | *Only the test session failed* | Infisical gave no session for the identity's first service, or did not accept its end in time | *Try Again*; if it stays, check the bundles granted to the identity. A test session left over expires after one minute |
 | *Infisical asks to wait after too many requests* | A rate limit | Wait a minute, then *Try Again* |
 | *The daemon can't read the files with the client ID and secret* | A file does not exist, is empty, or the daemon user may not read it; or a save of the credentials was cut off | Fix the path or the file's owner and mode, or store the credentials again under *Credentials* |
-| *Files you manage* instead of the fields | The settings name credential files, so the app stores none | Clear both paths under *More settings*, once connected under *Credentials* |
+| *Files you manage* instead of the fields | The settings name credential files, so the app stores none | Clear both paths under *More settings*; once connected, *Replace* under *Credentials* puts new ones in their place |
 | *… belongs to another user* | The plugin's folder was created by another user, such as an earlier daemon run as root | Give the folder to the daemon user, or delete it and store the credentials again |
 | *The plugin didn't answer* | The daemon restarts, or the app has lost it | *Try Again* once the app shows the host again |
 

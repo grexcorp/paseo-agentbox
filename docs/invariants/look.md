@@ -56,8 +56,9 @@ How old what a tab shows is, and the press that reads it again, stand in one pla
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
-In Agent Vault it is the head of *Status*, and a press there also runs a connection test that failed again, since what it
-found may have been put right outside Paseo.
+In Agent Vault it is the head of *Status*: a press reads all the tab asks the plugin for (the services, where the client
+ID and secret are, and the proxy's CA) and runs a connection test that failed again, since what it found may have been
+put right outside Paseo.
 Scheduled runs and the threads screen have a summary line above their cards, one piece (`SummaryLine`,
 `client/visuals.tsx`), drawn once by each, which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh*
 right after it as a side button (L13: 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link; the
@@ -633,8 +634,10 @@ While anything the connection test reads is missing or wrong there (`testProblem
 test's own first step takes too) the tab shows the form that asks for it and nothing else (`asksToConnect`); once it is
 there the tab shows how the connection is, the projects and the settings, whatever Infisical answers. What can only fail
 does not try: *Connect* waits until all five values are there, and its row names those that are not (`connectLacks`);
-*Test* waits while something typed is not saved, as it reads the saved values, and the status row says so. A new client ID and secret drop the last test's result, which was for the ones before, and
-that of a test still running (`credentialsReplaced`, `testBegins`). What says *Checking* is being checked: the service
+*Test* waits while something typed is not saved, as it reads the saved values, and the status row says so. A new client
+ID and secret drop the last test's result, which was for the ones before, and that of a test still running
+(`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
+(`outlived`). What says *Checking* is being checked: the service
 list is asked for again until Infisical has answered (`useCatalog` in `client/service-list.ts`). The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
@@ -647,9 +650,12 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   up", "F20: the tab shows the form exactly while the connection test could only fail for what the settings lack; a
   failure to read the services or a wrong address for Git does not bring it back", "Connect waits and names what is still
   empty; blanks count as empty", "one state of the Agent Vault connection: for any settings, service list and last test,
-  the Overview's pill and the tab's status row agree, and neither says it works after a failed test", "a new client ID and secret drop the last test's result, and that of a test still running, as it was
-  for the ones before though no setting shows it", "the services of the list Infisical gave: an answer of the plugin
-  before Infisical's first one is no empty list"
+  the Overview's pill and the tab's status row agree, and neither says it works after a failed test", "a failed test is
+  over once the services were read after it, as far as that read proves it: an outage, the project, the identity's
+  services; never the client ID and secret, as the plugin reads with the login it holds, nor the proxy or a session", "a
+  new client ID and secret drop the last test's result, and that of a test still running, as it was for the ones before
+  though no setting shows it", "the services of the list Infisical gave: an answer of the plugin before Infisical's first
+  one is no empty list"
 - In `test/read-again.test.ts`: "the service list is asked for again while Infisical has not answered yet, as its first
   read can take longer than the plugin waits for it; not once it is there, failed or can't be read"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
@@ -670,7 +676,10 @@ pill stands before the button and only where there is something to say: a thing 
 all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
 notes and what it opens; it is no part of what a press on the row hits.
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
-while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
+while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it. The rows
+of Agent Vault's settings open by their one button, *More* or *Less*, instead: such a row is held open while something in
+it is not saved (D1), which the list's own opening, kept in the list, can't be told (`openingRow` in
+`client/settings-screen.tsx`).
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
 with the thing, each a small button and all equally wide; where they break into lines, what a finger hits of two of them
 does not overlap.
