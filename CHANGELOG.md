@@ -9,6 +9,13 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
+  ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay; the next
+  `on` names those of projects, and *Create Box* takes the name again once the old home is renamed (invariant BM39). A box Podman refuses to make now says when its name or its preview
+  port is taken, and leaves no half-made container behind (invariant B27).
+- Built-in boxes: a restart of Paseo's service no longer leaves commands running in a box that Paseo does not know any
+  more. The end of an agent, a terminal or a worktree command now ends everything it started in the box, background
+  commands too; a dev server that is to stay belongs in `paseo.json` as a service. No *Set Up Again* is needed (invariant OS4).
 - Built-in boxes: a service from `paseo.json` now answers at the port the app shows. It did not get `PASEO_PORT` and its other
   variables, and only the box's preview port led into the box, so its preview stayed empty. While the service runs, its
   port on the host's `127.0.0.1` is forwarded into the box; a port that is taken, below 1024 or one of the other
@@ -65,6 +72,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   project folder and which the plugin creates at its start, and the own starter takes the guard off in the project's
   box. The draft lists and model lists come from `none`, without the account's login. A host set up before: run
   `setup.sh off`, then `on` again (invariants BM12 and BM22).
+- Box mode: commits have your Git name and e-mail again. The daemon runs as the boxes' user and had none, so a commit
+  from the app failed with "Author identity unknown", and boxes got none either. Box mode's starter now sets your
+  `user.name` and `user.email` for the daemon at each start, and nothing else of your Git configuration. A host set up
+  before: run `setup.sh off`, then `setup.sh on`, then *Set Up Again* for each box (invariant BM38).
 - Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
   `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
   had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first

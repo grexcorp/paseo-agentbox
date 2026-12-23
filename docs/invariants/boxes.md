@@ -462,7 +462,12 @@ state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as prev
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. A job that ends `refused`
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
+is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
+fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
+(the job and the log line with the port, from the box's own record). After any other refusal than the taken name the
+container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
+so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
 its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *Create Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
@@ -477,6 +482,12 @@ without a log line and an action fails as *could not start*.
 - "B27: without Podman, a PATH folder the program check would refuse gives no log line either"
 - "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+- "B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the
+  box's own record, and nothing Podman printed reaches job or log"
+- "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
+  taken name are not known"
+- "B27 with a real Podman, the host user's and its socket: a taken name and a taken preview port are known by its words,
+  and only what the refused run made goes" (`test/box-mode/run-refusal.test.ts`)
 - "B27: busy and full hold for Podman's jobs, and the plugin's stop ends them"
 - "B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job"
 
@@ -562,7 +573,8 @@ together with writing the new worktrees folder into the record before the old bo
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
 not mounted, with the same log line. A record `boxes/<name>/box.json` that a *Delete Box* without data kept
 for another project folder (links resolved on both sides), and a kept home with no readable record naming the
-project's folder, end the job `failed` as `another project's box data` with nothing run, made, changed or removed:
+project's folder, end the job `failed` as `another project's box data` (the home without a record in box mode as
+`kept box data without a record of its project`) with nothing run, made, changed or removed:
 the kept home and port come back only to their own project, never to another project whose folder ends in the same
 name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
 state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
@@ -585,7 +597,7 @@ outside the range counts as none), the home
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
---label=paseo-agentbox.preview-port=<port>`,
+--label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
@@ -595,7 +607,8 @@ daemon user's history link, which is made only where nothing else is. Delete run
 `rm --force --ignore paseo-agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
-that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
+that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
+knows the job ends `failed` with it, and the container the run made is looked for and removed (B27); the job's limit holds for all its steps together,
 and an error of the job's own ends it as *could not start*, never leaves it running.
 Nothing Podman prints is kept.
 
@@ -691,8 +704,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
   another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
-  unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box
-  mode", "B29: the kept home comes back to its own
+  unreadable or gone is never handed to a project either: Create Box fails as another project's box data, in box
+  mode as kept data without a record", "B29: the kept home comes back to its own
   project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
   names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
   deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
@@ -822,7 +835,8 @@ the new box runs, and with a project folder, the rights `exec` of B29 runs when 
 folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
 it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
-plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
+plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
+(a refused `run` as B29 says; the box is then marked missing, so its next start makes it); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -838,6 +852,8 @@ built-in mode only, that the image is built anew first and about how long that t
   socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
   fails ends it refused" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next
+  start makes it" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in

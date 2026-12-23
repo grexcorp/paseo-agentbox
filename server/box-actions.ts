@@ -8,6 +8,9 @@ import {
   OWN_RULES_INVALID,
   NO_SYSTEMD_RUN,
   PASTA_TOO_OLD,
+  KEPT_WITHOUT_RECORD,
+  BOX_NAME_TAKEN,
+  PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   boxActionPlan,
   STOPPED_WITH_PLUGIN,
@@ -195,7 +198,8 @@ export class BoxActions {
     const label = `${plan.action} ${plan.name}${plan.data ? " --data" : ""}`;
     const done = run.then((result) => {
       const { state, reason, detail } = jobEnd(result);
-      Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
+      const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
+      Object.assign(job, { state, reason, ...port, endedAt: new Date(this.now()).toISOString() });
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
         result.kind === "failed" && result.failure === "refused"
@@ -263,6 +267,9 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   noProjectFolder: "no project folder",
   otherProjectData: OTHER_PROJECTS_DATA,
+  keptWithoutRecord: KEPT_WITHOUT_RECORD,
+  nameTaken: BOX_NAME_TAKEN,
+  portTaken: PREVIEW_PORT_TAKEN,
   sharedHistoryName: SHARED_HISTORY_NAME,
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,

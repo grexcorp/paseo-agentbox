@@ -2,11 +2,15 @@ import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
   boxActionPlan,
   NO_BOX,
+  BOX_NAME_TAKEN,
+  KEPT_WITHOUT_RECORD,
   OTHER_PROJECTS_DATA,
+  PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
+  type BoxJob,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
@@ -232,6 +236,27 @@ interface Activity {
   error: string | null;
 }
 
+/**
+ * What a job that failed for a reason with a way out of its own says: why, and what to do, so the opened row needs no
+ * reason apart; null for every other one.
+ */
+function knownFailure(name: string, { action, reason, port }: BoxJob): string | null {
+  switch (reason) {
+    case OTHER_PROJECTS_DATA:
+      return BOX_TEXTS.otherProjectsData(called(name));
+    case KEPT_WITHOUT_RECORD:
+      return BOX_TEXTS.keptWithoutRecord(called(name));
+    case BOX_NAME_TAKEN:
+      return BOX_TEXTS.boxThere(called(name), name === NO_BOX);
+    case PREVIEW_PORT_TAKEN:
+      return BOX_TEXTS.portTaken(BOX_TEXTS.verbs[action], called(name), port ?? null);
+    case SHARED_HISTORY_NAME:
+      return BOX_TEXTS.sharedHistoryName(called(name));
+    default:
+      return null;
+  }
+}
+
 function activityOf(
   name: string,
   read: BoxesRead,
@@ -254,17 +279,11 @@ function activityOf(
     const key = `job:${name}:${job.startedAt}`;
     const ended = jobEnded(job);
     if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)) });
-    else if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)) });
-    else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)) });
     else if (ended === "failed" || ended === "refused") {
-      notices.push({
-        key,
-        tone: "danger",
-        text: BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name), job.reason !== null),
-      });
-      error ??= job.reason;
+      const known = knownFailure(name, job);
+      const text = known ?? BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name), job.reason !== null);
+      notices.push({ key, tone: "danger", text });
+      if (known === null) error ??= job.reason;
     }
   }
   if (box !== null && boxNoNetwork(box))

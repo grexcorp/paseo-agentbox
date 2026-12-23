@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NO_BOX, PREVIEW_PORTS } from "./box-record";
 import { BOX_NAME_PATTERN } from "./boxes";
 
 /*
@@ -12,11 +13,7 @@ import { BOX_NAME_PATTERN } from "./boxes";
 export const BOX_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
 
-/**
- * The name of the neutral box, for starts without a project (`server/built-in-boxes.ts`). The plugin never asks to
- * remove it.
- */
-export const NO_BOX = "none";
+export { NO_BOX };
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 
@@ -146,6 +143,21 @@ export const OWN_RULES_INVALID = "agent rules not usable";
 export const OTHER_PROJECTS_DATA = "another project's box data";
 
 /**
+ * Box mode: *Create Box* found the home a box of this name kept, and no record says whose it is (B29), as after box
+ * mode was off and on again (invariant BM39); nothing is removed.
+ */
+export const KEPT_WITHOUT_RECORD = "kept box data without a record of its project";
+
+/**
+ * Built-in way: Podman refused to run the box because a container of its name is there already (`runRefusal`). It
+ * stays: this run did not make it.
+ */
+export const BOX_NAME_TAKEN = "a container of the box's name is already there";
+
+/** Built-in way: another program or box of this computer holds the box's preview port (`runRefusal`); the job names it. */
+export const PREVIEW_PORT_TAKEN = "the box's preview port is taken";
+
+/**
  * Built-in way: *Create Box* for a project folder Claude names as it names another box's (`/code/a-b` and `/code/a/b`,
  * both `-code-a-b`): the two would share one chat history (B29); nothing is run or made.
  */
@@ -200,6 +212,9 @@ export const BOX_JOB_FAILURES = [
   PASTA_TOO_OLD,
   NO_SYSTEMD_RUN,
   OTHER_PROJECTS_DATA,
+  KEPT_WITHOUT_RECORD,
+  BOX_NAME_TAKEN,
+  PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
   ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
@@ -212,6 +227,8 @@ export const boxJobSchema = z.object({
   state: z.enum(BOX_JOB_STATES),
   /** Only for `failed`, and for `refused` the step of Podman (`PODMAN_STEP_REFUSED`). */
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
+  /** Only with `PREVIEW_PORT_TAKEN`: the box's preview port, from the plugin's own record. */
+  port: z.number().int().min(PREVIEW_PORTS.first).max(PREVIEW_PORTS.last).optional(),
   startedAt: z.string(),
   /** Null while it runs. */
   endedAt: z.string().nullable(),

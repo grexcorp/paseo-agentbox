@@ -4,7 +4,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "./temp-dir";
 
@@ -165,4 +165,82 @@ test("checks.sh: preview_base_answer asks the plugin's rule for a base, and says
 test("checks.sh: box_daemon_path puts box mode's bin/ first, then node's and paseo's folders, then the system's", () => {
   const r = run('box_daemon_path "$1" "$2" "$3"', ["/opt/box mode", "/opt/node/bin/node", "/opt/npm/bin/paseo"]);
   assert.deepEqual(r, { code: 0, stdout: "/opt/box mode/bin:/opt/node/bin:/opt/npm/bin:/usr/bin:/bin\n", stderr: "" });
+});
+
+/** Two homes with a Git configuration each, and a setpriv that notes its options in `calls` and runs the rest. */
+function twoHomes(options: { host?: string; daemon?: string; setpriv?: string } = {}) {
+  const dir = folder();
+  const bin = join(dir, "bin");
+  const host = join(dir, "host");
+  const paseoHome = join(dir, "paseo");
+  for (const each of [bin, host, paseoHome]) mkdirSync(each);
+  const calls = join(dir, "calls");
+  standIn(
+    bin,
+    "setpriv",
+    options.setpriv ??
+      `while [ "$1" != /usr/bin/env ]; do printf '%s ' "$1" >> '${calls}'; shift; done; echo >> '${calls}'; exec "$@"`,
+  );
+  if (options.host !== undefined) writeFileSync(join(host, ".gitconfig"), options.host);
+  if (options.daemon !== undefined) writeFileSync(join(paseoHome, ".gitconfig"), options.daemon);
+  const git = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  return {
+    calls,
+    paseoHome,
+    hostFile: join(host, ".gitconfig"),
+    file: join(paseoHome, ".gitconfig"),
+    hand: () =>
+      run('set -eu\nhand_git_identity "$@"\necho on', [git, "1001", "1001", paseoHome], { bin, env: { HOME: host } }),
+    daemonHas: (key: string) =>
+      spawnSync(git, ["config", "--global", "--get-all", key], {
+        encoding: "utf8",
+        env: { HOME: paseoHome, PATH: process.env.PATH },
+      }).stdout,
+  };
+}
+
+test("checks.sh B164: hand_git_identity gives the daemon's user the host user's Git name and e-mail, written as that user, and nothing else of either file changes", () => {
+  const w = twoHomes({
+    host: '[user]\n\tname = Jörg \\"the\\" Exämple\n\temail = -a@example.com\n\tsigningkey = K\n[alias]\n\tx = !true\n',
+    daemon: "[user]\n\tname = Old\n\tname = Older\n[core]\n\teditor = vi\n",
+  });
+  assert.deepEqual(w.hand(), { code: 0, stdout: "on\n", stderr: "" });
+  assert.equal(w.daemonHas("user.name"), 'Jörg "the" Exämple\n');
+  assert.equal(w.daemonHas("user.email"), "-a@example.com\n");
+  assert.equal(w.daemonHas("core.editor"), "vi\n");
+  assert.equal(w.daemonHas("user.signingkey") + w.daemonHas("alias.x"), "");
+  const asBoxUser = "--reuid 1001 --regid 1001 --clear-groups --no-new-privs \n";
+  assert.equal(readFileSync(w.calls, "utf8"), asBoxUser + asBoxUser);
+});
+
+test("checks.sh B164: a host value that is not set, empty or holds a control character leaves the daemon's as it is", () => {
+  const daemon = "[user]\n\tname = Kept\n\temail = kept@example.com\n";
+  for (const host of [
+    undefined,
+    "",
+    '[user]\n\tname =\n\temail = ""\n',
+    '[user]\n\tname = "a\\nb"\n\temail = "a\\tb"\n',
+    '[user]\n\tname = "a\\n"\n\temail = "a@example.com\\n\\n"\n',
+  ]) {
+    const w = twoHomes({ daemon, ...(host === undefined ? {} : { host }) });
+    assert.deepEqual(w.hand(), { code: 0, stdout: "on\n", stderr: "" }, host);
+    assert.equal(readFileSync(w.file, "utf8"), daemon, host);
+  }
+});
+
+test("checks.sh B164: a Git identity that cannot be read or written is one sentence a key, without the value, and the start goes on", () => {
+  const unread = twoHomes({ host: "[user\n" });
+  assert.deepEqual(unread.hand(), {
+    code: 0,
+    stdout: "on\n",
+    stderr:
+      "Box mode could not read the host user's Git user.name; the daemon keeps its own.\n" +
+      "Box mode could not read the host user's Git user.email; the daemon keeps its own.\n",
+  });
+  const unwritten = twoHomes({ host: "[user]\n\tname = Secret Name\n", setpriv: "echo Secret Name >&2; exit 1" });
+  assert.deepEqual(unwritten.hand(), {
+    code: 0,
+    stdout: "on\n",
+    stderr: "Box mode could not write the Git user.name for the daemon; the daemon keeps its own.\n",
+  });
 });

@@ -3,8 +3,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BoxCommand } from "../server/box-command";
+import { hostProfile } from "../server/host-profile";
+import { Lifetime } from "../server/lifetime";
+import { installDir } from "./install-dir";
 import { tempDir } from "./temp-dir";
 
 const WRAPPER = join(import.meta.dirname, "..", "box-mode", "bin", "git");
@@ -154,4 +158,64 @@ test("git wrapper: any other fetch, pull or push goes to git under the sandbox",
     assert.ok(r.setpriv, args.join(" "));
     assert.equal(r.gitRan, true, args.join(" "));
   }
+});
+
+/** The daemon's environment with the real wrapper first in its PATH, a real git and a setpriv that runs it. */
+function daemonWithIdentity(): NodeJS.ProcessEnv {
+  const dir = installDir("b164-wrapper-");
+  // A copy of the wrapper where no one else may write: the program check refuses one below a folder others may.
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { mode: 0o755 });
+  copyFileSync(WRAPPER, join(bin, "git"));
+  chmodSync(join(bin, "git"), 0o755);
+  const setpriv = join(dir, "setpriv");
+  writeFileSync(setpriv, `#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n`);
+  chmodSync(setpriv, 0o755);
+  writeFileSync(join(dir, ".gitconfig"), "[user]\n\tname = Ada Example\n");
+  return {
+    PATH: `${bin}:/usr/bin:/bin`,
+    HOME: dir,
+    BOX_MODE_SETPRIV: setpriv,
+    BOX_MODE_GIT: "/usr/bin/git",
+    BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
+    BOX_MODE_GIT_LOADER: "",
+    BOX_MODE_GIT_ROOTS: "/data/projects\n",
+    AGENTBOX_BOX_HOMES: "/data/box-homes",
+  };
+}
+
+/** What `gitGlobal` answers for `key` with the daemon's environment `daemonEnv`. */
+async function gitGlobal(daemonEnv: NodeJS.ProcessEnv, key: "user.name" | "user.email"): Promise<string> {
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  return (await command.gitGlobal(key)).read({
+    refused: (reason) => `refused: ${String(reason)}`,
+    failed: (reason) => `failed: ${String(reason)}`,
+    answer: (value) => `answer: ${value}`,
+  });
+}
+
+test("B164: in box mode the plugin reads the daemon user's Git identity through the real wrapper, also in box mode it refuses", async () => {
+  const daemonEnv = daemonWithIdentity();
+  assert.equal(await gitGlobal(daemonEnv, "user.name"), "answer: Ada Example");
+  assert.equal(await gitGlobal(daemonEnv, "user.email"), "answer: null");
+  const refused = { ...daemonEnv };
+  delete refused.AGENTBOX_BOX_HOMES;
+  assert.equal(hostProfile(refused).kind, "refused");
+  assert.equal(await gitGlobal(refused, "user.name"), "answer: Ada Example");
+});
+
+test("B164: outside box mode the Git the plugin asks gets none of the wrapper's variables", async () => {
+  const dir = installDir("b164-host-");
+  writeFileSync(join(dir, "git"), "#!/bin/sh\nenv | grep -c '^BOX_MODE_' || true\n");
+  chmodSync(join(dir, "git"), 0o755);
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH: `${dir}:/usr/bin:/bin`,
+    HOME: dir,
+    BOX_MODE_SETPRIV: "/usr/bin/setpriv",
+    BOX_MODE_GIT: "/usr/bin/git",
+    BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
+    BOX_MODE_GIT_LOADER: "/lib64/ld-linux-x86-64.so.2",
+  };
+  assert.equal(hostProfile(daemonEnv).kind, "host");
+  assert.equal(await gitGlobal(daemonEnv, "user.name"), "answer: 0");
 });

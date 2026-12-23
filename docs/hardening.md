@@ -171,6 +171,9 @@ git config --global user.name "Your Name"
 git config --global user.email you@example.com
 ```
 
+In box mode the daemon's two values are the host user's, set at each start of the daemon
+([Setup](setup.md#box-mode-the-git-identity)): run the commands as yourself on the host, then restart the daemon.
+
 A box made before gets them with *Set Up Again*.
 
 <a id="simple"></a>

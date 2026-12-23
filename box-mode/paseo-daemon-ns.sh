@@ -4,9 +4,9 @@
 # `nosymfollow` and `noexec`, so no link the box made leads the daemon's reads and writes out of it and no program
 # the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
 # `podman unshare` maps it, never written down), hands the host user's Podman socket to that uid alone, fixes what the
-# git wrapper (bin/git) may run, makes the copy of Paseo's terminal worker the daemon runs (worker-copy.mjs), and starts
-# the daemon as that uid with no new privileges, a clean environment, the
-# wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
+# git wrapper (bin/git) may run, makes the copy of Paseo's terminal worker the daemon runs (worker-copy.mjs), gives the
+# daemon's user the host user's Git name and e-mail (checks.sh, hand_git_identity), and starts the daemon as that uid
+# with no new privileges, a clean environment, the wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
@@ -16,7 +16,7 @@
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
-# refuse, folder_without_links and owner_of, shared with paseo-cli-ns.sh.
+# refuse, folder_without_links and owner_of, shared with paseo-cli-ns.sh, and hand_git_identity.
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
@@ -317,5 +317,7 @@ while IFS= read -r own_var; do
 done <<OWN
 $own_vars
 OWN
+# The daemon's Git identity, for its own commits and the built-in boxes: the host user's as it is at this start.
+hand_git_identity "$git" "$uid" "$gid" "$home"
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i "$@" \
   "$paseo" daemon run --home "$home"

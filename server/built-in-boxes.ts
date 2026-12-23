@@ -1,16 +1,20 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, readlink, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  BOX_NAME_TAKEN,
   BUILD_FAILED,
   NO_BOX,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  PREVIEW_PORT_TAKEN,
   STOPPED_WITH_PLUGIN,
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
+import { boxRecordText, BOXES_FOLDER, parseBoxRecord, RECORD_FILE, type BoxRecord } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -56,7 +60,10 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
-  pastaTooOld,
+  podmanMadeByArgv,
+  podmanRmMadeArgv,
+  runRefusal,
+  type BoxSetup,
   type PodmanArgv,
   type ReadOnlyMount,
 } from "./podman-boxes";
@@ -89,18 +96,6 @@ import {
  * history of its working folder as creation links the project folder's (`linkHistory`); a worktree Paseo removes
  * leaves its link, which still points only into the box's home, until *Delete Box* with data.
  */
-
-/** What the plugin keeps of a box, beside its home. */
-export interface BoxRecord {
-  port: number;
-  /** The project folder the box was made for; null only for the neutral box (`NO_BOX`), made without one. */
-  project: string | null;
-  /**
-   * Paseo's worktrees folder of the project the box mounts on itself (`worktreesFolder`), as of its creation or last
-   * *Set Up Again*; null when it mounts none.
-   */
-  worktrees: string | null;
-}
 
 declare const projectBox: unique symbol;
 
@@ -184,7 +179,7 @@ export const ATTACHMENTS_FILE = "attachments.json";
 
 /** The folder of all boxes' state folders. */
 function boxesFolder(data: Pick<DataFolder, "dir">): string {
-  return join(data.dir, "boxes");
+  return join(data.dir, BOXES_FOLDER);
 }
 
 /** The transcripts folder of the project folder `project` inside its box; null when Claude's name is too long. */
@@ -227,7 +222,7 @@ export type BoxOutcome =
   | { kind: "done" }
   | { kind: "inUse" }
   | { kind: "refused"; step: PodmanStep; code: number }
-  | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true };
+  | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true; port?: number };
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
@@ -299,7 +294,7 @@ export class BuiltInBoxes {
   }
 
   private recordPath(name: string): string {
-    return join(boxStateFolder(this.options.data, name), "box.json");
+    return join(boxStateFolder(this.options.data, name), RECORD_FILE);
   }
 
   private homePath(name: string): string {
@@ -635,7 +630,11 @@ export class BuiltInBoxes {
     // A home and record a deleted box kept come back only to their own project folder (B29): never to another's, and
     // a kept home without a record that names this folder to none.
     const own = await this.ofProject(name, project);
-    if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
+    if ("notThis" in own) {
+      // In box mode a home without a record is most likely the project's own, from before box mode was off and on.
+      const failure = own.notThis === "keptWithoutRecord" && this.boxMode ? "keptWithoutRecord" : "otherProjectData";
+      return { kind: "failed", failure, reason: outside(own.why) };
+    }
     // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
     if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
     // Without the scope the box's network needs nothing is run or handed over (B154).
@@ -709,8 +708,7 @@ export class BuiltInBoxes {
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
     const run = await this.runStep(
-      name,
-      podmanRunArgv({
+      {
         name,
         project,
         worktrees,
@@ -721,7 +719,7 @@ export class BuiltInBoxes {
         previewBase: this.previewBase(),
         seccomp,
         image,
-      }),
+      },
       left,
     );
     if (run !== null) return run;
@@ -863,8 +861,7 @@ export class BuiltInBoxes {
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     const run = await this.runStep(
-      name,
-      podmanRunArgv({
+      {
         name,
         project,
         worktrees,
@@ -875,13 +872,16 @@ export class BuiltInBoxes {
         previewBase: this.previewBase(),
         seccomp,
         image,
-      }),
+      },
       left,
     );
     if (run !== null) {
-      // The old box went before the run: pasta too old for the new one leaves it missing, and its starts say why.
-      if (run.kind === "failed" && run.failure === "pastaTooOld")
-        await markMissing(boxStateFolder(this.options.data, name), CREATE_PASTA_TOO_OLD);
+      // The old box went before the run, and the container of a refused run goes too (`runStep`): the box is missing,
+      // so its next start makes it; for pasta too old its starts say why.
+      const state = boxStateFolder(this.options.data, name);
+      const failure = run.kind === "failed" ? run.failure : null;
+      if (failure === "pastaTooOld") await markMissing(state, CREATE_PASTA_TOO_OLD);
+      else if (run.kind === "refused" || failure === "nameTaken" || failure === "portTaken") await markMissing(state);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);
@@ -1078,20 +1078,44 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The box's own `podman run` as a step: its error output is searched for pasta too old for the box's network
-   * (`pastaTooOld`, B105), which ends the job with its fixed reason; never passed on. The container Podman made before
-   * pasta refused goes, so the next try meets pasta again rather than its name in use.
+   * The box's own `podman run` as a step: its error output is only searched for the refusals the plugin knows
+   * (`runRefusal`), each with a fixed reason of its own; never passed on (B27). The container a refused run left goes
+   * (`removeMade`), so the next try does not meet its name; a name taken left none.
    */
-  private async runStep(name: string, argv: PodmanArgv, left: Deadline): Promise<BoxOutcome | null> {
+  private async runStep(setup: Omit<BoxSetup, "run">, left: Deadline): Promise<BoxOutcome | null> {
     if (left.passed)
       return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+    const run = randomUUID();
     const limits = { ...STEP_LIMITS, stderr: true, timeoutMs: left.limit(left.ms) };
-    const result = await this.options.command.podman(argv, limits);
+    const result = await this.options.command.podman(podmanRunArgv({ ...setup, run }), limits);
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
-    if (!pastaTooOld(result.stderr)) return refused("run", result.code);
-    await this.step("rm", podmanRmArgv(name), left);
-    return { kind: "failed", failure: "pastaTooOld", reason: logLine`pasta is too old for the box's network` };
+    const why = runRefusal(result.stderr);
+    if (why === "nameTaken") return { kind: "failed", failure: why, reason: outside(BOX_NAME_TAKEN) };
+    await this.removeMade(run, left);
+    if (why === "pastaTooOld")
+      return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
+    if (why === "portTaken") {
+      const { port } = setup;
+      return { kind: "failed", failure: why, reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`, port };
+    }
+    return refused("run", result.code);
+  }
+
+  /**
+   * Removes the container the refused run `run` made, found by that run's own label and removed by its id: never one of
+   * the box's name another run made, also when Podman's words for a taken name were not known. One that stays gets a
+   * log line.
+   */
+  private async removeMade(run: string, left: Deadline): Promise<void> {
+    const stays = () => this.options.log(logLine`box: the container of a refused run could not be removed`);
+    if (left.passed) return stays();
+    const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
+    const found = await this.options.command.podman(podmanMadeByArgv(run), limits);
+    if (!found.ok || found.code !== 0) return stays();
+    if (found.stdout.trim() === "") return;
+    const rm = podmanRmMadeArgv(found.stdout);
+    if (rm === null || (await this.step("rm", rm, left)) !== null) stays();
   }
 
   /** *Stop* or *Start*: one Podman step on the box's container, within `timeoutMs`. Never throws. */
@@ -1110,14 +1134,7 @@ export class BuiltInBoxes {
   /** The box's record, or null when there is none or it is not one. */
   private async record(name: string): Promise<BoxRecord | null> {
     try {
-      const raw = JSON.parse(await readFile(this.recordPath(name), "utf8")) as Partial<BoxRecord>;
-      const { port, project, worktrees = null } = raw;
-      if (typeof port !== "number" || !Number.isInteger(port)) return null;
-      if (typeof project !== "string" && !(project === null && name === NO_BOX)) return null;
-      if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
-      // A record from before worktrees were mounted names none.
-      if (worktrees !== null && (typeof worktrees !== "string" || project === null)) return null;
-      return { port, project, worktrees };
+      return parseBoxRecord(await readFile(this.recordPath(name), "utf8"), name);
     } catch {
       return null;
     }
@@ -1185,7 +1202,7 @@ export class BuiltInBoxes {
   }
 
   private writeRecord(name: string, record: BoxRecord): Promise<void> {
-    return this.options.data.write(this.recordPath(name), `${JSON.stringify(record)}\n`, 0o600);
+    return this.options.data.write(this.recordPath(name), boxRecordText(record), 0o600);
   }
 
   /**
