@@ -228,11 +228,12 @@ change the size.
 
 ### L9
 
-A project's mark stands before its name in every list of the Boxes, Connections and Scheduled runs tabs and the threads
-screen that names a project: Connections' rows by projects, its pick lines (by account and by service), the two projects
-of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot), Boxes' rows, and
-Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More and the Agent Vault tab's
-list of projects, in a project's row in the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
+A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
+and the threads screen that names a project: Connections' rows by projects, its pick lines (by account and by service),
+the two projects of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot),
+Boxes' rows, the Claude accounts tab's projects (also those its one row for all the others opens), and Scheduled runs'
+rows and More, the threads screen's routes, Connections' route lines in More and the Agent Vault tab's list of projects,
+in a project's row in the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
 `PROJECT_MARK.size` (`client/shapes.ts`) at the type scale, found by the project's ID among the references
 `useTabProjects` keeps beside the plain projects (`client/tab-projects.ts`), hidden from screen readers
@@ -251,8 +252,8 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
-  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
-  "L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through
+  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude
+  accounts tab's projects and ProjectName", "L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through
   ProjectName, so with its mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
   "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node it
   and a name"
@@ -566,13 +567,14 @@ Claude accounts (an opened account and the gateway) and the Messages listener ca
 
 Every placeholder of a text field reads as an example: *e.g.* and the example, short enough to show whole in Paseo's
 input basis of 240 px (a UUID as "e.g. 2f9c41d0-1b7e-…"). The check follows a placeholder to its text through the
-texts modules and the view models.
+texts modules and the view models, and one a piece hands on (`WideField` of the Claude accounts tab) to where that piece
+is drawn.
 
 **Test:**
 
 - In `test/ui-texts.test.ts`: "L21: the placeholder check follows a placeholder to its text through a texts module and
-  a view model, and finds one without e.g.", "L21: every placeholder of a text field in client/ reads as an example:
-  e.g. and the example"
+  a view model, and one a piece hands on to where the piece is drawn, and finds one without e.g.", "L21: every
+  placeholder of a text field in client/ reads as an example: e.g. and the example"
 
 ### L22
 
