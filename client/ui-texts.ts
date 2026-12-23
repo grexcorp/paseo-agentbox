@@ -77,6 +77,7 @@ export const DIALOG_TEXTS = {
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,
+  notAllRead: "Not everything could be read",
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;

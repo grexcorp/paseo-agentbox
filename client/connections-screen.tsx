@@ -1164,6 +1164,7 @@ function MapPanel({
         ) : null}
         <LegendLine color={mapLineColors(theme.colors).faint} label={map.legend.uses} look={look} />
         <LegendLine color={routeLineColor("success", false, theme.colors)} label={map.legend.route} look={look} />
+        <LegendLine color={routeLineColor("muted", false, theme.colors)} label={map.legend.waits} look={look} />
         <LegendLine color={routeLineColor("warning", false, theme.colors)} label={map.legend.notWorking} look={look} />
         <View style={{ marginLeft: "auto" }}>
           {map.clear !== null ? (

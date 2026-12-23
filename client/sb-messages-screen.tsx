@@ -79,7 +79,7 @@ import {
   type Fact,
   type Tone,
 } from "./visuals";
-import type { PillWord } from "./ui-texts";
+import { DIALOG_TEXTS, type PillWord } from "./ui-texts";
 
 /*
  * The Messages tab: where the job is (Turn On, Turn Off), the switch of messages between projects, what they need, a
@@ -306,7 +306,7 @@ function LineRow({
 
 /**
  * The card of where the job is: the phase in one title and hint, its buttons (the last the main one) as the status RPC
- * answers; once the job is here the pill (Working, or the muted Off while messages are off) and More (Turn Off).
+ * answers; once the job is here the pill (the verdict on messages, `messagesVerdict`) and More (Turn Off).
  */
 function JobCard({
   view,
@@ -694,7 +694,7 @@ function TokenCard({
               paddingBottom: 12,
             }}
           >
-            <Button label={K.cancel} disabled={dialog.busy} onPress={close} theme={theme} />
+            <Button label={DIALOG_TEXTS.cancel} disabled={dialog.busy} onPress={close} theme={theme} />
             <Button kind="main" label={K.send} disabled={dialog.busy || locked} onPress={store} theme={theme} />
           </View>
         </View>

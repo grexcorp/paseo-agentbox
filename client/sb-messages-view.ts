@@ -134,6 +134,7 @@ export const MESSAGES_TEXTS = {
     routes: {
       label: "Every route works",
       notSwitched: "Checked once Agentbox does this job.",
+      notReceived: "Checked once messages are received.",
       none: "Allow one project to message another in Connections.",
       /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
       unread: {
@@ -226,7 +227,6 @@ export const MESSAGES_TEXTS = {
     replace: "Replace Token",
     input: "New token",
     keep: "Keep the stored token",
-    cancel: "Cancel",
     send: "Store",
     sendHint: "Sent to the plugin once; it keeps only a fingerprint.",
     notStored: "The service token could not be stored",
@@ -306,7 +306,7 @@ function verdictSentence(verdict: MessagesVerdict): string | null {
     case "working":
       return null;
     case "steps":
-      return T.left(verdict.todo.length);
+      return T.left(verdict.left);
     case "not-received":
       return T.notReceived;
     case "checking":
@@ -468,6 +468,8 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   if (!on) routes = { state: "waiting", hint: C.startsOnceOn };
   else if (phase !== "done") routes = jobUnknown(phase) ?? { state: "waiting", hint: C.routes.notSwitched };
   else if (routeRules(values).size === 0) routes = { state: "todo", hint: C.routes.none };
+  // No route works while messages are not received: that is the listener's step above, not one of the routes.
+  else if (listener.state === "todo") routes = { state: "waiting", hint: C.routes.notReceived };
   else {
     const states = routeStates(values, reads);
     const working = states.filter((s) => s.key === "working").length;
@@ -520,8 +522,8 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
  */
 export type MessagesVerdict =
   | { kind: "off" | "not-received" | "checking" | "unknown" }
-  /** The items to do, in the checklist's order; `last` when everything else is done. */
-  | { kind: "steps"; todo: readonly CheckItem[]; last: boolean }
+  /** The next step, and how many items say To do, it included; `last` when everything else is done. */
+  | { kind: "steps"; next: CheckStep; left: number; last: boolean }
   | { kind: "routes" | "working"; working: number; all: number };
 
 /** The verdict's pill: the word says it, the colour only repeats it. */
@@ -548,11 +550,16 @@ function messagesVerdict(values: Settings, reads: MessagesReads): MessagesVerdic
     reads.listener.state === "read" &&
     (listenerTrouble(reads.listener.value) ?? "missing") !== "missing";
   if (stopped) return { kind: "not-received" };
-  // Routes that exist and do not work are no step left: they need a look.
-  const todo = items.filter(
-    (item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0),
-  );
-  if (todo.length > 0) return { kind: "steps", todo, last: items.filter((item) => item.state !== "done").length === 1 };
+  // Routes that exist and do not work are no next step: once nothing else is left they need a look.
+  const todo = items.filter((item) => item.state === "todo");
+  const next = todo.find((item) => !(item.step === "routes" && routeRules(values).size > 0));
+  if (next !== undefined)
+    return {
+      kind: "steps",
+      next: next.step,
+      left: todo.length,
+      last: items.filter((item) => item.state !== "done").length === 1,
+    };
   if (items.some((item) => item.state === "checking")) return { kind: "checking" };
   if (items.some((item) => item.state === "unknown")) return { kind: "unknown" };
   const states = routeStates(values, reads);
@@ -666,8 +673,8 @@ function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<
     case "not-received":
       return T.notReceived;
     case "steps": {
-      const step = T.step[verdict.todo[0]!.step];
-      const more = verdict.todo.length - 1;
+      const step = T.step[verdict.next];
+      const more = verdict.left - 1;
       return more > 0 ? T.nextStep(step, more) : verdict.last ? T.lastStep(step) : T.nextOnly(step);
     }
     case "checking":

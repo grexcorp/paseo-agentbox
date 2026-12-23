@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
-import { oldestRead, readAgain, readAgainView, readCatalogAnew } from "../client/read-again";
+import { oldestRead, onReads, readAgain, readAgainView, readCatalogAnew, readFailed } from "../client/read-again";
 import type { CatalogResult } from "../shared/rpc";
 import { until } from "./harness";
 
@@ -18,17 +18,15 @@ const list = (hostId: string): CatalogResult => ({
   hostId,
 });
 
-/** A query a tab shows: its answers are handed out one by one by `answer`. */
-function shown(client: QueryClient, queryKey: readonly string[]) {
+/** A query a tab shows: its answers are handed out one by one by `answer`, each another one unless `value` says it. */
+function shown(client: QueryClient, queryKey: readonly string[], value = (n: number) => `${queryKey.join(" ")} ${n}`) {
   const waiting: ((ok: boolean) => void)[] = [];
   const observer = new QueryObserver(client, {
     queryKey,
     retry: false,
     queryFn: () =>
       new Promise<string>((resolve, reject) =>
-        waiting.push((ok) =>
-          ok ? resolve(`${queryKey.join(" ")} ${waiting.length}`) : reject(new Error("no answer")),
-        ),
+        waiting.push((ok) => (ok ? resolve(value(waiting.length)) : reject(new Error("no answer")))),
       ),
   });
   const close = observer.subscribe(() => undefined);
@@ -41,16 +39,20 @@ function shown(client: QueryClient, queryKey: readonly string[]) {
 }
 
 test("Check Again says it reads while it does and cannot be pressed meanwhile; then it says how old the oldest answer shown is", () => {
-  assert.deepEqual(readAgainView(false, NOW, NOW), {
+  assert.deepEqual(readAgainView(false, NOW, false, NOW), {
     label: "Check Again",
     disabled: false,
-    hint: readAgainView(true, NOW, NOW).hint,
+    hint: readAgainView(true, NOW, false, NOW).hint,
   });
-  const reading = readAgainView(true, NOW, NOW);
+  const reading = readAgainView(true, NOW, false, NOW);
   assert.deepEqual([reading.label, reading.disabled], ["Checking…", true]);
   assert.match(reading.hint ?? "", /^Updated \d/);
-  // Something shown was never read: no time to say, its own row says why.
-  assert.equal(readAgainView(false, null, NOW).hint, null);
+  // Something shown was never read: no time to say.
+  assert.equal(readAgainView(false, null, false, NOW).hint, null);
+  // Something could not be read again: said beside the time, which is then an older one, but not while it is asked again.
+  assert.match(readAgainView(false, NOW, true, NOW).hint ?? "", /^Updated \d.*\. Not everything could be read$/);
+  assert.equal(readAgainView(false, null, true, NOW).hint, "Not everything could be read");
+  assert.equal(readAgainView(true, NOW, true, NOW).hint, reading.hint);
 });
 
 test("Check Again is done once every answer is there, also one that failed, and the time said is the oldest answer's", async () => {
@@ -75,10 +77,57 @@ test("Check Again is done once every answer is there, also one that failed, and 
   assert.equal(done, false, "the second answer is still out");
   status.answer(false);
   await again;
-  // The one that failed keeps its answer from before, so the time said stays that one's.
+  // The one that failed keeps its answer from before, so the time said stays that one's, and it is said that not
+  // everything could be read, until it can.
   assert.equal(oldestRead(client, keys), status.read().dataUpdatedAt);
+  assert.equal(readFailed(client, keys), true);
+  void status.read().refetch();
+  await until(() => status.asked() === 3, "the status asked once more");
+  status.answer();
+  await until(() => status.read().isSuccess, "the status's answer");
+  assert.equal(readFailed(client, keys), false);
   token.close();
   status.close();
+  client.clear();
+});
+
+test("the time said follows every answer, also the first one and one that brings the same as before", async () => {
+  const client = new QueryClient();
+  const token = shown(client, SB_TOKEN_KEY, () => "the same");
+  const said: (number | null)[] = [];
+  const stop = onReads(client, () => said.push(oldestRead(client, [SB_TOKEN_KEY])));
+  token.answer();
+  await until(() => said.at(-1) != null, "the first answer said");
+  const first = said.at(-1)!;
+  await until(() => Date.now() > first, "a later moment");
+  void token.read().refetch();
+  await until(() => token.asked() === 2, "asked again");
+  token.answer();
+  await until(() => said.at(-1)! > first, "the second answer said, the same as the first");
+  stop();
+  token.close();
+  client.clear();
+});
+
+test("the service list is as old as Infisical's answer, not as the plugin's, which hands out the list it keeps; before the first there is no time, and one not set up was asked just now", () => {
+  const client = new QueryClient();
+  client.setQueryData(CATALOG_KEY, list("a"));
+  const observer = new QueryObserver<CatalogResult>(client, { queryKey: CATALOG_KEY, staleTime: Infinity });
+  const close = observer.subscribe(() => undefined);
+  const at = (cat: Partial<CatalogResult>) => {
+    client.setQueryData(CATALOG_KEY, { ...list("a"), ...cat }, { updatedAt: NOW });
+    return oldestRead(client, [CATALOG_KEY]);
+  };
+  assert.equal(at({}), Date.parse("2026-12-23T11:59:00.000Z"));
+  assert.equal(at({ error: "Infisical did not answer" }), Date.parse("2026-12-23T11:59:00.000Z"));
+  assert.equal(at({ fetchedAt: null, error: "Infisical did not answer" }), null);
+  assert.equal(at({ fetchedAt: null }), null);
+  assert.equal(at({ fetchedAt: null, configProblems: ["Set the proxy URL"] }), NOW);
+  assert.equal(readFailed(client, [CATALOG_KEY]), false);
+  // The plugin answered, but Infisical did not.
+  at({ error: "Infisical did not answer" });
+  assert.equal(readFailed(client, [CATALOG_KEY]), true);
+  close();
   client.clear();
 });
 

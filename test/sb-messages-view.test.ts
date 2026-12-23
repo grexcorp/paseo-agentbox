@@ -429,6 +429,11 @@ const LACKING: [label: string, values: Settings, patch: Partial<MessagesReads>][
   ["the notes not readable", ON, { notes: { state: "failed" } }],
   ["no messages service", { ...ON, messagesService: null }, {}],
   ["the messages service gone", ON, { services: read(["github"]) }],
+  [
+    "the messages service gone, and a route that does not work",
+    ON,
+    { services: read(["github"]), notes: read([{ rule: RULE, notes: [{ kind: "to-unlisted", text: "x" }] }]) },
+  ],
   ["the services being read", ON, { services: { state: "reading" } }],
   ["the services not readable", ON, { services: { state: "failed" } }],
   ["the Agent Vault document not readable", ON, { vault: { state: "failed" } }],
@@ -442,6 +447,12 @@ test("MS1: the job card says Working only once the checklist under it is done: f
     assert.deepEqual(card.pill, { tone: tile.tone, word: tile.pill }, label);
     const done = checklist(values, all).every((item) => item.state === "done");
     assert.equal(card.pill?.word === "Working", done, label);
+    // The steps it counts are the ones that say To do under it, no more and no fewer; the Overview counts the same.
+    const left = /(\d+) steps? left/.exec(card.hint);
+    const toDo = checklist(values, all).filter((item) => item.state === "todo").length;
+    if (left !== null) assert.equal(Number(left[1]), toDo, `${label}: ${card.hint}`);
+    const more = /, then (\d+) more\./.exec(tile.line);
+    if (more !== null) assert.equal(1 + Number(more[1]), toDo, `${label}: ${tile.line}`);
     // The card's sentence says messages are on, and more exactly while its pill is not Working.
     assert.ok(card.hint.startsWith(MESSAGES_TEXTS.job.done.on), `${label}: ${card.hint}`);
     assert.equal(card.hint === MESSAGES_TEXTS.job.done.on, done, `${label}: ${card.hint}`);
@@ -453,6 +464,10 @@ test("MS1: the job card says Working only once the checklist under it is done: f
   // As the audit met it: switched on on a new host, five steps to do, and the pill said Working.
   assert.equal(hint("a new host, switched on"), "5 steps left, see below.");
   assert.equal(hint("no token"), "1 step left, see below.");
+  // While messages are not received, no route can work: that is the listener's step, so the routes only wait for it.
+  assert.equal(hint("no address and port"), "2 steps left, see below.");
+  const [, apart, listener] = LACKING.find(([l]) => l === "no address and port")!;
+  assert.deepEqual(items(apart, listener).routes, ["waiting", "Checked once messages are received."]);
   assert.equal(hint("the port taken"), "They aren't received, see below.");
   assert.equal(hint("the notes being read"), "Checking the steps below…");
   assert.equal(hint("the notes not readable"), "Not everything below could be checked.");
