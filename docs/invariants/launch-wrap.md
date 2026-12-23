@@ -160,13 +160,12 @@ list: with a Podman the check refuses, the setup checklist refuses every start (
 
 ### LW5
 
-In built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault)
-starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
-`server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
-the workspace's project gets the sentence's reason as its last error.
-A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the opened last row
-of the *Boxes* tab's setup says in general that such a plugin stops every open.
-A plugin that sets no wrap changes nothing, before or after the vault.
+In built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault) starts
+nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agentbox:",
+`server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and the
+workspace's project gets the sentence's reason as its last error. A plugin that sets its wrap after the vault fails the
+start in Paseo; the vault does not see it, so the opened last row of the *Boxes* tab's setup says in general that such a
+plugin stops every open. A plugin that sets no wrap changes nothing, before or after the vault.
 
 **Test:**
 

@@ -37,11 +37,9 @@ directory come from the sender's placement and Paseo's root path of that project
 ### SS2
 
 An agent schedule of a project is a schedule Paseo lists whose name ends in a mark signed with the part's secret for
-that project (SK1); only such a schedule is counted, listed, deleted (by an agent or on the settings screen) or tidied
-up as one.
-A schedule without a valid mark is never deleted, whoever made it.
-A value the plugin sends is compared in the form Paseo stores it: a schedule's name trimmed at both ends, an unpaired
-surrogate turned into U+FFFD.
+that project (SK1); only such a schedule is counted, listed, deleted (by an agent or on the *Connections* page) or
+tidied up as one. A schedule without a valid mark is never deleted, whoever made it. A value the plugin sends is
+compared in the form Paseo stores it: a schedule's name trimmed at both ends, an unpaired surrogate turned into U+FFFD.
 
 **Test:**
 
@@ -106,9 +104,9 @@ line carries IDs, the prompt's length, codes and fixed words, one per request.
 
 ### SS6
 
-Fail closed: without Paseo's list no create, list or delete; without the settings no delete on the settings screen;
-while the job is turned off the settings screen still lists agent schedules, and its delete refuses with one sentence
-and no CLI delete.
+Fail closed: without Paseo's list no create, list or delete; without the settings no delete on the *Connections* page;
+while the job is turned off that page still lists agent schedules, and its delete refuses with one sentence and no CLI
+delete.
 
 **Test:**
 
@@ -123,10 +121,10 @@ and no CLI delete.
 ### SS7
 
 Each new agent schedule sends the owner at most one push, the project name as title and a fixed body, decided again on
-the settings read right after the create (`decidePush`, SX1): none when they cannot be read or are invalid, when
-the job is turned off again, or once the plugin's stop has begun; a push that fails or is rate limited leaves the
-schedule as created, and so does a push not sent.
-The settings screen's two RPCs keep within their one time limit, the list and the delete together.
+the settings read right after the create (`decidePush`, SX1): none when they cannot be read or are invalid, when the job
+is turned off again, or once the plugin's stop has begun; a push that fails or is rate limited leaves the schedule as
+created, and so does a push not sent. The *Connections* page's two RPCs keep within their one time limit, the list and
+the delete together.
 
 **Test:**
 

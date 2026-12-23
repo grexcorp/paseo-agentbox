@@ -465,48 +465,47 @@ beside the transcript, there.
 ### BM21
 
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
-and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
-run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
-again, also once its output is closed (the terminal is gone); when that fails too, it says so and keeps what `off`
-needs. `on` refuses a value with a space or line break that it and `update` read word for word (`--root`, `--provider`,
-the box's own files). `off` puts back what `on` did (`PASEO_HOME` the
-host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
-the CLI link with its folder and the copies
-gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
-`~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
-a link to the wrapper there, from an older version. `on` refuses while that folder holds another `paseo`, is not on the
-`PATH` or comes after another `paseo` there, by the one rule the setup checklist judges by too (`cliFolderFirst` in
-`server/cli-path.mjs`), on the `PATH` `--cli-path` names, else its own.
-That text is only judged: no program is looked up on it, and no unit and nothing in LIB keeps it.
-`off` leaves a file put there meanwhile, and the folder with it. No provider's command is
-wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
-without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
-daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
-copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`, `shared/preview-base.ts`,
-`shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
-step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
-daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
-refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
-user's to write, or root of the host user's namespace cannot read a file or folder in it or does not know its owner or
-group, naming it), refuses when Paseo's config
-sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path: device and
-inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name and
-closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
+and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names; run
+again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit again,
+also once its output is closed (the terminal is gone); when that fails too, it says so and keeps what `off` needs. `on`
+refuses a value with a space or line break that it and `update` read word for word (`--root`, `--provider`, the box's
+own files). `off` puts back what `on` did (`PASEO_HOME` the host user's again, config and settings, Paseo's patched
+files while all of them are as it patched them (else, after an update, it refuses and changes nothing), the CLI link
+with its folder and the copies gone) and starts the old unit, enabled again only if it was; run again, it changes
+nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so `~/.local/bin/paseo` stays the host user's
+(npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only a link to the wrapper there, from an older
+version. `on` refuses while that folder holds another `paseo`, is not on the `PATH` or comes after another `paseo`
+there, by the one rule the setup checklist judges by too (`cliFolderFirst` in `server/cli-path.mjs`), on the `PATH`
+`--cli-path` names, else its own. That text is only judged: no program is looked up on it, and no unit and nothing in
+LIB keeps it. `off` leaves a file put there meanwhile, and the folder with it. Claude's and Codex's commands get only
+box mode's guard before them (BM22; the plugin's own starter wraps every start) and their agent tools are off; `on`
+refuses a daemon `PATH` without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must
+read the `podman` the daemon finds there. It runs only while no one but root and the host user can change a file or
+folder of what it copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`,
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their
+folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the daemon could write in
+`PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and refuses first when LIB has no
+room for it, `PASEO_HOME` is a mount point, the folder above it is not the host user's to write, or root of the host
+user's namespace cannot read a file or folder in it or does not know its owner or group, naming it), refuses when
+Paseo's config sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path:
+device and inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name
+and closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
 the clear-text credential copies, to delete it once nothing in it is needed), so the old daemon loads no plugin code,
-runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
-there as handed (none outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run
-from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
-host, the daemon after `on`
-runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
-as the host user with its data. The copy is made and put back through `podman unshare`, so it keeps every owner: `on` takes a
-`PASEO_HOME` with the homes of built-in boxes made outside box mode, which are the box's user's, and after `off` they
-are that user's again, unchanged (on a real host too). No owner in `PASEO_HOME` changes while there is no copy of it, so a step that fails
-before leaves them too. `on` stops the running built-in boxes before it copies, and `off` before it moves
-`PASEO_HOME`; one that does not stop is named as left to do by `off` and ends `on`. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
-must be the supervisor `PASEO_HOME/paseo.pid` names, run a file of Paseo's CLI or server, or be a terminal worker whose
-record `PASEO_HOME/terminal-worker/<pid>.json` names it, the record id on its command line and the copy in
-`PASEO_HOME` it runs, or lie below one of these in the cgroup; Paseo's terminal worker of the old daemon, which runs
-detached from it, is taken so, and ends with the old unit (on a real host too).
+runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder there as handed (none
+outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run from a handed plugin
+folder, or below a handed folder open to others, before it reads anything beside it. On a real host, the daemon after
+`on` runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
+as the host user with its data. The copy is made and put back through `podman unshare`, so it keeps every owner: `on`
+takes a `PASEO_HOME` with the homes of built-in boxes made outside box mode, which are the box's user's, and after `off`
+they are that user's again, unchanged (on a real host too). No owner in `PASEO_HOME` changes while there is no copy of
+it, so a step that fails before leaves them too. `on` stops the running built-in boxes before it copies, and `off`
+before it moves `PASEO_HOME`; one that does not stop is named as left to do by `off` and ends `on`. `on` refuses an old
+unit that runs more than the daemon: each process in its cgroup must be the supervisor `PASEO_HOME/paseo.pid` names, run
+a file of Paseo's CLI or server, or be a terminal worker whose record `PASEO_HOME/terminal-worker/<pid>.json` names it,
+the record id on its command line and the copy in `PASEO_HOME` it runs, or lie below one of these in the cgroup; Paseo's
+terminal worker of the old daemon, which runs detached from it, is taken so, and ends with the old unit (on a real host
+too).
 
 **Test:**
 
@@ -663,14 +662,14 @@ first step runs: its body stands in functions and its last line is `main "$@"; e
 ### BM26
 
 In box mode the starter starts the daemon only while every provider behind the guard (the command it runs, read from
-`PASEO_HOME/config.json` by Paseo's config reader `shared/paseo-config.mjs` as Paseo resolves it: its own, else
-Paseo's default or that of the provider it extends, starts with box mode's guard `no-host-start`, as the setup writes
-it) has Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the guard in Paseo's old command form
-(`{ mode: "replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a
-JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts nothing. A
-provider turned off (`enabled` false in an entry Paseo takes as it stands) does not count. No config.json passes this
-check (BM33 refuses it). No other file of the plugin or of box mode reads a field of Paseo's config itself, and only
-the named users import the reader.
+`PASEO_HOME/config.json` by Paseo's config reader `shared/paseo-config.mjs` as Paseo resolves it: its own, else Paseo's
+default or that of the provider it extends, starts with box mode's guard `no-host-start`, as the setup writes it) has
+Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the guard in Paseo's old command form (`{ mode:
+"replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a JSON object,
+a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts nothing. A provider turned
+off (`enabled` false in an entry Paseo takes as it stands) does not count. A missing config.json passes this check (BM33
+then refuses it). No other file of the plugin or of box mode reads a field of Paseo's config itself, and only the named
+users import the reader.
 
 **Test:**
 
@@ -1012,31 +1011,30 @@ with why (the own starter passes the variables Podman gets in box mode on, the p
 
 ### BM36
 
-A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
-to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
-network and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops
-each new connection of the host user's processes, pasta's among them, to an address of the host other than loopback.
-With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from the box to loopback, `localhost`,
+A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped to
+the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a network
+and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops each new
+connection of the host user's processes, pasta's among them, to an address of the host other than loopback. With the
+daemon listening on `0.0.0.0` and the guard on, no TCP connection from the box to loopback, `localhost`,
 `host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
-interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
-on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
-outside, and the host user's own `paseo` still reaches the daemon. At Tailscale's service addresses,
-`100.100.100.100` and `fd7a:115c:a1e0::53`, which are no local address of the host though its Tailscale answers there,
-the guard leaves the host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor
-Taildrive, for the host user's own programs too. docs/security.md, "Box mode: the boundary between
-daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root.
-Its `on`, run again while the guard is on, replaces the rules in one transaction, without the unit's stop and start, so
-the host is never without them; when the load fails, the old rules and their file stay and `on` ends with an error.
-While the guard is off, set up for another user than
-the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
-hooks by the setup checklist's line *Box mode*, and every start in box mode, those without the hooks (box mode's guard
+interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens on
+(named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address outside,
+and the host user's own `paseo` still reaches the daemon. At Tailscale's service addresses, `100.100.100.100` and
+`fd7a:115c:a1e0::53`, which are no local address of the host though its Tailscale answers there, the guard leaves the
+host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor Taildrive, for the host
+user's own programs too. docs/security.md, "Box mode: the boundary between daemon and boxes", says what it covers and
+what not. The guard's script keeps its unit's runtime folder and its rules where the setup checklist reads them, and
+refuses without root. Its `on`, run again while the guard is on, replaces the rules in one transaction, without the
+unit's stop and start, so the host is never without them; when the load fails, the old rules and their file stay and
+`on` ends with an error. While the guard's unit or rules file is not there, was set up for another user than the one
+whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch hooks by the
+setup checklist's line *Box mode*, and every start in box mode, those without the hooks (box mode's guard
 `no-host-start` and the neutral start file) among them, by the own starter, which asks the same one check
 (`netGuardRuns` in `server/net-guard-reader.mjs`, whose text the starter holds as it is) before anything else, also
 behind a neutral start file written before it named the guard's paths, ends 78 with one sentence naming the guard and
-its command, and starts nothing. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
-the fixed reason naming pasta and its least release, and the start waiting for the box, or the next one after either
-(also its musl or translated "unrecognized option" message), with the same in one sentence.
+its command, and starts nothing. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with the
+fixed reason naming pasta and its least release, and the start waiting for the box, or the next one after either (also
+its musl or translated "unrecognized option" message), with the same in one sentence.
 
 **Test:**
 

@@ -112,44 +112,40 @@ the tiles' pill is Checking or Not checked, never a plugin's name.
 The checklist (receives messages, an address for agents, the secret, every route, the messages service) says what to do
 in plain words, never an address or the secret; what needs messages on waits while they are off, what needs the job here
 waits while the job is turned off, and what is still read or can't be read never counts as done; while where the job is
-is still read or can't be read and the document does not give it here, the listener and routes items claim no way on.
-A route works only with messages on, the job here, its one rule, the listener listening on the saved address and port,
-no note (the server's notes on pair rules: a sending or receiving project Paseo no longer lists, a receiving project a
+is still read or can't be read and the document does not give it here, the listener and routes items claim no way on. A
+route works only with messages on, the job here, its one rule, the listener listening on the saved address and port, no
+note (the server's notes on pair rules: a sending or receiving project Paseo no longer lists, a receiving project a
 message does not reach by the request path's own rule, `messageTargets` (SN1): its name listed for another project too,
 or no root path; a provider or model not offered) and, with a messages service chosen, both its projects having it by
-the Agent Vault document (still read or not readable: Checking or Not checked, in both tabs).
-Both tabs count the same routes (`routeRules` in `client/sb-routes.ts`): a route per pair of projects, by its first
-rule, so two rules for one pair are one route, and a rule without a project at one end is none.
-A route Checking or Not checked names the read it waits for or lacks (`unread`: the listener, the notes or the Agent Vault
-document, in that order), and both tabs go by one answer to which read keeps the routes from being checked
-(`uncheckedBy` in `client/sb-routes.ts`): the checklist's routes item names that read unless it has a row of its own
-(the listener, where the job is), and when it is the Agent Vault document it leads to Agent Vault, while Connections
-says it by that document's own notice, never by a second one that leads to the Messages tab.
-The listener counts as receiving only when it listens on the listen address and port the saved document names: one
-comparison, `listenerFit` in `client/sb-routes.ts`, which the checklist, the routes of both tabs and the reading again
-go by.
-An answer that is not yet what the document asks for (not known yet, `pending`; listening on another address or port, or
-though the document asks for no listener; off or not here though it asks for one; missing an address and port it has) is
-from before the part applied the saved change: the listener item and the routes say Checking, and the state is read
-again every 2 s.
-What the part tries again by itself is read again as well: a failed bind (the port in use or a failure without a code,
-`bindRetried` in `shared/switchboard/rpc.ts`, the one rule of the part's retry too) and a failed read of the settings.
-A lasting difference (a bind that failed with another code, such as EADDRNOTAVAIL or EACCES, a refused address or port,
-keys or a store the part cannot use) and a listener not listening as the document asks end the reading again once a
-second answer for the same settings says so (counted for the settings as now read: the listener's query keeps no answers
-once nothing reads them), so an answer from before a change does not end it; the reading again takes where the job is
-from the one table (`settingsWritable`), as the query key does, so on a new host whose document leaves it to the part
-(MT6) it ends like anywhere else; the item says what to do, and *Listener* in *Settings* shows the answer's line with
-its reason and code.
-Everything is read again on Check Again (`MESSAGES_KEYS` in `client/sb-messages-reads.ts`): every query the tab and its
-tile read, the catalog of the messages service too, and those of the read hooks it calls from their one home
-(`usePairNotes` and `useListenerStatus` in `client/sb-route-reads.ts`, shared with the Connections tab), which the check
-follows through the import.
-Check Again says what it does, here and on the Overview (`useReadAgain` in `client/read-again.ts`): *Checking…*, and it
-cannot be pressed, until every answer is there, also one that failed; beside it stands when the oldest answer shown was
-read, the service list by when Infisical gave it, and that not everything could be read while the last read of something
-shown failed, since what was read before stays shown. The service list is read anew from Infisical then, not answered
-from the daemon's copy of the last minute, and only the latest such read is shown.
+the Agent Vault document (still read or not readable: Checking or Not checked, in both tabs). Both tabs count the same
+routes (`routeRules` in `client/sb-routes.ts`): a route per pair of projects, by its first rule, so two rules for one
+pair are one route, and a rule without a project at one end is none. A route Checking or Not checked names the read it
+waits for or lacks (`unread`: the listener, the notes or the Agent Vault document, in that order), and both tabs go by
+one answer to which read keeps the routes from being checked (`uncheckedBy` in `client/sb-routes.ts`): the checklist's
+routes item names that read unless it has a row of its own (the listener, where the job is), and when it is the Agent
+Vault document it leads to Agent Vault, while Connections says it by that document's own notice, never by a second one
+that leads to the Messages tab. The listener counts as receiving only when it listens on the listen address and port the
+saved document names: one comparison, `listenerFit` in `client/sb-routes.ts`, which the checklist, the routes of both
+tabs and the reading again go by. An answer that is not yet what the document asks for (not known yet, `pending`;
+listening on another address or port, or though the document asks for no listener; off or not here though it asks for
+one; missing an address and port it has) is from before the part applied the saved change: the listener item and the
+routes say Checking, and the state is read again every 2 s. What the part tries again by itself is read again as well: a
+failed bind (the port in use or a failure without a code, `bindRetried` in `shared/switchboard/rpc.ts`, the one rule of
+the part's retry too) and a failed read of the settings. A lasting difference (a bind that failed with another code,
+such as EADDRNOTAVAIL or EACCES, a refused address or port, keys or a store the part cannot use) and a listener not
+listening as the document asks end the reading again once a second answer for the same settings says so (counted for the
+settings as now read: the listener's query keeps no answers once nothing reads them), so an answer from before a change
+does not end it; the reading again takes where the job is from the one table (`settingsWritable`), as the query key
+does, so on a new host whose document leaves it to the part (MT6) it ends like anywhere else; the item says what to do,
+and *Listener* in *Settings* shows the answer's line with its reason and code. Everything is read again on Check Again
+(`MESSAGES_KEYS` in `client/sb-messages-reads.ts`): every query the tab and its tile read, the catalog of the messages
+service too, and those of the read hooks it calls from their one home (`usePairNotes` and `useListenerStatus` in
+`client/sb-route-reads.ts`, shared with the Connections page), which the check follows through the import. Check Again
+says what it does, here and on the Overview (`useReadAgain` in `client/read-again.ts`): *Checking…*, and it cannot be
+pressed, until every answer is there, also one that failed; beside it stands when the oldest answer shown was read, the
+service list by when Infisical gave it, and that not everything could be read while the last read of something shown
+failed, since what was read before stays shown. The service list is read anew from Infisical then, not answered from the
+daemon's copy of the last minute, and only the latest such read is shown.
 
 **Test:**
 

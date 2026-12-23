@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Agentbox: a box with a lid and a keyhole</title>
+  <rect width="1024" height="1024" rx="220" fill="#18181B"/>
+  <g fill="none" stroke="#F5F841" stroke-width="60" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="226" y="238" width="572" height="160" rx="60"/>
+    <path d="M280 398V698a88 88 0 0 0 88 88H656a88 88 0 0 0 88-88V398"/>
+    <path d="M512 540V654"/>
+  </g>
+  <circle cx="512" cy="540" r="56" fill="#F5F841"/>
+</svg>
