@@ -1,8 +1,8 @@
 import { bundleGroups } from "../shared/assignment";
 import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
-import type { Settings } from "../shared/settings";
+import { connectionProblems, missingConnectionSettings, type Settings } from "../shared/settings";
 import { clock } from "./clock";
-import { count } from "./count";
+import { count, listOf } from "./count";
 import type { Tone } from "./colors";
 import type { PillWord } from "./ui-texts";
 
@@ -57,9 +57,10 @@ function clockOf(iso: string): string {
 
 /**
  * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
- * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). A
- * test that failed shows its failed step on the pill once the settings are set up, until a test passes again or a
- * setting it read is changed.
+ * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
+ * is still missing is told from those settings, never from the list, which was read before the last save; only while
+ * they are not read yet does the list's own word hold. A test that failed shows its failed step on the pill once the
+ * settings are set up, until a test passes again or a setting it read is changed.
  */
 export function connectionState(
   cat: CatalogResult | undefined,
@@ -67,34 +68,36 @@ export function connectionState(
   last: ConnectionTestResult | null,
   settings: Settings | null,
 ): ConnectionState {
-  const steps = failed === null && cat !== undefined && cat.configProblems.length > 0;
+  const problems = settings === null ? (cat?.configProblems ?? []) : connectionProblems(settings);
+  const steps = failed === null && problems.length > 0;
   const retry = failed !== null || (!steps && !!cat?.error);
-  return { ...stateWords(cat, failed, testFor(last, settings)), steps, retry };
+  return { ...stateWords(cat, failed, problems, testFor(last, settings)), steps, retry };
 }
 
 /** The connection's words and pill, as `connectionState` gives them. */
 function stateWords(
   cat: CatalogResult | undefined,
   failed: string | null,
+  problems: readonly string[],
   test: ConnectionTestResult | null,
 ): Omit<ConnectionState, "steps" | "retry"> {
   if (failed !== null)
     return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error", detail: null };
+  if (problems.length > 0) {
+    return {
+      label: "Not set up yet",
+      hint: `${problems.join(". ")}. The sections below go in order.`,
+      tone: "warning",
+      pill: "Not set up",
+      detail: null,
+    };
+  }
   if (!cat) {
     return {
       label: "Checking the connection",
       hint: "Reading the service list…",
       tone: "muted",
       pill: "Checking",
-      detail: null,
-    };
-  }
-  if (cat.configProblems.length > 0) {
-    return {
-      label: "Not set up yet",
-      hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
-      tone: "warning",
-      pill: "Not set up",
       detail: null,
     };
   }
@@ -252,6 +255,38 @@ export function testFor(last: ConnectionTestResult | null, settings: Settings | 
     ([name, value]) => JSON.stringify(settings[name as keyof Settings]) === JSON.stringify(value),
   );
   return same ? last : null;
+}
+
+/** The row of Store in the machine identity's form: what a press does, and whether a test follows it. */
+export interface StoreView {
+  label: string;
+  hint: string;
+  tests: boolean;
+}
+
+/**
+ * What Store does with the client ID and secret typed: it stores both, and tests the connection once nothing else it
+ * needs is missing. While something is, that test could only fail, so none runs and the row names what is missing.
+ */
+export function storeView(settings: Settings, replacing: boolean): StoreView {
+  const stored: Settings = { ...settings, clientIdFile: "stored", clientSecretFile: "stored" };
+  const tests = connectionProblems(stored).length === 0;
+  const missing = missingConnectionSettings(stored).map((name) => `the ${name}`);
+  const waits =
+    missing.length === 0
+      ? "The connection can be tested once the settings named under Status are corrected"
+      : `The connection can be tested once ${listOf(missing)} ${missing.length === 1 ? "is" : "are"} set too`;
+  if (replacing) {
+    const replaces = "Replaces the stored ones and revokes this host's sessions";
+    return {
+      label: "Store the new credentials",
+      hint: tests ? `${replaces}, then tests the connection` : `${replaces}. ${waits}`,
+      tests,
+    };
+  }
+  return tests
+    ? { label: "Store and test", hint: "Stores both values, then tests the connection", tests }
+    : { label: "Store both values", hint: waits, tests };
 }
 
 /** Whether the last test passed: then the service list is read again. */

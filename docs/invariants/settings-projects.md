@@ -29,6 +29,9 @@ words, A8); otherwise it sets or removes exactly that project's entry.
 A change of the default services (`setDefaultServices`) does the same for a list past `MAX_ENTRIES`, and otherwise sets
 only the defaults.
 Changing or removing a project's entry works at the cap, and frees a place for another project.
+Taking things out touches nothing else: *Clean Up…* the own lists of the projects Paseo no longer has, all at once
+(`withoutAssignments`; none while Paseo lists no project at all, as it may still be reading them), and *Remove…* an
+account with the projects that had it (`removeAccount`), which then follow the active one.
 Whether a project can be added is checked in one place, `canAddProject`.
 Adding a Claude account (`addAccount`) to any valid document near or at the cap gives a document the schema takes: past
 `MAX_ACCOUNTS` (20), or with a name not valid or in the list already, it leaves the document as it is and says why in
@@ -43,5 +46,13 @@ Whether an account can be added is checked in one place, `canAddAccount`, which 
 - "at the cap, a project's own entry can still change or go, and then another project can take its place"
 - "adding an account keeps the settings valid: past the cap, or a name in the list or not valid, it changes nothing and
   says why"
+- In `test/removed-projects.view.test.ts`: "removed projects: those with a list of their own that Paseo no longer has;
+  none while Paseo lists no project at all, as it may still be reading them", "one row for all removed projects; Clean
+  Up asks first and names each with what is forgotten, the rest counted", "Clean Up forgets the lists of the removed
+  projects alone; a project added again follows the defaults"
+- "removing an account takes it off the list and from the projects that had it; the active one leaves none active,
+  another's place stays" (`test/claude.model.test.ts`)
+- "Remove asks first and says who loses the account: its projects go back to the active one, and without an active one
+  new agents get none" (`test/claude.view.test.ts`)
 
 That the app shows the sentence as a toast is not tested.

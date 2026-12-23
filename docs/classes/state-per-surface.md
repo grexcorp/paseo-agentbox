@@ -39,9 +39,13 @@ Four more things have one source each: whether a box runs an older image is `box
 the row's Update pill and More's Version fact both take; the switch Messages between projects is the phase's
 `messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
-card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
-`client/connection-state.ts`, from the service list and the last connection test, which the page's status pill and the
-Overview's row take beside the test's rows (`testView`), so a failed test turns the pill to Test failed, the step in its hint; and while
+card never says on beside the pill Off; whether messages work while on is one verdict, `messagesVerdict` in
+`client/sb-messages-view.ts`, which the Messages tab's card and the Overview's tile both word (the card said Working for
+the switch alone, above steps to do that the tile counted); the Agent Vault connection's state is `connectionState` in
+`client/connection-state.ts`, from the saved settings, the service list and the last connection test, which the page's
+status pill and the Overview's row take beside the test's rows (`testView`), so a failed test turns the pill to Test
+failed, the step in its hint, and what is missing follows the settings as saved, never the service list read before
+them; and while
 the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
 lines Podman and Box image red with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
 the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
@@ -79,10 +83,13 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged
   it" (`test/boxes.view.test.ts`)
 - "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
-  say the same, for every document's switch and place of the job and every job status" (`test/sb-messages-view.test.ts`)
-- "one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready
-  while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed"
-  (`test/connection-state.test.ts`)
+  say the same, for every document's switch and place of the job and every job status", "MS1: the job card says Working
+  only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is
+  counted" (`test/sb-messages-view.test.ts`)
+- "one state of the Agent Vault connection: for any settings, service list and last test, the status pill never says
+  Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", "the
+  status names what the saved settings lack, not what the service list read before them says: with the client ID and
+  secret stored only the proxy URL is left, and with that saved too it is set up" (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
   yet" (`test/box-state.test.ts`)

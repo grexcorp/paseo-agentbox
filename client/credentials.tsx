@@ -5,12 +5,25 @@ import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, useToast } fr
 import type { PluginTheme } from "@getpaseo/plugin";
 import { credentialsRpc, deleteCredentialsRpc, saveCredentialsRpc } from "../shared/rpc";
 import { credentialsUsedWith, type Settings } from "../shared/settings";
+import { storeView } from "./connection-state";
+import { RemoveRow, type RemoveDialog } from "./remove-row";
 import { StatusPill } from "./visuals";
 import { SETTINGS_TEXTS } from "./settings-update";
 import { messageOf } from "../shared/one-line";
 import { yearClock } from "./clock";
 
 const CREDENTIALS_KEY = ["agentbox", "credentials"];
+
+/** What the stored credentials' Delete asks. */
+const DELETE_CREDENTIALS: RemoveDialog = {
+  open: "Delete…",
+  title: "Delete the Credentials?",
+  text: [
+    "Both files are deleted and this host's sessions are revoked.",
+    "Agents get no services until new credentials are stored.",
+  ],
+  confirm: "Delete Credentials",
+};
 
 function when(iso: string): string {
   return yearClock(Date.parse(iso));
@@ -39,8 +52,8 @@ export function CredentialsCard({
   theme: PluginTheme;
   values: Settings;
   update(change: (values: Settings) => Settings): Promise<boolean>;
-  /** Runs after new credentials were stored and put into the settings, such as the connection test. */
-  afterStore(): void;
+  /** Runs after new credentials were stored and put into the settings, with the settings as saved then. */
+  afterStore(saved: Settings): void;
 }) {
   const saveCredentials = useRpc(saveCredentialsRpc);
   const deleteCredentials = useRpc(deleteCredentialsRpc);
@@ -48,7 +61,6 @@ export function CredentialsCard({
   const toast = useToast();
   const status = useCredentialStatus(values);
   const [replacing, setReplacing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formKey, setFormKey] = useState(0);
   // Kept out of React state and dropped right after sending.
@@ -56,17 +68,19 @@ export function CredentialsCard({
 
   const refresh = useCallback(() => queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY }), [queryClient]);
 
+  /** Puts the paths into the settings, or takes the stored ones out (null); answers the settings as saved, or null when they could not be. */
   const setPaths = useCallback(
-    (paths: { clientIdFile: string; clientSecretFile: string } | null) =>
-      update((v) => {
-        if (paths === null) {
-          // Only clear paths that point at the stored files.
-          const s = status.data;
-          if (!s || v.clientIdFile !== s.clientIdFile || v.clientSecretFile !== s.clientSecretFile) return v;
-          return { ...v, clientIdFile: "", clientSecretFile: "" };
-        }
-        return { ...v, ...paths };
-      }),
+    async (paths: { clientIdFile: string; clientSecretFile: string } | null): Promise<Settings | null> => {
+      let next: Settings | null = null;
+      const ok = await update((v) => {
+        if (paths !== null) return (next = { ...v, ...paths });
+        // Only clear paths that point at the stored files.
+        const s = status.data;
+        if (!s || v.clientIdFile !== s.clientIdFile || v.clientSecretFile !== s.clientSecretFile) return (next = v);
+        return (next = { ...v, clientIdFile: "", clientSecretFile: "" });
+      });
+      return ok ? next : null;
+    },
     [update, status.data],
   );
 
@@ -95,13 +109,13 @@ export function CredentialsCard({
       entered.current = { clientId: "", clientSecret: "" };
       setFormKey((k) => k + 1);
       setReplacing(false);
-      const ok = await setPaths({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
-      if (!ok) {
+      const saved = await setPaths({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+      if (saved === null) {
         toast.error("Stored, but the settings could not be updated; use “Use the Stored Credentials”.");
         return;
       }
       toast.show("Credentials stored", { variant: "success" });
-      afterStore();
+      afterStore(saved);
     } catch (error) {
       toast.error(messageOf(error));
     } finally {
@@ -110,16 +124,18 @@ export function CredentialsCard({
     }
   }, [saveCredentials, setPaths, toast, afterStore, refresh, warnUnrevoked]);
 
-  const remove = useCallback(async () => {
-    setConfirmDelete(false);
+  /** Deletes the stored credentials; true once they are gone, also when the settings still point at them (a toast says so). */
+  const remove = useCallback(async (): Promise<boolean> => {
     setBusy(true);
     try {
       const deleted = await deleteCredentials({});
       warnUnrevoked(deleted.unrevoked);
-      if (await setPaths(null)) toast.show("Credentials deleted", { variant: "success" });
+      if ((await setPaths(null)) !== null) toast.show("Credentials deleted", { variant: "success" });
       else toast.error("Deleted, but the settings could not be updated; clear the paths under Advanced.");
+      return true;
     } catch (error) {
       toast.error(messageOf(error));
+      return false;
     } finally {
       setBusy(false);
       void refresh();
@@ -164,8 +180,8 @@ export function CredentialsCard({
             actionLabel="Use the Stored Credentials"
             disabled={busy}
             onPress={() =>
-              void setPaths({ clientIdFile: s.clientIdFile, clientSecretFile: s.clientSecretFile }).then((ok) => {
-                if (ok) afterStore();
+              void setPaths({ clientIdFile: s.clientIdFile, clientSecretFile: s.clientSecretFile }).then((saved) => {
+                if (saved !== null) afterStore(saved);
                 else toast.error(SETTINGS_TEXTS.notSaved);
               })
             }
@@ -178,21 +194,19 @@ export function CredentialsCard({
           disabled={busy}
           onPress={() => setReplacing(true)}
         />
-        <SettingsAction
-          label={confirmDelete ? "Delete for good?" : "Delete"}
-          hint={
-            confirmDelete
-              ? "Revokes this host's sessions. Agents get no services until new credentials are stored."
-              : "Deletes both files and revokes this host's sessions"
-          }
-          actionLabel={confirmDelete ? "Delete Now" : "Delete"}
+        <RemoveRow
+          label="Delete"
+          hint="Deletes both files and revokes this host's sessions"
+          dialog={DELETE_CREDENTIALS}
           disabled={busy}
-          onPress={() => (confirmDelete ? void remove() : setConfirmDelete(true))}
+          write={remove}
+          theme={theme}
         />
       </SettingsCard>
     );
   }
 
+  const storing = storeView(values, replacing);
   return (
     <SettingsCard key={`credentials-${formKey}`}>
       <SettingsRow label="Infisical" hint={credentialsUsedWith(values.infisicalUrl)} />
@@ -215,12 +229,8 @@ export function CredentialsCard({
         disabled={busy}
       />
       <SettingsAction
-        label={replacing ? "Store the new credentials" : "Store and test"}
-        hint={
-          replacing
-            ? "Replaces the stored ones and revokes this host's sessions, then tests the connection"
-            : "Stores both values, then tests the connection"
-        }
+        label={storing.label}
+        hint={storing.hint}
         actionLabel={busy ? "Storing…" : "Store"}
         disabled={busy}
         onPress={() => void store()}
