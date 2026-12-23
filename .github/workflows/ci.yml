@@ -157,7 +157,10 @@ jobs:
         run: |
           command -v nft || { sudo apt-get update && sudo apt-get install -y nftables; }
           sudo sh box-mode/net-guard.sh on --user "$USER"
+          # An older guard's table in its place, known by a uid of its own: the second load leaves none of it.
+          sudo nft 'flush chain inet paseo_box_net_guard output; add rule inet paseo_box_net_guard output meta skuid 4242 reject'
           sudo sh box-mode/net-guard.sh on --user "$USER"
+          if sudo nft list table inet paseo_box_net_guard | grep 4242; then exit 1; fi
           sudo sh box-mode/net-guard.sh check
           sh box-mode/net-guard.sh check
           test -d /run/paseo-box-net-guard

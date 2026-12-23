@@ -28,7 +28,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   mapping no address to the host, which needs a pasta release after 9 April 2025. Boxes made before keep their old
   network until made anew: the guard covers their way to the host's other addresses, not to its loopback where an older
   Podman maps their gateway, so delete them once (invariant BM36). Boxes no longer reach a service that listens on this
-  host's own LAN or tailnet address either.
+  host's own LAN or tailnet address either. At Tailscale's service addresses (`100.100.100.100` and
+  `fd7a:115c:a1e0::53`) boxes and your own programs reach only DNS, no longer the host's Tailscale web client nor
+  Taildrive. A host with the guard already on: run the command once more.
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its

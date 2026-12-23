@@ -1,6 +1,6 @@
 #!/bin/sh
-# Box mode's network guard (docs/setup.md, "Box mode: the network guard"): an nftables rule on the host that keeps a
-# built-in box from every address of the host. Run as root, with sudo; box mode's setup itself (setup.sh) needs no
+# Box mode's network guard (docs/setup.md, "Box mode: the network guard"): nftables rules on the host that keep a
+# built-in box from every address of the host and from Tailscale's service addresses, except DNS there. Run as root, with sudo; box mode's setup itself (setup.sh) needs no
 # root and does not run it.
 #
 #   net-guard.sh on --user <the host user, who runs box mode's Podman>
@@ -13,6 +13,10 @@
 # `host.containers.internal`. The rule drops each new connection the host user's processes open to a local address
 # of the host (`fib daddr type local`) other than loopback; loopback stays open, which no box addresses
 # (`--map-host-loopback none`, server/podman-boxes.ts), and over which the host user's own programs reach the daemon.
+# Tailscale's service addresses, 100.100.100.100 and fd7a:115c:a1e0::53, are no local address of the host, but its
+# tailscaled answers there itself: DNS on port 53, and also its web client, which tells the device's name and tailnet
+# without a login, and Taildrive. So each new connection of the host user's processes there is dropped too, except TCP
+# and UDP to port 53. Always, also without Tailscale on the host, which may come later.
 # Matched by the host user's uid, not by pasta alone: a cgroup match is resolved when the rule loads, and the cgroup of
 # the host user's Podman service is made anew at each of its starts, so the rule would stop matching unseen.
 #
@@ -72,10 +76,17 @@ on() {
   ruleset="table inet $table
 delete table inet $table
 table inet $table {
+  chain tailscale {
+    tcp dport 53 return
+    udp dport 53 return
+    reject
+  }
   chain output {
     type filter hook output priority 0; policy accept;
     meta skuid $uid ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject
     meta skuid $uid ct state new fib daddr type local ip6 daddr != ::1 reject
+    meta skuid $uid ct state new ip daddr 100.100.100.100 jump tailscale
+    meta skuid $uid ct state new ip6 daddr fd7a:115c:a1e0::53 jump tailscale
   }
 }"
   # Checked before anything is written: a kernel or nft without one of these refuses the whole ruleset.
@@ -88,7 +99,7 @@ table inet $table {
   cat > "$unit_file.new" << UNIT
 # Box mode's network guard, written by net-guard.sh (docs/setup.md, "Box mode: the network guard").
 [Unit]
-Description=Paseo box mode: network guard (boxes reach no address of the host)
+Description=Paseo box mode: network guard (boxes reach no address of the host, only DNS at Tailscale's)
 # Loaded before any user's manager (user@.service starts after systemd-user-sessions.service), so no lingering
 # user's box starts first; stopped with nftables.service, whose stop flushes the ruleset.
 After=nftables.service

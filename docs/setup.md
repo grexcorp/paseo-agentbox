@@ -939,8 +939,10 @@ data roots and the box homes stay as they are.
 
 Rootless Podman's network, pasta, relays every connection of a box from the host's own network, as your user. A box
 therefore reaches each address of the host where something listens: the daemon on `0.0.0.0` or on a tailnet address,
-a preview port, sshd, also the address of an interface that is down (such as `docker0`). The guard closes that with an
-nftables rule on the host, which needs root once (invariant BM36; the rest of box mode needs no root):
+a preview port, sshd, also the address of an interface that is down (such as `docker0`). On a
+host with Tailscale it also reaches Tailscale's service addresses, `100.100.100.100` and `fd7a:115c:a1e0::53`: beside
+DNS, the host's web client answers there, which tells the device's name and tailnet without a login. The guard closes both with nftables
+rules on the host, which need root once (invariant BM36; the rest of box mode needs no root):
 
 ```bash
 sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
@@ -951,7 +953,8 @@ sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
 before any user's services start; a drop-in for `nftables.service` loads it again after each start and reload of
 `nftables.service`, whose own ruleset may flush every table. The rule drops every new
 connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
-and IPv6). Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
+and IPv6), and to Tailscale's service addresses except DNS (TCP and UDP port 53), also on a host without Tailscale,
+which may come later. Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
@@ -961,8 +964,8 @@ Codex's command, is closed too until then: the plugin's starter asks the same ch
 and ends with one sentence that names the guard and the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
-processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN
-or tailnet address.
+processes, so your own programs reach this host only over loopback and at Tailscale's service addresses only DNS, and
+boxes reach no service on this host's own LAN or tailnet address.
 
 Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
 covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the
