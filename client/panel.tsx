@@ -1,51 +1,23 @@
-import { useCallback, useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import {
-  Loading,
-  ScrollView,
-  SettingsAction,
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
-import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
-import { entryLabel, NOT_GRANTED } from "../shared/assignment";
+import { Loading, ScrollView } from "@getpaseo/plugin/client/ui";
+import { messageOf } from "../shared/one-line";
+import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc } from "../shared/rpc";
 import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
+import { panelRows, type PanelRow } from "./claude-view";
 import { yearClock } from "./clock";
+import { quietTextColor } from "./colors";
 import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
+import { List, RowMore, Section, type ListRow, type RowNote } from "./list";
 import { ProjectServicesEditor } from "./project-services";
+import { readCatalogAnew } from "./read-again";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetOffered } from "./settings-update";
-import { StatusPill, type Tone } from "./visuals";
-import type { PillWord } from "./ui-texts";
-import { messageOf } from "../shared/one-line";
-
-function formatTime(iso: string | null): string {
-  if (!iso) return "no expiry";
-  return yearClock(Date.parse(iso));
-}
-
-function sessionLine(status: ProjectStatus | undefined): string {
-  if (!status) return "Loading…";
-  if (status.assigned.length === 0) return "No services assigned, so launches get no session";
-  if (status.session)
-    return `Valid until ${formatTime(status.session.expiresAt)} for ${status.session.services.join(", ")}`;
-  return "The next agent or terminal start fetches one";
-}
-
-function sessionPill(status: ProjectStatus | undefined, untrusted: boolean): { tone: Tone; label: PillWord } {
-  if (untrusted) return { tone: "warning", label: "Blocked" };
-  if (!status) return { tone: "muted", label: "Checking" };
-  if (status.assigned.length === 0) return { tone: "muted", label: "No services" };
-  // A failed renewal leaves the current session running; that is a warning, not a failure.
-  if (status.session)
-    return status.lastError ? { tone: "warning", label: "Active" } : { tone: "success", label: "Active" };
-  if (status.lastError) return { tone: "danger", label: "Error" };
-  return { tone: "muted", label: "Not started" };
-}
+import { ROW_PADDING, SPACE } from "./shapes";
+import { Words } from "./words";
 
 export function VaultPanel({
   workspaceId,
@@ -53,180 +25,217 @@ export function VaultPanel({
   layout,
   openSettings,
 }: PluginWorkspacePanelProps & { openSettings(): void }) {
-  const project = useWorkspace(workspaceId, (w) => ({
-    id: w.projectId,
+  const workspace = useWorkspace(workspaceId, (w) => ({
+    projectId: w.projectId,
     name: w.projectDisplayName,
     untrusted: w.metadata[UNTRUSTED_KEY] === true,
   }));
+  if (!workspace) return <Loading />;
+  if (workspace.projectId === null) return <NoProject compact={layout.compact} theme={theme} />;
+  return (
+    <ProjectPanel
+      key={workspace.projectId}
+      workspaceId={workspaceId}
+      projectId={workspace.projectId}
+      name={workspace.name}
+      untrusted={workspace.untrusted}
+      compact={layout.compact}
+      openSettings={openSettings}
+      theme={theme}
+    />
+  );
+}
+
+/** The panel's page, which scrolls. */
+function PanelPage({ compact, children }: { compact: boolean; children: ReactNode }) {
+  return <ScrollView contentContainerStyle={{ padding: compact ? SPACE.l : SPACE.xl }}>{children}</ScrollView>;
+}
+
+/** A workspace without a project, which Paseo has from 0.22 on: no services to assign, no session to show or revoke. */
+function NoProject({ compact, theme }: { compact: boolean; theme: PluginTheme }) {
+  return (
+    <PanelPage compact={compact}>
+      <Section title="This workspace" theme={theme}>
+        <List
+          rows={[
+            {
+              key: "project",
+              title: "No project",
+              // Longer than a row's quiet line (L27), so it stands in full under the row.
+              below: (
+                <Words
+                  theme={theme}
+                  size="small"
+                  line="small"
+                  style={{
+                    marginTop: -SPACE.m,
+                    paddingHorizontal: ROW_PADDING,
+                    paddingBottom: SPACE.l,
+                    color: quietTextColor(theme.colors),
+                  }}
+                >
+                  This workspace belongs to no project, so its starts get no session. In box mode they don't start.
+                </Words>
+              ),
+            },
+          ]}
+          lines="paseo"
+          theme={theme}
+        />
+      </Section>
+    </PanelPage>
+  );
+}
+
+/** What a press left to say; null where the rows show it by themselves. */
+type Said = Pick<RowNote, "tone" | "text"> | null;
+
+/** A workspace's project: what there is to do and its session, its services, and its sessions as a whole. */
+function ProjectPanel({
+  workspaceId,
+  projectId,
+  name,
+  untrusted,
+  compact,
+  openSettings,
+  theme,
+}: {
+  workspaceId: string;
+  projectId: string;
+  name: string | null;
+  untrusted: boolean;
+  compact: boolean;
+  openSettings(): void;
+  theme: PluginTheme;
+}) {
   const settings = useVaultSettings();
   const update = useSettingsUpdater(settings);
-  const toast = useToast();
   const queryClient = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
   const getStatus = useRpc(statusRpc);
   const revoke = useRpc(revokeRpc);
   const restart = useRpc(restartRpc);
   const trust = useRpc(trustRpc);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** The press under way: the row it was made in, and what that says meanwhile. */
+  const [work, setWork] = useState<{ key: string; word: string } | null>(null);
+  /** What became of the last press, until it is dismissed. */
+  const [said, setSaid] = useState<{ key: string; tone: RowNote["tone"]; text: string } | null>(null);
 
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}), refetchInterval: 60_000 });
-  const projectId = project?.id ?? "";
   const status = useQuery({
     queryKey: [...statusKey(projectId), workspaceId],
     queryFn: () => getStatus({ projectId, workspaceId }),
-    enabled: !!projectId,
     refetchInterval: 15_000,
   });
 
+  if (settings.status === "loading") return <Loading />;
   const values = settings.status === "ready" ? (settings.values as Settings) : null;
 
-  const refreshStatus = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: statusKey(projectId) }),
-    [queryClient, projectId],
-  );
-
-  const doTrust = useCallback(async () => {
-    setBusy(true);
+  const press = async (key: string, word: string, run: () => Promise<Said>) => {
+    setWork({ key, word });
+    setSaid(null);
     try {
-      await trust({ workspaceId });
-      toast.show("This workspace can get sessions again", { variant: "success" });
+      const outcome = await run();
+      setSaid(outcome && { key, ...outcome });
     } catch (error) {
-      toast.error(messageOf(error));
+      setSaid({ key, tone: "danger", text: messageOf(error) });
     } finally {
-      setBusy(false);
-      void refreshStatus();
+      setWork(null);
+      void queryClient.invalidateQueries({ queryKey: statusKey(projectId) });
     }
-  }, [trust, workspaceId, toast, refreshStatus]);
+  };
+  const allow = async (): Promise<Said> => {
+    await trust({ workspaceId });
+    return { tone: "success", text: "This workspace can get sessions again." };
+  };
+  const reopen = async (): Promise<Said> => {
+    const { reloaded, failed } = await restart({ projectId });
+    if (failed > 0) return { tone: "warning", text: `Reopened ${count(reloaded, "agent")}, ${failed} failed.` };
+    return reloaded === 0 ? null : { tone: "success", text: `Reopened ${count(reloaded, "agent")}.` };
+  };
+  const revokeAll = async (): Promise<Said> => {
+    const { revoked, failed } = await revoke({ projectId });
+    if (failed > 0) return { tone: "warning", text: `Revoked ${count(revoked, "session")}, ${failed} failed.` };
+    return { tone: "success", text: `Revoked ${count(revoked, "session")}.` };
+  };
+  const refresh = async (): Promise<Said> => {
+    const failed = await readCatalogAnew(queryClient, () => getCatalog({ refresh: true }));
+    return failed === null ? null : { tone: "danger", text: messageOf(failed) };
+  };
+  const acts = {
+    trust: () => press("untrusted", "Allowing…", allow),
+    reopen: () => press("restart", "Reopening…", reopen),
+  };
 
-  const doRevoke = useCallback(async () => {
-    setBusy(true);
-    try {
-      const r = await revoke({ projectId });
-      toast.show(r.failed ? `Revoked ${r.revoked}, ${r.failed} failed` : `Revoked ${count(r.revoked, "session")}`, {
-        variant: r.failed ? "warning" : "success",
-      });
-    } catch (error) {
-      toast.error(messageOf(error));
-    } finally {
-      setBusy(false);
-      void refreshStatus();
-    }
-  }, [revoke, projectId, toast, refreshStatus]);
-
-  const doRestart = useCallback(async () => {
-    setBusy(true);
-    try {
-      const r = await restart({ projectId });
-      toast.show(
-        r.failed
-          ? `Reopened ${count(r.reloaded, "agent")}, ${r.failed} failed`
-          : `Reopened ${count(r.reloaded, "agent")}`,
-        {
-          variant: r.failed ? "warning" : "success",
-        },
-      );
-    } catch (error) {
-      toast.error(messageOf(error));
-    } finally {
-      setBusy(false);
-      void refreshStatus();
-    }
-  }, [restart, projectId, toast, refreshStatus]);
-
-  if (!project) return <Loading />;
-  // Paseo 0.22 has workspaces without a project: no services to assign, no session to show or revoke.
-  if (project.id === null)
-    return (
-      <ScrollView contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 16 }}>
-        <SettingsSection title="Workspace without a project">
-          <SettingsCard>
-            <SettingsRow
-              label="Session"
-              hint="This workspace belongs to no project, so its starts get no session. In box mode they don't start."
-            />
-          </SettingsCard>
-        </SettingsSection>
-      </ScrollView>
-    );
-  if (settings.status === "loading") return <Loading />;
-
-  const s = status.data;
   // The metadata, or the plugin's own record when the metadata write failed.
-  const untrusted = project.untrusted || s?.untrusted === true;
-  const problems = catalog.data?.configProblems ?? [];
-  const padding = layout.compact ? 16 : 24;
+  const blocked = untrusted || status.data?.untrusted === true;
+  const rows = panelRows(status.data, blocked, catalog.data?.configProblems ?? []);
+  const off = saving || work !== null;
+  const fetchedAt = catalog.data?.fetchedAt ?? null;
+  const sessions: ListRow[] = [
+    {
+      key: "revoke",
+      title: "All sessions of this project",
+      line: { text: "Revoking ends access for its running agents and terminals" },
+      action: {
+        label: "Revoke",
+        disabled: off || !status.data || status.data.liveSessions === 0,
+        onPress: () => void press("revoke", "Revoking…", revokeAll),
+      },
+    },
+    {
+      key: "services",
+      title: "Service list",
+      line: fetchedAt === null ? null : { text: `Read ${yearClock(Date.parse(fetchedAt))}` },
+      action: { label: "Refresh", disabled: off, onPress: () => void press("services", "Reading…", refresh) },
+    },
+  ];
+  // A row that a press took away (the workspace is allowed now) leaves its note to the session's, which always stands.
+  const noteAt = [...rows, ...sessions].some(({ key }) => key === said?.key) ? said?.key : "session";
+  const drawn = (row: ListRow): ListRow => ({
+    ...row,
+    line: work?.key === row.key ? { state: { word: work.word, dot: "busy" } } : row.line,
+    notes: said !== null && noteAt === row.key ? [{ ...said, onDismiss: () => setSaid(null) }] : [],
+  });
+  const rowOf = ({ key, title, line, pill, button, opens }: PanelRow): ListRow => ({
+    key,
+    title,
+    line,
+    pill,
+    action:
+      button === undefined ? null : { label: button.label, disabled: off, onPress: () => void acts[button.act]() },
+    ...(opens === undefined
+      ? {}
+      : opens === "settings"
+        ? { go: openSettings }
+        : { more: <RowMore notes={opens} actions={[]} theme={theme} /> }),
+  });
 
   return (
-    <ScrollView contentContainerStyle={{ padding, gap: 16 }}>
-      <SettingsSection title={project.name ?? ""}>
-        {problems.length > 0 ? (
-          <SettingsCard>
-            <SettingsAction
-              label="Not set up on this host"
-              hint={problems.join(" · ")}
-              actionLabel="Open Settings ›"
-              onPress={openSettings}
-            />
-          </SettingsCard>
-        ) : null}
-        {untrusted ? (
-          <SettingsCard>
-            <SettingsAction
-              label="Untrusted workspace"
-              hint="Paseo created this workspace from a fork's change request, so its agents and terminals get no session. Allow it only after you checked the code."
-              actionLabel="Allow Sessions"
-              disabled={busy}
-              onPress={doTrust}
-            />
-          </SettingsCard>
-        ) : null}
-        <SettingsCard>
-          <SettingsRow label="Session" hint={sessionLine(s)}>
-            <StatusPill {...sessionPill(s, untrusted)} theme={theme} />
-          </SettingsRow>
-          {s && s.liveSessions > 1 ? (
-            <SettingsRow
-              label="Older sessions"
-              hint={`${count(s.liveSessions - 1, "older session")} ${s.liveSessions - 1 === 1 ? "stays valid until it expires" : "stay valid until they expire"}. Revoking ends all of them.`}
-            />
-          ) : null}
-          {s?.lastError ? (
-            <SettingsRow label="Last error" error={s.lastError.message} hint={formatTime(s.lastError.at)} />
-          ) : null}
-          {s && s.dropped.length > 0 ? (
-            <SettingsRow
-              label={NOT_GRANTED}
-              error={s.dropped.map(entryLabel).join(", ")}
-              hint="These assigned services are left out of new sessions."
-            />
-          ) : null}
-          {s && s.conflicts.length > 0 ? <SettingsRow label="Conflict" error={s.conflicts.join(" ")} /> : null}
-        </SettingsCard>
-        {s?.restartNeeded ? (
-          <SettingsCard>
-            <SettingsAction
-              label="Restart needed"
-              hint={`Since ${s.restartNeeded.reason}, ${count(s.restartNeeded.agents, "agent")} of this project ${s.restartNeeded.agents === 1 ? "has" : "have"} no access. ${s.restartNeeded.terminals > 0 ? `${count(s.restartNeeded.terminals, "terminal")} ${s.restartNeeded.terminals === 1 ? "was" : "were"} started with an ended session; reopen any that are still open. ` : ""}Reopening an agent interrupts a running step.`}
-              actionLabel={s.restartNeeded.agents > 0 ? "Reopen Agents" : "Dismiss"}
-              disabled={busy}
-              onPress={doRestart}
-            />
-          </SettingsCard>
-        ) : null}
-      </SettingsSection>
+    <PanelPage compact={compact}>
+      <Section title={name ?? "This project"} theme={theme}>
+        <List rows={rows.map(rowOf).map(drawn)} lines="paseo" theme={theme} />
+      </Section>
 
-      {!values ? (
-        <SettingsSection title="Assignment">
-          <SettingsCard>
-            <SettingsAction
-              label="The settings cannot be read"
-              hint={"error" in settings ? String(settings.error) : "Fix or reset them in the plugin settings"}
-              error={resetOffered(settings) !== null ? "Invalid settings" : "Not available"}
-              actionLabel="Open Settings ›"
-              onPress={openSettings}
-            />
-          </SettingsCard>
-        </SettingsSection>
+      {values === null ? (
+        <Section title="Assignment" theme={theme}>
+          <List
+            rows={[
+              {
+                key: "settings",
+                title: "The settings can't be read",
+                line: {
+                  look: resetOffered(settings) !== null ? "Invalid settings" : "Not available",
+                  text: "error" in settings ? String(settings.error) : "Fix or reset them in the plugin's settings",
+                },
+                go: openSettings,
+              },
+            ]}
+            lines="paseo"
+            theme={theme}
+          />
+        </Section>
       ) : catalog.isLoading ? (
         <Loading />
       ) : (
@@ -244,31 +253,14 @@ export function VaultPanel({
                 : null)
           }
           theme={theme}
-          disabled={busy}
-          onBusyChange={setBusy}
+          disabled={off}
+          onBusyChange={setSaving}
         />
       )}
 
-      <SettingsSection title="Sessions">
-        <SettingsCard>
-          <SettingsAction
-            label="Revoke all sessions of this project"
-            hint="Ends access for running agents and terminals of this project"
-            actionLabel="Revoke"
-            disabled={busy || !s || s.liveSessions === 0}
-            onPress={doRevoke}
-          />
-          <SettingsAction
-            label="Service list"
-            hint={catalog.data?.fetchedAt ? `Read ${formatTime(catalog.data.fetchedAt)}` : undefined}
-            actionLabel="Refresh"
-            disabled={busy}
-            onPress={() =>
-              void getCatalog({ refresh: true }).then((data) => queryClient.setQueryData(CATALOG_KEY, data))
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
-    </ScrollView>
+      <Section title="Sessions" theme={theme}>
+        <List rows={sessions.map(drawn)} lines="paseo" theme={theme} />
+      </Section>
+    </PanelPage>
   );
 }
