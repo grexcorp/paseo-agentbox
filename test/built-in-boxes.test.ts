@@ -1901,7 +1901,7 @@ test("B29: outside box mode the attachment folders are neither made nor changed 
 });
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */
-function builtInWith(w: ReturnType<typeof world>, ca: string) {
+function builtInWith(w: ReturnType<typeof world>, ca: string, fetched = false) {
   const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
   const logs: string[] = [];
@@ -1911,7 +1911,7 @@ function builtInWith(w: ReturnType<typeof world>, ca: string) {
     data,
     daemonEnv: w.daemonEnv,
     profile: profileOf(w.daemonEnv),
-    caFile: async () => ({ path: ca, fetched: false }),
+    caFile: async () => ({ path: ca, fetched }),
     log: (m) => logs.push(m),
   });
   return { builtIn, logs };
@@ -1996,6 +1996,33 @@ test("B29: a CA setting that names a file in the plugin's data folder, also thro
       );
     }
   }
+});
+
+test("B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start", async () => {
+  const w = world();
+  w.project("web");
+  const fetched = join(w.dataDir, "proxy-ca.pem");
+  mkdirSync(w.dataDir, { recursive: true, mode: 0o700 });
+  writeFileSync(fetched, CA_PEM);
+  const { builtIn } = builtInWith(w, fetched, true);
+  assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${fetched}:${fetched}:ro`), JSON.stringify(run));
+});
+
+test("B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was", async () => {
+  const w = world();
+  w.project("web");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  w.podmanRuns();
+  rmSync(w.caCopy);
+  mkdirSync(join(w.caCopy, "in-the-way"), { recursive: true });
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["failed", "could not start"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build"],
+  );
 });
 
 test("B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not", async () => {

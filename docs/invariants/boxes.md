@@ -664,13 +664,15 @@ The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
 BM28).
 The launches' CA file
-is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
+a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
 (links resolved), without following a link; one with anything but readable certificates, comments (`#`) and empty lines
 (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
 plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
-file's path. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
+file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
+as it was). Only the CA the plugin fetched itself, which it writes as a certificate alone, is mounted there from its own
+file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
 nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
 --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
@@ -849,6 +851,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 - "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
   the data folder" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"
+  (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start"
+  (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was"
   (`test/built-in-boxes.test.ts`)
 - "B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not"
   (`test/built-in-boxes.test.ts`)

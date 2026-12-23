@@ -1653,9 +1653,9 @@ export class BuiltInBoxes {
   /**
    * The proxy's CA, read-only on the path the launches name, when they get one. The box never mounts the file itself but
    * a copy that holds only its certificates (`readCertificates`): in box mode the host user's (the profile's
-   * `caCopyFolder`), which a helper container writes now, else one in the data folder. A CA file a setting names in the
-   * data folder is refused, and in box mode one where a box can write (a data root, the box homes). Ends with the mounts,
-   * or with the helper's step when it did not end 0. Never throws.
+   * `caCopyFolder`), which a helper container writes now, else one in the data folder, where the CA the plugin fetched lies
+   * as such already. A CA file a setting names in the data folder is refused, and in box mode one where a box can write
+   * (a data root, the box homes). Ends with the mounts, or with why the copy could not be written. Never throws.
    */
   private async ca(left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
     const { data, profile, log } = this.options;
@@ -1685,12 +1685,14 @@ export class BuiltInBoxes {
       return [];
     }
     if (!this.boxMode) {
+      // The plugin wrote it as a certificate itself, and a renewed one reaches the box with its next start.
+      if (ca.fetched) return [{ source: file, target: file }];
       const copy = join(data.dir, BOX_CA_FILE);
       try {
         await data.write(copy, read.pem, 0o644);
-      } catch {
-        log(logLine`box new: the copy of the proxy's CA could not be written, the box gets none`);
-        return [];
+      } catch (error) {
+        const reason = logLine`the copy of the proxy's CA: ${outside(errorCode(error))}`;
+        return { kind: "failed", failure: "cannotStart", reason };
       }
       return [{ source: copy, target: file }];
     }
