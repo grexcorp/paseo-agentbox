@@ -36,11 +36,15 @@ const CODEX_VERSION = "0.179.0";
 /** The project's folder name, so its built-in box's name: one of this run alone. */
 const NAME = `own-${process.pid}`;
 const CONTAINER = containerName(NAME);
+/** A second project, a Git repository with a worktree, and its box. */
+const TREE = `own-tree-${process.pid}`;
+const TREE_CONTAINER = containerName(TREE);
 /** The neutral box, which the plugin creates at its start in box mode for the starts without a hook. */
 const NEUTRAL_CONTAINER = containerName(NO_BOX);
 
 let daemon: BoxDaemon | undefined;
 let project = "";
+let tree = "";
 let wsId = "";
 let tagged = false;
 /** The image a run on this host had under BOX_IMAGE before the test, its id: put back afterwards. */
@@ -124,6 +128,19 @@ before(async () => {
     files: (layout) => {
       project = join(layout.projects, NAME);
       mkdirSync(project);
+      // Its setup is the example of Paseo's docs: it copies an untracked file out of the source checkout.
+      tree = join(layout.projects, TREE);
+      mkdirSync(tree);
+      writeFileSync(join(tree, ".gitignore"), ".env\n");
+      writeFileSync(join(tree, ".env"), "FROM_THE_CHECKOUT=1\n");
+      writeFileSync(
+        join(tree, "paseo.json"),
+        JSON.stringify({ worktree: { setup: ['cp "$PASEO_SOURCE_CHECKOUT_PATH/.env" .env'] } }),
+      );
+      const git = ["-C", tree, "-c", "user.name=t", "-c", "user.email=t@example.com"];
+      sh("git", [...git, "init", "--quiet"]);
+      sh("git", [...git, "add", "."]);
+      sh("git", [...git, "commit", "--quiet", "--message", "start"]);
       // Codex as box mode's setup leaves it: the guard before its command, Paseo's agent tools off.
       setUpConfig(layout, ["codex"]);
     },
@@ -140,7 +157,7 @@ before(async () => {
 });
 
 after(async () => {
-  spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER, NEUTRAL_CONTAINER]);
+  spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER, TREE_CONTAINER, NEUTRAL_CONTAINER]);
   await daemon?.stop();
   if (tagged) spawnSync("podman", ["rmi", BOX_IMAGE]);
   if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
@@ -318,6 +335,45 @@ test("built-in mode in box mode: a terminal runs in the project's box through th
   assert.match(text, new RegExp(`in-box=yes uid=1000 pwd=${project}`));
   await c()
     .killTerminal(created.terminal.id)
+    .catch(() => {});
+});
+
+test("OS10 B165 built-in mode in box mode: a worktree's setup copies a file out of the source checkout in the box, and a terminal there knows its path", async () => {
+  const opened = await c().openProject(tree);
+  assert.ok(opened.workspace, JSON.stringify(opened));
+  const created = await c().createPaseoWorktree({ cwd: tree, worktreeSlug: "wt" });
+  assert.ok(created.workspace, JSON.stringify(created));
+  const { id, workspaceDirectory: worktree } = created.workspace;
+  let status = "";
+  await until(
+    async () => {
+      const snapshot = (await c().fetchWorkspaceSetupStatus(id)).snapshot;
+      status = JSON.stringify(snapshot);
+      return snapshot?.status === "completed" || snapshot?.status === "failed";
+    },
+    "the worktree's setup ends",
+    { timeoutMs: 90_000, everyMs: 250 },
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}; setup: ${status} || ${await diagnosis()}`);
+  });
+  assert.match(status, /"status":"completed"/, `${status} || ${pluginLog().replace(/\n/g, " | ")}`);
+  assert.equal(readAsBox(join(worktree, ".env")), "FROM_THE_CHECKOUT=1\n");
+  const terminal = await c().createTerminal(worktree, "box", undefined, {
+    workspaceId: id,
+    command: "sh",
+    args: ["-c", 'printf %s "$PASEO_SOURCE_CHECKOUT_PATH" > seen-by-terminal; sleep 30'],
+  });
+  assert.ok(terminal.terminal, `${JSON.stringify(terminal)}\n${pluginLog()}`);
+  const seen = () =>
+    spawnSync("podman", ["unshare", "cat", join(worktree, "seen-by-terminal")], { encoding: "utf8" }).stdout;
+  await until(() => seen() !== "", "the terminal's file", { timeoutMs: 60_000, everyMs: 250 }).catch(
+    async (error: unknown) => {
+      throw new Error(`${String(error)} || ${await diagnosis()}`);
+    },
+  );
+  assert.equal(seen(), tree);
+  await c()
+    .killTerminal(terminal.terminal.id)
     .catch(() => {});
 });
 

@@ -66,9 +66,8 @@ behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
-The box is the one of the project's folder (its last segment); the names are those of the
-plugin's list (`WRAP_ENV`, and Git's numbered entries up to their count) present in the start's final variables,
-and `TZ` and the Switchboard badge as invariant OS6 says, never a value; the starter file is written anew before each
+The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
+start (invariants OS6 and OS10), never a value; the starter file is written anew before each
 start.
 As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
 the daemon's `GIT_CONFIG_COUNT`.
@@ -228,8 +227,8 @@ The session file stands while the session runs and is gone after any end.
 ### OS3
 
 A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
-Arguments the starter does not take (a missing part, a relative path, a variable name that is no name, an unknown
-option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
+Arguments the starter does not take (a missing part, a relative path, a variable name the table of OS10 lets into no
+box, an unknown option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
 (`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command. The
 neutral start file (`neutralStartScript`) runs the starter with the plugin's arguments and then the command it gets,
 each word as it is; through box mode's guard a start without the hook so runs in the box, never on the host.
@@ -283,13 +282,15 @@ cannot enter), run in the box as its user, never from the host.
 
 ### OS6
 
-The variables a start in a built-in box gets by name are those of the plugin's one list present in its final
-variables, `TZ` and the Switchboard badge (`SWITCHBOARD_BADGE`), and Git's numbered entries up to
-`GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is on the list.
+The variables a start in a built-in box gets by name are the plugin's own present in its final variables, `TZ`, the
+Switchboard badge (`SWITCHBOARD_BADGE`), what Paseo sets for its kind of start (invariant OS10), and Git's numbered
+entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is
+in the table (`START_ENV`, `server/start-env.mjs`).
 `TZ` and the badge are named whatever the request's variables hold: their values reach the starter only after the
 wrap is made (`TZ` from the daemon's environment, the badge from the Switchboard part's handler after the vault's, and
 Paseo lets no later handler change a wrap).
-The badge is named only while the daemon's environment holds none, so a box never gets the daemon's.
+The badge is named only while the daemon's environment holds none, so a box never gets the daemon's, and never at a
+start without a hook, where no handler sets one.
 The starter passes a named variable only when its own environment holds it, and a named `TZ` it lacks as the host's
 zone (Node's, from `/etc/localtime`).
 An account name the account name rule refuses fails the open.
@@ -382,3 +383,49 @@ a network, *Stop*, *Start* and *Set Up Again* take the mark away.
 - "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is
   Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to stop and start it,
   and Stop as its button" (`test/boxes.view.test.ts`)
+
+### OS10
+
+One table (`START_ENV`, `server/start-env.mjs`) says which variables a start in a built-in box gets: for each name the
+kinds of start that get it (Claude Code, another provider, a terminal, a command, a start without a hook), the form of
+its value and the reason, also for the names left out on purpose. The plugin names them by it, and the starter, whose
+text holds the file as it is, checks each name and value by it again; a name without a row starts nothing (OS3).
+What Paseo and the Agent SDK set comes after the hook, so it is named whatever the request holds. A value of another form
+does not go in; a name without a form (a path, an id) is not named while the daemon's environment holds it. So no box
+gets a value of the host but its time zone, and none gets a token, a key or a provider's `env` from Paseo's config.
+Claude's names go only to Claude Code and to a provider of Paseo's config that extends it; `PASEO_WORKSPACE_ID` only to a
+start with a workspace; a start without a hook names only `TZ`.
+A port script comes through the same hook as a worktree's setup, so both are one kind of start.
+With the general proxy the plugin sets `NO_PROXY` and `no_proxy` to `127.0.0.1,localhost,::1` in a built-in box, never
+the request's or the host's value; without it, and outside a built-in box, it sets neither.
+
+**Test:**
+
+- "OS10 B165: what the Agent SDK and Paseo set for Claude after the hook reaches the box, and no other kind of start",
+  "OS10 B165: a value of another form does not reach the box, whoever set it", "OS10 B165: a path or an id reaches its
+  kind of start, and never the daemon's own", "OS10 B165: no token, key or omitted name reaches the box at any kind of
+  start; the starter takes no name outside the table", "OS10 B165: a start without a hook names only the time zone",
+  "OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for"
+  (`test/own-starter.test.ts`)
+- "OS10 B165: each kind of start names Paseo's variables for it: Claude's for Claude Code and a provider that extends it,
+  a worktree's for its commands and terminals", "OS10 B165: with the general proxy a built-in box gets the fixed
+  NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes"
+  (`test/launch-wrap.test.ts`)
+- "OS10 B165 built-in mode in box mode: a worktree's setup copies a file out of the source checkout in the box, and a
+  terminal there knows its path" (`test/box-mode/own-starter.test.ts`, CI)
+
+### OS11
+
+Each variable Paseo and its Agent SDK set for a start beyond the daemon's own has a row in that table, and a value the
+box gets has the row's form (premise `start-variables`). It is measured, not read from source: the real Paseo makes each
+kind of start (Claude, Codex, a terminal, a service, a port script, a worktree's setup, terminal and teardown) behind a
+wrap that notes its variables. A failure names the variable and the start, never the value. It runs on every pull
+request with the devDependency's Paseo and every night with Paseo's newest stable release and nightly.
+Known limit: a variable the SDK sets only for an option shows once Paseo uses that option; until then none is missing.
+
+**Test:**
+
+- "OS11 B165: each variable Paseo and its Agent SDK set for a start has a row in the table, and its value the row's
+  form", "OS11 B165: the measurement sees what the table is for: Claude's file checkpoints, a worktree's paths, a port
+  script's names", "OS11 B165: an invented name, and a value the form does not take, are found and named without the
+  value" (`test/box-mode/start-env.test.ts`, CI)

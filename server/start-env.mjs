@@ -104,11 +104,17 @@ export const START_ENV = Object.freeze([
   omitted("CODEX_HOME", "a folder of the host"),
 ]);
 
-const START_ENV_NAMES = START_ENV.map((row) => new RegExp(`^${row.name.replace("*", "[A-Z0-9_]+")}$`));
+/** Whether `name` is the row's name, its `*` taken as `START_ENV` says. */
+function startEnvNames(row, name) {
+  const [head, tail] = row.name.split("*");
+  if (tail === undefined) return name === head;
+  if (!name.startsWith(head) || !name.endsWith(tail)) return false;
+  return /^[A-Z0-9_]+$/.test(name.slice(head.length, name.length - tail.length));
+}
 
 /** The table's row for the variable `name`, null when it has none. */
 export function startEnvRow(name) {
-  return START_ENV[START_ENV_NAMES.findIndex((pattern) => pattern.test(name))] ?? null;
+  return START_ENV.find((row) => startEnvNames(row, name)) ?? null;
 }
 
 /** Whether `value` has the form the row asks for; a row without a form takes any. */

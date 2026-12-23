@@ -339,13 +339,16 @@ one class meet in a line only when they change the same sentence.
   and docs with the code.
 - [starter-copy-of-plugin-logic](docs/classes/starter-copy-of-plugin-logic.md): logic the plugin and its own starter
   both need, written twice; enforced by one JavaScript module per piece the plugin imports and the starter text holds
-  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`), with OS2's and B129's checks
+  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`, `server/start-env.mjs`), with OS2's, B129's and
+  OS10's checks
   (`test/own-starter.test.ts`).
 - [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
   `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
 - [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;
   enforced in box mode by the guard before each provider's command (BM12, BM22), the port script patch, the git
   wrapper and `nosymfollow` (BM13).
+- [variable-lost-at-the-box](docs/classes/variable-lost-at-the-box.md): a variable Paseo sets for a start that never
+  reaches the box; enforced by the one table `server/start-env.mjs` (OS10) and a measurement with the real Paseo (OS11).
 - [box-mode-fact-derived-twice](docs/classes/box-mode-fact-derived-twice.md): a fact of box mode derived from the
   daemon's environment in several places, with different definitions; enforced by the one reader `hostProfile` in
   `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.tree.test.ts`).

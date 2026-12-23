@@ -3,20 +3,25 @@
 // name the daemon does not have must have a row in the plugin's table (server/start-env.mjs), and a value the box gets
 // must have the row's form. So a name a new Paseo or Agent SDK sets shows here, with the kind of start that has it, and
 // never as a failure in a box without a message. Claude and Codex are stand-ins: what is measured is there before they run.
-// It needs no Podman and no box: Paseo patched for box mode (scripts/box-mode-dev-paseo.mjs) runs as it is, on its own
-// home, so that a port script comes to the hook too. Part of `npm run test:box-mode`, and every night against Paseo's
-// newest releases (.github/workflows/ci.yml, `paseo-upstream`).
+// It needs no Podman and no box: the daemon runs as it is, on a home of its own. Part of `npm run test:box-mode`, with
+// Paseo patched for box mode (scripts/box-mode-dev-paseo.mjs), so that a port script comes to the hook; and every night
+// against Paseo's newest releases as they are (START_ENV_PASEO, .github/workflows/ci.yml, `paseo-upstream`), so that a
+// patch that does not fit a new Paseo hides nothing here.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { randomInt } from "node:crypto";
 import { startEnvFits, startEnvRow, type StartKind } from "../../server/start-env.mjs";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
 import { BOX_MODE, connect, PASEO, sh, type Client } from "./daemon";
+
+/** The unpatched Paseo to measure, or none for the patched one, whose port scripts reach the hook in any version. */
+const UNPATCHED = process.env.START_ENV_PASEO;
+const PROGRAM = UNPATCHED === undefined ? PASEO : resolve(UNPATCHED);
 
 /** One start as the wrap saw it. */
 interface Start {
@@ -154,10 +159,10 @@ before(async () => {
   // The patched Paseo starts its terminal worker only from a copy box mode's starter made (box-mode/worker-copy.mjs).
   const copies = join(base, "copies");
   mkdirSync(copies, { mode: 0o755 });
-  const server = join(dirname(PASEO), "..", "..", "server");
+  const server = join(dirname(PROGRAM), "..", "..", "server");
   sh(process.execPath, [join(BOX_MODE, "worker-copy.mjs"), "copy", server, copies]);
   daemonEnv.BOX_MODE_TERMINAL_WORKER_COPIES = copies;
-  daemon = spawn(PASEO, ["daemon", "run", "--home", home], { env: daemonEnv, stdio: ["ignore", "pipe", "pipe"] });
+  daemon = spawn(PROGRAM, ["daemon", "run", "--home", home], { env: daemonEnv, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [daemon.stdout, daemon.stderr]) stream?.on("data", (chunk: Buffer) => (output += String(chunk)));
   client = await connect(port, daemon, () => output);
 
@@ -193,8 +198,8 @@ before(async () => {
   await terminal(project, workspaceId);
   await seen("terminal client", project);
   await c().startWorkspaceScriptWithStatus(workspaceId, "web");
-  await seen("port script");
   await seen("terminal script");
+  if (UNPATCHED === undefined) await seen("port script");
   const made = await c().createPaseoWorktree({ cwd: project, worktreeSlug: "wt" });
   assert.ok(made.workspace, JSON.stringify(made));
   worktree = made.workspace.workspaceDirectory;
@@ -227,7 +232,7 @@ test("OS11 B165: the measurement sees what the table is for: Claude's file check
   assert.equal(env("setup").PASEO_SOURCE_CHECKOUT_PATH, project);
   assert.equal(env("teardown").PASEO_SOURCE_CHECKOUT_PATH, project);
   assert.equal(env("terminal client", worktree).PASEO_SOURCE_CHECKOUT_PATH, project);
-  assert.equal(env("port script").PASEO_SCRIPTNAME, "web");
+  if (UNPATCHED === undefined) assert.equal(env("port script").PASEO_SCRIPTNAME, "web");
   assert.ok(env("terminal script").PASEO_PORT);
 });
 
