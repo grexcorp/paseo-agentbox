@@ -26,7 +26,7 @@ export function goneProjects(
   return [...ids].filter((id) => !listed.has(id)).sort();
 }
 
-/** How many of them the dialog names, each on a line; the rest is counted. */
+/** How many of them the dialog names, each by its services on a line; the rest is counted. */
 const NAMED = 8;
 
 /** The row and its dialog for the projects `ids` (at least one). */
@@ -35,17 +35,18 @@ export function removedProjectsView(
   ids: readonly string[],
 ): { label: string; hint: string; dialog: RemoveDialog } {
   const one = ids.length === 1;
-  const named = ids.slice(0, NAMED).map((id) => {
+  // By what they had: a deleted project has no name left, and its ID says nothing to a reader.
+  const named = ids.slice(0, NAMED).map((id, index) => {
     const entries = settings.assignments[id] ?? [];
-    return `${id}: ${entries.map(entryLabel).join(", ") || "no services"}`;
+    return `${index + 1}. ${entries.map(entryLabel).join(", ") || "No services"}`;
   });
   const more = ids.length - named.length;
   return {
-    label: `${count(ids.length, "removed project")} ${one ? "is" : "are"} still saved here`,
-    hint: `With the services chosen for ${one ? "it" : "them"}. Nothing uses ${one ? "it" : "them"} any more.`,
+    label: `${count(ids.length, "deleted project")} still ${one ? "has" : "have"} services`,
+    hint: `Nothing uses ${one ? "them" : "their services"} any more`,
     dialog: {
       open: "Clean Up…",
-      title: one ? "Clean Up the Removed Project?" : "Clean Up the Removed Projects?",
+      title: one ? "Clean Up the Deleted Project?" : "Clean Up the Deleted Projects?",
       text: [
         `The services chosen for ${one ? "it" : "them"} are forgotten. A project you add again gets the defaults.`,
       ],

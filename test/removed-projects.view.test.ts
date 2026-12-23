@@ -32,24 +32,32 @@ test("removed projects: those that neither Paseo's project list, as read, nor th
 
 test("one row for all removed projects; Clean Up asks first and names each with what is forgotten, the rest counted", () => {
   assert.deepEqual(removedProjectsView(saved, ["prj_gone", "prj_old"]), {
-    label: "2 removed projects are still saved here",
-    hint: "With the services chosen for them. Nothing uses them any more.",
+    label: "2 deleted projects still have services",
+    hint: "Nothing uses their services any more",
     dialog: {
       open: "Clean Up…",
-      title: "Clean Up the Removed Projects?",
+      title: "Clean Up the Deleted Projects?",
       text: ["The services chosen for them are forgotten. A project you add again gets the defaults."],
-      items: ["prj_gone: bundle design, github", "prj_old: no services"],
+      items: ["1. bundle design, github", "2. No services"],
       confirm: "Clean Up",
       working: "Cleaning Up…",
     },
   });
   const one = removedProjectsView(saved, ["prj_gone"]);
   assert.deepEqual(
-    [one.label, one.dialog.title],
-    ["1 removed project is still saved here", "Clean Up the Removed Project?"],
+    [one.label, one.hint, one.dialog.title, one.dialog.text],
+    [
+      "1 deleted project still has services",
+      "Nothing uses them any more",
+      "Clean Up the Deleted Project?",
+      ["The services chosen for it are forgotten. A project you add again gets the defaults."],
+    ],
   );
   const many = Array.from({ length: 20 }, (_, i) => `prj_${i}`);
-  assert.deepEqual(removedProjectsView(saved, many).dialog.items?.slice(-2), ["prj_7: no services", "and 12 more"]);
+  assert.deepEqual(removedProjectsView(saved, many).dialog.items?.slice(-2), ["8. No services", "and 12 more"]);
+  // A deleted project has no name left, and its ID says nothing to a reader.
+  for (const ids of [["prj_gone"], ["prj_gone", "prj_old"], many])
+    assert.doesNotMatch(JSON.stringify(removedProjectsView(saved, ids)), /prj_/);
 });
 
 test("Clean Up forgets the lists of the removed projects alone; a project added again follows the defaults", () => {
