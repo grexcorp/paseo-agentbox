@@ -2,7 +2,7 @@
   "name": "paseo-agentbox",
   "version": "1.5.0",
   "description": "Paseo plugin: per-project, short-lived Infisical Agent Vault sessions for agents and terminals, the Claude account each agent uses, messages between projects and tidy scheduled runs",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/grexcorp/paseo-agentbox.git"

@@ -7,6 +7,8 @@
 `paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
 folder `$PASEO_HOME/plugin-data/agentbox`.
 
+The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)).
+
 ### Changed
 
 - Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
