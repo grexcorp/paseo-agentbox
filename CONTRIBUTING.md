@@ -95,12 +95,17 @@ stands elsewhere, move it.
 | Infisical's API as the plugin uses it | [docs/infisical-api.md](docs/infisical-api.md) |
 | An exact rule and the test that holds it | [docs/invariants.md](docs/invariants.md) |
 | What changed in a version | [CHANGELOG.md](CHANGELOG.md), as it was then |
+| How it looks | the pictures of [assets/](assets/) (light; shipped and shown in Paseo's plugin store) and [docs/images/](docs/images/) (the dark ones and what only the docs show; not shipped) |
 | How to work on the plugin | this file; what only agents need, [AGENTS.md](AGENTS.md) |
 
 A security statement may stand in short beside what it is about, but never weaker or wider than in docs/security.md.
 A value the code decides is named by its constant, or held to the code by a test
 ([hand-copied-values](docs/classes/hand-copied-values.md)). The links of README.md are absolute, as npm and Paseo show it
 outside this repository.
+
+A picture of the screens comes light and dark, at twice its size, with made-up projects, accounts and services
+(`example.com`) and without a host name, a home path or a private address, also in its alternative text. A change of a
+screen that a picture shows brings the new picture.
 
 ## Where tests live
 
