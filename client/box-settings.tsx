@@ -1,11 +1,12 @@
 import { useSettings } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import { BOX_TEXTS } from "./boxes-texts";
 import { Section } from "./list";
 import { useSettingsUpdater } from "./settings-store";
+import { AttentionCard } from "./visuals";
 
 /** The boxes' settings as saved, and how to change them; `values` is null while they are not read. */
 export function useBoxSettings() {
@@ -18,7 +19,7 @@ export function useBoxSettings() {
 
 const COUNTS = Array.from({ length: PREVIEWS_MAX }, (_, i) => String(i + 1));
 
-/** The Boxes tab's settings: written to their own document at once, never a request to a box (B18). */
+/** The Boxes tab's settings, in a card with the edge of the tab's others: written to their own document at once, never a request to a box (B18). */
 export function BoxSettingsSection({
   values,
   update,
@@ -31,7 +32,7 @@ export function BoxSettingsSection({
   };
   return (
     <Section title={T.title} theme={theme}>
-      <SettingsCard>
+      <AttentionCard lines="strong" theme={theme}>
         <SettingsSelect
           label={T.previews}
           hint={T.previewsHint}
@@ -40,7 +41,7 @@ export function BoxSettingsSection({
           disabled={values === null}
           onValueChange={(count) => void choose(Number(count))}
         />
-      </SettingsCard>
+      </AttentionCard>
     </Section>
   );
 }
