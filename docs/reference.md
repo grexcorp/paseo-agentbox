@@ -88,10 +88,7 @@ missing, its first line says what to do next (*Next: connect Agent Vault*, then 
 starting) and leads to the tab where it is done; below, each tab has one row with what it would say first. How old that is,
 and reading it again, stands in the head of that section.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-overview-dark.png">
-  <img alt="Settings, Overview tab: one row per tab with what it would say first" src="../assets/screenshot-overview.png">
-</picture>
+![Settings, Overview tab: one row per tab with what it would say first](../assets/screenshot-overview.png)
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
 (`SettingsRow`, such as the *Not working* pill when the Claude account settings cannot be read) stands where Paseo puts it,
