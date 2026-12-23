@@ -557,8 +557,8 @@ the patch as `box-mode/apply-patch.mjs`:
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
    allocator, any other file of a package node loads for it, or any folder above them, group or others may write.
 2. Patch it, after every install and every update of Paseo:
-   `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. That folder lies beside or inside the
-   folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
+   `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. For a global npm install that folder is
+   `$(npm root -g)/@getpaseo/cli/node_modules/@getpaseo/server`. `--check` only reports.
 3. Restart the daemon through box mode's starter.
 
 The patch changes Paseo's terminal hook, its one step before a worktree command or a port script
@@ -615,7 +615,9 @@ only Paseo's two update calls to the updater, as one line each (through `box-mod
 `npm` runs the real npm unchanged. The
 updater asks the registry for the exact version, installs it into a stage beside the install, patches it, checks the
 patched allocator against `allocator-sha256.txt`, and only then swaps it in with one rename. Paseo restarts its worker
-on the new version. Anything else changes nothing, and the app shows the reason in one sentence. What it refuses and
+on the new version. Anything else changes nothing, and the app shows the reason in one sentence. The one exception: when
+the new version's terminal worker cannot be copied, the new version stays installed, and the sentence says that terminals
+start again after a restart of the daemon. What it refuses and
 its limits: [Limits](limits.md#boxes-what-paseo-runs-on-the-host); what the daemon can and cannot do through it:
 [Security](security.md#box-mode-paseos-update-button).
 
@@ -694,7 +696,7 @@ once, at its start, from the daemon's environment (`server/host-profile.ts`, inv
 data roots but no box homes' folder, or with one that is no absolute path or is, lies in or above another data root
 (one not started by this starter), is box mode the plugin refuses. It logs one sentence, the setup checklist's box
 mode line is red, and nothing starts in a built-in box and no box is created until the daemon is started with a good
-`--box-homes`; the boxes there can still be stopped and deleted.
+`--box-homes`; the boxes there can still be stopped, and deleted without their chats and settings.
 
 - **Podman.** The plugin's own Podman calls, and its own starter's, get `CONTAINER_HOST` from the daemon's
   environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image
@@ -783,10 +785,11 @@ configuration goes there, and the other entries of that file stay. Commits from 
 
 The setup's check *Box mode* says whether the daemon runs in box mode and, while it does not, whether this host can take
 it, without a step on the command line. It stands in the opened last row of the setup, with its sentence and, where
-there is something to do, its button; only what does not work in box mode, a setup under way and one that failed are
-steps of their own.
+there is something to do, its button. What asks for something is a step of its own: what does not work in box mode, its
+files older than the plugin, box mode set up but not running, a `PATH` to put right, and a setup under way or not finished.
 
-- **In box mode** the button *How to Go Back ↗* leads to the way back, `off` ([below](#box-mode-set-up-and-back)).
+- **While box mode runs and nothing in it is red**, the button *How to Go Back ↗* leads to the way back, `off`
+  ([below](#box-mode-set-up-and-back)).
 - **This host can't run it** while the kernel lacks a feature box mode needs: `setpriv` from util-linux 2.40 or later,
   Landlock, Landlock ABI 2, user namespaces or `nosymfollow` (Linux 5.10). The sentence names the first one missing;
   there is no button ([Limits](limits.md#box-mode-what-the-kernel-must-offer)).
@@ -796,14 +799,14 @@ steps of their own.
   how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so. A request that did not start the
   setup says so under its row.
 - **Your login shell's `PATH` lacks box mode's `paseo`:** everything else is there, but
-  [the CLI wrapper's folder](#in-your-terminal-in-box-mode) does not come before every other `paseo`. No button: the
-  step copies the command that adds the line to your shell's profile. The next read of the checks offers the setup
-  ([which `PATH` counts](#box-mode-which-path-counts)).
+  [the CLI wrapper's folder](#in-your-terminal-in-box-mode) does not come before every other `paseo`. *Set Up Box Mode…*
+  is not offered yet: *Copy Command* copies the command that adds the line to your shell's profile. The next read of the
+  checks offers the setup ([which `PATH` counts](#box-mode-which-path-counts)).
 - **The last setup did not finish:** the step says how it ended, opened also with the setup's own words, which the
   copied report leaves out:
   - *refused*: a check failed and nothing was changed; the button stays.
   - *put back*: a step failed, and Paseo runs as before; the button stays.
-  - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, no button: the step copies
+  - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, and *Copy Command* copies
     `~/.local/lib/paseo-box/box-mode/setup.sh off`, to run on this computer. It stays so over a restart, and `on`
     refuses until then. A setup killed before it had changed anything but its own notes is no such case: the next one
     begins anew.
@@ -845,11 +848,10 @@ Environment=AGENTBOX_BOX_MODE_BOX_HOMES=/srv/box-homes
 **Which `PATH` counts for box mode's `paseo`.** The one of your login shell, as that is where you type `paseo`: the
 daemon starts the shell your user has in the system's user list as a login shell and reads its `PATH`, only while
 nothing else is missing, and `setup.sh on` judges the same `PATH` by the same rule (`--cli-path`). Only this question
-is asked of it: `podman`, `node`, `systemctl` and `paseo` come from the daemon's `PATH`. The daemon can read it from
-bash, zsh, sh and dash, when nobody but you and root can change the files such a shell reads at its start, and when it
-ends within 3 seconds ([Security](security.md#login-shell)). Otherwise the daemon log says why, and the daemon's own
-`PATH` counts: then `%h/.local/lib/paseo-box/cli` must come before the folder of every other `paseo` in the unit's
-`Environment=PATH=...`.
+is asked of it: `podman`, `node`, `systemctl` and `paseo` come from the daemon's `PATH`. Which shells it can read, and
+when it does not, stands in [Limits](limits.md#box-mode-what-the-kernel-must-offer), and what keeps this safe in
+[Security](security.md#login-shell). Where it cannot, the daemon log says why, and the daemon's own `PATH` counts: then
+`%h/.local/lib/paseo-box/cli` must come before the folder of every other `paseo` in the unit's `Environment=PATH=...`.
 
 The setup runs in a systemd user unit of its own, `agentbox-box-mode-setup.service`
 (`systemd-run --user`, with the daemon's `PATH`), so stopping the daemon's unit does not end it; `systemd-run` must be
@@ -862,7 +864,8 @@ computer), where the checklist reads it. The setup's own checks and refusals sta
 ## Box mode: set up and back
 
 `box-mode/setup.sh`, in the plugin's folder, moves the Paseo of this host into box mode and back, as you, without
-root and without other steps. It needs:
+root. After `on` one step follows that needs root once: [the network guard](#box-mode-the-network-guard); nothing starts
+until it runs. The setup needs:
 
 - Paseo installed as you with `npm install -g` (`<prefix>/lib/node_modules/@getpaseo/cli`), only you or root able to
   change it or a folder above it, and the plugin installed;
@@ -870,6 +873,8 @@ root and without other steps. It needs:
 - `podman` on the `PATH` the daemon gets in box mode: the plugin's own starter wraps every start into the
   [built-in boxes](#box-mode-built-in-boxes), the command of Claude and Codex gets box mode's guard before it, every
   other provider is turned off, and Paseo's agent tools are turned off;
+- what the [kernel must offer](limits.md#box-mode-what-the-kernel-must-offer), and the `git` named there: `on` does not
+  check its version first; with an older one the daemon does not start in box mode, and `on` puts everything back;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
 - `~/.local/lib/paseo-box/cli`, the [CLI wrapper's folder](#in-your-terminal-in-box-mode), on your `PATH`, before
@@ -1039,7 +1044,8 @@ home. It gives no other home back, as setup does not know for certain which proj
 you say so once per box. In a project of such a name the button on the *Boxes* tab is *Create Box…*: it names the
 folder and when it last changed, and asks whether it is this project's. *Yes* makes the box on it, with its login and
 chats, which every agent of this project can then read. *No* renames it to `<name>.old-<date>` beside it and the box begins empty; the plugin never deletes a
-renamed home. Until you choose, nothing starts in that project's box. While two of your projects have the same folder name, neither
+renamed home. Until you choose, nothing starts in that project's box. Where a box of that name is still there, the row has
+no *Create Box…*: delete the box first, without its chats. While two of your projects have the same folder name, neither
 shows a button: rename the folder of one of them, or the old home itself with
 `podman unshare mv -T -- <box homes>/<name> <box homes>/<name>.old-<date>` (with the dot, which no box name holds). The plugin takes only a real folder, no link, and only while Podman has no
 container of the box. What `off` moved aside with `PASEO_HOME`, Paseo's own list of chats too, does not come back
@@ -1103,9 +1109,10 @@ as `BOX_MODE_FILES_VERSION`. A box mode whose starter hands on none, as one set 
 
 **What `update` refuses,** naming this way: a plugin from a Git source or a folder, and a box mode set up by a version
 that did not note `on`'s arguments. There run `off`, install the new version and run `on` from that install. This loses
-what box mode made: its chats, projects and settings lie only in the folder `off` moves aside, and its boxes but the shared
-one do not keep their chats and logins ([Box mode: set up and back](#box-mode-set-up-and-back)). `update` needs `mv --exchange`
-(GNU coreutils 9.5 or later), as Paseo's update button does.
+Paseo's own list of chats, its projects and settings from box mode, which lie only in the folder `off` moves aside, and
+the programs installed in the boxes. The boxes' homes, with their logins and chats, stay: the shared box gets its own
+back, and *Create Box…* asks for each project's ([Box mode: set up and back](#box-mode-set-up-and-back)). `update` needs
+`mv --exchange` (GNU coreutils 9.5 or later), as Paseo's update button does.
 
 ## Box mode: the network guard
 
@@ -1143,7 +1150,7 @@ boxes reach no service on this host's own LAN or tailnet address.
 Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
 covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the
 host's loopback (older Podman releases, or `--map-gw` in `containers.conf`), such a box still reaches a daemon on
-`127.0.0.1`. Delete those boxes on the *Boxes* tab; the next start makes them anew.
+`127.0.0.1`. Press *Set Up Again…* for each of those boxes, the shared one too.
 
 It needs `nft` (the package `nftables`) and systemd. The daemon cannot read nftables rules (that takes
 `CAP_NET_ADMIN`) nor ask systemd over the system bus from its user namespace, so the checklist trusts the unit's
