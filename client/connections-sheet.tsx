@@ -49,6 +49,7 @@ import { known } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
+import { DIALOG_TEXTS } from "./ui-texts";
 import { CORNERS } from "./edges";
 import { Field, grow, Words } from "./words";
 import { Button, Dialog, usePhone } from "./visuals";
@@ -547,7 +548,12 @@ function Schedules({
             <SettingsRow key={line.id} label={line.name} hint={line.hint}>
               {asking === line.id ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
-                  <Button label={T.cancel} disabled={writes.busy} onPress={() => setAsking(null)} theme={theme} />
+                  <Button
+                    label={DIALOG_TEXTS.cancel}
+                    disabled={writes.busy}
+                    onPress={() => setAsking(null)}
+                    theme={theme}
+                  />
                   <Button
                     kind="delete"
                     label={T.delete}

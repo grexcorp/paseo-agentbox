@@ -1,12 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ConnectionTestAnswer, TestStepAnswer } from "../shared/rpc";
-import {
-  infisicalUrlProblem,
-  missingConnectionSettings,
-  proxyUrlProblem,
-  testedSettings,
-  type Settings,
-} from "../shared/settings";
+import { testedSettings, testProblems, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -94,13 +88,9 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
 
   try {
     await step("settings", async () => {
-      const problems = [
-        ...missingConnectionSettings(settings).map((m) => `Set the ${m}.`),
-        settings.infisicalUrl ? infisicalUrlProblem(settings.infisicalUrl) : null,
-        proxyUrlProblem(settings.proxyUrl),
-      ].filter(Boolean);
+      const problems = testProblems(settings);
       // The settings' own problems, which can repeat a value of them (an address).
-      if (problems.length > 0) throw new RpcError(outside(problems.join(" ")));
+      if (problems.length > 0) throw new RpcError(outside(`${problems.join(". ")}.`));
       return { value: null, detail: null };
     });
 

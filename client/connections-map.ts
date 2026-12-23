@@ -129,8 +129,11 @@ export interface MapView {
   /** Whether projects keep a place for a box dot: only with a box overview, also while it loads. */
   dots: boolean;
   edges: MapEdge[];
-  /** The words of the legend: a box running, a line of use, and, with routes, a route and one that does not work. */
-  legend: { box: string | null; uses: string; route: string | null; notWorking: string | null };
+  /**
+   * The words of the legend: a box running, a line of use, and for the routes drawn, each only while one is: one that
+   * works, one that waits (off or not checked, drawn as faint as a use) and one that does not work.
+   */
+  legend: { box: string | null; uses: string; route: string | null; waits: string | null; notWorking: string | null };
   /** The most ports a project has on one side of its account's line: each project's node is as tall as they need. */
   ports: number;
   /** What to do, without a selection. */
@@ -372,7 +375,8 @@ export function mapView(
     legend: {
       box: dots ? CONNECTION_TEXTS.boxRunning : null,
       uses: CONNECTION_TEXTS.uses,
-      route: drawn.length > 0 ? CONNECTION_TEXTS.route : null,
+      route: drawn.some((r) => r.state.tone === "success") ? CONNECTION_TEXTS.route : null,
+      waits: drawn.some((r) => !["success", "warning"].includes(r.state.tone)) ? CONNECTION_TEXTS.routeWaits : null,
       notWorking: drawn.some((r) => r.state.tone === "warning") ? CONNECTION_TEXTS.notWorking : null,
     },
     ports,

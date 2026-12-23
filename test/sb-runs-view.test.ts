@@ -707,7 +707,7 @@ test("guide: the job by name, what it does in one line, and the three steps of s
   assert.deepEqual(RUNS_TEXTS.steps.lines, [
     "Add this sentence to the schedule's prompt:",
     'In Paseo, open the schedule and turn off "Archive on finish".',
-    'Turn on "Tidy up" for the schedule above.',
+    'Turn on "Tidy up" in the schedule\'s row below.',
   ]);
   assert.equal(RUNS_TEXTS.copy, "Copy the Sentence");
 });

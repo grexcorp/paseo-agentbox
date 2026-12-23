@@ -7,6 +7,9 @@ Paseo plugin "Agentbox".
 - [CONTRIBUTING.md](CONTRIBUTING.md): the commands (top of the file), upstream watch, releasing, UI design and texts,
   and the known bug classes (one line per class, linking its file in [docs/classes/](docs/classes/)). Before a bug
   fix, `grep '^# ' docs/classes/*.md` lists the classes; read the one that matches.
+- Before any change of a screen or its texts: "UI design" and "UI texts" in [CONTRIBUTING.md](CONTRIBUTING.md), then
+  the Look invariants (L1 onward), which check them. A new rule of the look is written in both, in the pull request that
+  brings it.
 - [docs/invariants.md](docs/invariants.md): each invariant with its test; random tests with other seeds.
 - [docs/review.md](docs/review.md): before a release, the outside-review prompt with its counter-check and which
   findings are fixed.
@@ -65,6 +68,24 @@ Paseo plugin "Agentbox".
   after that mark the pull request ready. No second review round.
 - A ticket built in a pull request becomes resolved only after that pull request is merged; until then it stays
   ready-for-agent.
+- Wait for CI and for the merge with one background command each, then end the turn: the chat wakes when the command
+  ends or reaches its time limit, and waiting costs no tokens. No polling turn by turn.
+
+  ```sh
+  # CI, right after the push, in the worktree
+  for i in $(seq 24); do gh api "repos/grexcorp/paseo-agentbox/commits/$(git rev-parse HEAD)/check-runs" \
+    --jq '.check_runs[].status' | grep -qE 'queued|in_progress|completed' && break; sleep 5; done
+  gh pr checks <n> -R grexcorp/paseo-agentbox --watch --fail-fast --interval 60
+  # the merge, after the merge word
+  until gh pr view <n> -R grexcorp/paseo-agentbox --json state --jq .state | grep -E 'MERGED|CLOSED'; do sleep 60; done
+  ```
+
+  The first loop waits for the checks of the pushed commit: in the first seconds after a push `gh pr checks` shows the
+  last commit's checks or none, and `--watch` can then end at once with exit 0, as if green. Green is exit 0 with the
+  checks listed as `pass`. A merge loop that reaches its time limit means the pull request is still open: look why, then
+  wait again.
+- Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
+  finished, not as waiting.
 - Commit at every green intermediate state.
 - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 

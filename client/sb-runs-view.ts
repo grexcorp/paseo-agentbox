@@ -11,6 +11,7 @@ import {
 import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
 import { clock, timeOfDay } from "./clock";
+import { listOf } from "./count";
 import { paseoTime } from "../shared/paseo-values";
 import { phaseView } from "./sb-phase";
 import type { Known } from "./known";
@@ -125,7 +126,7 @@ export const RUNS_TEXTS = {
     lines: [
       "Add this sentence to the schedule's prompt:",
       'In Paseo, open the schedule and turn off "Archive on finish".',
-      'Turn on "Tidy up" for the schedule above.',
+      'Turn on "Tidy up" in the schedule\'s row below.',
     ],
     silentNote: "Only a run whose answer starts with the word silent is archived.",
     archiveNote: "Otherwise Paseo archives every run itself, also those with news, and you get no push.",
@@ -138,12 +139,6 @@ export const LOOK_WORDS: readonly PillWord[] = [RUNS_TEXTS.look.pill, RUNS_TEXTS
 export const TIDY_WORDS: readonly string[] = [RUNS_TEXTS.tidy.owner, RUNS_TEXTS.tidy.agent];
 
 // ---- the rhythm in words ----------------------------------------------------------------------------------
-
-/** `items` as one list: "a", "a and b", "a, b and c". */
-function listOf(items: readonly string[]): string {
-  if (items.length < 2) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)!}`;
-}
 
 /** The whole numbers `field` lists within `min` to `max`, ranges "a-b" only with `ranges`; null for anything else. */
 function numbersOf(field: string, min: number, max: number, ranges = false): number[] | null {

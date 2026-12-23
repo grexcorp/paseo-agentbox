@@ -129,6 +129,7 @@ export const CONNECTION_TEXTS = {
   unchecked: "The routes can't be checked right now.",
   /** The map's legend for the routes. */
   route: "Route",
+  routeWaits: "Route, off or not checked",
   notWorking: "Not working",
 
   /** Opens a project's sheet in place (no chevron: it does not leave the tab), below its More panel and on a route's row. */
@@ -189,7 +190,6 @@ export const CONNECTION_TEXTS = {
     deleteHint: "Delete removes the schedule from Paseo. Turning the switch off stops new ones, not these.",
     delete: titleCase("Delete"),
     notDeleted: "The schedule couldn't be deleted.",
-    cancel: titleCase("Cancel"),
     /** `when` is a time in the reader's zone (`dayClock`). */
     nextRun: (when: string) => `Next run ${when}`,
     paused: "Paused",
