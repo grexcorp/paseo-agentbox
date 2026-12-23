@@ -286,11 +286,19 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs: the one `http` address it opens
     ([Security](security.md)).
+  - **More previews.** With *Preview addresses per box* in the *Boxes* tab (1 to 5, 1 at first) a box gets that many
+    addresses, to have several pages open at once. The daemon checks the number and reads it when it makes a container:
+    at *Create Box*, at *Set Up Again* and at the start of a box that is missing. The first address stays
+    `PREVIEW_URL`; with more than one `PREVIEW_URLS` holds all of them, separated by spaces, `PREVIEW_URL` first. The
+    further ports are four of 27100 to 27499 that follow from the box's port (47100 has 27100 to 27103), so no two boxes
+    share one, the same ones come back when the number goes down and up, and *Delete Box* with its chats frees them with
+    it. All of the above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where a
+    host's program holds one of them, the box fails with that port named (invariant B39).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it runs,
     whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also the box's
-    own preview port, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
-    47199) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
+    own preview ports, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
+    47199, 27100 to 27499) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
     reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
@@ -321,7 +329,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
   it also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and
-  the worktrees') and its record, which frees the preview port.
+  the worktrees') and its record, which frees the preview ports.
   The project folder and its files always stay.
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
@@ -508,7 +516,7 @@ Each part of a box's subfolder is optional, and the box gets it read-only:
 | `.claude/` (skills, subagents) | `/etc/claude-code/.claude` |
 | `hooks/`, `bin/` | `/etc/claude-code/hooks`, `/etc/claude-code/bin`, for the settings to name |
 | `codex-skills/` | `/etc/codex/skills`, Codex's skills of its system layer |
-| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL`, no link in the tab), and a service of `paseo.json` runs without being reachable from outside the box |
+| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL` or `PREVIEW_URLS`, no link in the tab), and a service of `paseo.json` runs without being reachable from outside the box |
 
 - **Rules text.** Put a box's text in its `CLAUDE.md`, never as `claudeMd` in its settings: a key of a later file
   replaces the same key of the rules for every box.

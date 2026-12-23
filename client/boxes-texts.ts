@@ -10,7 +10,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { quoted, SUMMARY_TEXTS } from "./ui-texts";
+import { quoted, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -139,14 +139,15 @@ export const BOX_TEXTS = {
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
-  /** What a screen reader reads for the button on such a line. */
-  previewSpoken: (nth: number) => `Preview ${nth}`,
+  /** The opened row's button for the box's preview `nth`, from the second on. */
+  previewNth: (nth: number) => titleCase(`Preview ${nth}`),
   /** The box was made with another number of previews than set now. */
-  previewsDiffer: (has: number, set: number) => `Has ${has}, set is ${set}. Choose Set Up Again… to change it`,
+  previewsDiffer: (has: number, set: number) =>
+    `Has ${has}, the setting says ${set}. Choose Set Up Again… to change it.`,
   settings: {
     title: "Settings",
     previews: "Preview addresses per box",
-    previewsHint: "For new boxes; a box you have gets it with Set Up Again…",
+    previewsHint: "For new boxes, and for others after Set Up Again…",
     notSaved: "The setting wasn't saved. Try again.",
   },
 

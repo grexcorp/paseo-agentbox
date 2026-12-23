@@ -128,7 +128,7 @@ home with `rm -rf`, which removes a link and never what it points to, and each h
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon
 user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
 helpers, includes or addresses with
-tokens. The preview port is published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
+tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
 port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded into that box alone, and never one that is
 taken or one of the other [preview ports](setup.md#built-in-boxes) (invariant OS12).
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,

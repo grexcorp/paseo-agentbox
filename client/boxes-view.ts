@@ -134,13 +134,6 @@ export interface RowButton {
   act: RowAct | null;
 }
 
-/** A line of an opened row; `button`: a further preview's, which opens it as the row's own button opens the first. */
-export interface BoxFact {
-  label: string;
-  value: string;
-  button?: RowButton & { spoken: string };
-}
-
 /** A project or a box: one row, with at most one button, and what the row opens. */
 export interface BoxRow {
   /** The project's ID, or `box:NAME` for a box no project maps to (`box:NAME/2` and on for a name the list has twice). */
@@ -157,7 +150,7 @@ export interface BoxRow {
   button: RowButton | null;
   notices: RowNotice[];
   /** In the opened row: only what the row does not say already. */
-  facts: BoxFact[];
+  facts: Array<{ label: string; value: string }>;
   /** In the opened row: what else can be done with the box. */
   buttons: RowButton[];
 }
@@ -407,7 +400,11 @@ function boxRow(
   const addresses = (box === null ? [] : previewsOf(box)).flatMap((value) => safePreview(value, previewBase) ?? []);
   const reported = box === null ? null : boxStateFact(box);
   const [preview = null, ...more] = running ? addresses.map((address) => ({ address, base: previewBase })) : [];
-  const opens = busy === null && !(box !== null && boxNoNetwork(box));
+  // The first one is the row's own button; like it, none while the box is busy or without a network.
+  const further = (busy !== null || (box !== null && boxNoNetwork(box)) ? [] : more).map((link, index): RowButton => ({
+    label: BOX_TEXTS.previewNth(index + 2),
+    act: { kind: "preview", name, link },
+  }));
   const button = nextButton(base, name, box, busy, preview, home, asked, askFirst);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
@@ -428,13 +425,7 @@ function boxRow(
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
       ...(update ? [{ label: BOX_TEXTS.facts.update, value: BOX_TEXTS.updateHow }] : []),
-      ...addresses.map((value, index): BoxFact => {
-        const link = index === 0 || !opens ? undefined : more[index - 1];
-        const fact = { label: BOX_TEXTS.previewLine(index + 1), value };
-        if (link === undefined) return fact;
-        const act: RowAct = { kind: "preview", name, link };
-        return { ...fact, button: { label: BOX_TEXTS.preview, spoken: BOX_TEXTS.previewSpoken(index + 1), act } };
-      }),
+      ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
       ...(previewsSet === null || addresses.length === 0 || addresses.length === previewsSet
         ? []
         : [{ label: BOX_TEXTS.facts.previews, value: BOX_TEXTS.previewsDiffer(addresses.length, previewsSet) }]),
@@ -442,6 +433,7 @@ function boxRow(
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
     buttons: [
+      ...further,
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
       ...(box !== null && acts ? [setUp] : []),
       ...plain.buttons,

@@ -3,6 +3,7 @@ import { after, afterEach } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
+import { boxSettingsDefinition } from "../shared/box-settings";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { createPlugin } from "../server/plugin";
@@ -173,6 +174,10 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     },
     /** Calls RPC `name` with `input` as given, without Paseo's check against its contract (`Host.rpc`). */
     rpc: (name: string, input: unknown) => host.rpc(name, input, false),
+    /** Stores the boxes' settings document raw, as an app may send anything; a read checks it as Paseo does. */
+    setBoxSettings(values: unknown): void {
+      void host.setSettings(values, boxSettingsDefinition.id);
+    },
     /** Stores the Switchboard part's messages document (raw, checked with its schema as Paseo does). */
     setMessages(values: unknown): void {
       void host.setSettings(values);

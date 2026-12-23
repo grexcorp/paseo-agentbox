@@ -498,16 +498,16 @@ other services; only `127.0.0.1`; only a port of `SERVICE_PORTS`; the target is 
 What the box sends back is not trusted: a frame that breaks the rules ends the helper's connections, and what it can make
 the starter keep is bounded, for each connection and for the frames that wait for a helper that does not read; a frame
 counts more than its data, so many small ones are bounded too.
-A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`) that is not the box's own start nothing
+A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`, `MORE_PREVIEW_PORTS`) that is not the box's own start nothing
 in the box, with one sentence that names the port.
 Every preview port is refused, not only those of boxes that are there: one is kept for a box also while it has no
-container, and the next box made takes its port without a look whether it is free.
+container, and the next box made takes its ports without a look whether it is free.
 No port is shared (`SO_REUSEPORT`), taken over or replaced.
-The box's own preview port as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
+One of the box's own preview ports as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
 as `0.0.0.0`, which that way needs.
 A box without a preview (`no-preview`) gets no listener; the service gets its variables, and its terminal says that it
 cannot be reached.
-Both are read from the box's preview port label once the box runs; a list that cannot be read starts nothing.
+Both are read from the box's preview port labels once the box runs; a list that cannot be read starts nothing.
 At any end of the starter, a SIGKILL too, the port is free and its connections are gone, as the kernel closes them; at a
 signal or a lost parent the port is freed first, before the session is ended.
 The helper ends when the starter says so, with its input, or after at most 12 s without a sign of life.

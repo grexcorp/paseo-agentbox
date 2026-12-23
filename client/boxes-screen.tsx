@@ -41,7 +41,6 @@ import {
   refusalOf,
   setUpDialog,
   vaultView,
-  type BoxFact,
   type BoxRow,
   type BoxSection,
   type CallRefusal,
@@ -286,13 +285,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     disabled: does === null,
     onPress: () => (does === null ? undefined : press(does)),
   });
-  const factOf = ({ label, value, button }: BoxFact): Fact => {
-    if (button === undefined) return { label, value };
-    const { spoken, ...rest } = button;
-    const { outside = false, onPress } = actionOf(rest);
-    const opens = { label: rest.label, accessibilityLabel: spoken, outside, onPress };
-    return { label, value, action: <Button size="small" {...opens} theme={theme} /> };
-  };
   const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
     key,
     ...(tone === null ? {} : { lead: { tone } }),
@@ -310,7 +302,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     notes: row.notices.map((notice) => ({ ...notice, onDismiss: () => dismiss(notice.key) })),
     ...(row.projectId === null && row.facts.length + row.buttons.length === 0
       ? {}
-      : { more: <Opened row={row} facts={row.facts.map(factOf)} actions={row.buttons.map(actionOf)} {...shared} /> }),
+      : { more: <Opened row={row} actions={row.buttons.map(actionOf)} {...shared} /> }),
   });
   const head = readAgainHead(again);
   const foldOf = (section: BoxSection) => {
@@ -412,18 +404,13 @@ interface Shared {
 }
 
 /** An opened row: its facts, for a project with its services and its Claude account, then what can be done with the box. */
-function Opened({
-  row,
-  facts,
-  actions,
-  ...shared
-}: Shared & { row: BoxRow; facts: readonly Fact[]; actions: readonly RowAction[] }) {
+function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
   return (
     <RowMore actions={actions} theme={shared.theme}>
       {row.projectId !== null ? (
-        <ProjectFacts projectId={row.projectId} facts={facts} {...shared} />
-      ) : facts.length > 0 ? (
-        <Facts facts={facts} theme={shared.theme} />
+        <ProjectFacts projectId={row.projectId} facts={row.facts} {...shared} />
+      ) : row.facts.length > 0 ? (
+        <Facts facts={row.facts} theme={shared.theme} />
       ) : null}
     </RowMore>
   );
@@ -437,7 +424,7 @@ function ProjectFacts({
   settings,
   usage,
   now,
-}: Shared & { projectId: string; facts: readonly Fact[] }) {
+}: Shared & { projectId: string; facts: BoxRow["facts"] }) {
   const getStatus = useRpc(statusRpc);
   const status = useQuery({
     queryKey: statusKey(projectId),

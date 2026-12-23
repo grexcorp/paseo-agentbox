@@ -65,6 +65,7 @@ import {
   SHARED_HISTORY_NAME,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
+import { boxJobSchema } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
@@ -106,9 +107,18 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
-  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean; dataUid?: number } = {},
+  more: {
+    buildMs?: number;
+    clock?: Clock;
+    cgroup?: string;
+    systemdRun?: boolean;
+    dataUid?: number;
+    env?: NodeJS.ProcessEnv;
+    /** How many previews a box gets, asked at each `podman run`; not given to the boxes when unset. */
+    previews?: () => number;
+  } = {},
 ) {
-  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid } = more;
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid, previews } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -145,6 +155,7 @@ function world(
           CONTAINER_HOST: `unix://${join(root, "podman.sock")}`,
         }
       : {}),
+    ...more.env,
   };
   const logs: string[] = [];
   const command = new BoxCommand({
@@ -167,6 +178,7 @@ function world(
     daemonEnv,
     profile: profileOf(daemonEnv),
     caFile: async () => ca,
+    ...(previews === undefined ? {} : { previews: async () => previews() }),
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
@@ -1118,6 +1130,82 @@ test("B27: a run Podman refuses for the box's name or its preview port says so w
   assert.ok(w.logs.includes(`box action: new web: failed (${BOX_NAME_TAKEN})`), w.logs.join("\n"));
   assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), there);
   assert.ok(!`${w.logs.join("\n")}${JSON.stringify(w.actions.list())}`.includes("PODMAN-OUTPUT-MARKER"));
+});
+
+test("B197 B27: a further preview port that is taken is named, the box's first one when Podman names none of its own", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 3 });
+  w.project("web");
+  for (const [said, port] of [
+    [27101, 27101],
+    [27103, 47100],
+    [47101, 47100],
+  ] as const) {
+    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE.replaceAll("47100", String(said)));
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, port], String(said));
+    assert.equal(boxJobSchema.parse(job).port, port);
+  }
+});
+
+/** What the last `podman run` of `runs` gives a box of its previews. */
+const previewArgs = (runs: string[][]) =>
+  runs
+    .filter(([step, detach]) => step === "run" && detach === "--detach")
+    .at(-1)!
+    .filter((arg) => /^--(publish|env=PREVIEW|label=.*preview)/.test(arg));
+
+test("B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and all on 127.0.0.1", async () => {
+  for (const boxMode of [false, true]) {
+    let previews = 1;
+    const base = "https://host.example.com";
+    const env = { AGENTBOX_PREVIEW_BASE: base };
+    const w = world(undefined, undefined, boxMode, { previews: () => previews, env });
+    w.project("api");
+    w.project("web");
+    const args = (first: number, more: number[]) => {
+      const ports = [first, ...more];
+      const urls = ports.map((port) => `${base}:${port}`);
+      return [
+        `--label=paseo-agentbox.preview-port=${first}`,
+        ...(more.length === 0 ? [] : [`--label=paseo-agentbox.more-preview-ports=${more.join(",")}`]),
+        ...ports.map((port) => `--publish=127.0.0.1:${port}:${port}`),
+        `--env=PREVIEW_URL=${urls[0]}`,
+        ...(more.length === 0 ? [] : [`--env=PREVIEW_URLS=${urls.join(" ")}`]),
+      ];
+    };
+    const act = async (request: Record<string, unknown>) => {
+      const job = await w.act(request);
+      assert.deepEqual([job.state, job.reason], ["done", null], w.logs.join("\n"));
+      return previewArgs(w.podmanRuns());
+    };
+    assert.deepEqual(await act({ action: "new", name: "api", project: "prj_api" }), args(47100, []));
+    previews = 5;
+    assert.deepEqual(
+      await act({ action: "new", name: "web", project: "prj_web" }),
+      args(47101, [27104, 27105, 27106, 27107]),
+    );
+    const record = readFileSync(w.record("web"), "utf8");
+    for (const [count, more] of [
+      [2, [27104]],
+      [1, []],
+      [3, [27104, 27105]],
+    ] as const) {
+      previews = count;
+      assert.deepEqual(await act({ action: "renew", name: "web" }), args(47101, [...more]), `${count}`);
+      assert.equal(readFileSync(w.record("web"), "utf8"), record, "the record keeps the first port alone");
+    }
+    // Deleted with its data, all its ports are free again: the next box gets them.
+    assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+    w.project("new");
+    assert.deepEqual(await act({ action: "new", name: "new", project: "prj_new" }), args(47101, [27104, 27105]));
+  }
+});
+
+test("B197: the shared box gets as many preview addresses as set, too", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  await w.actions.ensure(NO_BOX, null, async () => []);
+  await w.actions.settled();
+  assert.ok(previewArgs(w.podmanRuns()).includes("--env=PREVIEW_URLS=http://127.0.0.1:47100 http://127.0.0.1:27100"));
 });
 
 test("B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a taken name are not known", async () => {

@@ -82,7 +82,7 @@ while something typed in it is not saved. A test's result holds only for the set
 of them drops it.
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in
-[Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
+[Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so has the boxes' setting (`boxes`, see
 [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
 missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents from
 starting) and leads to the tab where it is done; below, each tab has one row with what it would say first. How old that is,
@@ -295,9 +295,9 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, the preview address, the state as Podman reported it where the row's word does not say
+project's, how to get the update, each preview address, that the box has another number of them than set now, the state as Podman reported it where the row's word does not say
 it, the last error, the project's Agent Vault services, and its Claude account with its mark, how the project gets it and
-its pill. Under them stands what else can be done: *Stop*, *Set Up Again…*, *Move to Group…* and *Delete Box…*, the last
+its pill. Under them stands what else can be done: *Preview 2 ↗* and on for the further preview addresses of a box that runs, *Stop*, *Set Up Again…*, *Move to Group…* and *Delete Box…*, the last
 three behind a dialog each. The shared box is never offered for deletion. The delete dialog's option *Also delete the
 box's chats and settings* is the only way to `rm NAME --data`; with it on, *Delete Box and Chats* stays disabled until
 the box name is typed exactly (case counts, no spaces trimmed).
@@ -310,6 +310,12 @@ refusal, or a failure; where the sentence does not name the cause, the opened ro
 changing at once) says so in one sentence under the row, and so does a preview that didn't open. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") in the opened row.
+
+### The boxes' setting
+
+*Preview addresses per box* at the end of the tab (1 to 5, 1 unless set) is saved at once, in a host settings document of
+its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
+([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
 
 ### Plain text
 

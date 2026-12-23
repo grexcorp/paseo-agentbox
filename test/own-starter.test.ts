@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import { containerName, MORE_PREVIEW_PORTS_LABEL, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
   CREATE_IMAGE_FAILED,
@@ -56,6 +56,7 @@ import {
 } from "../server/service-forward.mjs";
 import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
+import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
@@ -1388,13 +1389,16 @@ async function unusedPort(): Promise<number> {
 }
 
 /** Podman's box list: each box with its preview port, null for one without a preview. */
-const boxList = (b: Box, ports: Record<string, number | null>) =>
+const boxList = (b: Box, ports: Record<string, number | null>, more: readonly number[] = []) =>
   writeFileSync(
     join(b.dir, "podman-ps"),
     JSON.stringify(
       Object.entries(ports).map(([name, port]) => ({
         Names: [containerName(name)],
-        Labels: port === null ? {} : { [PREVIEW_PORT_LABEL]: String(port) },
+        Labels: {
+          ...(port === null ? {} : { [PREVIEW_PORT_LABEL]: String(port) }),
+          ...(more.length === 0 ? {} : { [MORE_PREVIEW_PORTS_LABEL]: more.join(",") }),
+        },
       })),
     ),
   );
@@ -1584,6 +1588,9 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
     // Another box's, and one no box has a container for: the next box made may get it.
     [47_101, { shop: 47_100, other: 47_101 }, said("previewPort", 47_101)],
     [PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", PREVIEW_PORTS.last)],
+    // The further ones too (B197), of whichever box they are.
+    [MORE_PREVIEW_PORTS.first, { shop: 47_100 }, said("previewPort", MORE_PREVIEW_PORTS.first)],
+    [MORE_PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", MORE_PREVIEW_PORTS.last)],
     [4711, null, unread],
     [4711, { other: 47_101 }, unread],
   ] as const) {
@@ -1602,12 +1609,14 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
 
 test("OS12 B160: the box's own preview port is not forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that says so", async () => {
   const port = await unusedPort();
-  for (const [preview, host, stderr] of [
-    [port, "0.0.0.0", ""],
-    [null, "127.0.0.1", `Agentbox: ${OWN_STARTER_SENTENCES.noPreview}\n`],
+  for (const [preview, host, stderr, more] of [
+    [port, "0.0.0.0", "", []],
+    // One of the box's further ones (B197).
+    [47_100, "0.0.0.0", "", [27_100, port]],
+    [null, "127.0.0.1", `Agentbox: ${OWN_STARTER_SENTENCES.noPreview}\n`, []],
   ] as const) {
     const b = box();
-    boxList(b, { shop: preview });
+    boxList(b, { shop: preview }, more);
     Object.assign(b.env, serviceEnv(port));
     const marker = join(b.dir, "ran");
     // The service binds the port itself: with a listener of the starter it could not.
