@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Built-in boxes: a start now gets the variables Paseo and Claude's Agent SDK set for it. They were missing in the box, so
+  *Rewind* of files failed with "File rewinding is not enabled", Claude wrote no chat titles, and a worktree's setup
+  could not use `$PASEO_SOURCE_CHECKOUT_PATH`. With the general proxy, a box also reaches its own servers on `localhost`
+  directly. No *Set Up Again* is needed (invariants OS10 and OS11).
 - Box mode: `setup.sh on` also moves a host whose built-in boxes were made outside box mode. It refused such a host
   ("cannot read ... in PASEO_HOME"), as a box's home belongs to the box's user, and the only way on was to delete each
   box with its logins and chats. `on` now copies `PASEO_HOME` with every owner, `off` puts the homes back as they were,

@@ -28,7 +28,8 @@ import { NET_GUARD_READER_SOURCE } from "./net-guard-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
 import { RpcError } from "./stop";
-import { BADGE_VARIABLE } from "./switchboard/keys";
+import { START_ENV, startEnvFits, type StartKind } from "./start-env.mjs";
+import { START_ENV_SOURCE } from "./start-env-source";
 
 /*
  * The own starter (spec S5, "Own starter"; ticket S5 10a): the wrap target in built-in mode, a small Node program the
@@ -56,7 +57,8 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  *    in it. A check that gives no answer refuses nothing.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
- *    variables its environment holds (a named `TZ` it lacks: the host's zone), each taken by Podman from the
+ *    variables its environment holds in the form the table of server/start-env.mjs asks for (its text is in the
+ *    starter's as it is: `START_ENV_SOURCE`; a named `TZ` it lacks: the host's zone), each taken by Podman from the
  *    starter's environment (the value never stands in an argument). `-t` only when its own input is a terminal. The
  *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command; a program given as
  *    an absolute path the box cannot run (Paseo found it on the host) is taken by its name from the box's `PATH`.
@@ -105,7 +107,7 @@ const STARTER_MODE = 0o600;
  * there is no second copy of either text. The same as `OwnStarter.writeNeutralStart` writes in box mode: the neutral
  * box's wrap with the daemon's Node (`node`), the
  * Podman the daemon's PATH finds (`podman`, links resolved, as the program check starts it), the variables a start
- * without the hook may name (`wrapEnvNames` of none, the daemon's environment holding no badge) and Podman on the host
+ * without the hook may name (`NEUTRAL_START`) and Podman on the host
  * user's service (`--container-host`), and the network guard's paths (`NET_GUARD_PATHS`), which the starter checks
  * before such a start. The plugin writes both again at its start. Pure.
  */
@@ -121,7 +123,7 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
     box: NO_BOX,
     state: boxStateFolder({ dir }, NO_BOX),
     workdir: BOX_HOME,
-    env: wrapEnvNames({}, {}) ?? [],
+    env: wrapEnvNames({}, {}, NEUTRAL_START) ?? [],
     transcripts: null,
     containerHost: true,
     netGuard: NET_GUARD_PATHS,
@@ -145,55 +147,42 @@ export function withClaudeRoute(env: Readonly<Record<string, string>>, route: st
   return route === null ? rest : { ...rest, [CLAUDE_URL_ENV]: route, [CLAUDE_TOKEN_ENV]: TOKEN_PLACEHOLDER };
 }
 
-/**
- * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
- * (server/env.ts), the account name for the gateway (checked) with its route and the placeholder token
- * (`withClaudeRoute`), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
- * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own.
- */
-export const WRAP_ENV = Object.freeze([
-  "AGENT_VAULT_PROXY",
-  "INFISICAL_AGENT_VAULT_URL",
-  "AGENT_VAULT_CA_FILE",
-  "HTTPS_PROXY",
-  "HTTP_PROXY",
-  "https_proxy",
-  "http_proxy",
-  "NODE_EXTRA_CA_CERTS",
-  "SSL_CERT_FILE",
-  "GIT_SSL_CAINFO",
-  "GIT_CONFIG_COUNT",
-  ACCOUNT_ENV,
-  CLAUDE_URL_ENV,
-  CLAUDE_TOKEN_ENV,
-] as const);
-
-/** The variables a built-in start names whatever the request's environment holds (invariant OS6). */
-export const WRAP_ENV_LATE = Object.freeze(["TZ", BADGE_VARIABLE] as const);
-
 /** The most Git entries passed; more than the plugin ever sets. */
 const GIT_ENTRIES_MAX = 256;
 
+/** What kind of start it is (server/start-env.mjs), and whether it has a workspace. */
+export interface StartOf {
+  readonly kind: StartKind;
+  readonly workspace: boolean;
+}
+
+/** A start without the plugin's hook, as the neutral start file makes it. */
+const NEUTRAL_START: StartOf = Object.freeze({ kind: "neutral", workspace: false });
+
 /**
- * The names a built-in start passes into the box, in a fixed order: those of `WRAP_ENV` that `env` holds, then
- * `WRAP_ENV_LATE` but the badge when `daemonEnv` holds one (the starter would find the daemon's where the part set
- * none), then Git's entries. Claude's route and token only together, beside an account name and with the placeholder as
- * the token (invariant OS8). Null when the account name in `env` does not pass the account name rule (the open then
- * fails). Pure.
+ * The names `start` passes into the box, in the order of the one table (`START_ENV`, server/start-env.mjs), then Git's
+ * entries up to `GIT_CONFIG_COUNT`: of the plugin's own those `env` holds in their form, of Paseo's each of this kind of start, as
+ * their values come after the wrap is made, but none without a fixed form that `daemonEnv` holds (the starter would
+ * find the daemon's where Paseo set none). Claude's route and token only together, beside an account name and with the
+ * placeholder as the token (invariant OS8). Null when the account name in `env` does not pass the account name rule (the
+ * open then fails). Pure.
  */
 export function wrapEnvNames(
   env: Readonly<Record<string, string>>,
   daemonEnv: Readonly<Record<string, string | undefined>>,
+  start: StartOf,
 ): string[] | null {
   const account = env[ACCOUNT_ENV];
   if (account !== undefined && !ACCOUNT_NAME.test(account)) return null;
-  const late = WRAP_ENV_LATE.filter((name) => name !== BADGE_VARIABLE || daemonEnv[name] === undefined);
   const routed =
     account !== undefined && env[CLAUDE_URL_ENV] !== undefined && env[CLAUDE_TOKEN_ENV] === TOKEN_PLACEHOLDER;
-  const given = WRAP_ENV.filter(
-    (name) => env[name] !== undefined && (routed || (name !== CLAUDE_URL_ENV && name !== CLAUDE_TOKEN_ENV)),
-  );
-  const names: string[] = [...given, ...late];
+  const names = START_ENV.filter((row) => {
+    if (!row.starts.includes(start.kind) || (row.workspace && !start.workspace)) return false;
+    if (row.by === "paseo") return row.form !== undefined || daemonEnv[row.name] === undefined;
+    const value = env[row.name];
+    if (value === undefined || !startEnvFits(row, value)) return false;
+    return routed || (row.name !== CLAUDE_URL_ENV && row.name !== CLAUDE_TOKEN_ENV);
+  }).map((row) => row.name);
   const count = Number(env.GIT_CONFIG_COUNT);
   if (Number.isInteger(count) && count > 0) {
     for (let i = 0; i < Math.min(count, GIT_ENTRIES_MAX); i++) {
@@ -312,6 +301,7 @@ import { isAbsolute, join } from "node:path";
 
 ${LOCK_READER_SOURCE}
 ${NET_GUARD_READER_SOURCE}
+${START_ENV_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const CLAUDE_URL_ENV = ${JSON.stringify(CLAUDE_URL_ENV)};
@@ -334,7 +324,6 @@ const GRACE_MS = 5000;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
 let leave = () => {};
@@ -363,7 +352,7 @@ function parse(argv) {
     else if (arg === "--state") options.state = value;
     else if (arg === "--workdir") options.workdir = value;
     else if (arg === "--transcripts") options.transcripts = value;
-    else if (arg === "--env" && NAME.test(value)) options.env.push(value);
+    else if (arg === "--env" && (startEnvRow(value)?.starts.length ?? 0) > 0) options.env.push(value);
     else if (arg === "--net-guard-running") netGuard.running = value;
     else if (arg === "--net-guard-rules") netGuard.rules = value;
     else if (arg === "--net-guard-uid-map") netGuard.uidMap = value;
@@ -401,7 +390,11 @@ for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : []
   if (process.env[name] !== undefined) podmanEnv[name] = process.env[name];
 /** The session's: Podman's, and the named variables, which \`--env=NAME\` takes from it into the box. */
 const sessionEnv = { ...podmanEnv };
-for (const name of options.env) if (process.env[name] !== undefined) sessionEnv[name] = process.env[name];
+for (const name of options.env) {
+  const value = process.env[name];
+  // Not the form Paseo or the plugin sets: another's value, such as the daemon's own.
+  if (value !== undefined && startEnvFits(startEnvRow(name), value)) sessionEnv[name] = value;
+}
 // Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in,
 // and no route without it.
 if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) {
@@ -646,6 +639,8 @@ export interface BuiltInStart {
   cwd: string;
   /** The start's Paseo project with its folder; null without a workspace, a project or a folder Paseo lists. */
   project: () => Promise<ProjectFolder | null>;
+  /** What kind of start it is, which decides the variables it gets. */
+  startOf: () => Promise<StartOf>;
   /** Paseo's projects, for the creation of a missing box (`BuiltInBoxes.create`). */
   projects: () => Promise<readonly ProjectFolder[]>;
 }
@@ -705,7 +700,7 @@ export class OwnStarter {
   /**
    * In box mode, at the plugin's start: prepares a start without a project (into the neutral box `NO_BOX`, in its home,
    * which starts its creation when it is missing, `prepare`) and writes its wrap, with the variables a start without
-   * the hook may name (`wrapEnvNames` of none), as the neutral start file (`NEUTRAL_START_FILE`), over the one box
+   * the hook may name (`NEUTRAL_START`), as the neutral start file (`NEUTRAL_START_FILE`), over the one box
    * mode's setup wrote before the daemon's first start (`neutralStartFiles`, the same text). Box mode's guard runs that
    * file for every start Paseo makes without the hook; its starter first checks the network guard (`netGuard` of
    * `OwnStarterStart`). Throws as `prepare` does; the file stays as it was then.
@@ -723,7 +718,12 @@ export class OwnStarter {
     }
     const finish = await this.prepareWith(
       "neutral start",
-      { cwd: BOX_HOME, project: () => Promise.resolve(null), projects: () => Promise.resolve([]) },
+      {
+        cwd: BOX_HOME,
+        startOf: () => Promise.resolve(NEUTRAL_START),
+        project: () => Promise.resolve(null),
+        projects: () => Promise.resolve([]),
+      },
       this.options.netGuardPaths ?? NET_GUARD_PATHS,
     );
     await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), STARTER_MODE);
@@ -800,8 +800,9 @@ export class OwnStarter {
       containerHost: podmanVariablesOf(profile).length > 0,
       ...(netGuard === undefined ? {} : { netGuard }),
     };
+    const startOf = await start.startOf();
     const finish = (env: Readonly<Record<string, string>>) => {
-      const names = wrapEnvNames(env, daemonEnv);
+      const names = wrapEnvNames(env, daemonEnv, startOf);
       if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
       return ownStarterWrap({ ...fixed, env: names });
     };

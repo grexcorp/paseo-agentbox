@@ -179,6 +179,14 @@ paseo_side() {
     packages/server/src/server/agent/provider-launch-config.ts plugins/antigravity-provider plugins/fx-provider \
     plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider \
     plugins/opencode-go-usage-source plugins/omp-usage-source || return 1
+  diff_to paseo "$from" "$newest" paseo-start-env.diff packages/server/src/server/agent/providers/claude/agent.ts \
+    packages/server/src/server/agent/providers/claude/query.ts \
+    packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/agent/agent-manager.ts \
+    packages/server/src/terminal/terminal.ts packages/server/src/terminal/terminal-manager.ts \
+    packages/server/src/utils/worktree.ts packages/server/src/server/workspace-service-env.ts \
+    packages/server/src/server/workspace-service-port-allocator.ts packages/server/package.json || return 1
+  echo "PASEO Agent SDK: $(for tag in "$from" "$newest"; do git -C "$work/paseo.git" show "$tag:packages/server/package.json" \
+    | sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p'; done | tr '\n' ' ')(from, newest)"
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
   # Chances: only added lines, each once (a file can be in two diffs); printed only when there is one.

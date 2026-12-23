@@ -55,6 +55,7 @@ import {
   OWN_STARTER_SOURCE,
   wrapEnvNames,
 } from "../server/own-starter";
+import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
@@ -564,12 +565,29 @@ function launchesIn(
   return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
 }
 
+/** What kind of start `hook` with `request` is (server/start-env.mjs). */
+const startOf = (hook: string, request: Record<string, unknown>) =>
+  ({
+    kind:
+      hook === "terminal.create.before"
+        ? "terminal"
+        : hook === "command.run.before"
+          ? "command"
+          : request.provider === "claude"
+            ? "claude"
+            : "agent",
+    workspace: Boolean(request.workspaceId),
+  }) as const;
+
+/** The variables a wrap names. */
+const named = (wrap: readonly string[]) => wrap.filter((_, i) => wrap[i - 1] === "--env");
+
 test("LW3: in built-in mode every start with a project runs behind the own starter in the project's box, the variables by name only", async (t) => {
   const { run, data } = launchesIn(t);
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
     const out = await run(hook, request);
     const env: Record<string, string> = out?.env ?? request.env;
-    const names = wrapEnvNames(env, BUILT_IN_ENV)!;
+    const names = wrapEnvNames(env, BUILT_IN_ENV, startOf(hook, request))!;
     assert.deepEqual(
       out?.wrap,
       [
@@ -738,6 +756,75 @@ test("LW3: in built-in mode a badge in the daemon's environment is named in no w
   }
 });
 
+test("OS10 B165: each kind of start names Paseo's variables for it: Claude's for Claude Code and a provider that extends it, a worktree's for its commands and terminals", async (t) => {
+  const paseo = tempDir("av-lw-paseo-");
+  const providers = {
+    mine: { extends: "claude", label: "Mine" },
+    loop: { extends: "loop", label: "Loop" },
+    other: { extends: "codex", label: "Other" },
+  };
+  writeFileSync(join(paseo, "config.json"), JSON.stringify({ version: 1, agents: { providers } }));
+  const { run, logs } = launchesIn(t, { env: { PASEO_HOME: paseo } });
+  const claudes = "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING";
+  const worktrees = "PASEO_SOURCE_CHECKOUT_PATH";
+  for (const provider of ["claude", "mine", "codex", "other", "loop", "unknown"]) {
+    const names = named((await run("agent.open.before", openRequest({ provider }))).wrap);
+    assert.equal(names.includes(claudes), provider === "claude" || provider === "mine", provider);
+    assert.ok(names.includes("PASEO_AGENT_ID") && names.includes("PASEO_WORKSPACE_ID"), provider);
+    assert.ok(!names.includes(worktrees), provider);
+  }
+  for (const [hook, request] of [
+    ...(["client", "agent", "script", "worktree"] as const).map(
+      (source) => ["terminal.create.before", terminal({ source })] as const,
+    ),
+    ["command.run.before", command()] as const,
+  ]) {
+    const names = named((await run(hook, request)).wrap);
+    assert.ok(names.includes(worktrees), label(hook, request));
+    assert.ok(!names.includes(claudes) && !names.includes("PASEO_AGENT_ID"), label(hook, request));
+  }
+  const without = named((await run("agent.open.before", openRequest({ provider: "claude", workspaceId: null }))).wrap);
+  assert.ok(without.includes(claudes) && !without.includes("PASEO_WORKSPACE_ID"));
+  // A config that is no JSON, or cannot be read, keeps Claude's variables from a provider only it could name, and the
+  // log says so each time.
+  const unread = () => logs.filter((line) => line.includes("config could not be read")).length;
+  assert.equal(unread(), 0);
+  const file = join(paseo, "config.json");
+  writeFileSync(file, "{,");
+  assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
+  assert.equal(unread(), 1, "no JSON");
+  rmSync(file);
+  mkdirSync(file);
+  assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
+  assert.equal(unread(), 2, "no file to read");
+});
+
+test("OS10 B165: with the general proxy a built-in box gets the fixed NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes", async (t) => {
+  const foreign = { NO_PROXY: "internal.example.com", no_proxy: "internal.example.com" };
+  const fixed = "127.0.0.1,localhost,::1";
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest({ provider: "claude", env: foreign })],
+    ["terminal.create.before", terminal({ env: foreign })],
+    ["command.run.before", command({ env: foreign })],
+  ] as const) {
+    const on = await launchesIn(t, { settings: { generalProxy: true }, env: foreign }).run(hook, request);
+    assert.deepEqual([on.env.NO_PROXY, on.env.no_proxy], [fixed, fixed], hook);
+    assert.ok(named(on.wrap).includes("NO_PROXY") && named(on.wrap).includes("no_proxy"), hook);
+    assert.deepEqual([boxed(on).NO_PROXY, boxed(on).no_proxy], [fixed, fixed], hook);
+    const off = await launchesIn(t, { settings: { generalProxy: false }, env: foreign }).run(hook, request);
+    assert.deepEqual([boxed(off).NO_PROXY, boxed(off).no_proxy], [undefined, undefined], hook);
+  }
+  const options = {
+    proxyUrl: "http://vault.internal:17323",
+    token: "t",
+    caFile: "",
+    gitUrls: [],
+    generalProxy: true,
+    hostKeys: [],
+  };
+  assert.deepEqual(buildEnv(options, foreign, {}).env.NO_PROXY, foreign.NO_PROXY, "outside a box");
+});
+
 test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
   const { run, data, logs } = launchesIn(t);
   const starts = STARTS.filter(([, r]) => !inProject(r));
@@ -798,7 +885,10 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
     join(data, "boxes", "none"),
     "--workdir",
     "/home/node",
-    ...wrapEnvNames({}, { ...BUILT_IN_ENV, ...env })!.flatMap((name) => ["--env", name]),
+    ...wrapEnvNames({}, { ...BUILT_IN_ENV, ...env }, { kind: "neutral", workspace: false })!.flatMap((name) => [
+      "--env",
+      name,
+    ]),
     // B129: its starter first checks box mode's network guard where the plugin reads it.
     "--net-guard-running",
     netGuardPaths.running,

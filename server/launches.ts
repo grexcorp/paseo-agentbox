@@ -13,11 +13,13 @@ import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BUILT_IN_REFUSED, OwnStarter, withClaudeRoute, type FinishWrap } from "./own-starter";
+import { runsClaude } from "./paseo-providers";
 import type { SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
+import type { StartKind } from "./start-env.mjs";
 
 /*
  * The start of an agent, a terminal or a command (S5, "Launch wrap"): the one module that prepares each start of the
@@ -143,7 +145,9 @@ export class Launches {
   ): Promise<PluginHookResult<"agent.open.before">> {
     const { claude, log, vault } = this.options;
     // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request);
+    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request, () =>
+      this.agentKind(request.provider),
+    );
     // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
     const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
     const given = startEnv(request.env, wrap);
@@ -194,7 +198,8 @@ export class Launches {
   ): Promise<PluginHookResult<"terminal.create.before" | "command.run.before">> {
     // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go on.
     this.options.claude.seen(paseo);
-    const wrap = await this.wrapOf(hook, deadline, limit, paseo, request);
+    const kind = hook === "terminal.create.before" ? "terminal" : "command";
+    const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
     const given = startEnv(request.env, wrap);
     const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox);
     if (!granted) return wrap ? { ...request, env: given, wrap: wrap(given) } : undefined;
@@ -202,6 +207,16 @@ export class Launches {
     if (hook === "terminal.create.before")
       this.options.vault.manager.trackTerminal(granted.projectId, granted.session.id);
     return { ...request, env: granted.env, ...wrapped };
+  }
+
+  /** The kind of an agent's start: Claude Code's own variables go to no other provider. */
+  private async agentKind(provider: string): Promise<StartKind> {
+    try {
+      return (await runsClaude(this.options.daemonEnv, provider)) ? "claude" : "agent";
+    } catch (error) {
+      this.options.log(logLine`Paseo's config could not be read for ${outside(provider)}: ${failure(error)}`);
+      return "agent";
+    }
   }
 
   /**
@@ -219,6 +234,7 @@ export class Launches {
     limit: Deadline,
     paseo: PaseoCalls,
     request: { workspaceId: string | null; cwd: string; wrap?: PluginLaunchWrap | undefined },
+    kind: () => Promise<StartKind>,
   ): Promise<FinishWrap | undefined> {
     const { checklist, daemonEnv, lifetime, log } = this.options;
     await checklist.gate(hook, limit, paseo);
@@ -235,6 +251,7 @@ export class Launches {
     }
     const prepared = this.starter.prepare(hook, {
       cwd: request.cwd,
+      startOf: async () => ({ kind: await kind(), workspace: Boolean(request.workspaceId) }),
       project: () => this.projectOf(paseo, request.workspaceId),
       projects: () => this.options.projects(paseo),
     });
@@ -346,6 +363,7 @@ export class Launches {
         incoming,
         // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
         inBox ? {} : daemonEnv,
+        inBox,
       );
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };

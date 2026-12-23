@@ -87,7 +87,7 @@ test("neutral start: setup's on writes the own starter and the neutral start fil
     join(p.data, "boxes", "none"),
     "--workdir",
     "/home/node",
-    ...wrapEnvNames({}, {})!.flatMap((name) => ["--env", name]),
+    ...wrapEnvNames({}, {}, { kind: "neutral", workspace: false })!.flatMap((name) => ["--env", name]),
     "--container-host",
     "--net-guard-running",
     NET_GUARD_PATHS.running,

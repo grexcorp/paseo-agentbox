@@ -597,7 +597,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
 }
 
 /** The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter ends. */
-async function connect(port: number, daemon: ChildProcess, output: () => string): Promise<Client> {
+export async function connect(port: number, daemon: ChildProcess, output: () => string): Promise<Client> {
   let connected: Client | undefined;
   let last: unknown;
   const answers = until(

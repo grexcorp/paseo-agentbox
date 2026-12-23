@@ -35,9 +35,10 @@ import {
   OWN_STARTER_SENTENCES,
   OWN_STARTER_SOURCE,
   ownStarterWrap,
-  WRAP_ENV,
   wrapEnvNames,
 } from "../server/own-starter";
+import { START_ENV, startEnvRow } from "../server/start-env.mjs";
+import { START_ENV_SOURCE } from "../server/start-env-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
@@ -712,27 +713,25 @@ test("OS6: the variables passed by name: the plugin's list only, present ones on
     GIT_CONFIG_KEY_2: "k",
     [ACCOUNT_ENV]: "work",
   };
-  assert.deepEqual(wrapEnvNames(env, {}), [
+  assert.deepEqual(wrapEnvNames(env, {}, NEUTRAL), [
     "AGENT_VAULT_PROXY",
     "HTTPS_PROXY",
     "GIT_CONFIG_COUNT",
     ACCOUNT_ENV,
     "TZ",
-    BADGE_VARIABLE,
     "GIT_CONFIG_KEY_0",
     "GIT_CONFIG_VALUE_0",
     "GIT_CONFIG_KEY_1",
     "GIT_CONFIG_VALUE_1",
   ]);
-  assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }, {}), null);
-  for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST", "TZ"])
-    assert.ok(!(WRAP_ENV as readonly string[]).includes(own), own);
+  assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }, {}, CLAUDE), null);
+  for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST"]) assert.equal(startEnvRow(own), null, own);
 });
 
 test("OS8: Claude's route and token are named only together, with an account and the placeholder, never another token", () => {
   const route = { ANTHROPIC_BASE_URL: "https://gateway.example/account/work", ANTHROPIC_AUTH_TOKEN: "placeholder" };
   const claude = (env: Record<string, string>) =>
-    wrapEnvNames(env, {})!.filter((name) => name.startsWith("ANTHROPIC_"));
+    wrapEnvNames(env, {}, CLAUDE)!.filter((name) => name.startsWith("ANTHROPIC_"));
   assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ...route }), ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
   assert.deepEqual(claude(route), [], "no account");
   assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ...route, ANTHROPIC_AUTH_TOKEN: SECRET }), []);
@@ -766,14 +765,143 @@ test("OS6: TZ is named in every wrap, and the Switchboard badge too unless the d
     { TZ: "Europe/Berlin", [BADGE_VARIABLE]: "b" },
   ];
   for (const env of envs) {
-    const names = wrapEnvNames(env, {})!;
+    const names = wrapEnvNames(env, {}, CLAUDE)!;
     assert.ok(names.includes("TZ"), JSON.stringify(env));
     assert.ok(names.includes(BADGE_VARIABLE), JSON.stringify(env));
     assert.equal(new Set(names).size, names.length, `each name once: ${JSON.stringify(env)}`);
     // The starter would find the daemon's badge where the part set none: never named then.
-    const daemons = wrapEnvNames(env, { [BADGE_VARIABLE]: "daemon" })!;
+    const daemons = wrapEnvNames(env, { [BADGE_VARIABLE]: "daemon" }, CLAUDE)!;
     assert.ok(daemons.includes("TZ"), JSON.stringify(env));
     assert.ok(!daemons.includes(BADGE_VARIABLE), JSON.stringify(env));
+  }
+});
+
+/** The kinds of start, each with a workspace. */
+const CLAUDE = { kind: "claude", workspace: true } as const;
+const AGENT = { kind: "agent", workspace: true } as const;
+const TERMINAL = { kind: "terminal", workspace: true } as const;
+const COMMAND = { kind: "command", workspace: true } as const;
+const NEUTRAL = { kind: "neutral", workspace: false } as const;
+
+/** What Paseo and the Agent SDK set for Claude once the hook has run, in Paseo 0.22.4-nightly.20261222.5. */
+const CLAUDE_LATE = {
+  CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "true",
+  CLAUDE_AGENT_SDK_VERSION: "0.3.354",
+  CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
+  CLAUDE_CODE_SDK_READS_SESSION_STATE: "1",
+  BUN_ENABLE_CRASH_REPORTING: "0",
+};
+
+/** The variables of the command the starter runs for a start whose hook saw `hooked` and Paseo then set `late`. */
+function reaching(
+  start: Parameters<typeof wrapEnvNames>[2],
+  late: Record<string, string>,
+  { hooked = {}, daemon = {} }: { hooked?: Record<string, string>; daemon?: Record<string, string> } = {},
+): Record<string, string> {
+  const b = box();
+  const marker = join(b.dir, "env");
+  Object.assign(b.env, daemon, hooked, late);
+  const names = wrapEnvNames(hooked, daemon, start)!;
+  const out = run(b, argv(b, ["sh", "-c", `env > '${marker}'`], { env: names }));
+  assert.equal(out.status, 0, out.stderr);
+  for (const { argv: args } of b.runs())
+    assert.ok(!args.some((arg) => /^--env=.*=/.test(arg)), "no value in an argument");
+  return Object.fromEntries(
+    readFileSync(marker, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+  );
+}
+
+test("OS10 B165: what the Agent SDK and Paseo set for Claude after the hook reaches the box, and no other kind of start", () => {
+  const got = reaching(CLAUDE, CLAUDE_LATE);
+  for (const [name, value] of Object.entries(CLAUDE_LATE)) assert.equal(got[name], value, name);
+  for (const start of [AGENT, TERMINAL, COMMAND, NEUTRAL]) {
+    const other = reaching(start, CLAUDE_LATE);
+    for (const name of Object.keys(CLAUDE_LATE)) assert.equal(other[name], undefined, `${start.kind}: ${name}`);
+  }
+});
+
+test("OS10 B165: a value of another form does not reach the box, whoever set it", () => {
+  const foreign = Object.fromEntries(Object.keys(CLAUDE_LATE).map((name) => [name, "/home/daemon/x"]));
+  const got = reaching(CLAUDE, {}, { daemon: foreign });
+  for (const name of Object.keys(foreign)) assert.equal(got[name], undefined, name);
+  const terminal = reaching(TERMINAL, {}, { daemon: { TERM: "screen", TERM_PROGRAM: "x", COLORFGBG: "x" } });
+  for (const name of ["TERM", "TERM_PROGRAM", "COLORFGBG"]) assert.equal(terminal[name], undefined, name);
+});
+
+test("OS10 B165: an empty TZ of the daemon, UTC to its programs, reaches the box as it is", () => {
+  assert.equal(reaching(TERMINAL, {}, { daemon: { TZ: "" } }).TZ, "");
+});
+
+test("OS10 B165: a path or an id reaches its kind of start, and never the daemon's own", () => {
+  const worktree = {
+    PASEO_SOURCE_CHECKOUT_PATH: "/projects/shop",
+    PASEO_ROOT_PATH: "/projects/shop",
+    PASEO_WORKTREE_PATH: "/worktrees/shop/x",
+    PASEO_BRANCH_NAME: "x",
+    PASEO_WORKTREE_PORT: "4711",
+  };
+  const identity = { PASEO_AGENT_ID: "agent-1", PASEO_AGENT_CWD: "/projects/shop", PASEO_WORKSPACE_ID: "ws-1" };
+  const colors = { TERM: "xterm-256color", TERM_PROGRAM: "kitty", COLORFGBG: "15;0", PASEO_WORKSPACE_ID: "ws-1" };
+  const port = { PASEO_SCRIPTNAME: "web", PASEO_WORKSPACE_ID: "ws-1" };
+  const cases = [
+    [CLAUDE, identity],
+    [AGENT, identity],
+    [TERMINAL, { ...worktree, ...colors }],
+    [COMMAND, { ...worktree, ...port }],
+  ] as const;
+  const all = { ...worktree, ...identity, ...colors, ...port };
+  const ids = { ...worktree, ...identity, ...port };
+  for (const [start, own] of cases) {
+    const got = reaching(start, all);
+    for (const name of Object.keys(all))
+      assert.equal(got[name], (own as Record<string, string>)[name], `${start.kind}: ${name}`);
+    const held = reaching(start, {}, { daemon: ids });
+    for (const name of Object.keys(ids)) assert.equal(held[name], undefined, `${start.kind}: the daemon's ${name}`);
+  }
+  assert.equal(reaching({ ...TERMINAL, workspace: false }, all).PASEO_WORKSPACE_ID, undefined);
+});
+
+test("OS10 B165: no token, key or omitted name reaches the box at any kind of start; the starter takes no name outside the table", () => {
+  const secret = {
+    PASEO_ACTIVITY_TOKEN: SECRET,
+    PASEO_TERMINAL_ACTIVITY_URL: SECRET,
+    ANTHROPIC_API_KEY: SECRET,
+    CLAUDE_CODE_OAUTH_TOKEN: SECRET,
+    OPENAI_API_KEY: SECRET,
+    CLAUDE_CONFIG_DIR: SECRET,
+    CODEX_HOME: SECRET,
+    PASEO_SERVICE_WEB_PORT: "1",
+    INVENTED: SECRET,
+  };
+  for (const start of [CLAUDE, AGENT, TERMINAL, COMMAND, NEUTRAL])
+    for (const given of [{ hooked: secret }, { daemon: secret }]) {
+      const got = reaching(start, secret, given);
+      for (const name of Object.keys(secret)) assert.equal(got[name], undefined, `${start.kind}: ${name}`);
+    }
+  for (const name of Object.keys(secret)) {
+    const b = box();
+    assert.equal(run(b, argv(b, ["true"], { env: [name] })).status, 2, name);
+    assert.deepEqual(b.runs(), []);
+  }
+});
+
+test("OS10 B165: a start without a hook names only the time zone", () => {
+  assert.deepEqual(wrapEnvNames({}, {}, NEUTRAL), ["TZ"]);
+});
+
+test("OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for", () => {
+  assert.equal(START_ENV_SOURCE, readFileSync(join(ROOT, "server", "start-env.mjs"), "utf8"));
+  assert.equal(OWN_STARTER_SOURCE.split(START_ENV_SOURCE).length, 2, "once");
+  for (const name of [ACCOUNT_ENV, BADGE_VARIABLE, "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"])
+    assert.ok(startEnvRow(name)?.starts.length, name);
+  const names = START_ENV.map((row) => row.name);
+  assert.equal(new Set(names).size, names.length, "each name once");
+  for (const row of START_ENV) {
+    assert.ok(row.why.length > 0, row.name);
+    assert.equal(startEnvRow(row.name.replace("*", "1")), row, row.name);
   }
 });
 

@@ -204,6 +204,10 @@ it, or with it turned off, Paseo starts agents with its own provider command, so
 its own that no agent starts outside a box. Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.
 
+Into the box go only variables with a row in one table (invariant OS10): the plugin's own, and what Paseo sets for this
+kind of start (switches for Claude Code, the agent's and the worktree's ids and paths, a terminal's colours). Never a
+token or key of the host, nor a value of the host's own environment but the time zone.
+
 In box mode the daemon runs in your rootless user namespace, where root's files and those of every other user of the
 host show the same overflow owner, and yours show as root's. The program check reads the namespace's map and judges
 each owner as the host sees it (invariant B26), so it never calls a part root's there.
