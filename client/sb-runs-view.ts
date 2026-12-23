@@ -168,11 +168,11 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 
 const every = (count: number, one: string, many: string) => (count === 1 ? `every ${one}` : `every ${count} ${many}`);
 
-/** The words for one of the common cron shapes, and whether they name a time of day, or only its minute; null for any other expression. */
+/** The words for one of the common cron shapes, and whether they name a time of day; null for any other expression. */
 function cronShape(
   cron: string,
   time: (hour: number, minute: number) => string,
-): { words: string; timed: boolean | "minute" } | null {
+): { words: string; timed: boolean } | null {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== 5) return null;
   const [minute, hour, dom, month, dow] = fields as [string, string, string, string, string];
@@ -187,7 +187,7 @@ function cronShape(
   const minutes = numbersOf(minute, 0, 59);
   if (minutes === null || minutes.length !== 1) return null;
   const mm = String(minutes[0]).padStart(2, "0");
-  if (hour === "*" && dom === "*" && dow === "*") return { words: `every hour at :${mm}`, timed: "minute" };
+  if (hour === "*" && dom === "*" && dow === "*") return { words: `every hour at :${mm}`, timed: false };
   const minute0 = minutes[0]!;
   const hours = numbersOf(hour, 0, 23);
   if (hours === null) return null;
@@ -219,33 +219,20 @@ function everyInWords(everyMs: number): string {
   return every(Math.round(everyMs / 1000), "second", "seconds");
 }
 
-/** The minute the clocks of `zone` show at `at`, or null for a zone the device does not know. */
-function minuteIn(zone: string, at: Date): string | null {
-  try {
-    return new Intl.DateTimeFormat("en-US", { timeZone: zone, minute: "numeric" }).format(at);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * A schedule's rhythm in words, or null when Paseo's list gives none the tab can tell. A rhythm at a time of day, and
  * any other cron expression, names the schedule's time zone (UTC without one) unless it is `deviceZone`.
- * An hourly one at a minute does where the clocks of the two show another minute at `now`.
  */
 export function cadenceInWords(
   row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">,
   deviceZone: string,
   time: (hour: number, minute: number) => string = timeOfDay,
-  now: Date = new Date(),
 ): string | null {
   if (row.everyMs !== null) return everyInWords(row.everyMs);
   if (row.cron === null) return null;
   const shape = cronShape(row.cron, time) ?? { words: `cron ${row.cron}`, timed: true };
   const zone = row.timezone ?? "UTC";
-  if (zone === deviceZone || !shape.timed) return shape.words;
-  if (shape.timed === "minute" && minuteIn(zone, now) === minuteIn(deviceZone, now)) return shape.words;
-  return `${shape.words} (${zone})`;
+  return shape.timed && zone !== deviceZone ? `${shape.words} (${zone})` : shape.words;
 }
 
 // ---- a run's times ---------------------------------------------------------------------------------------------
@@ -587,7 +574,7 @@ export function runsView({ values, list, failed, now, zone, status }: RunsInput)
     const waitView = waitingView(row, doc, runsRead, now);
     const project = projectOf(row);
     const rhythm = [
-      cadenceInWords(row, zone, timeOfDay, now),
+      cadenceInWords(row, zone),
       lastRunText(row.lastRun, runsRead, now),
       row.agent === "yes" ? RUNS_TEXTS.byAgent : null,
     ].filter((part) => part !== null);
