@@ -1760,10 +1760,10 @@ test("a project's node is as tall as its ports need (projectNodeHeight of the ma
     within.map((i) => i.attributes.get("tone")),
     ["node.within.tone"],
   );
-  // The legend says what a route's line and one that does not work look like, in their colours.
+  // The legend shows each kind of line in the colour the map draws it: a use, a route, one that does not work.
   const legend = jsxIn(panel, "LegendLine").map((e) => [e.attributes.get("color"), e.attributes.get("label")]);
   assert.deepEqual(legend, [
-    ["quiet", "map.legend.uses"],
+    ["mapLineColors(theme.colors).faint", "map.legend.uses"],
     ['routeLineColor("success", false, theme.colors)', "map.legend.route"],
     ['routeLineColor("warning", false, theme.colors)', "map.legend.notWorking"],
   ]);

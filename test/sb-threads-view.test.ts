@@ -384,8 +384,8 @@ test("TH3's check of the registration reads code, not text: a registration kept 
   registrationCheck(reordered);
 });
 
-test("TH3: the screen is registered once: a sidebar footer row and a command center entry named Messages open it, and a row opens its agent", () => {
-  assert.equal(THREADS_TEXTS.entry, "Messages");
+test("TH3: the screen is registered once: a sidebar footer row and a command center entry named as its title open it, and a row opens its agent", () => {
+  assert.equal(THREADS_TEXTS.entry, THREADS_TEXTS.title);
   registrationCheck(readFileSync(join(ROOT, ENTRY), "utf8"));
   // A row opens its agent through Paseo's navigation, and is no button where the app has none.
   const row = functionIn("client/sb-threads-screen.tsx", "ThreadItem");

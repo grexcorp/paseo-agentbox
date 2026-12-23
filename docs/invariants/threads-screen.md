@@ -34,14 +34,14 @@ none.
 
 ### TH3
 
-The screen is registered once, with a sidebar footer row and a global command center entry named *Messages* that open
-it, and the Messages tab's card opens it too; a row opens its message agent through Paseo's navigation and is no button
+The screen is registered once, with a sidebar footer row and a global command center entry that open it, both named as
+its title (*Threads*), and the Messages tab's card opens it too; a row opens its message agent through Paseo's navigation and is no button
 where the app has none.
 
 **Test:**
 
-- "TH3: the screen is registered once: a sidebar footer row and a command center entry named Messages open it, and a row
-  opens its agent"
+- "TH3: the screen is registered once: a sidebar footer row and a command center entry named as its title open it, and a
+  row opens its agent"
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes"
 
