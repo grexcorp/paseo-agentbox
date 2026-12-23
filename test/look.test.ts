@@ -23,7 +23,7 @@ import {
   SPACE,
   TARGET,
 } from "../client/shapes";
-import { textOf, typeScale } from "../client/type-scale";
+import { typeScale } from "../client/type-scale";
 import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";

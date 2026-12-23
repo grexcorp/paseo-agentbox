@@ -71,6 +71,27 @@ export default function contribute(client: PluginClientContext) {
       ),
     }),
   );
+  // The threads screen, opened from a row in the sidebar's footer and from the command center.
+  removers.push(
+    client.addScreen({
+      id: THREADS_SCREEN,
+      title: THREADS_TEXTS.title,
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <SbThreadsScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+    client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),
+    client.addCommandCenterItem({
+      id: THREADS_SCREEN,
+      context: "global",
+      title: THREADS_TEXTS.entry,
+      icon: THREADS_ICON,
+      keywords: ["threads", "messages", "switchboard"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
+    }),
+  );
   // The Connections page: from the sidebar's footer, the command center and every line that leads to Connections.
   removers.push(
     client.addScreen({
@@ -94,27 +115,6 @@ export default function contribute(client: PluginClientContext) {
       icon: CONNECTIONS_ICON,
       keywords: ["connections", "projects", "services", "accounts", "map"],
       onSelect: ({ openScreen }) => openScreen({ screenId: CONNECTIONS_SCREEN }),
-    }),
-  );
-  // The threads screen, opened from a row in the sidebar's footer and from the command center.
-  removers.push(
-    client.addScreen({
-      id: THREADS_SCREEN,
-      title: THREADS_TEXTS.title,
-      Component: (props: PluginScreenProps) => (
-        <NavProvider value={nav}>
-          <SbThreadsScreen {...props} />
-        </NavProvider>
-      ),
-    }),
-    client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),
-    client.addCommandCenterItem({
-      id: THREADS_SCREEN,
-      context: "global",
-      title: THREADS_TEXTS.entry,
-      icon: THREADS_ICON,
-      keywords: ["threads", "messages", "switchboard"],
-      onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
     }),
   );
   // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push
