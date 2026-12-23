@@ -126,6 +126,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
+| `NO_PROXY`, `no_proxy` | Only with *Also set as general proxy*, in a built-in box: always `127.0.0.1,localhost,::1`, the box's own servers |
 
 Git picks the proxy by the longest matching address prefix, so only the configured addresses go through the
 proxy; everything else connects directly. A configured address is left out for projects whose session has no
@@ -171,8 +172,11 @@ Paseo does not remove it when you uninstall the plugin.
   and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a
   creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+  `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/attachments.json` (box mode)
+  which attachment folders it mounts.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
-  ([Setup](setup.md#built-in-boxes)).
+  ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
+- `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token
@@ -229,7 +233,7 @@ there. A path set there is used as is and nothing is fetched.
 Each session carries the label `paseo <project name>` and the metadata `app=paseo`, `paseo-host=<host id>`,
 `paseo-project=<Paseo project id>` and `paseo-project-name`. With the project name switched off in the settings, the label
 has the project ID instead and the last value is left out. Label and metadata stay in
-Infisical's logs. The host ID (machine name plus a hash of the Paseo home) lets several daemons share one
+Infisical's logs. The host ID ([how it is made](limits.md)) lets several daemons share one
 identity: at start each one revokes only its own leftovers. If Infisical cannot be reached then, the plugin
 tries again every five minutes. A session request that gets no clear answer may still have created a session;
 the plugin looks for it a few minutes later, also after a change of the connection or the credentials: the

@@ -240,8 +240,7 @@ argument, so a connected app cannot pick what every start runs behind. The own s
 as the plugin does, so whoever runs as that user (the daemon, this plugin, a program that broke out of a box onto the
 host) could swap it: the *Boxes* tab says this Stage 1 boundary (invariant LW4). The plugin is not the only guard: without
 it, or with it turned off, Paseo starts agents with its own provider command, so a hardened host has to make sure on
-its own that no agent starts outside a box. Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
-what Paseo runs on the host"); the wrap does not reach those.
+its own that no agent starts outside a box. Paseo runs some programs with no hook at all ([Limits: Boxes: what Paseo runs on the host](limits.md#boxes-what-paseo-runs-on-the-host)); the wrap does not reach those.
 
 Into the box go only variables with a row in one table (invariant OS10): the plugin's own, and what Paseo sets for this
 kind of start (switches for Claude Code, the agent's and the worktree's ids and paths, a terminal's colours). Never a
@@ -448,7 +447,7 @@ with what it allows fixed by the starter once at the start, never by a setting:
   behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
   another form.
 - Without Landlock at run time setpriv fails and git does not run; the starter refuses a kernel below Landlock ABI 2
-  (docs/limits.md, "Box mode: what the kernel must offer"), and a wrapper the box's uid could not run (the `PATH`
+  ([Limits: Box mode: what the kernel must offer](limits.md#box-mode-what-the-kernel-must-offer)), and a wrapper the box's uid could not run (the `PATH`
   lookup would skip it and find the real git).
 - Git's commands that are shell scripts (`submodule`, `filter-branch` and the like) and git-lfs do not run.
 
@@ -535,7 +534,7 @@ The socket is the boxes' user's alone (mode 600, handed over by the starter); no
 other host user opens it, and boxes never mount it. The updater's own files and the folder they lie in must be yours
 alone: in the plugin's folder in `PASEO_HOME` the boxes' user could change them, so they run from a copy.
 
-What it does not close: the version itself. Any release the registry names as `latest`, at or above the installed one,
+What it does not close: the version itself. Any release the updater takes ([which](limits.md#boxes-what-paseo-runs-on-the-host))
 installs, with the install scripts of its packages run as you, as an update by hand does. The registry and npm's
 integrity check are trusted, as for every install of Paseo.
 

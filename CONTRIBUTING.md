@@ -76,6 +76,32 @@ against Infisical Cloud.
 [docs/review.md](docs/review.md) says how every change is reviewed and its findings fixed, and holds the prompt
 for an outside review and the rules that decide which findings are fixed before a release.
 
+## Where a fact lives
+
+Each fact stands in one place; every other place links there. What a reader needs to go on may be named in a few words
+beside the link, never its rule, its numbers or its reasons. Before you write a fact, look it up in this table; when it
+stands elsewhere, move it.
+
+| Kind of fact | Its one place |
+| --- | --- |
+| What the plugin is and why, the first steps | [README.md](README.md); in short for Paseo's plugin store, which shows no other page, [OVERVIEW.md](OVERVIEW.md) |
+| How to install, connect, set up and update; what a button of the setup does; the commands | [docs/setup.md](docs/setup.md) |
+| What separates projects, who can change what, what a part never does and what it does not close | [docs/security.md](docs/security.md) |
+| What to add for a harder host, and how to put right what the setup checklist names | [docs/hardening.md](docs/hardening.md) |
+| Each setting, variable, file, screen and state | [docs/reference.md](docs/reference.md) |
+| What Paseo, Infisical, Podman or the kernel do not allow, and what a protection costs | [docs/limits.md](docs/limits.md) |
+| Messages, routes' use, scheduled runs, threads | [docs/messages.md](docs/messages.md) |
+| Claude accounts: checks, limits, switching, what is kept | [docs/claude-accounts.md](docs/claude-accounts.md) |
+| Infisical's API as the plugin uses it | [docs/infisical-api.md](docs/infisical-api.md) |
+| An exact rule and the test that holds it | [docs/invariants.md](docs/invariants.md) |
+| What changed in a version | [CHANGELOG.md](CHANGELOG.md), as it was then |
+| How to work on the plugin | this file; what only agents need, [AGENTS.md](AGENTS.md) |
+
+A security statement may stand in short beside what it is about, but never weaker or wider than in docs/security.md.
+A value the code decides is named by its constant, or held to the code by a test
+([hand-copied-values](docs/classes/hand-copied-values.md)). The links of README.md are absolute, as npm and Paseo show it
+outside this repository.
+
 ## Where tests live
 
 `test/` holds the tests `npm test` runs, cheap and on any machine; `test/box-mode/` those that need a real rootless
