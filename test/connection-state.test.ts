@@ -44,6 +44,7 @@ const step = (id: string, label: string, status: TestStep["status"], detail: str
 /** The test as the audit met it: every step up to the proxy passed, the proxy answered 404. */
 const PROXY_404: ConnectionTestResult = {
   ok: false,
+  field: null,
   ranAt: RAN_AT,
   ranWith: {},
   steps: [
@@ -91,6 +92,7 @@ const anyTest: fc.Arbitrary<ConnectionTestResult | null> = fc.option(
   fc.record({
     ok: fc.boolean(),
     ranAt: fc.constant(RAN_AT),
+    field: fc.constant(null),
     ranWith: fc.constant({}),
     steps: fc.array(
       fc

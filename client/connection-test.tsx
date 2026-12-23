@@ -47,6 +47,7 @@ export function useConnectionTest() {
     } catch (error) {
       const failed: ConnectionTestResult = {
         ok: false,
+        field: null,
         ranAt: new Date().toISOString(),
         steps: [{ id: "run", label: "Test", status: "failed", detail: messageOf(error) }],
         // The saved settings as the call ended, which a save just before the run (the identity form's) has reached.

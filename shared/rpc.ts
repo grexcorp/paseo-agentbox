@@ -122,13 +122,19 @@ export type TestStep = z.output<typeof testStepSchema>;
 /** A step as the daemon answers it: its detail a `LogText`. */
 export type TestStepAnswer = z.input<typeof testStepSchema>;
 
+/** The five values the connection needs, by their fixed names: what the app's form asks for, in its order. */
+export const CONNECT_FIELDS = ["infisicalUrl", "projectId", "clientId", "clientSecret", "proxyUrl"] as const;
+export type ConnectField = (typeof CONNECT_FIELDS)[number];
+
 export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
+  /** The value the failed step points at; null when it passed, or when none of the five is to blame. */
+  field: z.enum(CONNECT_FIELDS).nullable().default(null),
   steps: z.array(testStepSchema),
   ranAt: z.string(),
   /**
    * The settings the test read, by name (`testedSettings` in shared/settings.ts): its result holds only while they are
-   * the saved settings (`connectionState` in client/connection-state.ts).
+   * the saved settings (`connectionState` in client/connection-state.ts). Empty for a test of entered values.
    */
   ranWith: z.record(z.string(), z.unknown()),
 });
@@ -136,10 +142,25 @@ export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
 /** The result as the daemon answers it: each step's detail a `LogText`. */
 export type ConnectionTestAnswer = z.input<typeof connectionTestResultSchema>;
 
-/** Checks the saved setup step by step, with one login and a test session revoked right away. */
+/**
+ * Values typed but not saved. `identity` is null while the settings name credential files, which the test then reads;
+ * the client ID and secret typed travel in this call only and are kept nowhere.
+ */
+const enteredConnectionSchema = z.object({
+  infisicalUrl: z.string().max(2048),
+  projectId: z.string().max(256),
+  proxyUrl: z.string().max(2048),
+  identity: z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }).nullable(),
+});
+export type EnteredConnection = z.output<typeof enteredConnectionSchema>;
+
+/**
+ * Checks the setup step by step, with one login and a test session revoked right away: the saved one, or the values of
+ * `entered`, which are not saved and stand neither in the answer (no step has a detail) nor in the log.
+ */
 export const testConnectionRpc = defineRpc({
   name: "agentbox.test-connection",
-  input: z.object({}),
+  input: z.object({ entered: enteredConnectionSchema.optional() }),
   output: connectionTestResultSchema,
 });
 

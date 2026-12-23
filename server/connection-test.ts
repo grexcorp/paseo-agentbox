@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { ConnectionTestAnswer, TestStepAnswer } from "../shared/rpc";
-import { testedSettings, testProblems, type Settings } from "../shared/settings";
+import type { ConnectField, ConnectionTestAnswer, EnteredConnection, TestStepAnswer } from "../shared/rpc";
+import { infisicalUrlProblem, testedSettings, testProblems, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -44,11 +44,42 @@ export interface ConnectionTestDeps {
   readCredentials: (settings: Settings) => Promise<CredentialPair>;
   /** The plugin's lifetime, whose clock times the total and the steps and gives the time the result names (`ranAt`). */
   lifetime: Pick<Lifetime, "deadline" | "time">;
+  /**
+   * The settings hold values entered in the app and not saved: the answer then repeats none of them, neither in a step's
+   * detail nor in `ranWith`.
+   */
+  entered?: boolean;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
 }
 
 class StepFailure extends Error {}
+
+/**
+ * The saved settings with the values entered in the app in their place, for a test of them. An entered pair stands for
+ * its files by a word that is never read, so the required settings are judged as with saved ones.
+ */
+export function withEntered(saved: Settings, entered: EnteredConnection): Settings {
+  const { infisicalUrl, projectId, proxyUrl, identity } = entered;
+  const files =
+    identity === null
+      ? {}
+      : {
+          clientIdFile: identity.clientId.trim() && "entered",
+          clientSecretFile: identity.clientSecret.trim() && "entered",
+        };
+  return { ...saved, infisicalUrl, projectId, proxyUrl, ...files };
+}
+
+/** One of a client ID and secret entered in the app cannot be one, told before any login. */
+export class EnteredValueError extends RpcError {
+  constructor(
+    readonly field: ConnectField,
+    message: LogText,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * Checks the setup one step at a time and stops at the first failure. It logs in once at most,
@@ -69,19 +100,23 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
     return deadline.signal(stepTimeout);
   };
 
+  let field: ConnectField | null = null;
+
   async function step<T>(id: StepId, run: () => Promise<{ value: T; detail: LogText | null }>): Promise<T> {
     const entry = steps.find((s) => s.id === id)!;
     try {
       const { value, detail } = await run();
       entry.status = "ok";
-      entry.detail = detail;
+      entry.detail = deps.entered ? null : detail;
       return value;
     } catch (error) {
       entry.status = "failed";
-      entry.detail =
-        error instanceof DeadlineError
-          ? logLine`The test used up its ${outside(total / 1000)} s before this step was done.`
-          : explain(id, error);
+      field = fieldOf(id, error, settings);
+      if (!deps.entered)
+        entry.detail =
+          error instanceof DeadlineError
+            ? logLine`The test used up its ${outside(total / 1000)} s before this step was done.`
+            : explain(id, error);
       throw new StepFailure();
     }
   }
@@ -147,9 +182,10 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
 
   return {
     ok: steps.every((s) => s.status === "ok"),
+    field,
     steps,
     ranAt: new Date(now()).toISOString(),
-    ranWith: testedSettings(settings),
+    ranWith: deps.entered ? {} : testedSettings(settings),
   };
 }
 
@@ -207,6 +243,43 @@ function defaultApi(settings: Settings, clientId: string, clientSecret: string):
     readCredentials: async () => ({ id: clientId, secret: clientSecret }),
     relogin: false,
   });
+}
+
+/** The first of the values the required settings lack or have wrong, in the order the app asks for them. */
+function wrongSetting(settings: Settings): ConnectField {
+  if (!settings.infisicalUrl || infisicalUrlProblem(settings.infisicalUrl) !== null) return "infisicalUrl";
+  if (!settings.projectId) return "projectId";
+  if (!settings.clientIdFile) return "clientId";
+  if (!settings.clientSecretFile) return "clientSecret";
+  return "proxyUrl";
+}
+
+/**
+ * The value a failed step points at. Infisical that gives no answer, one of its own errors or a page that is not its API
+ * points at its address; a refused login at the secret, as Infisical does not say which of the pair is wrong; an
+ * identity without services at the client ID, which names it. Null where no value is to blame: a rate limit, or a test
+ * session that could not be fetched though everything before it worked.
+ */
+function fieldOf(id: StepId, error: unknown, settings: Settings): ConnectField | null {
+  if (error instanceof EnteredValueError) return error.field;
+  const status = error instanceof InfisicalError ? error.status : null;
+  const refused = status === 400 || status === 401 || status === 403;
+  switch (id) {
+    case "settings":
+      return wrongSetting(settings);
+    case "credentials":
+      return "clientSecret";
+    case "login":
+      return status === 429 ? null : refused ? "clientSecret" : "infisicalUrl";
+    case "catalog":
+      return status === 429 ? null : refused || status === 404 || status === 422 ? "projectId" : "infisicalUrl";
+    case "services":
+      return "clientId";
+    case "proxy":
+      return "proxyUrl";
+    case "session":
+      return null;
+  }
 }
 
 /**
