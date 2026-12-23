@@ -184,8 +184,7 @@ The model covers created and trusted workspaces; the unknown and unreadable case
 - `test/plugin.test.ts`: "no workspace, history opens and untrusted workspaces get nothing", "hardening: an untrusted
   workspace stays blocked after a restart even when the metadata write failed", "review 2: an unreadable list of
   untrusted workspaces blocks sessions until it can be read", "a workspace whose allowing could not be written stays
-  blocked, and allowing it again holds after a restart", "a workspace only its metadata marks untrusted stays blocked
-  after a restart when its allowing could not be written"
+  blocked, and allowing it again holds after a restart"
 
 ### S5
 
