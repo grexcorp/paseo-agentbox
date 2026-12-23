@@ -436,8 +436,8 @@ gone) and starts the old unit, enabled again only if it was; run again, it chang
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
-copies into LIB (the whole `box-mode/` folder, `server/program-check.ts` and `shared/preview-base.ts` with their
-folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `shared/preview-base.ts`,
+`shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -446,7 +446,7 @@ group, naming it), refuses when Paseo's config
 sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path: device and
 inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name and
 closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
-the clear-text credential copies, to delete it once nothing in it is needed), so the old daemon loads no plugin code,
+the clear-text credential copies, to delete them once nothing in them is needed, and to keep the rest until the next `on`), so the old daemon loads no plugin code,
 runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
 there as handed (none outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
@@ -521,8 +521,8 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   away keeps the old daemon from nothing: Paseo is back and the old unit runs", "setup B157: a file that goes away while
   PASEO_HOME is measured, as in the home of a running box, does not refuse on", "setup B157: on and
   off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", "setup:
-  off says the
-  folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
+  off says which folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed, and to
+  keep the rest until the next on" in
   `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
@@ -1028,13 +1028,16 @@ variables in box mode, also one the plugin refuses, and outside box mode none of
 boxes, also stopped ones, before box mode starts (a list that fails ends `on`); `off`, also the way back of an `on` that
 fails, removes every built-in box whose id is not listed, before the old daemon starts. Without that list (box mode of
 an older version) `off`, and the next `on` after an older `off`, removes only a box whose record stands in a folder `off`
-moved aside and in no way in `PASEO_HOME`; every other stays and is named. A removal that fails is one sentence. No home
-is removed. `on` gives a home in the box homes' folder back to its project by a record in `PASEO_HOME`, after the copy
-for `off`: only where every folder aside with a record of that box names the same project folder, each read strictly
-(yours, no link, the plugin's own form in `shared/box-record.ts`); else no record of that name stays, not even one of a
-box made outside box mode, whose home is another, so the plugin hands the home to none (B29). The folders aside are
-those setup itself noted in `~/.local/lib/paseo-box/handed`; no box mounts one, and nothing in a box home is read
-(`box-mode/box-records.mjs`).
+moved aside and not in `PASEO_HOME`, or there marked missing (a creation its name refused); every other stays and is
+named. A removal that fails is one sentence. No home is removed. After both, each box `PASEO_HOME` records without a
+container is marked missing, so its next start makes it. `on` gives a home in the box homes' folder back to its project
+by a record in `PASEO_HOME`, after the copy for `off`: only where the newest folder aside names the project folder, read
+strictly (yours, no link, the plugin's own form in `shared/box-record.ts`); else no record of that name stays, not even
+one of a box made outside box mode, whose home is another, so the plugin hands the home to none (B29). `on` notes in
+`PASEO_HOME` (`box-mode-homes`) when it settled the records: a folder aside of an `on` that failed before counts for
+nothing, one of an older version, without the note, must agree with those before it up to the last settled one, and once
+the newest is gone no home is given back. The folders aside are those setup itself noted in
+`~/.local/lib/paseo-box/handed`; no box mounts one, and nothing in a box home is read (`box-mode/box-records.mjs`).
 
 **Test:**
 
@@ -1045,6 +1048,10 @@ those setup itself noted in `~/.local/lib/paseo-box/handed`; no box mounts one, 
   in both, in none or unreadably stays and is named", "setup B168: on after the off of an older version, which left the
   boxes, removes them and gives each box home back to its project", "setup B168: a box home goes to no project where the
   records aside do not agree, are unreadable or are gone, also not to the one a box outside box mode has; a record in
-  the home counts for nothing" in `test/box-mode-setup.test.ts`
+  the home counts for nothing", "setup B168: a box from before box mode made anew in it is marked missing after off and
+  after the next on, so its next start makes it; one that is there is not", "setup B168: on makes up for an older off
+  also after a start outside box mode met the names the boxes left hold", "setup B168: the newest folder aside alone says
+  whose a home is: not one of an on that failed before it settled them, and none once that folder is gone" in
+  `test/box-mode-setup.test.ts`
 - "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
   and a project's start again on their homes, also after the off of an older version" in `test/box-mode/setup.test.ts`

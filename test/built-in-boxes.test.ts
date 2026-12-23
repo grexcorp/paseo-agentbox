@@ -2207,6 +2207,20 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   );
 });
 
+test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next start makes it", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+  const taken = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([taken.state, taken.reason], ["failed", PREVIEW_PORT_TAKEN]);
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
+  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
+  rmSync(join(w.run, "podman-run-refuses"));
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
+});
+
 test("B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no project folder with nothing run", async () => {
   const w = world();
   const web = w.project("web");

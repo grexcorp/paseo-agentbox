@@ -816,10 +816,10 @@ root and without other steps. It needs:
 
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
-of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`
-and `shared/preview-base.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
+of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
+`shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
-trusted later (before `on`, the refusal names the `chmod` that fixes it; one of the two files missing is refused as
+trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
 missing). An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
 so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. After `off` the plugin's folder
@@ -871,8 +871,9 @@ aside.
 
 **Then `on`**, in this order:
 
-1. copies `box-mode/`, the program check (`server/program-check.ts`) and the preview base's rule
-   (`shared/preview-base.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
+1. copies `box-mode/`, the program check (`server/program-check.ts`), the preview base's rule
+   (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`) and the form of a box's record
+   (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;
 2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/bin/paseo`;
 3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the files it changes as they were, unless it is patched
@@ -883,7 +884,7 @@ aside.
    ([update button](#box-mode-paseos-update-button), on `update.sock` there);
 5. stops the old unit, and disables it if it was enabled; this ends every process in it, Paseo's terminal worker
    too, so the terminals of the old daemon end with it (box mode's daemon starts no old terminal again);
-6. stops the running built-in boxes, then copies the whole `PASEO_HOME` as it is into
+6. stops the running built-in boxes, removes those an `off` of an older version left and notes which there are, then copies the whole `PASEO_HOME` as it is into
    `~/.local/lib/paseo-box/state/home`, for `off`, through `podman unshare`, so each file keeps its owner, the homes of
    boxes made outside box mode too;
 7. changes Paseo's `config.json`. Box mode runs only Claude and Codex (invariant BM33): every other provider gets
@@ -916,7 +917,7 @@ aside.
    created the neutral box `none` (at its start), a start through the file waits while the plugin's creation of `none`
    runs, and otherwise ends with the own starter's sentence that the box could not start; it never starts anything on
    the host. Then Paseo's next look at the providers finds them;
-9. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`), these two files with it, as the plugin's own;
+9. gives each box home back to its project ("Boxes made in box mode" below), then hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`), these two files with it, as the plugin's own;
    `PASEO_HOME` is also the daemon's `HOME` in box mode, its own;
 10. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
 
@@ -943,18 +944,19 @@ box once on the *Boxes* tab after the move, before you start anything in it, and
 with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
 and `off` puts what is written there aside. *Set Up Again*, which the tab may name for such a box, does not work for
 it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
-user's. A box that still exists starts with it again; for one deleted or made anew in box mode, press *Create Box*,
-which takes the old home.
+user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next
+start in its project, with the old home.
 
 **Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` gives each home back to its project, and
 the first start there makes the box anew on it. It knows the project only from the records in the `PASEO_HOME` that
-`off` moved aside, so keep that folder until then. Where they do not name the project's very folder, or two of them
-name different ones, *Create Box* refuses and hands the home to no one: rename it with
+`off` moved aside last, so keep that folder until then. Where they do not name the project's very folder, or the folder
+is gone, *Create Box* refuses and hands the home to no one: rename it with
 `podman unshare mv -- <box homes>/<name> <box homes>/<name>-old`, then press *Create Box*; the old chats stay in the
 renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
 boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
-Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*.
+Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*; for the
+shared box `none` press *Set Up Again* instead.
 
 **`off`** stops, disables and removes the new units, stops the running built-in boxes (each from before box mode
 starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
@@ -968,12 +970,13 @@ installed anew, not patched, keeps its files.
 anything there, a provider's command, a plugin's code, an agent's MCP servers, a schedule, and the old daemon would
 run it as you. So right after handing it back, `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, as
 `<PASEO_HOME>-box-mode-<date>-<random>` (closed to everyone but you; nothing loads or runs from it), and puts the copy
-`on` made in its place. `PASEO_HOME` is then as it was before `on`, plugins included; what changed in box mode is
+`on` made in its place. `PASEO_HOME` is then as it was before `on`, plugins included (only a built-in box that is gone gets a note, so its next start makes it); what changed in box mode is
 lost there, also what you changed (the own starter and the neutral start file `on` wrote in step 8 go aside with the
 rest of the plugin's data folder). It names the folder aside: the chats of box mode, and worktrees Paseo made in
 `PASEO_HOME` (`on` refuses a `worktrees.root` there, but the boxes' user can change the config in box mode), are only
 there; copy nothing of it back unchecked. When the folder aside holds `box-mode-credentials`, the clear-text copies
-of the credential files `on` made, `off` says so too: delete the folder aside once nothing in it is needed. It notes
+of the credential files `on` made, `off` says so too: delete `box-mode-credentials` once nothing in it is needed, but keep the rest of the folder aside
+until the next `on`, which reads there whose the box homes are. It notes
 each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.

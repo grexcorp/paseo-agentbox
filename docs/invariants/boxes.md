@@ -580,7 +580,7 @@ outside the range counts as none), the home
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
---label=paseo-agentbox.preview-port=<port>`,
+--label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
@@ -590,7 +590,8 @@ daemon user's history link, which is made only where nothing else is. Delete run
 `rm --force --ignore paseo-agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
-that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
+that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
+knows the job ends `failed` with it, and the container the run made is looked for and removed (B27); the job's limit holds for all its steps together,
 and an error of the job's own ends it as *could not start*, never leaves it running.
 Nothing Podman prints is kept.
 
@@ -817,7 +818,8 @@ the new box runs, and with a project folder, the rights `exec` of B29 runs when 
 folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
 it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
-plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
+plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
+(a refused `run` as B29 says; the box is then marked missing, so its next start makes it); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -833,6 +835,8 @@ built-in mode only, that the image is built anew first and about how long that t
   socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
   fails ends it refused" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next
+  start makes it" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in

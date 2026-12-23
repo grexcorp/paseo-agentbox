@@ -6,12 +6,16 @@
 //
 // Usage: node box-records.mjs left --home <PASEO_HOME> --handed <file>
 //   Takes `<container id> <container name>` per line on stdin. Prints `remove <id>` for a container of a box recorded in
-//   a folder aside and in no way in PASEO_HOME, `keep <box>` for every other: it cannot be told, so it stays.
+//   a folder aside and not as there in PASEO_HOME (no record, or one marked missing, as a creation its name refused
+//   leaves), `keep <box>` for every other: it cannot be told, so it stays.
 // Usage: node box-records.mjs take --home <PASEO_HOME> --handed <file>
 //   Takes the names in the box homes' folder on stdin, one per line, and settles for each whose home it is, in
-//   PASEO_HOME's records: the project every folder aside that has a record of the box agrees on gets it back; else no
-//   record names a project, so the plugin hands the home to none (invariant B29). A record from outside box mode speaks
-//   of the home in the data folder, never of this one.
+//   PASEO_HOME's records: the project the folders aside name (`ownerOf`) gets it back; else no record names a project,
+//   so the plugin hands the home to none (invariant B29). A record from outside box mode speaks of the home in the data
+//   folder, never of this one. Then notes PASEO_HOME's records as settled (HOMES_FILE).
+// Usage: node box-records.mjs mark --home <PASEO_HOME> --handed <file>
+//   Takes the containers there are as `left` does, and marks every box PASEO_HOME records without one as missing, so its
+//   next start makes it.
 // Prints nothing else; an error ends it with 1.
 import {
   closeSync,
@@ -20,6 +24,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -29,6 +34,7 @@ import {
   BOXES_FOLDER,
   BOX_NAME_PATTERN,
   boxRecordText,
+  CONTAINER_PREFIX,
   CREATE_MISSING,
   CREATING_FILE,
   DATA_FOLDER,
@@ -37,7 +43,13 @@ import {
   RECORD_FILE,
 } from "../shared/box-record.ts";
 
-const CONTAINER_PREFIX = "paseo-agentbox-";
+/**
+ * In PASEO_HOME while box mode is on, and so in the folder `off` moves aside: whether its records say whose the box homes
+ * are. `on` writes HOMES_PENDING once it copied PASEO_HOME, `take` HOMES_SETTLED. A folder of an `on` that failed before
+ * holds the records from outside box mode. One of an older version has no such file.
+ */
+const HOMES_FILE = "box-mode-homes";
+const HOMES_SETTLED = "settled\n";
 const RECORD_MAX_BYTES = 64 * 1024;
 const uid = process.getuid();
 
@@ -90,7 +102,17 @@ function recordIn(home, name) {
   }
 }
 
-/** The folders `off` moved PASEO_HOME `home` aside to, of those still there: noted in `handed`, yours, closed to others. */
+/** What the folder aside `folder` says of the box homes: "settled", "pending", "older" (says nothing), or "gone". */
+function homesIn(folder) {
+  const st = stat(folder);
+  if (st === null || !st.isDirectory() || st.uid !== uid || (st.mode & 0o077) !== 0) return "gone";
+  const file = join(folder, HOMES_FILE);
+  const said = stat(file);
+  if (said === null) return "older";
+  return said.isFile() && said.uid === uid && readFileSync(file, "utf8") === HOMES_SETTLED ? "settled" : "pending";
+}
+
+/** The folders `off` moved PASEO_HOME `home` aside to, as noted in `handed`, the newest first. */
 function foldersAside(home, handed) {
   let noted;
   try {
@@ -103,58 +125,112 @@ function foldersAside(home, handed) {
   return noted
     .split("\n")
     .filter((line) => line.startsWith(start) && /^\d{4}-\d\d-\d\d-\d{6}-[A-Za-z0-9]{6}$/.test(line.slice(start.length)))
-    .filter((folder) => {
-      const st = stat(folder);
-      return st !== null && st.isDirectory() && st.uid === uid && (st.mode & 0o077) === 0;
-    });
+    .sort()
+    .reverse()
+    .map((folder) => ({ folder, homes: homesIn(folder) }));
+}
+
+/** The box names and ids in `lines`, `<container id> <container name>` each; the name "" for another container. */
+function containers(lines) {
+  return lines.map((line) => {
+    const [id = "", container = "", more] = line.split(" ");
+    if (more !== undefined || !/^[0-9a-f]{64}$/.test(id)) throw new Error("not a container list");
+    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
+    return { id, name: BOX_NAME_PATTERN.test(name) ? name : "" };
+  });
+}
+
+/** The creation mark of the box `name` in the Paseo home `home`, "" without one that can be read. */
+function markIn(home, name) {
+  const file = join(home, DATA_FOLDER, BOXES_FOLDER, name, CREATING_FILE);
+  const st = stat(file);
+  return st !== null && st.isFile() && st.size <= RECORD_MAX_BYTES ? readFileSync(file, "utf8") : "";
 }
 
 function left(home, aside, lines) {
-  for (const line of lines) {
-    const [id = "", container = "", more] = line.split(" ");
-    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
-    if (more !== undefined || !/^[0-9a-f]{64}$/.test(id)) throw new Error("not a container list");
-    const isBox = BOX_NAME_PATTERN.test(name);
-    const there = isBox ? aside.map((folder) => recordIn(folder, name)).filter((record) => record !== "none") : [];
-    const boxModes = there.length > 0 && !there.includes("unclear") && recordIn(home, name) === "none";
+  const folders = aside.filter(({ homes }) => homes === "settled" || homes === "older");
+  for (const { id, name } of containers(lines)) {
+    const there = name === "" ? [] : folders.map(({ folder }) => recordIn(folder, name)).filter((r) => r !== "none");
+    let boxModes = false;
+    if (there.length > 0 && !there.includes("unclear")) {
+      const now = recordIn(home, name);
+      boxModes = now === "none" || (now !== "unclear" && markIn(home, name).startsWith(CREATE_MISSING));
+    }
     // A container of another name shows as its id: the name is whatever its maker chose.
-    process.stdout.write(boxModes ? `remove ${id}\n` : `keep ${isBox ? name : id.slice(0, 12)}\n`);
+    process.stdout.write(boxModes ? `remove ${id}\n` : `keep ${name || id.slice(0, 12)}\n`);
   }
+}
+
+/**
+ * The record of the box `name` that says whose its home in the box homes is, or null when that cannot be told. The
+ * newest folder aside knows: once settled it alone. Folders of an older version, which settled nothing, must agree
+ * with each other and with the settled one before them. With the newest gone, an older one could name an owner from
+ * before the home was made anew, so none is.
+ */
+function ownerOf(aside, name) {
+  const folders = aside.filter(({ homes }) => homes !== "pending");
+  if (folders[0]?.homes === "gone") return null;
+  const records = [];
+  for (const { folder, homes } of folders) {
+    if (homes === "gone") continue;
+    const record = recordIn(folder, name);
+    if (record === "unclear") return null;
+    if (record !== "none") records.push(record);
+    if (homes === "settled") break;
+  }
+  const [first] = records;
+  return first !== undefined && records.every(({ project }) => project === first.project) ? first : null;
+}
+
+/** Writes `text` as the new file `file` of the box folder `box` in the Paseo home `home`, over what is there. */
+function put(home, box, file, text) {
+  if (boxesIn(home) === null || !stat(box)?.isDirectory()) throw new Error("not a folder of yours");
+  rmSync(join(box, file), { recursive: true, force: true });
+  writeFileSync(join(box, file), text, { mode: 0o600, flag: "wx" });
 }
 
 function take(home, aside, names) {
   // The neutral box has no project: its home is no one else's, and the plugin takes it without a record.
   for (const name of names.filter((n) => BOX_NAME_PATTERN.test(n) && n !== NO_BOX)) {
-    const there = aside.map((folder) => recordIn(folder, name)).filter((record) => record !== "none");
-    const record = there.at(-1);
-    const agreed =
-      record !== undefined && !there.includes("unclear") && there.every(({ project }) => project === record.project);
+    const owner = ownerOf(aside, name);
     const now = recordIn(home, name);
-    if (agreed && typeof now === "object" && now.project === record.project) continue;
-    if (!agreed && now === "none") continue;
     const box = join(home, DATA_FOLDER, BOXES_FOLDER, name);
-    if (!agreed) {
-      if (boxesIn(home) === null || !stat(box).isDirectory()) throw new Error("not a folder of yours");
+    if (owner === null) {
+      if (now === "none") continue;
+      if (boxesIn(home) === null || !stat(box)?.isDirectory()) throw new Error("not a folder of yours");
       rmSync(join(box, RECORD_FILE), { recursive: true, force: true });
-      continue;
+    } else if (typeof now !== "object" || now.project !== owner.project) {
+      mkdirSync(box, { recursive: true, mode: 0o700 });
+      // Marked first: a box of another project there now is never started for this one.
+      put(home, box, CREATING_FILE, CREATE_MISSING);
+      put(home, box, RECORD_FILE, boxRecordText({ ...owner, worktrees: null }));
     }
-    mkdirSync(box, { recursive: true, mode: 0o700 });
-    if (boxesIn(home) === null || !stat(box).isDirectory()) throw new Error("not a folder of yours");
-    // The box itself is gone: the mark has the first start in its project make it, on the home kept.
-    for (const [file, text] of [
-      [CREATING_FILE, CREATE_MISSING],
-      [RECORD_FILE, boxRecordText({ ...record, worktrees: null })],
-    ]) {
-      rmSync(join(box, file), { recursive: true, force: true });
-      writeFileSync(join(box, file), text, { mode: 0o600, flag: "wx" });
-    }
+  }
+  rmSync(join(home, HOMES_FILE), { recursive: true, force: true });
+  writeFileSync(join(home, HOMES_FILE), HOMES_SETTLED, { mode: 0o600, flag: "wx" });
+}
+
+function mark(home, lines) {
+  const there = new Set(containers(lines).map(({ name }) => name));
+  const boxes = boxesIn(home);
+  if (boxes === null) return;
+  for (const name of readdirSync(boxes)) {
+    if (!BOX_NAME_PATTERN.test(name) || there.has(name) || typeof recordIn(home, name) !== "object") continue;
+    if (stat(join(boxes, name, CREATING_FILE)) === null) put(home, join(boxes, name), CREATING_FILE, CREATE_MISSING);
   }
 }
 
 const [how, homeFlag, home, handedFlag, handed, ...rest] = process.argv.slice(2);
-if (!["left", "take"].includes(how) || homeFlag !== "--home" || handedFlag !== "--handed" || !handed || rest.length > 0)
+if (
+  !["left", "take", "mark"].includes(how) ||
+  homeFlag !== "--home" ||
+  handedFlag !== "--handed" ||
+  !handed ||
+  rest.length > 0
+)
   throw new Error("usage");
-const aside = foldersAside(home, handed).sort();
+const aside = foldersAside(home, handed);
 const lines = readFileSync(0, "utf8").split("\n").filter(Boolean);
 if (how === "left") left(home, aside, lines);
-else take(home, aside, lines);
+else if (how === "take") take(home, aside, lines);
+else mark(home, lines);

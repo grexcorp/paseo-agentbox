@@ -15,7 +15,7 @@ import { defaultDataDir } from "../../server/data-dir";
 import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
 import { BOX_LABEL, containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
-import { PREVIEW_PORTS } from "../../shared/box-record";
+import { CREATE_MISSING, CREATING_FILE, PREVIEW_PORTS } from "../../shared/box-record";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NODE_IMAGE, nodeFolder, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
@@ -473,6 +473,13 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       for (const made of [makeBox(NO_BOX), makeBox("p1", p1)]) assert.equal(made.kind, "done", made.said);
       for (const name of [NO_BOX, "p1"]) assert.ok(running(name), name);
     };
+    /** Whether the plugin's record of the box says it is missing, so its next start makes it with nothing to press. */
+    const missing = (name: string) =>
+      sh("podman", [
+        "unshare",
+        "cat",
+        join(defaultDataDir({ PASEO_HOME: paseoHome }), "boxes", name, CREATING_FILE),
+      ]).startsWith(CREATE_MISSING);
     const homes = () =>
       sh("podman", ["unshare", "find", host.boxHomes, "-type", "f", "-printf", "%P %U:%G %m %s\\n"])
         .split("\n")
@@ -499,6 +506,7 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     assert.match(said, /these boxes stay, as setup cannot tell that box mode made them: before\. /);
     assert.deepEqual(boxesThere(), [old]);
     assert.equal(homes(), kept);
+    assert.ok(missing("p1"));
     start();
     assert.equal(homes(), kept);
     off();

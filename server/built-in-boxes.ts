@@ -876,9 +876,12 @@ export class BuiltInBoxes {
       left,
     );
     if (run !== null) {
-      // The old box went before the run: pasta too old for the new one leaves it missing, and its starts say why.
-      if (run.kind === "failed" && run.failure === "pastaTooOld")
-        await markMissing(boxStateFolder(this.options.data, name), CREATE_PASTA_TOO_OLD);
+      // The old box went before the run, and the container of a refused run goes too (`runStep`): the box is missing,
+      // so its next start makes it; for pasta too old its starts say why.
+      const state = boxStateFolder(this.options.data, name);
+      const failure = run.kind === "failed" ? run.failure : null;
+      if (failure === "pastaTooOld") await markMissing(state, CREATE_PASTA_TOO_OLD);
+      else if (run.kind === "refused" || failure === "nameTaken" || failure === "portTaken") await markMissing(state);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);

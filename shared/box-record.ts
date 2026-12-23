@@ -23,8 +23,12 @@ export const NO_BOX = "none";
 /** The ports a box's preview gets, one of its own per box. */
 export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
 
+/** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
+export const CONTAINER_PREFIX = "paseo-agentbox-";
+
 /** The creation mark's file name in a box's folder, and its content for a missing box (server/box-lock.ts). */
 export const CREATING_FILE = "creating";
+/** Every mark of a missing box starts with it (`MissingMark`). */
 export const CREATE_MISSING = "missing";
 
 /** What the plugin keeps of a box, beside its home. */

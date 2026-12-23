@@ -1,6 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { CONTAINER_PREFIX } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { BOX_IMAGE, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
@@ -20,9 +21,6 @@ export const PREVIEW_PORT_LABEL = "paseo-agentbox.preview-port";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
-
-/** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
-const CONTAINER_PREFIX = "paseo-agentbox-";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
