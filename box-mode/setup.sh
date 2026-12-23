@@ -151,6 +151,12 @@ STAT
   patched_sums=$state/patched.sha256
   # The boxes there were before box mode, as `on` listed them (`all_boxes`).
   listed=$state/boxes
+  # What `off` notes for a run after it that finds it cut off (a kill, a power cut), each before the step it names: the
+  # folders PASEO_HOME goes aside to, one per line; the folder beside PASEO_HOME the copy of `on` is copied to first;
+  # that the boxes of box mode went.
+  went_aside=$state/aside
+  beside=$state/beside
+  boxes_went=$state/boxes-went
 
   # Says $1 on the way back, which a line the terminal does not take any more must not end (`set -e` holds there).
   tell() {
@@ -243,6 +249,92 @@ STAT
     [ "$(readlink -- "$1/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || rm -f -- "$1/paseo"
   }
 
+  # Whether PASEO_HOME's folder and $state are one mount, so the copy `on` made goes back by a rename. A hard link tells:
+  # it needs one too, and is never made by copying, as mv does where it cannot rename.
+  one_mount() {
+    # Noted before it is made, so a run after one cut off here takes it away.
+    [ ! -f "$state/probe" ] || rm -f -- "$(cat -- "$state/probe")"
+    probe=$(mktemp -u -- "$home-box-mode-probe-XXXXXX")
+    printf '%s\n' "$probe" >"$state/probe"
+    ln -- "$state/setup.env" "$probe" 2>/dev/null || return 1
+    rm -f -- "$probe"
+  }
+
+  # Before `off` changes anything: the room for the copy beside PASEO_HOME, where the copy `on` made cannot be renamed.
+  room_to_go_back() {
+    [ -d "$state/home" ] && ! one_mount || return 0
+    # What a cut off `off` copied there is made anew.
+    drop_beside
+    size=$(podman unshare du -s -B1 -- "$state/home" 2>/dev/null) || :
+    size=${size%%[!0-9]*}
+    [ -n "$size" ] || no "cannot measure the copy of PASEO_HOME in $state/home"
+    path=$(dirname -- "$home")
+    free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')
+    [ "$size" -lt "$free" ] || no "there is no room to put PASEO_HOME back ($size bytes) in $path ($free bytes free)"
+  }
+
+  drop_beside() {
+    [ ! -f "$beside" ] || podman unshare rm -rf -- "$(cat -- "$beside")"
+    rm -f -- "$beside"
+  }
+
+  # Moves PASEO_HOME as box mode left it aside and puts the copy `on` made in its place, by renames alone, so a run cut
+  # off anywhere leaves each folder whole or, before anything moved, a rest noted in $beside. A run after it goes on from
+  # what it finds: while $state/home is there, that is the copy, and what lies beside PASEO_HOME is made anew; once it is
+  # not, the copy in $beside is whole and goes to PASEO_HOME, unless it went.
+  put_home_back() {
+    copy=
+    if [ -d "$state/home" ]; then
+      drop_beside
+      if ! one_mount; then
+        copy=$(mktemp -u -- "$home-box-mode-back-XXXXXX")
+        printf '%s\n' "$copy" >"$beside"
+        # In the namespace, whose root alone reads files of other owners and keeps those.
+        podman unshare cp -a -- "$state/home" "$copy"
+      fi
+    elif [ -f "$beside" ]; then
+      copy=$(cat -- "$beside")
+      [ -d "$copy" ] || return 0
+    else
+      return 0
+    fi
+    if [ -d "$home" ]; then
+      # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
+      podman unshare chown -R -h 0:0 "$home"
+      aside=$(mktemp -u -- "$home-box-mode-$(date +%Y-%m-%d-%H%M%S)-XXXXXX")
+      printf '%s\n' "$aside" >>"$went_aside"
+      mv -T -- "$home" "$aside"
+    fi
+    if [ -z "$copy" ]; then
+      podman unshare mv -T -- "$state/home" "$home"
+    else
+      # Out of the way in one step: a removal cut off would leave a part under the name of the whole.
+      [ ! -d "$state/home" ] || podman unshare mv -T -- "$state/home" "$state/home.went"
+      podman unshare mv -T -- "$copy" "$home"
+    fi
+  }
+
+  # The folders PASEO_HOME went aside to, those of an `off` cut off too.
+  folders_aside() {
+    [ ! -f "$went_aside" ] || while IFS= read -r folder; do [ ! -d "$folder" ] || printf '%s\n' "$folder"; done <"$went_aside"
+  }
+
+  # Whether each of Paseo's files is as the patch left it or as it was before it: `off` was cut off while it put them back.
+  half_put_back() {
+    while read -r sum file; do
+      [ "$({ sha256sum <"$server/dist/server/$file"; } 2>/dev/null | cut -d' ' -f1)" = "$sum" ] ||
+        cmp -s -- "$state/patch-backup/$file" "$server/dist/server/$file" || return 1
+    done <"$patched_sums"
+  }
+
+  # Paseo's files as before the patch, each in one step, so a run cut off leaves none in part.
+  put_paseo_back() {
+    (cd "$state/patch-backup" && find . -type f) | while IFS= read -r file; do
+      cp -- "$state/patch-backup/$file" "$server/dist/server/$file.box-mode-new" &&
+        mv -T -- "$server/dist/server/$file.box-mode-new" "$server/dist/server/$file" || exit 1
+    done
+  }
+
   # Whether Paseo's files are still as the patch left them.
   patched_as_noted() {
     (cd "$server/dist/server" && sha256sum --quiet --status -c "$patched_sums")
@@ -256,7 +348,7 @@ STAT
     # patched, and off changes nothing.
     restore=1
     if [ -d "$state/patch-backup" ] && [ -f "$patched_sums" ] &&
-      ! patched_as_noted; then
+      ! patched_as_noted && ! half_put_back; then
       sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
       if [ ! -f "$lib/box-mode/allocator-sha256.txt" ] || grep -qx -- "$sum" "$lib/box-mode/allocator-sha256.txt"; then
         no "Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew (npm install -g @getpaseo/cli), then run off again"
@@ -273,23 +365,20 @@ STAT
     # you; nothing in it runs, and only box-records.mjs reads its records (`left`). Without the copy (`on` stopped before it, or an `off` before this one put it back)
     # PASEO_HOME is as it was, also the homes of boxes made outside box mode, which are the box's user's: no owner
     # changes there.
-    aside=
-    if [ -d "$state/home" ]; then
+    if [ -d "$state/home" ] || [ -f "$beside" ]; then
       stop_boxes ||
         tell "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
-      if [ -d "$home" ]; then
-        # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
-        podman unshare chown -R -h 0:0 "$home"
-        aside=$(mktemp -d -- "$home-box-mode-$(date +%Y-%m-%d-%H%M%S)-XXXXXX")
-        mv -T -- "$home" "$aside"
-        note_handed
-      fi
-      # In the namespace: on another file system mv copies, and only its root reads and keeps files of other owners.
-      podman unshare mv -T -- "$state/home" "$home"
+      put_home_back
     fi
+    gone=$(folders_aside)
+    while IFS= read -r aside; do
+      [ -z "$aside" ] || note_handed
+    done <<ASIDE
+$gone
+ASIDE
     # The boxes box mode made go, `none` too, so they keep no name and no preview port; their homes stay. Before the old
     # daemon starts, and the list goes with them: a box made after this is never taken for one of box mode's.
-    if [ -f "$listed" ] || [ -n "$aside" ]; then
+    if [ ! -f "$boxes_went" ] && { [ -f "$listed" ] || [ -n "$gone" ]; }; then
       if [ -f "$listed" ]; then
         remove_new_boxes || tell "$REMOVE_FAILED" >&2
       else
@@ -297,10 +386,10 @@ STAT
       fi
       mark_missing_boxes ||
         tell "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
-      rm -f -- "$listed"
+      : >"$boxes_went"
     fi
     if [ -d "$state/patch-backup" ]; then
-      [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
+      [ "$restore" = 0 ] || put_paseo_back
       rm -rf -- "$state/patch-backup" "$patched_sums"
     fi
     remove_wrapper_link "$bin"
@@ -310,13 +399,19 @@ STAT
     # The old unit as it was: enabled again only if it was, started in any case.
     [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
     systemctl --user start "$old_unit"
-    [ -z "$aside" ] ||
+    while IFS= read -r aside; do
+      [ -n "$aside" ] || continue
       tell "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
-    # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
-    [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
-      tell "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+      # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
+      [ ! -d "$aside/box-mode-credentials" ] ||
+        tell "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+    done <<ASIDE
+$gone
+ASIDE
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
-    [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
+    for rest in "$state/home.new" "$state/home.went"; do
+      [ ! -d "$rest" ] || podman unshare rm -rf -- "$rest"
+    done
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
     rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$lib/new" "$copies"
   }
@@ -328,6 +423,9 @@ STAT
       exit 0
     fi
     after_cut_off
+    # shellcheck disable=SC1091
+    . "$state/setup.env"
+    room_to_go_back
     do_off
     printf '%s\n' "Box mode is off; the daemon runs as $old_unit again."
     exit 0
@@ -898,6 +996,8 @@ $2
   mkdir -p -- "$state"
   chmod 755 -- "$lib"
   chmod 700 -- "$state"
+  # The rest of an `off` cut off while it removed the folder.
+  rm -f -- "$went_aside" "$beside" "$boxes_went"
   # There until every step went through, for the next `on` and the setup checklist (server/box-mode-setup.ts).
   : >"$state/halfway"
   printf '%s' "$given" >"$state/args"

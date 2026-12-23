@@ -525,3 +525,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
   without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
   (invariants S8, C16).
+- Box mode: `setup.sh off` that was cut off (Ctrl+C, a kill, a power cut) and run again could put back a `PASEO_HOME`
+  with chats missing when it lies on another file system than `~/.local/lib`; the whole one lay in the folder aside. Run
+  again it now puts back all of it, and names the folder aside. `off` also refuses before it changes anything when there
+  is no room to put `PASEO_HOME` back (docs/setup.md, "Box mode: set up and back"; invariant BM42).

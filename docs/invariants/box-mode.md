@@ -1213,3 +1213,19 @@ red; box mode's stage and its way back stay.
 - "box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting
   and the running box stay" in `test/box-mode/setup.test.ts`: the plugin updated alone in the app brings the sentence,
   `update` takes it away, with the real daemon and systemd
+
+### BM42
+
+`setup.sh off` cut off at any step (a signal, `kill -9`) and run again ends as one that was not: `PASEO_HOME` holds
+every file `on` copied, `PASEO_HOME` as box mode left it lies whole in one folder aside, which is noted as handed, closed
+to others and named, Paseo's files are as before the patch, and nothing else lies beside `PASEO_HOME`. The copy goes to
+its place, and out of `LIB/state`, by a rename alone. Where that cannot be (another mount), it is copied whole beside
+`PASEO_HOME` first, and `off` refuses before it changes anything when there is no room for that.
+*Rest window:* the last step removes `LIB` itself; cut off there, everything is back, and files of box mode may stay in
+`LIB`.
+
+**Test:**
+
+- "setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on …
+  file system", "setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes
+  nothing" in `test/box-mode-off-cut.test.ts`

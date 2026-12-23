@@ -1066,6 +1066,12 @@ each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; i
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.
 
+**`off` cut off is run again.** After Ctrl+C, a kill or a crash at any step, run `off` again: it goes on, puts
+`PASEO_HOME` back whole and names the folder aside. When `PASEO_HOME` lies on another file system than
+`~/.local/lib/paseo-box`, `off` first copies it whole into a folder beside it (`<PASEO_HOME>-box-mode-back-<random>`)
+and then puts it in place by a rename. That takes as much free space there as `PASEO_HOME` had before box mode; without
+it `off` refuses with both sizes, before it changes anything, and box mode runs on.
+
 ## Box mode: update
 
 ```bash
