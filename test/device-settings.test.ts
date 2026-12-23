@@ -53,6 +53,10 @@ const anyChange = fc.oneof(
   }),
 );
 
+test("G4: the device settings stay on this device: their document is one of the device, never of the host", () => {
+  assert.equal(deviceSettings.scope, "device");
+});
+
 test("a device setting is written alone, on the document as stored: every other value, known or not, odd or not, stays as it was", () => {
   fc.assert(
     fc.property(anyStored, anyChange, (stored, { key, value }) => {

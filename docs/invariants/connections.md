@@ -66,9 +66,15 @@ nowhere, since nothing of that project can stand in the middle.
   20, each with a token date"
 - in `test/connections-focus.test.ts`: "N1 for the page: for each project the middle has exactly the model's
   connections, each once", "N1 for the page: for each service and each account the middle has exactly the projects that
-  use it", "what the middle shows of the example host: who may message it and whom it may message, each with why it
-  doesn't work, that first, and messages within it last", "a route to a project Paseo no longer lists is a row that
-  leads nowhere; one within the project is said as that"
+  use it, in the list's order", "what the middle shows of the example host: who may message it and whom it may message,
+  each with why it doesn't work, that first, and messages within it last", "the thing in the middle says what it is: a
+  project how it gets its account, a service or a bundle that it is Agent Vault's or gone from it, an account that it is
+  the active one; and that no project uses it", "a route to a project Paseo no longer lists is a row that leads nowhere;
+  one within the project is said as that"
+- in `test/connections-page.test.ts`, from the rows the page draws: "each row beside the middle is one of the view's,
+  says why it doesn't work and leads to its thing; a list too long to show opens whole", "the card in the middle says a
+  project's box state and how it gets its account, and of a service or an account what it is, a service that is gone as
+  something to look at"
 
 ### N2
 
@@ -145,7 +151,8 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   behind for the next time", "N4: the page stands as it was when Paseo shows it again: hidden behind another screen it
   has no width, which divides nothing", "N4: the list scrolls to its chosen line; one that was away stands where it
   stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
-  scrolls to it again"
+  scrolls to it again", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
+  its project in the middle, and what is typed is what the lists are searched for"
 
 ### N5
 
@@ -325,9 +332,9 @@ service stands there, the row of each project that uses it does (`Link.about`).
 - in `test/connections-focus.test.ts`: "no two curves cross, and each runs from its row to the card or from the card to
   its row", "where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside
   it", "N11: the curves are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the
-  card, in no order" (`linearOnLongList` in `test/linear-cost.ts`), "N11: every curve's colour is explained: with a
-  service in the middle the row of each project names its account, whose colour its curve has; elsewhere the card or the
-  row's own state does"
+  card, in no order" (`linearOnLongList` in `test/linear-cost.ts`), "N11: every curve's colour is explained: a route's
+  is its state's, any other its project's account's; with a service in the middle the row of each project names that
+  account"
 - in `test/visuals.test.ts`: "the map's lines: faint ones faint but there, strong ones in the text colour or an
   account's mark, clearly apart in every Paseo theme"
 

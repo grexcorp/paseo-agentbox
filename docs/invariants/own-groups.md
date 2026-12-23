@@ -82,7 +82,8 @@ be saved is kept for the page and said once.
 **Test:**
 
 - "G4: collapsed sections are kept per host on this device, at most 200, the oldest dropped first"
-- in `test/device-settings.test.ts`: "a device setting is written alone, on the document as stored: every other value,
+- in `test/device-settings.test.ts`: "G4: the device settings stay on this device: their document is one of the device,
+  never of the host", "a device setting is written alone, on the document as stored: every other value,
   known or not, odd or not, stays as it was", "odd documents: a value that does not fit reads as its default but is not written
   back; an odd folded section is dropped alone", "one helper writes the device settings: every tab goes through it, it
   says once when a change cannot be saved and keeps it for the page", "a change made while the device settings load is

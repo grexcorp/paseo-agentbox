@@ -7,7 +7,7 @@ import fc from "fast-check";
 import ts from "typescript";
 import { noticesOf } from "../client/connections-list";
 import { FIRST, focusView, type Thing } from "../client/connections-focus";
-import { connectionsModel, type Inputs } from "../client/connections-model";
+import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { kept, type Curve } from "../client/connections-place";
 import type { useKeptInSight } from "../client/connections-spots";
 import { listedServices } from "../client/connection-state";
@@ -17,6 +17,7 @@ import { CORNERS } from "../client/edges";
 import { SPACE, TARGET } from "../client/shapes";
 import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "../client/nav";
 import { accountLabel, claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { answer, anyHost, inputs, JOB_ACTIVE, params, read, ROUTES, service, valueOf } from "./connections.fixtures";
 import {
@@ -548,8 +549,10 @@ test("the account dialog never writes an account that went while it was open: wh
   const draw = mounted<[object], Drawn>(DIALOGS, "AccountDialog", {
     ...{ ...AROUND, accountLabel, setProjectAccount, SETTINGS_TEXTS: {} },
     useDialogWrite: () => ({ busy: false, send: (save: () => Promise<boolean>) => void save() }),
-    updateChanged: (_: unknown, change: (doc: ClaudeSettings) => { values: ClaudeSettings }) =>
-      written.push(change(valueOf(document("work", "studio"))).values.projectAccounts),
+    updateChanged: (_: unknown, change: (doc: ClaudeSettings) => { values: ClaudeSettings }) => {
+      written.push(change(valueOf(document("work", "studio"))).values.projectAccounts);
+      return null;
+    },
   });
   const drawn = (values: object) => {
     const dialog = draw({ project: SHOP, values });
@@ -745,9 +748,16 @@ test("N13: while the part still applies a change of the Messages settings, one s
   }
 });
 
+/** Every thing `model` has: each can stand in the middle. */
+const thingsOf = (model: ConnectionsModel): Thing[] => [
+  ...model.projects.map((p) => ({ kind: "project" as const, key: p.id })),
+  ...(model.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
+  ...model.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
+];
+/** The rows of the card in the middle, as the page makes them. */
+const cardRows = mounted<[object], ListRow[]>(PICTURE, "cardRows", { T: CONNECTION_TEXTS.page, leading });
+
 test("L25 for the page: every sentence above the picture and every row of the card in the middle that leads to a tab names that tab; a press on the project's account puts it in the middle", () => {
-  const T = CONNECTION_TEXTS.page;
-  const rowsOf = mounted<[object], ListRow[]>(PICTURE, "cardRows", { T, leading });
   const named = new Set<TabId>();
   const names = (tab: TabId, ...words: Array<string | null | undefined>) => {
     // A jump's label is in Title Case.
@@ -758,29 +768,143 @@ test("L25 for the page: every sentence above the picture and every row of the ca
     fc.property(anyHost, ({ inputs: given }) => {
       const model = connectionsModel(given);
       for (const { tab, text, hint } of noticesOf(model)) names(tab, text, hint);
-      const things: Thing[] = [
-        ...model.projects.map((p) => ({ kind: "project" as const, key: p.id })),
-        ...(model.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
-        ...model.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
-      ];
-      for (const chosen of things) {
+      for (const chosen of thingsOf(model)) {
         const { middle } = focusView(model, read([service("github")]), { ...FIRST, chosen });
+        assert.ok(middle !== null);
         let tab: TabId | null = null;
         let picked: Thing | null = null;
         const pressed = { onJump: (to: TabId) => (tab = to), onPick: (thing: Thing) => (picked = thing) };
-        for (const { key, title, line, go } of rowsOf({ middle, refs: new Map(), onChange: assert.fail, ...pressed })) {
+        const rows = cardRows({ middle, refs: new Map(), onChange: assert.fail, ...pressed });
+        for (const { title, line, go } of rows) {
           [tab, picked] = [null, null];
           go?.();
           if (tab !== null) names(tab, title, line?.text, line?.look);
-          const account = model.projects.find((p) => p.id === chosen.key)?.account ?? null;
-          const leads = chosen.kind === "project" && key === "account" && account !== null;
-          assert.deepEqual(picked, leads ? { kind: "account", key: account.name } : null);
+          const leadsTo = [title, tab, picked];
+          if (!("box" in middle))
+            assert.deepEqual(leadsTo, [middle.title, chosen.kind === "service" ? "vault" : "claude", null]);
+          else if (title === middle.title) assert.deepEqual([leadsTo, go], [[title, null, null], undefined]);
+          else if (title === CONNECTION_TEXTS.page.box) assert.deepEqual(leadsTo, [title, "boxes", null]);
+          else {
+            // Without an account to choose, the tab where one is added.
+            const add: TabId | null = middle.accountThing === null && !middle.choosable ? "claude" : null;
+            assert.deepEqual(leadsTo, [middle.accountTitle, add, middle.accountThing]);
+          }
         }
+        assert.equal(rows.length, "box" in middle ? 3 : 1);
       }
     }),
     params,
   );
   assert.deepEqual([...named].sort(), ["boxes", "claude", "messages", "vault"]);
+});
+
+test("the card in the middle says a project's box state and how it gets its account, and of a service or an account what it is, a service that is gone as something to look at", () => {
+  const T = CONNECTION_TEXTS.page;
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const model = connectionsModel(given);
+      for (const chosen of thingsOf(model)) {
+        const { middle } = focusView(model, read([service("github")]), { ...FIRST, chosen });
+        assert.ok(middle !== null);
+        const lines = cardRows({ middle, refs: new Map() }).map((row) => row.line);
+        if ("box" in middle) {
+          const [name, box, account] = lines;
+          assert.equal(name, undefined);
+          const dot = middle.box?.dot ?? null;
+          assert.deepEqual(box?.state, dot === null ? undefined : { word: middle.box!.word, dot });
+          if (dot === null) assert.ok(box!.text!.startsWith(middle.box?.word ?? T.noBox));
+          assert.ok(account!.text!.startsWith(middle.how));
+        } else {
+          const [{ look = null, text = null }] = lines as [{ look?: string; text?: string }];
+          assert.deepEqual([look === null, text === null], [!middle.gone, middle.gone]);
+          assert.ok((look ?? text)!.startsWith(middle.about ?? ""));
+        }
+      }
+    }),
+    params,
+  );
+});
+
+test("each row beside the middle is one of the view's, says why it doesn't work and leads to its thing; a list too long to show opens whole", () => {
+  const T = CONNECTION_TEXTS.page;
+  const SHOWN = ran(initializers(parseSource(PICTURE, code(PICTURE)), "SHOWN")[0]!) as number;
+  const picked: Thing[] = [];
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+  });
+  /** The lists beside the middle as the view has them, and as they are drawn: each one's title and its rows. */
+  const listsOf = (model: ConnectionsModel, chosen: Thing) => {
+    const { middle } = focusView(model, read([service("github")]), { ...FIRST, chosen });
+    const onPick = (thing: Thing) => picked.push(thing);
+    const [, ...sections] = drawnIn(draw({ middle, place: { curves: false }, theme: {}, onPick }), "Section");
+    const drawn = sections.map(
+      (section) => [section.props.title, drawnIn(section, "List")[0]!.props.rows] as [string, ListRow[]],
+    );
+    return { groups: [...middle!.outgoing, ...middle!.incoming], drawn };
+  };
+  fc.assert(
+    fc.property(anyHost, ({ inputs: given }) => {
+      const model = connectionsModel(given);
+      for (const chosen of thingsOf(model)) {
+        const { groups, drawn } = listsOf(model, chosen);
+        assert.deepEqual(
+          drawn.map(([title]) => title),
+          groups.map((g) => T.groupTitle(g.title, g.links.length)),
+        );
+        for (const [n, { links, empty }] of groups.entries()) {
+          const rows = drawn[n]![1];
+          if (empty !== null) assert.deepEqual([rows.length, rows[0]!.title, rows[0]!.go], [1, empty, undefined]);
+          for (const [at, { title, reason, about, thing }] of links.slice(0, SHOWN).entries()) {
+            const row = rows[at]!;
+            assert.deepEqual([row.title, row.line], [title, { look: reason, text: about }]);
+            picked.length = 0;
+            row.go?.();
+            assert.deepEqual(picked, thing === null ? [] : [thing]);
+          }
+        }
+      }
+    }),
+    params,
+  );
+  // One line too many is shown rather than counted; from two on, they are.
+  const many = (n: number) =>
+    connectionsModel(
+      inputs({
+        vault: read(
+          vaultSchema.parse({
+            ...valueOf(inputs().vault),
+            assignments: { "p-shop": Array.from({ length: n }, (_, i) => `service-${i}`) },
+          }),
+        ),
+      }),
+    );
+  const shop = { kind: "project", key: "p-shop" } as const;
+  const rowsOf = (n: number) => listsOf(many(n), shop).drawn[0]![1];
+  assert.equal(rowsOf(SHOWN + 1).length, SHOWN + 1);
+  const short = rowsOf(SHOWN + 4);
+  assert.deepEqual([short.length, short.at(-1)!.title], [SHOWN + 1, T.showMore(4)]);
+  short.at(-1)!.go!();
+  assert.equal(rowsOf(SHOWN + 4).length, SHOWN + 4);
+});
+
+test("a press on a sentence above the picture opens the tab it names, one on what needs a look puts its project in the middle, and what is typed is what the lists are searched for", () => {
+  const page = functionIn(PAGE, "Connections");
+  const goes = (name: string) =>
+    initializers(page, name)
+      .flatMap(nodesIn)
+      .filter(ts.isObjectLiteralExpression)
+      .map(objectOf)
+      .flatMap((row) => row.get("go") ?? []);
+  assert.deepEqual(initializers(page, "jump").map(printed), ["(tab: TabId) => nav.openTab(tab)"]);
+  assert.deepEqual(goes("notices"), ["() => jump(tab)"]);
+  assert.deepEqual(goes("head"), ['() => pick({ kind: "project", key: project }, true)']);
+  assert.deepEqual(
+    jsxIn(page, "SearchField").map((e) => [e.attributes.get("value"), e.attributes.get("onChangeText")]),
+    [["state.search", "(text) => setState((s) => ({ ...s, search: text }))"]],
+  );
 });
 
 // ---- How it is divided -----------------------------------------------------------------------------

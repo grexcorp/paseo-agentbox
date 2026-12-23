@@ -15,7 +15,7 @@ import {
 import { noticesOf } from "../client/connections-list";
 import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
 import { curves, division, kept, up, type Curve, type End } from "../client/connections-place";
-import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { CONNECTION_TEXTS, thought } from "../client/connections-texts";
 import {
   anyHost,
   bigModel,
@@ -89,7 +89,7 @@ test("N1 for the page: for each project the middle has exactly the model's conne
   );
 });
 
-test("N1 for the page: for each service and each account the middle has exactly the projects that use it", () => {
+test("N1 for the page: for each service and each account the middle has exactly the projects that use it, in the list's order", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
@@ -97,39 +97,75 @@ test("N1 for the page: for each service and each account the middle has exactly 
         focusView(model, UNLISTED, at(thing)).middle!.outgoing[0]!.links.map((l) => l.key);
       for (const e of model.entries ?? [])
         assert.deepEqual(
-          sorted(usersOf({ kind: "service", key: e.entry })),
-          sorted(model.projects.filter((p) => p.entries!.some((x) => x.entry === e.entry)).map((p) => p.id)),
+          usersOf({ kind: "service", key: e.entry }),
+          model.projects.filter((p) => p.entries!.some((x) => x.entry === e.entry)).map((p) => p.id),
         );
       for (const a of model.accounts)
         assert.deepEqual(
-          sorted(usersOf({ kind: "account", key: a.name })),
-          sorted(model.projects.filter((p) => p.account?.name === a.name).map((p) => p.id)),
+          usersOf({ kind: "account", key: a.name }),
+          model.projects.filter((p) => p.account?.name === a.name).map((p) => p.id),
         );
     }),
     params,
   );
 });
 
-test("N11: every curve's colour is explained: with a service in the middle the row of each project names its account, whose colour its curve has; elsewhere the card or the row's own state does", () => {
+test("N11: every curve's colour is explained: a route's is its state's, any other its project's account's; with a service in the middle the row of each project names that account", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
       const accounts = new Map(model.projects.map((p) => [p.id, p.account]));
       for (const thing of things(model)) {
         const { incoming, outgoing } = focusView(model, UNLISTED, at(thing)).middle!;
-        for (const { key, line, about } of [...incoming, ...outgoing].flatMap((g) => g.links)) {
-          if (thing.kind !== "service") {
-            assert.equal(about, null);
-            continue;
+        for (const group of [...incoming, ...outgoing])
+          for (const { key, line, about } of group.links) {
+            if (group.key === "from" || group.key === "to") {
+              assert.deepEqual(line, { message: model.routes!.find((r) => r.key === key)!.state.tone });
+              assert.equal(about, null);
+              continue;
+            }
+            const account = accounts.get(thing.kind === "project" ? thing.key : key) ?? null;
+            assert.deepEqual(line, { use: account?.slot ?? null });
+            const named = account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : null);
+            assert.equal(about, thing.kind === "service" ? named : null);
           }
-          const account = accounts.get(key) ?? null;
-          assert.deepEqual(line, { use: account?.slot ?? null });
-          assert.equal(about, account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : null));
-        }
       }
     }),
     params,
   );
+});
+
+test("the thing in the middle says what it is: a project how it gets its account, a service or a bundle that it is Agent Vault's or gone from it, an account that it is the active one; and that no project uses it", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: i }) => {
+      const model = connectionsModel(i);
+      for (const p of model.projects) {
+        const { middle } = focusView(model, GITHUB, at({ kind: "project", key: p.id }));
+        assert.ok(middle !== null && "box" in middle);
+        assert.deepEqual([middle.how, middle.choosable], [thought(p.how), model.accounts.length > 0]);
+      }
+      const said = (thing: Thing) => {
+        const { middle } = focusView(model, GITHUB, at(thing));
+        assert.ok(middle !== null && !("box" in middle));
+        const [users] = middle.outgoing;
+        assert.equal(users!.empty, users!.links.length > 0 ? null : T.noProject);
+        return [middle.about, middle.gone];
+      };
+      for (const { entry } of model.entries ?? [])
+        assert.deepEqual(
+          said({ kind: "service", key: entry }),
+          entry === "github" ? [T.service, false] : [T.gone, true],
+          entry,
+        );
+      for (const { name, active } of model.accounts)
+        assert.deepEqual(said({ kind: "account", key: name }), [active ? T.accountActive : null, false]);
+    }),
+    params,
+  );
+  const bundle = { kind: "service", key: "bundle:observability" } as const;
+  const { middle } = focusView(example(), read([service("logs", ["observability"])]), at(bundle));
+  assert.ok(middle !== null && !("box" in middle));
+  assert.deepEqual([middle.title, middle.about, middle.gone], ["bundle observability", T.bundle, false]);
 });
 
 test("N4 for the page: each list has every thing of its kind once, one is in the middle, and a tick is on exactly what is connected to it", () => {
