@@ -147,8 +147,8 @@ function previewPart(port: number | null): string {
     "## Preview",
     "",
     `${where} If \`PREVIEW_URLS\` is set too, there are several addresses to have more than one page open at once: it ` +
-      "holds them all, separated by spaces, the first the same as `PREVIEW_URL`; whatever listens on the port an " +
-      "address names, on all interfaces, opens there. " +
+      "holds them all, separated by spaces, the first the same as `PREVIEW_URL`; each opens what listens on " +
+      "the port it names, on all interfaces, unless the project's docs say otherwise. " +
       `Show a page only that way. If \`PREVIEW_URL\` is empty or not set, the project has no preview: say so.`,
   ].join("\n");
 }

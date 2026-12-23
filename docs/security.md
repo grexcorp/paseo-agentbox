@@ -147,6 +147,9 @@ the box homes' folder is a data root of its own, apart from the others, and Pase
 starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
 its home: there the boundary of the history link above is closed.
 
+Every connected app can set the path of the proxy's CA file, so a box never gets that file, only the certificates in it,
+written anew; a file with anything else in it but comments and empty lines is refused (invariant B29).
+
 The proxy's CA reaches a box in box mode only as the host user's copy beside the Podman socket, mounted read-only
 ([Setup](setup.md#box-mode-built-in-boxes); the exact rules are invariant B29): the daemon is the boxes' user, so a
 CA file of its own (the one fetched from the proxy lies in `PASEO_HOME`) could be changed by whatever controls the

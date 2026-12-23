@@ -106,7 +106,7 @@ launch then starts without services, unless the settings say to refuse it).
 
 The *Boxes* tab shows each project of the host with its box: the box named like the last folder of the
 project's path (`/srv/projects/shop` has the box `shop`), its state, whether its image is current and its preview
-address, next to the project's Agent Vault services and Claude account. Its buttons create, set up again, stop, start
+addresses, next to the project's Agent Vault services and Claude account. Its buttons create, set up again, stop, start
 and delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)).
 Without `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them
 its [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
@@ -273,7 +273,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), Paseo's worktrees folder
     of the project on its own path (see *Worktrees* below), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
-    proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its
+    certificates of the proxy's CA file launches get (of a file set by hand a copy, written anew at each *Create Box* and *Set Up Again*;
+    one with other content gives none, invariant B29), each only when it is there when the box is made. `paseo.json` gets no mount of its
     own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=<base>:<port>` in the box. The base is `http://127.0.0.1` unless the daemon's environment
@@ -284,21 +285,22 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     the daemon log at the start. A box made before the base changed keeps its `PREVIEW_URL` until *Set Up Again*.
     The box keeps its port until *Delete Box* with its chats; all 100 taken, a new box fails as *could not start*.
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
-    as the box's preview address and opens it while the box runs: the one `http` address it opens
-    ([Security](security.md)).
-  - **More previews.** With *Preview addresses per box* in the *Boxes* tab (1 to 5, 1 at first) a box gets that many
-    addresses, to have several pages open at once. The daemon checks the number and reads it when it makes a container:
+    as the box's preview address and opens it while the box runs; it opens no other `http` address than
+    those of its boxes' previews ([Security](security.md)).
+  - **More previews.** With [*Preview addresses per box*](reference.md#the-boxes-setting) a box gets more than one
+    address, to have several pages open at once. The daemon checks the number and reads it when it makes a container:
     at *Create Box*, at *Set Up Again* and at the start of a box that is missing. The first address stays
     `PREVIEW_URL`; with more than one `PREVIEW_URLS` holds all of them, separated by spaces, `PREVIEW_URL` first. The
     further ports are four of 27100 to 27499 that follow from the box's port (47100 has 27100 to 27103), so no two boxes
     share one, the same ones come back when the number goes down and up, and *Delete Box* with its chats frees them with
-    it. All of the above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where a
-    host's program holds one of them, the box fails with that port named (invariant B39).
+    it. All of the above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where
+    another program holds one of them, the box can't be made, with that port named; at *Set Up Again* the old container is gone by
+    then, so the box starts again only once that port is free or the number is lower (invariant B39).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it runs,
     whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also the box's
-    own preview ports, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
-    47199, 27100 to 27499) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
+    own preview ports, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (of either range above) it
+    does not start, so keep `servicePorts.range` and what a `portScript` gives clear of them. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
     reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
@@ -762,7 +764,8 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   mounts that copy read-only on the path the launches' variables name, so the CA the plugin fetched from the proxy
   works although it lies in `PASEO_HOME`. A CA that changes later reaches a box with *Set Up Again*. A helper that
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
-  when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
+  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds anything but
+  certificates, comments and empty lines (invariant B29), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
 - **Preview base.** The [preview](#built-in-boxes)'s base reaches the daemon only as the starter's
   argument `--preview-base <base>`, which it passes on as `AGENTBOX_PREVIEW_BASE`. The starter checks it with the

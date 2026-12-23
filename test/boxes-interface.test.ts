@@ -107,7 +107,7 @@ function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
     daemonEnv,
     profile: hostProfile(daemonEnv),
     lifetime: new Lifetime(),
-    caFile: async () => "",
+    caFile: async () => null,
     log: (m) => logs.push(m),
     cgroup: async () => cgroup,
   });

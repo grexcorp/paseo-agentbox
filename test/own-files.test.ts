@@ -106,7 +106,7 @@ function world(
     image,
     daemonEnv,
     profile: hostProfile(daemonEnv),
-    caFile: async () => "",
+    caFile: async () => null,
     previews: async () => own.previews ?? 1,
     log,
     own: ownFiles,
@@ -443,7 +443,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       image,
       daemonEnv,
       profile: hostProfile(daemonEnv),
-      caFile: async () => "",
+      caFile: async () => null,
       log: (m) => logs.push(m),
     });
     w.podmanRuns();

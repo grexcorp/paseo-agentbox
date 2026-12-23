@@ -41,6 +41,7 @@ import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from ".
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
+import type { CaFile } from "./ca-file";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { EnteredValueError, runConnectionTest, type ConnectionTestDeps, withEntered } from "./connection-test";
@@ -270,7 +271,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     daemonEnv,
     profile,
     lifetime: stop,
-    caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
+    caFile: boxCaFile,
     previews: previewsNow,
     log,
     now,
@@ -734,6 +735,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       await stop.within(CA_WAIT_MS, proxyCa.settled(s.proxyUrl), { resolve: undefined });
     }
     return proxyCa.pathFor(s.proxyUrl);
+  }
+
+  /** The same for a new box, with whether the plugin fetched it itself. */
+  async function boxCaFile(): Promise<CaFile | null> {
+    const s = connection?.settings;
+    const path = s ? await caFileFor(s) : "";
+    return path === "" ? null : { path, fetched: !s?.caFile };
   }
 
   /** A start that comes once the stop has begun is refused, so none runs unwrapped. */

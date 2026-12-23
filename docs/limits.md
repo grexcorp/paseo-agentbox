@@ -38,6 +38,9 @@
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).
 
+- The *Boxes* tab lists only the plugin's own boxes, with their preview addresses. A starter of your own that wraps the starts
+  can't report its boxes or their addresses to it; its agents are told of `PREVIEW_URL` and `PREVIEW_URLS` all the same.
+
 ## Messages and scheduled runs
 
 - This plugin replaces Switchboard: do not install Switchboard on a host where this plugin runs. The job of messages

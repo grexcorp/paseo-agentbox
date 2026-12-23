@@ -170,7 +170,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     collapsed: collapsedIn(folded.value, host.id),
   };
   const boxSettings = useBoxSettings();
-  const view = boxesView(projects, answer, tab, groups, boxSettings.values?.previews ?? null);
+  const view = boxesView(
+    projects,
+    answer,
+    tab,
+    groups,
+    boxSettings.saved.state === "read" ? boxSettings.saved.value.previews : null,
+  );
   const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;

@@ -110,7 +110,7 @@ export const BOX_TEXTS = {
   noName: "Its folder name can't be a box name",
   ambiguous: "Two projects have this folder name, so no box is shown",
   shared: "Shared box",
-  sharedHint: "Used by projects that have no box of their own",
+  sharedHint: "Used by starts without a project",
   noProject: "Not used by a project",
   /**
    * The word a row's line shows while a job of this action is under way, also in the Connections tab's box column; the
@@ -149,6 +149,18 @@ export const BOX_TEXTS = {
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
     notSaved: "The setting wasn't saved. Try again.",
+    unread: "The setting can't be read",
+    unreadHint: "Until it can, a box made or set up again gets 1 preview address",
+    reload: "Reload",
+    restore: "Restore the default setting",
+    restoreHint: "Back to 1 preview address per box; the boxes stay as they are",
+    reset: {
+      open: "Reset…",
+      title: "Restore the Default Setting?",
+      text: ["The number of preview addresses goes back to 1. Your boxes keep theirs until they are set up again."],
+      confirm: "Restore Default",
+      working: "Restoring…",
+    },
   },
 
   facts: {
@@ -205,9 +217,9 @@ export const BOX_TEXTS = {
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. Open its row and choose Set Up Again… to fix this.`
       : `Couldn't create ${quoted(name)}: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
-  /** The box's preview port is taken on the host. */
-  portTaken: (verb: string, name: string, port: number | null) =>
-    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one, then try again.`,
+  /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
+  portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
+    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses below" : ""}, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,

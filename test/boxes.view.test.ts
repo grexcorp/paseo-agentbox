@@ -319,7 +319,7 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
     view.others.map((r) => [r.key, r.title, r.line.text, r.line.state?.word, previewLink(r)]),
     [
       ["box:worker", "worker", "Not used by a project", "Stopped", null],
-      ["box:none", "Shared box", "Used by projects that have no box of their own", "Running", null],
+      ["box:none", "Shared box", "Used by starts without a project", "Running", null],
       [
         "box:docs",
         "docs",
@@ -411,6 +411,21 @@ test("B197: a box with another number of previews than set says so in its opened
     [{}, 5],
   ] as const)
     assert.deepEqual(says(patch, set), []);
+});
+
+test("B197: a further preview port that is taken names the other way out, a lower number; the first one does not", () => {
+  const says = (port: number) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  const start = "Couldn't set up “web-shop”: another program or box uses its preview port";
+  assert.deepEqual(says(27101), [
+    `${start} 27101. Stop that one or set fewer preview addresses below, then try again.`,
+  ]);
+  assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
 });
 
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {

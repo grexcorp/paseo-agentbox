@@ -17,6 +17,7 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
+import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
@@ -264,7 +265,12 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
     case BOX_NAME_TAKEN:
       return BOX_TEXTS.boxThere(called(name), name === NO_BOX);
     case PREVIEW_PORT_TAKEN:
-      return BOX_TEXTS.portTaken(BOX_TEXTS.verbs[action], called(name), port ?? null);
+      return BOX_TEXTS.portTaken(
+        BOX_TEXTS.verbs[action],
+        called(name),
+        port ?? null,
+        port !== undefined && port <= MORE_PREVIEW_PORTS.last,
+      );
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
     case BUILD_NOT_ALLOWED:

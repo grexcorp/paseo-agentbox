@@ -15,7 +15,8 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 - Built-in boxes: a box can have up to five preview addresses, to have several pages open at once. *Preview addresses per
   box* in the *Boxes* tab says how many; it is 1 until you change it, and holds for new boxes and after *Set Up Again*. The first
   address and `PREVIEW_URL` stay as they are, `PREVIEW_URLS` holds all of them, and the tab shows and opens each. The
-  further ports are 27100 to 27499, on `127.0.0.1` alone; a service of `paseo.json` with a fixed port there no longer starts
+  further ports are 27100 to 27499, on `127.0.0.1` alone; a service of `paseo.json` that gets a port there, fixed, from
+  `servicePorts.range` or from a `portScript`, no longer starts
   (docs/setup.md, "Built-in boxes"; invariant B39).
 - Built-in boxes: the plugin downloads nothing for the box image before you agreed once. The first start of an agent, and
   in box mode the start of the plugin, built the image by itself. Until you agree, a start is refused with the way to

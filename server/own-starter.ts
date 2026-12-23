@@ -316,7 +316,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
-  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last} and ${MORE_PREVIEW_PORTS.first} to ${MORE_PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" for it in paseo.json.`,
+  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last} and ${MORE_PREVIEW_PORTS.first} to ${MORE_PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" or "servicePorts" for it in paseo.json.`,
   previewUnread: "the box's preview port could not be read, so the service does not start.",
   noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
   netGuard:
