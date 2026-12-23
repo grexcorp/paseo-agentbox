@@ -1,19 +1,18 @@
 # Claude accounts
 
-The plugin can choose which Claude account (subscription) each agent uses, show how much of each account's
-limits is used, and move agents to another account when theirs is at its limit. It needs a gateway that holds
-the login of every account and that your agents already reach Claude through. The plugin holds no token.
+The plugin can choose which Claude account (subscription) each agent uses, show how much of each account's limits is
+used, and move agents to another account when theirs is at its limit. It needs a gateway that holds the login of every
+account; the plugin points each agent in its box at its account's address there. The plugin holds no token.
 
 ## What it does
 
 - **Accounts:** a list of the accounts your gateway knows, each with its name, a display name and the day
   `claude setup-token` made its token. One account is **active**: new agents get it. A project can keep its own
   account instead (*Projects* on the *Claude accounts* tab).
-- **The variable:** when an agent of a listed provider opens (`claude` by default), the plugin sets
-  `CLAUDE_GATEWAY_ACCOUNT` to the account's name, also when Paseo opens it again: the environment variable the
-  plugin sets for the agent start. Your launcher maps it to a gateway route, at every start; in a
-  [built-in box](#built-in-boxes) the plugin sets the route itself. A running agent keeps its account until it is
-  opened again; the tab counts such agents per account and opens them again on request.
+- **The variable:** when an agent of a listed provider opens (`claude` by default), also when Paseo opens it again, the
+  plugin sets the environment variable `CLAUDE_GATEWAY_ACCOUNT` to the account's name, and beside it [the way to the
+  gateway](#built-in-boxes). A running agent keeps its account until it is opened again; the tab counts such agents per
+  account and opens them again on request.
 - **Usage:** every 10 minutes the plugin checks each account with the smallest possible question through the
   gateway and keeps the share of the 5-hour and the weekly limit used and when each resets. The tab shows them as
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
@@ -58,19 +57,16 @@ The plugin assumes this of the gateway; nothing of it is configured in the plugi
   proxy is off): status 502 without those headers.
 - **Answers pass through unchanged**, from Anthropic and from the Agent Vault proxy, including the proxy's
   `x-agent-vault-error` header.
-- **A launcher** that reads `CLAUDE_GATEWAY_ACCOUNT` at every agent start, also when Paseo opens an agent again,
-  and sends that agent's Claude requests through the account's route. Without the variable it does what it did
-  before. Agents in the plugin's [built-in boxes](#built-in-boxes) need none.
-- **Account names** are lowercase letters and digits, at most 32 (`^[a-z0-9]{1,32}$`), as the gateway and the
-  launcher take them. The plugin only ever sets names of its list, and its list only takes names of that form. A
-  saved list with a name of another form (a hyphen, say) does not pass the settings check, and the plugin sets no
-  account until it is fixed: restoring the defaults on the tab empties the list and the gateway address, which are
-  then set again with the names the gateway knows.
+- **Account names** are lowercase letters and digits, at most 32 (`^[a-z0-9]{1,32}$`), as the gateway takes them. The
+  plugin only ever sets names of its list, and its list only takes names of that form. A saved list with a name of
+  another form (a hyphen, say) does not pass the settings check ([what the plugin does then](reference.md#settings))
+  until it is fixed: restoring the defaults on the tab empties the list and the gateway address, which are then set
+  again with the names the gateway knows.
 
 ## Built-in boxes
 
-In a [built-in box](setup.md#built-in-boxes) no launcher is needed. For an agent that gets an account, the plugin sets
-beside `CLAUDE_GATEWAY_ACCOUNT` (invariant OS8):
+For an agent that gets an account, the plugin sets in its [box](setup.md#built-in-boxes) beside `CLAUDE_GATEWAY_ACCOUNT`
+(invariant OS8):
 
 - `ANTHROPIC_BASE_URL`: the gateway address with the account's name in place, the address of the check without
   `/v1/messages`;
@@ -147,11 +143,10 @@ An account with *Can be chosen automatically* off is never chosen, neither recom
 one whose token ends within 7 days.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
-- **A new agent** whose account is at its limit (for its model, see [the check](#the-check)) gets the account
-  that lasts longest instead, among those not at their limit for its model, in the order of the *Recommendation*
-  [above](#what-it-does); the accounts it may get are checked with its
-  model first, 5 seconds at most. The open decides its account within 12 seconds, its lookups included, with what
-  is known by then; what answers later changes nothing.
+- **An agent that opens** while its account is at its limit (for its model, see [the check](#the-check)) gets the
+  account that lasts longest instead, among those not at their limit for its model, in the order of the *Recommendation*
+  [above](#what-it-does); the accounts it may get are checked with its model first, 5 seconds at most. The open decides
+  its account within 12 seconds, its lookups included, with what is known by then; what answers later changes nothing.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
   account chosen the same way: the accounts it may move to are checked with its model first (Paseo may
@@ -161,20 +156,19 @@ one whose token ends within 7 days.
   the one it left below its limit again (for the model whose limit it was), at the latest until the reset that limit
   named (at both the 5-hour or weekly limit and the model's own, the later reset); after that it gets its usual
   account at its next open. An account reset early is so taken back within one round.
-- **All accounts full:** nothing moves. A notification says which account is free first, and how long until
-  then. The agent **waits**: as soon as a check shows that the account it would get at its next open is below its limit
-  (mostly the check just after a reset; for an agent whose model has limits of its own, a check with that model
-  made in the last half hour, which the plugin makes first when there is none), the plugin opens it again and
-  sends `Continue.`, and a notification
-  says so (a move its open needs for its model is kept first, so it opens on the account named); when the agent cannot be opened again, a notification says to open it and send a message. Waiting
-  agents are kept in a file, so a restart of the plugin or the daemon does not lose them; after a restart they
-  go on once Paseo has called the plugin for anything (an agent, a terminal, a command, the tab), as timers get
-  no access to the agents. Writing to the agent (any new turn, also while the plugin still checks after the
-  failed one, also right after a restart) or archiving it ends the wait. A waiting agent leaves the list once it
-  was told to go on, or once opening it again or the message failed (the notification above); one whose message
-  fails after a settings change or as the plugin stops keeps waiting; when the plugin stops before Paseo answers
-  that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *At the
-  limit*.
+- **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
+  agent **waits**: as soon as a check shows that the account it would get at its next open is below its limit (mostly
+  the check just after a reset; for an agent whose model has limits of its own, a check with that model made in the last
+  half hour, which the plugin makes first when there is none), the plugin opens it again and sends `Continue.`, and a
+  notification says so; if it has to move to another account for this, it opens on the account the notification names.
+  When the agent cannot be opened again, a notification says to open it and send a message. Waiting agents are kept in a
+  file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
+  the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents. Writing to
+  the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or
+  archiving it ends the wait. A waiting agent leaves the list once it was told to go on, or once opening it again or the
+  message failed (the notification above); one whose message fails after a settings change or as the plugin stops keeps
+  waiting; when the plugin stops before Paseo answers that message, the next start finds it still waiting and may send
+  `Continue.` once more. The tab lists the waiting agents under *At the limit*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
   which, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped

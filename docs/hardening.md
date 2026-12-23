@@ -9,7 +9,7 @@ reworded, so other pages and checklists can point to it.
 
 ## Standard: what the plugin does on its own
 
-Nothing to set up. Each item links to the paragraph of [Security](security.md) that explains it.
+Nothing to set up. Each item links to the page that explains it.
 
 <a id="standard-program-check"></a>
 
@@ -110,7 +110,7 @@ turned off ([Limits](limits.md#paseo-version-checked-on-install)).
 - *Install Claude Code or Codex*: on this computer, so that `claude` or `codex` is on the daemon's `PATH`, also when
   agents run in boxes. Then refresh Paseo's providers or restart the daemon ([Setup](setup.md#setup-checklist)).
 - *Turn off Paseo's other providers*: box mode runs only Claude and Codex. Its setup turned the others off, so one was
-  turned on again since.
+  turned on again since, or another plugin brings it along: turn it off, or remove that plugin.
 
 A provider goes off under *Providers* in the host's settings in Paseo, or in the daemon's `config.json`, then with a
 restart of the daemon:
@@ -157,10 +157,9 @@ needs a session, as each such launch would fail anyway. A connection that is not
 
 ### Tokens stay in the Agent Vault proxy
 
-Agents get a session token for the Agent Vault proxy, never a service's own credentials
-([Security](security.md#separation)). The proxy's address and its CA must be known; with *Refuse the start* chosen as
-above, a missing proxy URL closes every start that needs a session. A CA that cannot be fetched lets starts go on without
-it.
+Agents get a session token for the Agent Vault proxy, never a service's own credentials. The proxy's address and its CA
+must be known; with *Refuse the start* chosen as above, a missing proxy URL closes every start that needs a session. A
+CA that cannot be fetched lets starts go on without it.
 
 <a id="standard-git-identity"></a>
 
@@ -192,8 +191,8 @@ A box made before gets them with *Set Up Again*.
 
 Run the Paseo daemon as a user of its own, with no `sudo` and no other job, or in a VM of its own. Every agent the
 daemon starts outside a box, and every program Paseo runs on the host
-([Limits](limits.md#boxes-what-paseo-runs-on-the-host)), can then reach only that user's files, not your own home,
-keys or other services.
+([Limits](limits.md#boxes-what-paseo-runs-on-the-host)), can then change only that user's files and read none that are
+closed to others, such as your keys. What listens on this computer stays reachable for them.
 
 <a id="simple-agent-tools-off"></a>
 
@@ -218,14 +217,14 @@ a check), only where you allow them.
 
 In box mode the daemon runs as the boxes' user in a namespace of its own: it reads and saves the boxes' files without
 following a link a box put there, and no Git config or port script a box wrote runs as you
-([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer Landlock (ABI 2),
-`nosymfollow` and user namespaces, with `setpriv` from util-linux 2.40 or later
-([Limits](limits.md#box-mode-what-the-kernel-must-offer)). *Setup* in the *Boxes* tab says which is missing, in the row
-that opens at its end; with all of it there, *Set Up Box Mode…* stands in the same place and starts the setup
-([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back:
-[Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network
-guard, which keeps every box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard));
-nothing starts until it runs.
+([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer [what box mode
+needs](limits.md#box-mode-what-the-kernel-must-offer), and the daemon's unit must name your projects' folder and one for
+the boxes' homes. *Setup* in the *Boxes* tab says what is missing, in the row that opens at its end; with all of it
+there, *Set Up Box Mode…* stands in the same place and starts the setup ([Box mode: set up from the
+app](setup.md#box-mode-set-up-from-the-app)). The way back: [Box mode: set up and
+back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network guard, which keeps every
+box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard)); nothing starts until
+it runs.
 
 **To put it right**, by what the step asks for. Before the daemon runs in box mode:
 
@@ -246,13 +245,6 @@ Once it runs in box mode:
   is one of its `--root` folders and lies neither in nor above another ([Box mode: built-in
   boxes](setup.md#box-mode-built-in-boxes)).
 
-<a id="simple-systemd-options"></a>
-
-### systemd options for the daemon
-
-The options that restrict the daemon's unit, and those that break the plugin with their reason, follow here once they
-are checked on a real host.
-
 <a id="simple-host-identity"></a>
 
 ### Harden the host identity
@@ -271,8 +263,8 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
   rotate, create a new secret, click *Replace* under *Credentials* in the plugin settings and store it,
   wait for *Connected*, then revoke the old secret in Infisical. Replacing revokes the host's sessions, so
   running agents need a restart.
-- **Lockout.** Keep Universal Auth's lockout after failed logins switched on; the plugin stops retrying refused
-  credentials for a minute so it does not trigger the lockout itself.
+- **Lockout.** Keep Universal Auth's lockout after failed logins switched on; the plugin takes care not to trigger it
+  itself ([When the test fails](setup.md#when-the-test-fails)).
 
 <a id="simple-paseo-json-services"></a>
 
@@ -333,9 +325,11 @@ of the host no longer answers.
 
 ### A token gateway
 
-No real token reaches a box. Agents get only a placeholder or a short-lived session, and a gateway outside the box
-puts the real token in on the way out: Infisical Agent Vault for services, a gateway such as the one in
-[Claude accounts](claude-accounts.md) for Claude. A box that leaks its environment leaks nothing that works elsewhere.
+Agents get only a placeholder or a short-lived session, and a gateway outside the box puts the real token in on the way
+out: Infisical Agent Vault for services, a gateway such as the one in [Claude accounts](claude-accounts.md) for Claude.
+So no token of these lies in a box. A session that leaks still works for whoever reaches the proxy, until it is revoked
+or ends, and the Claude gateway serves whoever reaches it ([Security](security.md#claude-accounts)): keep both away from
+other networks.
 
 <a id="hardened-paseo-git"></a>
 

@@ -81,16 +81,16 @@ message stands in that row once it is opened. *Projects* names each project's se
 while something typed in it is not saved. A test's result holds only for the settings it ran with: saving a change to one
 of them drops it.
 
-The Claude accounts have a settings document of their own (`claude-accounts`), described in
-[Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
-[The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
-missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents from
-starting) and leads to the tab where it is done; below, each tab has one row with what it would say first. How old that is,
-and reading it again, stands in the head of that section.
+The Claude accounts have a settings document of their own (`claude-accounts`), described in [Claude
+accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see [The Boxes
+tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is missing, its first line says
+what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents from starting) and leads to
+the tab where it is done; below, the *Connections* page and each tab have one row with what they would say first. How
+old that is, and reading it again, stands in the head of that section.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-overview-dark.png">
-  <img alt="The Overview tab: one row per tab with what it would say first" src="images/screenshot-overview.png">
+  <img alt="The Overview tab: a row for the Connections page and one per tab with what it would say first" src="images/screenshot-overview.png">
 </picture>
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
@@ -165,18 +165,19 @@ Paseo does not remove it when you uninstall the plugin.
   ([Setup](setup.md#built-in-boxes)).
 - `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build
   that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
-- `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
-  project folder, none for the shared box `none`) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
-  box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)); a box made outside it keeps its old home here
-  after *Set Up Again* or *Create Box* took a copy over, until *Delete Box* with its chats removes both.
-  `boxes/<name>/home-removed/` is what a *Delete Box* cut off midway left; the next one removes it. While a copy is made it
-  lies in the box homes' folder as `.taking-over-<name>`.
+- `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port, its project
+  folder, none for the shared box `none`, and Paseo's worktrees folder of the project) and its home, which belongs to
+  the box's user (invariant B29). In box mode the home lies in the box homes' folder instead
+  ([Setup](setup.md#box-mode-built-in-boxes)); a box made outside it keeps its old home here after *Set Up Again* or
+  *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/` is what a
+  *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
+  `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
   and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
-- `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a
-  creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
-  `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/attachments.json` (box mode)
-  which attachment folders it mounts.
+- `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a creation
+  that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+  `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
+  start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
@@ -201,10 +202,9 @@ Paseo does not remove it when you uninstall the plugin.
   `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks of schedules set by
   agents made with the old secret then no longer verify, and a service token set before has to be set again.
 
-**Who can read the credentials.** The files belong to the daemon user. Every process of that user can read them,
-and that includes every agent Paseo starts as that user. So storing the credentials here only protects them from
-other users of the host. If agents must not reach them, run agents as another user or in containers, or keep the
-credentials outside the daemon user's reach, such as with systemd `LoadCredential=`:
+**Who can read the credentials.** The files belong to the daemon user, and every process of that user on the host can
+read them ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)); a box does not mount them. To keep them out
+of the plugin's folder, name files of your own, such as with systemd `LoadCredential=`:
 
 ```ini
 [Service]
@@ -223,12 +223,11 @@ belongs to another user rather than writing into it. The app cannot fix that: gi
 
 **The proxy CA.** With *Proxy CA file, as agents see it* left empty, the plugin fetches the CA from
 `<proxy>/_agent-vault/ca` at start, after a change and every six hours, and passes the stored file as
-`AGENT_VAULT_CA_FILE`. The settings show its fingerprint and expiry. When the proxy hands out a different CA, the
-file is replaced under the same path and the settings show a notice until you dismiss it; if nobody renewed the
-proxy's certificate, check the proxy. Over an `http://` proxy URL the CA can be swapped in transit, like the
-session token. Agents in a container or under another user cannot read the plugin's folder: download the CA
-from *Proxies → Certificate Authority* in Infisical, put it where the agents see it, and enter that path
-there. A path set there is used as is and nothing is fetched.
+`AGENT_VAULT_CA_FILE`. The settings show its fingerprint and expiry. When the proxy hands out a different CA, the file
+is replaced under the same path and the settings show a notice until you dismiss it; if nobody renewed the proxy's
+certificate, check the proxy. Over an `http://` proxy URL the CA can be swapped in transit, like the session token. A
+box gets the file on the same path when it is made or set up again ([Limits](limits.md)). A path set there is used as is
+and nothing is fetched.
 
 ## Sessions in Infisical
 
@@ -244,26 +243,24 @@ that sessions of the previous connection may stay active until they expire. A re
 connection can no longer make is left to the check of the connection in use, which finds the session when it
 uses the same Infisical, project and identity; the log says so once.
 
-Revocation reaches the proxy within its poll interval (60 seconds by default). Revoking at stop is best
-effort: Paseo terminates a stopping plugin after two seconds. At stop the plugin also looks for sessions a
-request without an answer may have left. When it cannot look, the log says so, and the next start's check
-revokes what is left. That is why the plugin also cleans up at start. When the stop runs out of its time (a
-launch under way holds it up), its report does not wait for the settings to learn which connection the next
-start uses: the log says that what is left, and a session the launch still gets, may stay active until it
-expires, though the next start's check still finds it when that start uses the same connection. Once the launch
-ends, the stop still revokes, with a short read of the settings and a time of its own. A change of the
-connection or the credentials the stop came before is applied only by the next start, whose check cannot see
-the sessions of the identity before; the log then says that they may stay active until they expire. The log
-says the same when the stop cannot read the settings within a small share of its time, or before its time is
-up: it does not wait for them, and revokes with the connection in use in the rest of its time, or in a time of
-its own once that is up. Once the plugin stops, every
-call from the app answers *The plugin stopped*; a call made before ends before the stop does. From the moment the
-stop begins, the plugin makes no call that changes anything in Paseo (workspace metadata or archive; an agent's
-create, reload, messages, metadata or archive; notifications), also not for work under way then: such a call fails
-with *The plugin stopped*. Paseo's CLI, through which the plugin creates, lists and deletes schedules, no longer
-starts then, and a run of it under way is ended, so no schedule is created or deleted after that moment. Work under way still writes its files until the stop is over; from then on the plugin
-writes or deletes no file (credentials, CA, untrusted workspaces, Claude account checks, the Switchboard part's
-keys).
+Revocation reaches the proxy [at its next check](infisical-api.md#proxy). Revoking at stop is best effort: Paseo
+terminates a stopping plugin after two seconds. At stop the plugin also looks for sessions a request without an answer
+may have left. When it cannot look, the log says so, and the next start's check revokes what is left. That is why the
+plugin also cleans up at start. When the stop runs out of its time (a launch under way holds it up), its report does not
+wait for the settings to learn which connection the next start uses: the log says that what is left, and a session the
+launch still gets, may stay active until it expires, though the next start's check still finds it when that start uses
+the same connection. Once the launch ends, the stop still revokes, with a short read of the settings and a time of its
+own. A change of the connection or the credentials the stop came before is applied only by the next start, whose check
+cannot see the sessions of the identity before; the log then says that they may stay active until they expire. The log
+says the same when the stop cannot read the settings within a small share of its time, or before its time is up: it does
+not wait for them, and revokes with the connection in use in the rest of its time, or in a time of its own once that is
+up. Once the plugin stops, every call from the app answers *The plugin stopped*; a call made before ends before the stop
+does. From the moment the stop begins, the plugin makes no call that changes anything in Paseo (workspace metadata or
+archive; an agent's create, reload, messages, metadata or archive; notifications), also not for work under way then:
+such a call fails with *The plugin stopped*. Paseo's CLI, through which the plugin creates, lists and deletes schedules,
+no longer starts then, and a run of it under way is ended, so no schedule is created or deleted after that moment. Work
+under way still writes its files until the stop is over; from then on the plugin writes or deletes no file (credentials,
+CA, untrusted workspaces, Claude account checks, the Switchboard part's keys).
 
 Sessions and the Infisical access token live only in the plugin's memory; tokens and the client secret are never
 logged or shown, and the panel shows only "valid until". The connection test's session carries the label
@@ -296,20 +293,20 @@ for a stopped box, *Preview ↗* for one that runs and has a preview address, *S
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
 project's, how to get the update, the preview address, the state as Podman reported it where the row's word does not say
-it, the last error, the project's Agent Vault services, and its Claude account with its mark, how the project gets it and
-its pill. Under them stands what else can be done: *Stop*, *Set Up Again…*, *Move to Group…* and *Delete Box…*, the last
-three behind a dialog each. The shared box is never offered for deletion. The delete dialog's option *Also delete the
-box's chats and settings* is the only way to `rm NAME --data`; with it on, *Delete Box and Chats* stays disabled until
-the box name is typed exactly (case counts, no spaces trimmed).
+it, the last error, the project's Agent Vault services, and its Claude account with its mark, how the project gets it
+and its pill. Under them stands what else can be done: *Stop*, *Set Up Again…*, *Move to Group…* and *Delete Box…*, the
+last three behind a dialog each. The shared box is never offered for deletion. The delete dialog's option *Also delete
+the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats* stays disabled
+until the box name is typed exactly (case counts, no spaces trimmed).
 
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
-until a list read that began after the job ended, so the state never jumps back. While a job runs, or was just sent, the
-tab reads the list every 2 seconds, else every minute. How a job ended shows as one sentence under its row until it is
-closed, the box's next job replaces it or ten minutes have passed: *in use* (a chat or terminal is open in the box), a
-refusal, or a failure; where the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too many boxes
-changing at once) says so in one sentence under the row, and so does a preview that didn't open. A
-call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
-not work, with the error ("The plugin stopped") in the opened row.
+until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
+[Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
+replaces it or ten minutes have passed: *in use* (a chat or terminal is open in the box), a refusal, or a failure; where
+the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too
+many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
+while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the
+error ("The plugin stopped") in the opened row.
 
 ### Plain text
 
@@ -364,6 +361,12 @@ instead, never a clear.
   `new` without a project), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
   `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
   begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
+
+- `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
+- `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;
+  it changes nothing.
+- `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
+  `{ ok: false, reason }` with `unavailable` or `failed`.
 
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
