@@ -76,6 +76,7 @@ import {
   setupLeads,
   setupView,
 } from "../client/setup-view";
+import type { RowLine } from "../client/list";
 import { tabTitle } from "../client/nav";
 import { boxesPart } from "../client/overview-view";
 import {
@@ -87,6 +88,7 @@ import {
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupReport,
+  setupStep,
   SETUP_CLOSES_WORD,
   type SetupCheck,
   type SetupLine,
@@ -199,8 +201,8 @@ test("entries of the list left out have a row of their own after the projects, w
       .sections.slice(1)
       .map((s) => [s.title, s.said.map((r) => [r.tone, r.title, r.button]), s.rows]);
   assert.deepEqual(apart(0), []);
-  assert.deepEqual(apart(1), [["Other boxes", [["warning", "1 entry of the box list couldn't be read", null]], []]]);
-  assert.deepEqual(apart(3), [["Other boxes", [["warning", "3 entries of the box list couldn't be read", null]], []]]);
+  assert.deepEqual(apart(1), [["Other boxes", [["warning", "1 box couldn't be read", null]], []]]);
+  assert.deepEqual(apart(3), [["Other boxes", [["warning", "3 boxes couldn't be read", null]], []]]);
 });
 
 test("B154: a box without a network has a row notice that says to stop and start it, and Stop as its button", () => {
@@ -403,7 +405,7 @@ test("an opened row says only what its row does not, then what else can be done:
   assert.deepEqual(row(view, "Research notes").facts, [
     { label: "Project folder", value: "/home/user/projects/research-notes" },
     { label: "Box name", value: "research-notes" },
-    { label: "Update available", value: "Set the box up again to get the update" },
+    { label: "Update", value: "Choose Set Up Again… to get it" },
     { label: "Reported state", value: "paused" },
   ]);
   // A project named as its box, stopped: its folder is all there is to add.
@@ -524,12 +526,14 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
     );
     return [...notes.notices.map((n) => [n.tone, n.text]), ...fact(notes, "Last error")];
   };
-  const failed = (verb: string) =>
-    `Couldn't ${verb} “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.`;
+  // With a reason the notice says where it stands: the opened row's last error.
+  const failed = (verb: string) => `Couldn't ${verb} “research-notes”. Try again, or open its row to see why.`;
   assert.deepEqual(outcome({ action: "stop", state: "inUse" }), [
     ["warning", "“research-notes” is still in use: a chat or terminal is open in it. Close it, then try again."],
   ]);
-  assert.deepEqual(outcome({ action: "renew", state: "refused" }), [["danger", failed("set up")]]);
+  assert.deepEqual(outcome({ action: "renew", state: "refused" }), [
+    ["danger", "Couldn't set up “research-notes”. Try again."],
+  ]);
   // B150: a refused job names the step of Podman, as a failed one names its reason.
   assert.deepEqual(outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }), [
     ["danger", failed("create")],
@@ -594,16 +598,18 @@ test("a notice closed with ✕ stays closed, its reason still in the opened row;
 
 test("a refused call says in one sentence why, on its row, until closed; its error stands in the opened row", () => {
   const again = "That didn't work. Try again.";
+  // Only an error comes with a reason, and only then the notice says where it stands.
+  const orLook = "That didn't work. Try again, or open its row to see why.";
   const cases: Array<[Parameters<typeof refusalOf>[0], string, string[]]> = [
     [{ ok: false, reason: "busy" }, "“web-shop” is busy with something else. Wait a moment, then try again.", []],
     [{ ok: false, reason: "full" }, "Too many boxes are changing right now. Wait a moment, then try again.", []],
     // Not seen through the call: once the stop has begun the call is rejected before the handler runs.
     [{ ok: false, reason: "stopping" }, again, []],
-    [new Error("The plugin stopped"), again, ["The plugin stopped"]],
+    [new Error("The plugin stopped"), orLook, ["The plugin stopped"]],
     [{ ok: false, reason: "invalid" }, again, []],
     // Only for a request without its project, which this tab never makes.
     [{ ok: false, reason: "noProject" }, again, []],
-    [new Error("socket closed"), again, ["socket closed"]],
+    [new Error("socket closed"), orLook, ["socket closed"]],
   ];
   for (const [result, text, error] of cases) {
     const refusal = refusalOf(result, 7);
@@ -654,12 +660,12 @@ test("a job or a refusal for a name no row shows gets a row of its own among the
 
 test("the dialogs: Set Up Again and Delete, with the option as the only way to data; what goes is said for the option as it is", () => {
   assert.deepEqual(setUpDialog("web-shop"), {
-    title: "Set Up “web-shop” Again?",
+    title: "Set Up “web-shop” Again",
     text: BOX_TEXTS.setUpWhat,
     confirm: "Set Up Again",
     request: { action: "renew", name: "web-shop" },
   });
-  assert.equal(setUpDialog(NO_BOX)?.title, "Set Up “Shared box” Again?");
+  assert.equal(setUpDialog(NO_BOX)?.title, "Set Up “Shared box” Again");
   assert.deepEqual(deleteDialog("web-shop", false, ""), {
     title: "Delete “web-shop”?",
     text: "The box is removed. Your files and chats stay.",
@@ -806,7 +812,7 @@ const anyTab = fc.record({
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
 test("a box on an old image says Update available in its row's line, and its opened row how to get it; a box up to date says neither", () => {
-  const says = (r: BoxRow) => [r.line.look, fact(r, BOX_TEXTS.updateAvailable)];
+  const says = (r: BoxRow) => [r.line.look, fact(r, BOX_TEXTS.facts.update)];
   const old = [BOX_TEXTS.updateAvailable, [BOX_TEXTS.updateHow]];
   const view = boxesView(
     PROJECTS,
@@ -831,11 +837,7 @@ test("one image state per box: its row's line and its opened row say the same, f
       (projects, boxes, jobs, state) => {
         const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), state);
         for (const r of [...view.projects, ...view.others])
-          assert.equal(
-            r.line.look === BOX_TEXTS.updateAvailable,
-            fact(r, BOX_TEXTS.updateAvailable).length === 1,
-            r.key,
-          );
+          assert.equal(r.line.look === BOX_TEXTS.updateAvailable, fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
       },
     ),
     params,
@@ -915,7 +917,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
 test("a project's Agent Vault services: what is assigned, how many a new session gets, what is no longer granted", () => {
   assert.deepEqual(vaultView(undefined, null), { line: "Checking…", dropped: null });
   assert.deepEqual(vaultView(undefined, "offline"), {
-    line: "Cannot ask the plugin for the services: offline",
+    line: "Can't ask the plugin for the services: offline",
     dropped: null,
   });
   assert.deepEqual(vaultView(projectStatus(), null), { line: "No services", dropped: null });
@@ -1107,7 +1109,7 @@ test("without groups the tab has two sections, the projects and the other boxes,
   assert.deepEqual(sectionsOf(none), [["Projects", false, []]]);
   assert.deepEqual(
     none.sections[0]!.said.map((r) => [r.tone, r.title, r.line.text, r.button]),
-    [[null, "No projects on this host yet", "Open a folder as a project in Paseo; it shows up here.", null]],
+    [[null, "No projects on this host yet", "Open a folder as a project in Paseo; it shows up here", null]],
   );
   // No other boxes: no section for them. While the groups load: no Move.
   const loading = boxesView(PROJECTS, answer([box("web-shop")]));
@@ -1256,7 +1258,7 @@ test("G6: saved groups whose read failed (not invalid) show as no groups with on
   assert.deepEqual(saidOf(view), [
     [
       "warning",
-      "The saved groups couldn't be read just now",
+      "The groups couldn't be read just now",
       "The list shows no groups",
       { label: "Try Again", act: { kind: "readGroups" } },
     ],
@@ -1270,7 +1272,7 @@ test("G6: saved groups whose read failed (not invalid) show as no groups with on
     assert.deepEqual(
       [row?.title, row?.line, row?.button],
       [
-        "The saved groups couldn't be read just now",
+        "The groups couldn't be read just now",
         { state: { word: "Checking…", dot: "busy" } },
         { label: "Try Again", act: null },
       ],
@@ -2141,14 +2143,14 @@ test("B28: with an own Containerfile the image's line says that this computer's 
   assert.equal(value(true), `${SETUP_SENTENCES.imageReady} ${T.own}`);
   assert.equal(value(false), SETUP_SENTENCES.imageReady);
   // The details stand behind the build button's click: the dialog names the daemon's variable.
-  assert.equal(imageBuildDialog(false).text, T.what);
-  assert.equal(imageBuildDialog(true).text, `${T.what} ${T.ownWhat}`);
-  assert.ok(T.ownWhat.includes("AGENTBOX_BOX_CONTAINERFILE"));
+  assert.deepEqual([imageBuildDialog(false).text, imageBuildDialog(true).text], [T.what(false), T.what(true)]);
+  assert.match(T.what(true), /this computer's own additions on top \(AGENTBOX_BOX_CONTAINERFILE\)/);
+  assert.doesNotMatch(T.what(false), /additions/);
 });
 
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
   const dialog = imageBuildDialog();
-  assert.equal(dialog.title, "Build the Box Image?");
+  assert.equal(dialog.title, "Build the Box Image");
   assert.equal(dialog.confirm, "Build Image");
   const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
   for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
@@ -2164,13 +2166,15 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
   const own = setUpDialog("web-shop");
   assert.deepEqual(
     [own?.title, own?.confirm, own?.request],
-    ["Set Up “web-shop” Again?", "Set Up Again", { action: "renew", name: "web-shop" }],
+    ["Set Up “web-shop” Again", "Set Up Again", { action: "renew", name: "web-shop" }],
   );
-  for (const part of ["image", "10 to 20 minutes", `at most ${minutes}.`, "keeps running", "same preview address"]) {
+  for (const part of ["image", "10 to 20 minutes", `at most ${minutes};`, "keeps running"]) {
     assert.ok(own?.text.includes(part), part);
   }
   assert.ok(
-    own?.text.endsWith("Your files and chats stay. Programs you installed yourself inside the box are removed."),
+    own?.text.endsWith(
+      "your files, your chats and the preview address stay, programs you installed inside it are removed.",
+    ),
   );
 
   const failed = row(
@@ -2185,10 +2189,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
   );
   assert.deepEqual(
     [failed.notices.map((n) => [n.tone, n.text]), fact(failed, "Last error")],
-    [
-      [["danger", "Couldn't set up “web-shop”. Try again; if it keeps failing, ask whoever set up this computer."]],
-      ["build failed"],
-    ],
+    [[["danger", "Couldn't set up “web-shop”. Try again, or open its row to see why."]], ["build failed"]],
   );
 });
 
@@ -2678,12 +2679,13 @@ test("B106: the setup: the box mode line names the variable whose value box mode
 test("the box mode dialog says what box mode is, that it runs only Claude and Codex, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog("paseo.service");
-  assert.equal(dialog.title, B.title);
-  assert.deepEqual(dialog.paragraphs, [B.what, B.providers, B.restart, B.stops("paseo.service"), B.back]);
-  assert.match(B.providers, /only Claude and Codex: the setup turns every other provider off/);
-  assert.match(B.restart, /stops Paseo/);
-  assert.match(B.restart, /starts Paseo again/);
-  assert.match(B.restart, /puts everything back/);
+  assert.deepEqual([dialog.title, dialog.text], [B.title, B.what]);
+  assert.match(B.what, /restarts Paseo, and the app connects again/);
+  // What it means, a line each: what ends, the providers, whose folder it is then, the service, a failure, the way back.
+  assert.deepEqual(dialog.facts, [B.ends, B.providers, B.folder, B.stops("paseo.service"), B.fails, B.back]);
+  assert.match(B.ends.value, /^Agents and terminals end/);
+  assert.match(B.providers.value, /^Only Claude and Codex; the setup turns every other one off/);
+  assert.match(B.fails.value, /everything is put back/);
   assert.deepEqual(dialog.back, { label: "How to Go Back", href: BOX_MODE_BACK_URL });
   assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
   assert.equal(dialog.confirm, B.confirm);
@@ -2696,14 +2698,103 @@ test("the settings' setup guide links to the Infisical steps in docs/setup.md, a
 });
 
 test("the box mode dialog names the systemd user service the setup stops and turns off, as the line names it", () => {
-  const dialog = boxModeDialog("pm2-u.service");
-  assert.ok(
-    dialog.paragraphs.some((text) => /stops and turns off/.test(text) && text.includes("pm2-u.service")),
-    dialog.paragraphs.join("\n"),
+  const { facts } = boxModeDialog("pm2-u.service");
+  assert.match(facts.find((f) => f.label === "Paseo's service")?.value ?? "", /stops and turns off pm2-u\.service/);
+  // Without a name on the line, no fact names a unit.
+  const without = boxModeDialog(null).facts;
+  assert.ok(!without.some((f) => f.label === "Paseo's service") && without.length === facts.length - 1);
+});
+
+/** What a row says in its quiet line, as it is drawn: its state, what asks for a look and the rest. */
+const drawn = ({ state, look, text }: RowLine) => [state?.word, look, text].filter((part) => part).join(" · ");
+
+test("L26: a row of the Boxes tab is short: a title of its own has at most 40 characters, the quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
+  const said: Array<{ title: string | null; line: RowLine }> = [];
+  const reasons = Object.keys(SETUP_SENTENCES) as SetupReason[];
+  const setups = [
+    ...reasons.flatMap((reason) =>
+      // A step under way closes nothing.
+      (setupStep({ check: "wrap", reason })?.busy === undefined ? [false, true] : [false]).map((closes) =>
+        setupView(setupRead([setupLine("wrap", "red", reason, closes)]), FAILED),
+      ),
+    ),
+    ...IMAGE_JOB_FAILURES.map((reason) =>
+      setupView(imageLine("yellow", "imageMissing"), listed(false, { ...RUNNING, state: "failed", reason })),
+    ),
+    ...(["reading", "failed"] as const).map((state) => setupView({ state }, FAILED)),
+    ...[false, true].map((on) =>
+      setupView(
+        setupRead([setupLine("boxMode", on ? "green" : "yellow", on ? "boxModeOn" : "boxModeOff")]),
+        answer([], { starter: true }),
+      ),
+    ),
+  ];
+  for (const { steps, rest } of setups)
+    said.push(...steps, ...(rest === null ? [] : [{ title: rest.title, line: { text: rest.stage } }]));
+  // What the list says of itself, and its rows in every state, in and out of a project, with everything there is to say.
+  const states = ["running", "exited", "dead", "paused"].flatMap((state) =>
+    [{}, { noNetwork: true } as const].flatMap((network) =>
+      [NO_BOX, "old-prototype", "web-shop"].map((name) => box(name, { state, ...network, imageCurrent: false })),
+    ),
   );
-  // Without a name on the line, no paragraph names a unit.
-  const B = BOX_TEXTS.setup.boxMode;
-  assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.providers, B.restart, B.back]);
+  const views = [
+    ...[groups("failed"), { ...groups("failed"), again: true }, groups("failed", [], CLEAR_OFFER)].map((g) =>
+      boxesView([], answer([], { skipped: 1 }), NO_TAB_STATE, g),
+    ),
+    ...states.map((b) => boxesView(PROJECTS, answer([b], { skipped: 1000 }))),
+    ...BOX_ACTIONS.map((action) =>
+      boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)]), {
+        ...NO_TAB_STATE,
+        pending: new Map([
+          ["web-shop", action],
+          [NO_BOX, action],
+        ]),
+      }),
+    ),
+    ...[READING, FAILED].map((list) => boxesView(PROJECTS, list)),
+    boxesView(
+      [
+        { id: "a", rootPath: "/a/x", title: "A" },
+        { id: "b", rootPath: "/b/x", title: "B" },
+        { id: "c", rootPath: "/a b", title: "C" },
+      ],
+      answer([]),
+    ),
+  ];
+  for (const view of views)
+    for (const { said: own, rows } of view.sections)
+      said.push(...own, ...rows.map((r) => ({ title: null, line: r.line })));
+  assert.ok(said.length > 150, String(said.length));
+  for (const { title, line } of said) {
+    assert.ok((title ?? "").length <= 40, `${title}: ${title?.length}`);
+    assert.ok(drawn(line).length <= 80, `${drawn(line)}: ${drawn(line).length}`);
+    if (line.text) assert.equal(/\.$/.test(line.text), /[.!?] /.test(line.text), line.text);
+  }
+});
+
+test("a dialog of the Boxes tab says what happens in at most two sentences, and its title asks only before something is deleted", () => {
+  const saved = groupDoc([["g1", "Clients"]]);
+  const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
+  const edit = editGroupsDialog(saved, drafted(saved, { gone: ["g1"] }));
+  const asks = [clearGroupsDialog(), deleteDialog("web-shop", false, "")!, deleteDialog("web-shop", true, "")!];
+  const tells = [
+    setUpDialog("web-shop")!,
+    imageBuildDialog(false),
+    imageBuildDialog(true),
+    boxModeDialog("paseo.service"),
+    { title: move.title, text: move.hint },
+    { title: edit.title, text: edit.intro },
+    { title: edit.title, text: edit.goes! },
+  ];
+  for (const { title, text } of [...asks, ...tells]) {
+    const count = text.match(/[.!?](?=\s|$)/g)?.length ?? 0;
+    assert.ok(count >= 1 && count <= 2, `${count}: ${text}`);
+    assert.equal(
+      title.endsWith("?"),
+      asks.some((d) => d.title === title),
+      title,
+    );
+  }
 });
 
 test("B115: with the setup not readable, the image can still be built while it is missing: its step stays, judged from the box list as the daemon judges it", () => {

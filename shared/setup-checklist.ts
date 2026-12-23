@@ -229,7 +229,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   wrapMissing: { title: "Update Paseo", why: "One of its providers can't run in a box", act: "docs" },
   wrapNoProvider: {
     title: "Install Claude Code or Codex",
-    why: "Paseo needs one on this computer, also when agents run in boxes",
+    why: "Paseo needs one here, also for agents in boxes",
     act: "docs",
   },
   wrapUnknown: { title: "Paseo's providers couldn't be read", act: "again" },
@@ -303,7 +303,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   boxModeRefusedBadBoxHomes: {
     title: "Change the folder for the boxes' homes",
-    why: "Box mode can't use it, so nothing starts in a box",
+    why: "Box mode can't use it: nothing starts in a box",
     act: "docs",
   },
   boxModeNoNetGuard: {
@@ -325,7 +325,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   boxModeFailed: {
     title: "Box mode wasn't set up",
-    why: "The last setup didn't finish, so Paseo runs as before",
+    why: "The setup didn't finish, so Paseo runs as before",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     act: "boxMode",
   },

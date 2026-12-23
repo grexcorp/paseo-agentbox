@@ -395,8 +395,8 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
  * Containerfile (`own`) also that it builds this computer's additions on top.
  */
 export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
-  const { what, ownWhat } = BOX_TEXTS.image;
-  return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
+  const { title, what, confirm } = BOX_TEXTS.image;
+  return { title, text: what(own), confirm };
 }
 
 /** A page of the docs, with or without a place on it. */
@@ -413,8 +413,10 @@ export function openDocs<T>(link: string | null, open: (url: string) => T): T | 
 
 export interface BoxModeDialog {
   title: string;
-  /** What box mode is, that the daemon restarts, the service it stops, and how to come back, each a paragraph. */
-  paragraphs: string[];
+  /** What box mode is, and that Paseo restarts. */
+  text: string;
+  /** What that means for what runs now, the providers, the service it stops, a failure and the way back, a line each. */
+  facts: Array<{ label: string; value: string }>;
   /** The docs on the way back. */
   back: { label: string; href: string };
   confirm: string;
@@ -425,7 +427,15 @@ export function boxModeDialog(unit: string | null): BoxModeDialog {
   const words = BOX_TEXTS.setup.boxMode;
   return {
     title: words.title,
-    paragraphs: [words.what, words.providers, words.restart, ...(unit === null ? [] : [words.stops(unit)]), words.back],
+    text: words.what,
+    facts: [
+      words.ends,
+      words.providers,
+      words.folder,
+      ...(unit === null ? [] : [words.stops(unit)]),
+      words.fails,
+      words.back,
+    ],
     back: { label: BOX_TEXTS.setup.goBack, href: BOX_MODE_BACK_URL },
     confirm: words.confirm,
   };

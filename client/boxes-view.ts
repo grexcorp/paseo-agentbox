@@ -259,7 +259,11 @@ function activityOf(
     else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)) });
     else if (ended === "failed" || ended === "refused") {
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name)) });
+      notices.push({
+        key,
+        tone: "danger",
+        text: BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name), job.reason !== null),
+      });
       error ??= job.reason;
     }
   }
@@ -359,7 +363,7 @@ function boxRow(
     facts: [
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
-      ...(update ? [{ label: BOX_TEXTS.updateAvailable, value: BOX_TEXTS.updateHow }] : []),
+      ...(update ? [{ label: BOX_TEXTS.facts.update, value: BOX_TEXTS.updateHow }] : []),
       ...(address === null ? [] : [{ label: BOX_TEXTS.facts.preview, value: address }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),

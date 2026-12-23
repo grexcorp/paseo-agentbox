@@ -482,9 +482,8 @@ function BoxModeModal({
   const dialog = boxModeDialog(unit);
   return (
     <Dialog title={dialog.title} close={close}>
-      {dialog.paragraphs.map((text) => (
-        <DialogText key={text} text={text} theme={theme} />
-      ))}
+      <DialogText text={dialog.text} theme={theme} />
+      <Facts facts={dialog.facts} inset={0} theme={theme} />
       <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
       <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
     </Dialog>
