@@ -323,7 +323,8 @@ Where who may message the thing stands under its card, one arrow leads up into i
 curves beside it.
 Where the rows and the card stand is measured within the picture after every drawing and whenever one of them changes
 its size, never while the page is scrolled, since the picture moves with what is in it (`useSpots` in
-`client/connections-spots.ts`); a row not measured yet has no curve.
+`client/connections-spots.ts`); a row not measured yet has no curve. What a row is measured by lies right in the row's own
+box (`spot` in `client/list.tsx`), so the curve ends at the row's middle.
 A use has the colour of its project's account (`accountLineColor`), a message that of its state and what does not work
 the warning's (`routeLineColor`): no curve says what its row does not. The card in the middle names the account; where a
 service stands there, the row of each project that uses it does (`Link.about`).
@@ -336,6 +337,8 @@ service stands there, the row of each project that uses it does (`Link.about`).
   card, in no order" (`linearOnLongList` in `test/linear-cost.ts`), "N11: every curve's colour is explained: a route's
   is its state's, any other its project's account's; with a service in the middle the row of each project names that
   account"
+- in `test/connections-page.test.ts`: "N11: what a row beside the middle is measured by fills the row itself, so its curve
+  ends at the row's middle"
 - in `test/visuals.test.ts`: "the map's lines: faint ones faint but there, strong ones in the text colour or an
   account's mark, clearly apart in every Paseo theme"
 

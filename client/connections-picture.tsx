@@ -57,7 +57,7 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
         lead: leadOf(link, refs),
         title: link.title,
         line: { look: link.reason, text: link.about },
-        below: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
+        spot: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
         ...(thing === null ? {} : { go: () => onPick(thing) }),
       };
     });

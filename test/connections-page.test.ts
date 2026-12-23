@@ -14,7 +14,7 @@ import { listedServices } from "../client/connection-state";
 import { CONNECTION_TEXTS, leading } from "../client/connections-texts";
 import type { ListRow } from "../client/list";
 import { CORNERS } from "../client/edges";
-import { SPACE, TARGET } from "../client/shapes";
+import { ROW, SPACE, TARGET } from "../client/shapes";
 import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "../client/nav";
 import { accountLabel, claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
@@ -888,6 +888,40 @@ test("each row beside the middle is one of the view's, says why it doesn't work 
   assert.deepEqual([short.length, short.at(-1)!.title], [SHOWN + 1, T.showMore(4)]);
   short.at(-1)!.go!();
   assert.equal(rowsOf(SHOWN + 4).length, SHOWN + 4);
+});
+
+test("N11: what a row beside the middle is measured by fills the row itself, so its curve ends at the row's middle", () => {
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    rowKey: (group: { key: string }, link: { key: string }) => `${group.key} ${link.key}`,
+    useSpots: () => ({ frame: null, spots: {}, mark: (key: string) => key }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+    curves: () => [],
+  });
+  const row = mounted<[object], Drawn>("client/list.tsx", "Row", {
+    ...{ ROW, SPACE, ROW_PADDING: 16, OVER_ROW: "none", LIST_TEXTS: {}, Platform: { OS: "web" } },
+    opens: () => true,
+    typeScale: () => ({ px: (size: number) => size }),
+    textOf: () => ({}),
+    useControlSizing: () => "pointer",
+  });
+  const theme = { colors: {}, fontSize: {} };
+  const { middle } = focusView(connectionsModel(inputs()), read([service("github")]), {
+    ...FIRST,
+    chosen: { kind: "project", key: "p-shop" },
+  });
+  const drawn = draw({ middle, place: { curves: true, columns: 3, right: 316 }, theme, onPick: () => undefined });
+  const [, ...lists] = drawnIn(drawn, "List");
+  const rows = lists.flatMap((list) => list.props.rows as ListRow[]).filter((r) => r.go !== undefined);
+  assert.ok(rows.length > 0);
+  for (const given of rows) {
+    const line = row({ row: given, main: false, widths: [], chevrons: true, theme });
+    const holds = (at: Drawn, tag: string) => at.children.some((child) => child.tag === tag);
+    // The view its press area fills is the row's box; a view of its own around the mark would be measured instead.
+    const [box] = drawnIn(line, "View").filter((view) => holds(view, "Pressable"));
+    assert.ok(box !== undefined && holds(box, "Spot"), `${given.title}: its mark does not lie in the row's own box`);
+  }
 });
 
 test("a press on a sentence above the picture opens the tab it names, one on what needs a look puts its project in the middle, and what is typed is what the lists are searched for", () => {

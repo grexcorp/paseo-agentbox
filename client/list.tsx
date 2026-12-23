@@ -98,6 +98,8 @@ export type ListRow = {
    * press on it is one on the row, but on what takes one itself.
    */
   below?: ReactNode;
+  /** Lies over the whole row, right in its box, so what measures it measures the row; it takes no press. */
+  spot?: ReactNode;
   notes?: readonly RowNote[];
 } & ({ more?: ReactNode; opened?: RowOpened; go?: undefined } | { more?: undefined; opened?: undefined; go(): void });
 
@@ -703,6 +705,7 @@ function Row({
           ) : null}
         </View>
         {row.below ? <View style={{ pointerEvents: pressed ? OVER_ROW : "auto" }}>{row.below}</View> : null}
+        {row.spot}
       </View>
       {(row.notes ?? []).map((note) => (
         <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />
