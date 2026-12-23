@@ -4,12 +4,19 @@ import { z } from "zod";
 import { cappedRecord } from "../shared/capped";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
-import { viewChoiceSchema } from "./connections-choice";
 
-/** The plugin's settings tabs, in their order; the first opens when the plugin's settings open. */
+/** The Connections page's ID and Lucide icon: a screen of Paseo's main window, not a settings tab. */
+export const CONNECTIONS_SCREEN = "connections";
+export const CONNECTIONS_ICON = "Network";
+
+/**
+ * The plugin's settings tabs, in their order; the first opens when the plugin's settings open. `connections` is a page
+ * of its own (`isPage`): it has no tab, and `openTab("connections")` opens the page, so a line that leads there says
+ * and does the same as one that leads to a tab.
+ */
 export const SETTINGS_TABS = [
   { id: "settings", title: "Overview", icon: "LayoutDashboard" },
-  { id: "connections", title: "Connections", icon: "Network" },
+  { id: "connections", title: "Connections", icon: CONNECTIONS_ICON },
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
   { id: "boxes", title: "Boxes", icon: "Boxes" },
@@ -17,6 +24,17 @@ export const SETTINGS_TABS = [
   { id: "messages", title: "Messages", icon: "MessagesSquare" },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
+
+/** Whether an entry of `SETTINGS_TABS` is a page of its own, which gets no tab. */
+export const isPage = (id: TabId): id is "connections" => id === "connections";
+
+/** The navigation every surface of the plugin gets: a tab by the client's settings, a page by its screens. */
+export const navOf = (client: {
+  openSettings(id: string): void;
+  openScreen(input: { screenId: string }): void;
+}): Omit<Nav, "openThreads"> => ({
+  openTab: (id) => (isPage(id) ? client.openScreen({ screenId: CONNECTIONS_SCREEN }) : client.openSettings(id)),
+});
 
 /** A tab's title, as its tab says it: the one name each screen, line and hint uses for it. */
 export const tabTitle = (id: TabId): string => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
@@ -65,8 +83,8 @@ export function useNav(): Nav {
 export const MAX_DEVICE_KEYS = 64;
 
 /**
- * This device's own settings for the page: whether the welcome was hidden, the sections of the
- * Boxes tab folded away, and whether the Connections tab shows the list or the map. Never on the
+ * This device's own settings for the page: whether the welcome was hidden and the sections of the
+ * Boxes tab folded away. Never on the
  * host. The document is kept as stored, every value as it is, also those this version does not know
  * (another version of the plugin may have written them): each value is read on its own, as its
  * default when it does not fit (`deviceValue`), and written on its own, leaving the rest as stored
@@ -84,7 +102,6 @@ export type DeviceDocument = z.output<typeof deviceSettings.schema>;
 const DEVICE_FIELDS = {
   introDone: z.boolean().catch(false).default(false),
   collapsedGroups: collapsedSchema,
-  connectionsView: viewChoiceSchema,
 };
 export type DeviceKey = keyof typeof DEVICE_FIELDS;
 export type DeviceValue<K extends DeviceKey> = z.output<(typeof DEVICE_FIELDS)[K]>;

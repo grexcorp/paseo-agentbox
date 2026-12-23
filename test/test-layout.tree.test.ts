@@ -19,13 +19,7 @@ const NAME = new RegExp(`^[a-z0-9]+(-[a-z0-9]+)*(\\.(${KINDS.join("|")}))?\\.tes
 const SKIPPED = new Set(["node_modules", ".git", "tmp", ".scratch"]);
 
 /** The files whose names broke the rule when it was written. Only shrinks: a file renamed or gone leaves it. */
-const NAMED_BEFORE = new Set([
-  "test/connections.choice.test.ts",
-  "test/connections.layout.test.ts",
-  "test/connections.list.test.ts",
-  "test/connections.map.test.ts",
-  "test/connections.sheet.test.ts",
-]);
+const NAMED_BEFORE = new Set(["test/connections.sheet.test.ts"]);
 /** The tree checks without `.tree` in their names when the rule was written. Only shrinks. */
 const TREE_BEFORE = new Set([
   "test/box-mode-providers.test.ts",

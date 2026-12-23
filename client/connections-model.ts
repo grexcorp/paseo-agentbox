@@ -14,7 +14,7 @@ import { phaseView, type PhaseView } from "./sb-phase";
 import { routes as routesWithStates, type ListenerStatus, type RouteState } from "./sb-routes";
 
 /*
- * What the Connections tab knows about the host, before any list or map is made of it: each
+ * What the Connections page knows about the host, before anything is chosen or put in its middle: each
  * project with its box, its Claude account and its Agent Vault entries, the accounts and the
  * entries in use. Worked out without React, from what the client already has: Paseo's project
  * list, the box list the Boxes tab reads, the settings documents of this plugin, and the two reads a
@@ -125,11 +125,13 @@ export interface ConnectionsModel {
   /** Every route once, sorted by the titles of its projects; null while the messages document is not known. */
   routes: ModelRoute[] | null;
   /**
-   * Where the job is, as the one table says it for this tab (`phaseView` of the messages document and the part's
+   * Where the job is, as the one table says it for this page (`phaseView` of the messages document and the part's
    * status): whether the routes can be changed here (`settingsWritable`), and while they can't, the one sentence above
-   * the list and the map (`connections`); null while the messages document is not known.
+   * the picture (`connections`); null while the messages document is not known.
    */
   job: Pick<PhaseView, "settingsWritable" | "connections"> | null;
+  /** Whether a route waits for the part, which applies a change of the messages document a moment later. */
+  applying: boolean;
   /** Null while not known. */
   counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
 }
@@ -210,6 +212,10 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     entries,
     routes,
     job: phase === null ? null : { settingsWritable: phase.settingsWritable, connections: phase.connections },
+    // The listener was read, so what the route still waits for is not that read.
+    applying:
+      inputs.listener.state === "read" &&
+      (routes ?? []).some(({ state }) => state.key === "checking" && state.unread === "listener"),
     counts: {
       projects: list.length,
       accounts: claudeKnown === "read" ? accounts.length : null,
@@ -273,9 +279,8 @@ export type ProjectsOf = (by: ProjectsKey) => readonly ModelProject[];
  * `ProjectsOf` for `projects` (the model's, or those of them a search finds), found through an index made once for each
  * kind of key, at the first question of that kind, in one pass over the projects (and their entries, for the services),
  * never by a walk over the projects per account or service, which costs services times projects on every drawing (at
- * 300 projects with 50 services each about 1.5 s per drawing of the map and 1.8 s of the list by services;
- * docs/classes/more-than-linear-work.md). A project that names an entry twice counts once for it. The one way the tab
- * finds them: the map's nodes and the list's sections by account and by service each make their index with it.
+ * 300 projects with 50 services each more than a second; docs/classes/more-than-linear-work.md). A project that names
+ * an entry twice counts once for it. The one way the page finds them (`focusView`).
  */
 export function projectIndex(projects: readonly ModelProject[]): ProjectsOf {
   const keysOf: Record<ProjectsKey["kind"], (p: ModelProject) => Iterable<string>> = {

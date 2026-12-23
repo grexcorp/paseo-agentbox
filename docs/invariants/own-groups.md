@@ -74,12 +74,17 @@ list of the settings documents, `shared/capped.ts`).
 
 The sections folded away are kept on the device, per host, at most 200: the oldest is dropped where one is added; an
 entry that is not valid is dropped alone and the others kept, and a list that is not a list reads as none.
-Folding writes through the one helper of the device settings (N12), so it changes only its own value.
+Folding writes through the one helper of the device settings (`useDeviceSetting` in `client/settings-store.ts`, with
+`withDeviceValue` in `client/nav.tsx`), as every tab does: it sets its own value on the document as stored and leaves
+every other one as it is, known or not. A change made while the settings load is held and written once; one that cannot
+be saved is kept for the page and said once.
 
 **Test:**
 
 - "G4: collapsed sections are kept per host on this device, at most 200, the oldest dropped first"
-- in `test/device-settings.test.ts`: "odd documents: a value that does not fit reads as its default but is not written
+- in `test/device-settings.test.ts`: "G4: the device settings stay on this device: their document is one of the device,
+  never of the host", "a device setting is written alone, on the document as stored: every other value,
+  known or not, odd or not, stays as it was", "odd documents: a value that does not fit reads as its default but is not written
   back; an odd folded section is dropped alone", "one helper writes the device settings: every tab goes through it, it
   says once when a change cannot be saved and keeps it for the page", "a change made while the device settings load is
   held, then written once on the document as stored; only a document that cannot be read or a failed save is said"

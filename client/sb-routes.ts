@@ -10,10 +10,11 @@ import type { Known } from "./known";
 import type { PillWord } from "./ui-texts";
 
 /*
- * The route module: a route's state, in one place for every tab that shows a route. The Messages tab counts the
- * routes, the Connections tab shows each with its pill; both hand it the same inputs as they read them (`RouteInputs`)
- * and take every route with its state (`routes`), so no tab puts a route's inputs together on its own. Pure, for the
- * tests; names and fixed words only, never an address or a port of the listener.
+ * The route module: a route's state, in one place for every surface that shows a route. The Messages tab counts the
+ * routes, the Connections page draws each and says why one does not work, a project's sheet shows its pill; all hand it
+ * the same inputs as they read them (`RouteInputs`) and take every route with its state (`routes`), so none puts a
+ * route's inputs together on its own. Pure, for the tests; names and fixed words only, never an address or a port of
+ * the listener.
  */
 
 export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
@@ -100,14 +101,21 @@ export const ROUTE_LOOKS: Readonly<Record<RouteKey, { word: PillWord; tone: Tone
   unknown: { word: "Unknown", tone: "muted" },
 };
 
+/** A project of a route that doesn't have the messages service, by its ID, with the service's name. */
+export interface Lacking {
+  id: string;
+  service: string;
+}
+
 /**
- * A route's state: its key, with its word and tone from `ROUTE_LOOKS`, and why, when it does not work. A route not
- * checked yet (`checking`) or not checkable (`unknown`) names the read it waits for or lacks (`unread`), so a surface
- * points to the tab that says what is wrong with that read, never to one that cannot.
+ * A route's state: its key, with its word and tone from `ROUTE_LOOKS`, and why, when it does not work; where a project
+ * without the messages service is why, also which one (`lacks`), so a row that names a project can say it shorter. A
+ * route not checked yet (`checking`) or not checkable (`unknown`) names the read it waits for or lacks (`unread`), so a
+ * surface points to the tab that says what is wrong with that read, never to one that cannot.
  */
 export type RouteState = { word: PillWord; tone: Tone } & (
-  | { key: Exclude<RouteKey, "checking" | "unknown">; reason: string | null }
-  | { key: "checking" | "unknown"; reason: null; unread: RouteRead }
+  | { key: Exclude<RouteKey, "checking" | "unknown">; reason: string | null; lacks?: Lacking }
+  | { key: "checking" | "unknown"; reason: null; unread: RouteRead; lacks?: undefined }
 );
 
 /** A route's state of `key` with why, worded by the table. */
@@ -193,18 +201,13 @@ interface RouteServices {
 
 /**
  * A project of `rule` whose entries name neither the messages service nor a bundle (which may hold it: the bundles'
- * services are not read here), by its name, with the service's; null when none does or no messages service is chosen.
+ * services are not read here), with the service's name; null when none does or no messages service is chosen.
  */
-function lackingOf(
-  values: Settings,
-  rule: PairRule,
-  services: RouteServices,
-): { project: string; service: string } | null {
+function lackingOf(values: Settings, rule: PairRule, { vault }: RouteServices): Lacking | null {
   const service = values.messagesService;
   if (service === null) return null;
-  for (const id of new Set([rule.fromProject, rule.toProject])) {
-    if (lacksService(services.vault, id, service)) return { project: services.nameOf(id), service };
-  }
+  for (const id of new Set([rule.fromProject, rule.toProject]))
+    if (lacksService(vault, id, service)) return { id, service };
   return null;
 }
 
@@ -257,8 +260,11 @@ function routeState(
   if (fit === "moving") return waiting("checking", "listener");
   if (fit !== "matches") return notWorking(R.notReceived);
   if (notes.value.length > 0) return notWorking(notes.value[0]!);
-  const lacking = services.value === null ? null : lackingOf(values, rule, services.value);
-  if (lacking !== null) return notWorking(R.lacking(lacking.project, lacking.service));
+  const lacks = services.value === null ? null : lackingOf(values, rule, services.value);
+  if (lacks !== null) {
+    const reason = R.lacking(services.value!.nameOf(lacks.id), lacks.service);
+    return { ...ROUTE_LOOKS["not-working"], key: "not-working", reason, lacks };
+  }
   return said("working", null);
 }
 

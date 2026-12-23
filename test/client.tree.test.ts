@@ -1,6 +1,6 @@
 // The tree checks over the client's code, read file by file (`sourcesIn`, a listing of client/): the actions only as
 // the view model's requests (B18), plain text and openPreview (B9), nothing of the groups on the action path (G7), one
-// hook for the box list (N12), one home per text, changes of several steps through allOrNone, the one composition of
+// hook for the box list (N7), one home per text, changes of several steps through allOrNone, the one composition of
 // a project's list (A8), no SVG. Each reads every file of a folder, so `npm run test:touched` runs this file beside
 // every change (CONTRIBUTING.md, "Where tests live").
 import { test } from "node:test";
@@ -121,7 +121,7 @@ test("the tabs and the overview read the box list through one hook: one query, o
     );
   assert.deepEqual(calling("useRpc", named("boxesRpc")), ["box-list.ts"]);
   assert.deepEqual(calling("useQuery", keyed), ["box-list.ts"]);
-  assert.deepEqual(calling("useBoxList"), ["boxes-screen.tsx", "connections-screen.tsx", "overview.tsx"]);
+  assert.deepEqual(calling("useBoxList"), ["boxes-screen.tsx", "connections-page.tsx", "overview.tsx"]);
 });
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
@@ -260,8 +260,10 @@ test("A8: one composition: a client file switches a service on only through swit
   assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });
 
-test("the lines are no SVG, nor anything else in the client: no file of client/ names it, by text, so a comment fails too", () => {
+test("SVG stands in one file of the client, the page of the frame behind the Connections page's cards: no other names it, by text, so a comment fails too", () => {
   const dir = join(ROOT, "client");
-  for (const file of readdirSync(dir))
-    assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+  const naming = readdirSync(dir).filter((file) =>
+    /react-native-svg|<svg|<Svg/i.test(readFileSync(join(dir, file), "utf8")),
+  );
+  assert.deepEqual(naming, ["connections-frame.tsx"]);
 });

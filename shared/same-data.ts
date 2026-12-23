@@ -1,7 +1,7 @@
 // The structural compare of plain data in the plugin, in place of `isDeepStrictEqual` from `node:util`, which the
 // shipped code does not import (LG3: `util` can write to the daemon's error output through `debuglog`). The
-// Connections map's cache compares its whole input with it, so no field the work reads can be left out of the compare
-// (N11's `routesOnce`, docs/classes/more-than-linear-work.md); the Switchboard part compares its pair rules, agent
+// Connections page compares all it measured with it, so nothing its curves read can be left out of the compare (N11's
+// `useSpots`, docs/classes/more-than-linear-work.md); the Switchboard part compares its pair rules, agent
 // schedule rules and thread records with it. Not yet: the device settings' check in `client/settings-store.ts` still
 // compares by `JSON.stringify`.
 

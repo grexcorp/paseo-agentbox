@@ -1,18 +1,14 @@
 // A project's mark before its name (invariant L9): Paseo's project icon, drawn by one component
 // (`ProjectMark` in client/visuals.tsx) in the lists that name a project, hidden from screen readers, keeping its slot
-// without a reference; the references kept by `useTabProjects`; and the room the mark takes in the layout.
+// without a reference; the references kept by `useTabProjects`; and that no name is cut beside the mark.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import type { PluginFontSizes } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { glyph, MAP, mapColumnMin, wideColumns } from "../client/connections-layout";
-import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { PROJECT_MARK } from "../client/shapes";
 import { tabProjectsOf } from "../client/tab-projects";
-import { typeScale, UI_BASE } from "../client/type-scale";
 import {
   functionIn,
   initializers,
@@ -28,6 +24,8 @@ import { ROOT, sourcesIn } from "./sources";
 
 const UI = "@getpaseo/plugin/client/ui";
 const VISUALS = "client/visuals.tsx";
+/** The list at the left of the Connections page. */
+const PICKS = "client/connections-picks.tsx";
 
 /**
  * Where Paseo's `ProjectIcon` is reached outside `ProjectMark`, read as the compiler parses each client file: the
@@ -149,49 +147,48 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-/** The lists that name a project by hand (four, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
-const PLACES = [
-  { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
-  { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
-  { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
-  { file: "client/connections-screen.tsx", fn: "RouteEnd", id: "end.id", name: "{end.title}" },
-  { file: "client/visuals.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
-] as const;
-
-test("L9: ProjectMark stands before a project's name in every list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude accounts tab's projects, Agent Vault's projects and ProjectName", () => {
-  for (const place of PLACES) {
-    const fn = functionIn(place.file, place.fn);
-    const marks = jsxIn(fn, "ProjectMark");
-    assert.equal(marks.length, 1, place.fn);
-    const mark = marks[0]!;
-    assert.deepEqual(
-      [...mark.attributes],
+test("L9: ProjectMark stands before a project's name in every list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects, Agent Vault's projects and ProjectName", () => {
+  // `ProjectName`, which the places of NAMED below draw: the mark, then the name, in one row.
+  const named = functionIn(VISUALS, "ProjectName");
+  const [mark, ...rest] = jsxIn(named, "ProjectMark");
+  assert.deepEqual(rest, []);
+  assert.deepEqual(
+    [...mark!.attributes],
+    [
+      ["id", "project.id"],
+      ["refs", "refs"],
+      ["theme", "theme"],
+    ],
+  );
+  const [name, ...more] = jsxIn(named, "Text").filter((t) => t.children.includes("{project.name}"));
+  assert.deepEqual(more, []);
+  assert.ok(mark!.node.getStart() < name!.node.getStart());
+  const row = jsx(enclosing(mark!.node));
+  assert.equal(enclosing(name!.node), row.node);
+  assert.equal(objectOf(row.values.get("style")).get("flexDirection"), '"row"');
+  // Connections' list hands it to its line, which draws what it is handed before the name, in one row.
+  assert.deepEqual(
+    jsxIn(functionIn(PICKS, "PickLine"), "ProjectMark").map((m) => [...m.attributes]),
+    [
       [
-        ["id", place.id],
+        ["id", "pick.thing.key"],
         ["refs", "refs"],
         ["theme", "theme"],
       ],
-      place.fn,
-    );
-    // Before the name, beside it in one row: a text of the block's (a screen's) or of its own (visuals.tsx).
-    const names = [...jsxIn(fn, "Words"), ...jsxIn(fn, "Text")].filter((t) => t.children.includes(place.name));
-    assert.equal(names.length, 1, place.fn);
-    const name = names[0]!;
-    assert.ok(mark.node.getStart() < name.node.getStart(), place.fn);
-    const row = jsx(enclosing(mark.node));
-    assert.equal(enclosing(name.node), row.node, place.fn);
-    assert.equal(objectOf(style(row)).get("flexDirection"), '"row"', place.fn);
-  }
-  // On the map, only a project's node has it, after the slot of its box dot.
-  const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
-  const [mark] = jsxIn(node, "ProjectMark");
-  const condition = mark!.node.parent;
-  assert.ok(
-    ts.isConditionalExpression(condition) && printed(condition.condition) === 'node.kind === "project"',
-    printed(condition),
+    ],
   );
-  const dot = jsxIn(node, "StateDot")[0]!;
-  assert.ok(dot.node.getStart() < mark!.node.getStart());
+  const [pick] = jsxIn(functionIn(PICKS, "PickLine"), "Line");
+  assert.equal(pick!.attributes.get("title"), "pick.title");
+  assert.match(pick!.attributes.get("lead")!, /<ProjectMark id=\{pick\.thing\.key\}/);
+  const [press] = returnedJsx(functionIn(PICKS, "Line"));
+  assert.deepEqual(
+    press!.elements.slice(0, 2).map((e) => [e.tag, e.children]),
+    [
+      ["View", ["{lead}"]],
+      ["Words", ["{title}"]],
+    ],
+  );
+  assert.equal(objectOf(style(press!)).get("flexDirection"), '"row"');
   // A row of the one list (L26) draws it in its slot, which stands before the name, beside its texts in one row; Boxes
   // and Agent Vault hand each project's row the project.
   assert.deepEqual(
@@ -265,18 +262,11 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
   );
-  assert.equal(uses.length, PLACES.length + 2, uses.join());
+  assert.deepEqual(uses.sort(), ["client/claude-screen.tsx", PICKS, "client/list.tsx", VISUALS]);
 });
 
-/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' More, Connections' route lines in More. */
-const NAMED = [
-  { file: "client/sb-runs-screen.tsx", fn: "RunFacts", projects: ["row.more.project"] },
-  {
-    file: "client/connections-screen.tsx",
-    fn: "RouteValue",
-    projects: ["{ id: line.partner.id, name: line.partner.title }"],
-  },
-] as const;
+/** Where a project is named through `ProjectName`, with the project each hands it: what a schedule's row opens in Scheduled runs. */
+const NAMED = [{ file: "client/sb-runs-screen.tsx", fn: "RunFacts", projects: ["row.more.project"] }] as const;
 
 /** The rows of a list whose quiet line names a project, each with the project whose mark it starts with (`RowLead`). */
 const LED = [
@@ -313,7 +303,7 @@ function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
   );
 }
 
-test("L9: Scheduled runs' More and Connections' routes name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with its project's", () => {
+test("L9: Scheduled runs' More names its project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with its project's", () => {
   namedCheck();
   // A line that writes a name by hand fails it, and so does a row without the mark.
   for (const [file, line, instead] of [
@@ -365,29 +355,16 @@ test("L9: useTabProjects keeps each project's reference by its ID, outside the p
   );
 });
 
-/** How many characters of a project's name stay beside its mark before the name is cut, at the least width. */
-const LEAST_NAME = 10;
-
-test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node it and a name", () => {
-  for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
-    const s = typeScale({ base } as PluginFontSizes);
-    const markRoom = s.px(PROJECT_MARK.size) + PROJECT_MARK.gap;
-    // Wide, More's labels stand under the title column; the title keeps the mark and room for the longest of them.
-    const labels = [CONNECTION_TEXTS.box, CONNECTION_TEXTS.claude, CONNECTION_TEXTS.services];
-    const title = wideColumns(s).title;
-    assert.ok(title >= markRoom + Math.max(...labels.map((l) => l.length)) * glyph(s), `${base}: ${title}`);
-    // The map at its least width (mapWidth): three columns of their least width (mapColumnMin) shared by MAP.share; the
-    // projects' node keeps its padding and edge, the slot of its box dot (a busy box's spinner, at most 20 px), the mark
-    // and a name.
-    const shares = Object.values(MAP.share).reduce((sum, share) => sum + share, 0);
-    const column = (3 * mapColumnMin(s) * MAP.share.projects) / shares;
-    const name = column - 2 * (MAP.node.paddingX + 1) - (20 + MAP.node.gap) - (s.px(PROJECT_MARK.size) + MAP.node.gap);
-    assert.ok(name >= LEAST_NAME * glyph(s), `${base}: ${name}`);
+test("L9: the mark cuts no name: a row of the one list and a line of Connections' list break a long one into lines beside it", () => {
+  for (const [file, fn, tag, name] of [
+    ["client/list.tsx", "Row", "Text", "{row.title}"],
+    [PICKS, "Line", "Words", "{title}"],
+  ] as const) {
+    const names = jsxIn(functionIn(file, fn), tag).filter((t) => t.children.includes(name));
+    assert.deepEqual(
+      names.map((t) => [t.children.join(), t.attributes.get("numberOfLines")]),
+      [[name, undefined]],
+      file,
+    );
   }
-  // A row of the one list has no such width: its name wraps, so it is never cut.
-  const titles = jsxIn(functionIn("client/list.tsx", "Row"), "Text");
-  assert.deepEqual(
-    titles.map((t) => [t.children.join(), t.attributes.get("numberOfLines")]),
-    [["{row.title}", undefined]],
-  );
 });

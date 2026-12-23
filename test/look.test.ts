@@ -6,11 +6,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import type { ReactElement } from "react";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
 import {
   BUTTON_HEIGHT,
   CARD_RADIUS,
   controlSizing,
   MAP_NODE_RADIUS,
+  MORE_BLEED,
+  MORE_CHEVRON,
   MORE_LABEL,
   MORE_LINE,
   ROW,
@@ -19,7 +23,9 @@ import {
   SPACE,
   TARGET,
 } from "../client/shapes";
-import { textOf, typeScale } from "../client/type-scale";
+import { typeScale } from "../client/type-scale";
+import { spokenLine } from "../client/ui-texts";
+import type { Fact } from "../client/visuals";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import {
@@ -94,7 +100,7 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
       ["View", "fact.id ?? fact.label", "divider", ["<FactLine>"]],
     );
   }
-  // Boxes' More (with and without a project) and Connections' More draw it; no tab draws a More line of its own.
+  // Boxes' More (with and without a project) draws it; no tab draws a More line of its own.
   const drawn = (file: string, name: string) => jsxIn(functionIn(file, name), "Facts").map((f) => f.attributes);
   const panelOf = (lines: string, theme = "theme") => [
     new Map([
@@ -104,7 +110,6 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   ];
   assert.deepEqual(drawn("client/boxes-screen.tsx", "Opened"), panelOf("row.facts", "shared.theme"));
   assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), panelOf("all"));
-  assert.equal(drawn("client/connections-screen.tsx", "MoreDetails").length, 1);
   // Scheduled runs: what a schedule's row opens, with something to look at or without; Messages: what works, and the
   // faint line over each line of Settings, a panel without a fact.
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunFacts"), panelOf("facts"));
@@ -130,14 +135,236 @@ test("L1: the Details row is at least as high as a More line (MORE_LINE, 44 px),
   assert.equal(objectOf(style.body).get("minHeight"), "MORE_LINE");
 });
 
-/** The pieces a More's lines may be handed to: the panel, and the two that draw it in Boxes and Connections. */
-const MORE_PIECES = new Set(["Facts", "ProjectFacts", "MoreDetails"]);
+test("L1: a More line that leads to another tab is pressed as a whole, read with its label, its value and the tab it opens, and shows only a chevron at its right end", () => {
+  // Each jump's label names its tab in Title Case, through openIn, whichever tab draws the line.
+  const jumps = [...sourcesIn(["client"])].flatMap(([file, code]) =>
+    nodesIn(parseSource(file, code))
+      .filter(ts.isPropertyAssignment)
+      .filter((p) => propertyName(p.name) === "jump" && ts.isObjectLiteralExpression(p.initializer))
+      .map((p) => [file, objectOf(p.initializer).get("label"), objectOf(p.parent).get("label")]),
+  );
+  assert.deepEqual(jumps, [
+    ["client/sb-runs-screen.tsx", 'CONNECTION_TEXTS.openIn("connections")', "RUNS_TEXTS.facts.setUpBy"],
+  ]);
+  assert.equal(CONNECTION_TEXTS.openIn("connections"), "Open in Connections");
+
+  // The line, in Facts: one component draws every line, a button as a whole where it leads to a tab, with the raised
+  // surface while pressed; the chevron, in its own column at the line's right end, is an icon with no words.
+  const facts = functionIn("client/visuals.tsx", "Facts");
+  const factLines = jsxIn(facts, "FactLine");
+  assert.deepEqual(
+    factLines.map((l) => [l.attributes.get("jump"), l.attributes.get("theme"), l.values.has("style")]),
+    [
+      ["fact.jump", "theme", true],
+      ["fact.jump", "theme", true],
+    ],
+  );
+  assert.deepEqual(initializers(facts, "chevron").map(printed), [
+    "fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale}/> : null",
+  ]);
+  const jumpLabel = nodesIn(facts).filter(
+    (n) =>
+      (ts.isPropertyAccessExpression(n) && n.name.text === "label" && /\bjump$/.test(printed(n.expression))) ||
+      (ts.isElementAccessExpression(n) &&
+        ts.isStringLiteralLike(n.argumentExpression) &&
+        n.argumentExpression.text === "label" &&
+        /\bjump$/.test(printed(n.expression))),
+  );
+  assert.deepEqual([...jumpLabel.map(printed), ...jsxIn(facts, "Pressable").map((p) => p.tag)], []);
+  const line = functionIn("client/visuals.tsx", "FactLine");
+  const plain = nodesIn(line).filter(ts.isIfStatement);
+  assert.deepEqual(
+    plain.map((i) => printed(i.expression)),
+    ["jump === undefined"],
+  );
+  const [own, pressed] = returnedJsx(line);
+  assert.deepEqual([own?.tag, own?.attributes, own?.children], ["View", new Map([["style", "frame"]]), ["{children}"]]);
+  assert.ok(
+    own !== undefined && nodesIn(plain[0]!.thenStatement).includes(own.node),
+    "the line without a jump is the if's",
+  );
+  assert.deepEqual(
+    [pressed?.tag, pressed?.attributes],
+    [
+      "Pressable",
+      new Map([
+        ["accessibilityRole", '"button"'],
+        ["accessibilityLabel", "spoken"],
+        ["onPress", "jump.onPress"],
+        ["style", '({ pressed }) => ({ ...frame, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })'],
+      ]),
+    ],
+  );
+  // The fill reaches past the text at both sides and the padding takes it back, so a line's text stands where that of a
+  // line without a jump does, in every tab at the panel's default inset, the rows' own padding.
+  assert.deepEqual(
+    initializers(line, "frame").map((frame) => objectOf(frame)),
+    [
+      new Map([
+        ["...style", ""],
+        ["marginHorizontal", "-MORE_BLEED"],
+        ["paddingHorizontal", "MORE_BLEED"],
+      ]),
+    ],
+  );
+  assert.deepEqual([MORE_BLEED, MORE_CHEVRON], [8, 14]);
+  assert.match(facts.parameters.map(printed).join(), /inset = ROW_PADDING/);
+  const chevron = functionIn("client/visuals.tsx", "JumpChevron");
+  const column = returnedJsx(chevron);
+  assert.deepEqual(
+    column.map((c) => [c.tag, objectOf(c.values.get("style")), c.elements.map((e) => [e.tag, e.attributes])]),
+    [
+      [
+        "View",
+        new Map([
+          ["width", "scale.px(MORE_CHEVRON)"],
+          ["alignItems", '"flex-end"'],
+        ]),
+        [
+          [
+            "Icon",
+            new Map([
+              ["name", '"ChevronRight"'],
+              ["size", "scale.base"],
+              ["color", "color"],
+            ]),
+          ],
+        ],
+      ],
+    ],
+  );
+  assert.equal(column[0]!.children.length, 1);
+  assert.deepEqual(jsxIn(chevron, "Text").length, 0);
+
+  // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
+  // an action that does something here, then the chevron, at the line's right end.
+  const flexWraps = (node: ts.Node) =>
+    nodesIn(node)
+      .filter((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "flexWrap")
+      .map(printed);
+  const values = initializers(facts, "value");
+  assert.equal(values.length, 1);
+  const valueBox = objectOf(jsx(values[0]).values.get("style"));
+  assert.deepEqual(
+    ["flex", "minWidth", "flexDirection", "flexWrap"].map((name) => valueBox.get(name)),
+    ["stacked ? undefined : 1", "0", '"row"', '"wrap"'],
+  );
+  assert.deepEqual(flexWraps(values[0]!), ['flexWrap: "wrap"']);
+  // The wide line is what each fact's line returns after the stacked one, at the end of the map's function.
+  const stackedIf = nodesIn(facts).filter(
+    (n): n is ts.IfStatement => ts.isIfStatement(n) && printed(n.expression) === "stacked",
+  );
+  assert.equal(stackedIf.length, 1);
+  const block = stackedIf[0]!.parent;
+  assert.ok(ts.isBlock(block));
+  const after = block.statements.slice(block.statements.indexOf(stackedIf[0]!) + 1);
+  assert.ok(after.length === 1 && ts.isReturnStatement(after[0]!), after.map(printed).join());
+  const wide = jsx((after[0] as ts.ReturnStatement).expression);
+  assert.deepEqual(flexWraps(wide.node), []);
+  assert.deepEqual([wide.tag, wide.children], ["View", ["<FactLine>"]]);
+  const wideLine = wide.elements[0]!;
+  assert.deepEqual(wideLine.children, ["<Text>", "<View>"]);
+  const [labelText, valuesBox] = wideLine.elements;
+  assert.deepEqual(valuesBox!.children, ["{value}", "{fact.pill}", "{fact.action}", "{chevron}"]);
+  // The label takes the label column every tab's More has, the values the rest up to the right end.
+  assert.equal(labelText!.attributes.get("style"), "{ ...label, width: moreLabel(scale) }");
+  assert.equal(
+    valuesBox!.attributes.get("style"),
+    '{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
+  );
+  // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
+  const stacked = nodesIn(stackedIf[0]!.thenStatement).filter(ts.isReturnStatement);
+  assert.equal(stacked.length, 1);
+  const stackedLine = jsx(stacked[0]!.expression).elements;
+  assert.deepEqual(
+    stackedLine.map((l) => [l.tag, l.children]),
+    [["FactLine", ["<View>", "{chevron}"]]],
+  );
+});
+
+test("L1: a More line that leads to another tab says its label, its value and the tab it opens, wide and stacked alike", () => {
+  const jump = { label: CONNECTION_TEXTS.openIn("connections"), onPress() {} };
+  // A value drawn as a piece says the words it carries, a text says itself; one that ends a sentence by itself
+  // ("Checking…", a sentence with its stop) gets no second stop.
+  const piece = {} as ReactElement;
+  const said: [string, string][] = [
+    ["You, in Paseo", "Set up by: You, in Paseo. Open in Connections"],
+    ["Work, the active account", "Set up by: Work, the active account. Open in Connections"],
+    ["Checking…", "Set up by: Checking… Open in Connections"],
+    [
+      "An agent of Alpha. Delete it in Connections.",
+      "Set up by: An agent of Alpha. Delete it in Connections. Open in Connections",
+    ],
+  ];
+  for (const [words, line] of said) {
+    assert.equal(spokenLine({ label: "Set up by", value: words, jump }), line);
+    assert.equal(spokenLine({ label: "Set up by", value: piece, spoken: words, jump }), line);
+  }
+  // Without a jump the line leads nowhere, and says so to nobody.
+  assert.equal(spokenLine({ label: "Set up by", value: "You, in Paseo" }), "Set up by: You, in Paseo");
+
+  // Facts works the text out once per line, with spokenLine, and the wide and the stacked line both say it.
+  const facts = functionIn("client/visuals.tsx", "Facts");
+  assert.deepEqual(initializers(facts, "spoken").map(printed), ["spokenLine(fact)"]);
+  const factLines = jsxIn(facts, "FactLine");
+  assert.equal(factLines.length, 2);
+  for (const line of factLines)
+    assert.deepEqual([line.attributes.get("jump"), line.attributes.get("spoken")], ["fact.jump", "spoken"]);
+  // The pressed line is read as that text, and nothing else in it is read apart from it.
+  const pressables = jsxIn(functionIn("client/visuals.tsx", "FactLine"), "Pressable");
+  assert.equal(pressables.length, 1);
+  assert.equal(pressables[0]!.attributes.get("accessibilityLabel"), "spoken");
+});
+
+test("L1: a More line whose value is a piece cannot lead to another tab without its spoken value: the type needs it", () => {
+  const piece = {} as ReactElement;
+  const jump = { label: "Open in Boxes", onPress() {} };
+  const lines: Fact[] = [
+    { label: "Box", value: "Running", jump },
+    { label: "Box", value: piece, spoken: "Running", jump },
+    { label: "Box", value: piece },
+  ];
+  // @ts-expect-error a piece with a jump and no spoken value would be read as the tab alone
+  const silent: Fact = { label: "Box", value: piece, jump };
+  assert.equal(silent.label, "Box");
+  assert.deepEqual(lines.map(spokenLine), ["Box: Running. Open in Boxes", "Box: Running. Open in Boxes", "Box"]);
+});
+
+test("the search field shows focus on its round edge, not as a square outline inside it", () => {
+  const search = component("SearchField", "words.tsx");
+  // The input itself draws no outline on the web ...
+  assert.match(search, /<TextInput[^]*?style=\{\{[^}]*outlineWidth: 0[^}]*\}\}/);
+  // ... the round field does, while the input has focus.
+  assert.match(search, /onFocus=\{\(\) => setFocused\(true\)\}/);
+  assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
+  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : themeLineColor\(theme\.colors\)/);
+  assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});
+
+test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a route's tick aria-checked, as native gets accessibilityState", () => {
+  // React Native Web makes no aria-selected and no aria-checked of accessibilityState; it does of the aria prop.
+  const toggle = component("Segments", "visuals.tsx");
+  // A tab is where aria-selected belongs: the switch is a tab list.
+  assert.match(toggle, /accessibilityRole="tablist"/);
+  assert.match(toggle, /accessibilityRole="tab"/);
+  assert.match(toggle, /aria-selected=\{on\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: on \}\}/);
+  // Every radio, checkbox and switch the client draws says so.
+  const checked = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code))
+      .filter(({ attributes }) => /\bchecked\b/.test(attributes.get("accessibilityState") ?? ""))
+      .map(({ attributes }) => [attributes.get("accessibilityRole"), attributes.get("aria-checked")]),
+  );
+  assert.deepEqual(checked.map(String).sort(), ['"checkbox",tick.on', '"radio",chosen', '"switch",on']);
+});
+
+/** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
+const MORE_PIECES = new Set(["Facts", "ProjectFacts"]);
 
 /**
- * Where a client file of the Boxes and Connections screens reads a More's lines (Boxes' `BoxRow.facts`, a list of
- * `Fact`, Connections' `MoreView`), found by type, other than to hand them to `Facts`, `ProjectFacts` or `MoreDetails`:
- * a const may hold them, a null check may test them, their number may be read, a list of facts may be built from them (a
- * spread, `push`), and `MoreDetails` reads Connections' More to make its facts. Anything else draws a More of its own.
+ * Where a client file of the screens with a More reads a More's lines (Boxes' `BoxRow.facts`, a list of `Fact`), found
+ * by type, other than to hand them to `Facts` or `ProjectFacts`: a const may hold them, a null check may test them, their
+ * number may be read and a list of facts may be built from them (a spread, `push`). Anything else draws a More of its own.
  */
 function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): string[] {
   const checker = program.getTypeChecker();
@@ -153,7 +380,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   };
   const isMore = (node: ts.Expression): boolean => {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
-    if (type === factsType || nameOf(type) === "connections-list.ts:MoreView") return true;
+    if (type === factsType) return true;
     return (
       checker.isArrayType(type) && nameOf(checker.getTypeArguments(type as ts.TypeReference)[0]!) === "visuals.tsx:Fact"
     );
@@ -176,11 +403,6 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
       ts.isJsxSelfClosingElement(p) ||
       ts.isJsxClosingElement(p)
     );
-  };
-  const inFunction = (node: ts.Node, name: string) => {
-    for (let n: ts.Node | undefined = node; n !== undefined; n = n.parent)
-      if (ts.isFunctionDeclaration(n) && n.name?.text === name) return true;
-    return false;
   };
   const isNothing = (e: ts.Expression) =>
     e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === "undefined");
@@ -206,9 +428,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
         nameOf(checker.getTypeArguments(context as ts.TypeReference)[0]!) === "visuals.tsx:Fact"
       );
     }
-    if (ts.isPropertyAccessExpression(p) && p.expression === n)
-      return ["push", "length"].includes(p.name.text) || inFunction(p, "MoreDetails");
-    return false;
+    return ts.isPropertyAccessExpression(p) && p.expression === n && ["push", "length"].includes(p.name.text);
   };
   return files.flatMap((file) =>
     nodesIn(file).flatMap((node) => {
@@ -229,7 +449,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
 /** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs, Messages and the threads screen. */
 const MORE_SCREENS = [
   "client/boxes-screen.tsx",
-  "client/connections-screen.tsx",
+  "client/connections-page.tsx",
   "client/sb-runs-screen.tsx",
   "client/sb-messages-screen.tsx",
   "client/sb-threads-screen.tsx",
@@ -242,33 +462,26 @@ const TAB_DRAWINGS = (): string[] =>
     .map((file) => file.slice("client/".length));
 
 test("L1: the More check finds a More's lines drawn by hand or handed elsewhere", () => {
-  // A More's lines drawn by hand in Boxes, or read outside the panel in Connections.
-  const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
-  const boxes = read("boxes-screen.tsx");
-  const connections = read("connections-screen.tsx");
+  // A More's lines drawn by hand in Boxes, or one of them read beside the panel.
+  const boxes = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
   const byHand = "<Facts facts={row.facts} theme={shared.theme} />";
   assert.ok(boxes.includes(byHand));
-  const outside = "<MoreDetails more={card.more}";
-  assert.ok(connections.includes(outside));
+  const outside = "<Facts facts={all} theme={theme} />";
+  assert.ok(boxes.includes(outside));
   const program = clientProgram(
     new Map([
       [
         join(CLIENT, "boxes-screen.tsx"),
-        boxes.replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>"),
-      ],
-      [
-        join(CLIENT, "connections-screen.tsx"),
-        connections.replace(outside, "<Text>{card.more.account.how}</Text>\n        " + outside),
+        boxes
+          .replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>")
+          .replace(outside, "<Text>{facts[0]?.label}</Text>\n      " + outside),
       ],
     ]),
   );
-  const found = morePanels(
-    program,
-    ["boxes-screen.tsx", "connections-screen.tsx"].map((f) => clientFile(program, f)),
-  );
+  const found = morePanels(program, [clientFile(program, "boxes-screen.tsx")]);
   assert.deepEqual(
     found.map((f) => f.replace(/:\d+:/, ":")),
-    ["boxes-screen.tsx: row.facts", "connections-screen.tsx: card.more"],
+    ["boxes-screen.tsx: row.facts", "boxes-screen.tsx: facts"],
   );
 });
 
@@ -277,7 +490,7 @@ test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Sched
   const files = TAB_DRAWINGS();
   for (const file of [
     "boxes-screen.tsx",
-    "connections-screen.tsx",
+    "connections-page.tsx",
     "sb-runs-screen.tsx",
     "sb-messages-screen.tsx",
     "sb-threads-screen.tsx",
@@ -290,9 +503,8 @@ test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Sched
     ),
     [],
   );
-  // The two pieces that hand a More's lines on draw them as one Facts each.
+  // The piece that hands a More's lines on draws them as one Facts.
   assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
-  assert.equal(component("MoreDetails").match(/<Facts\b/g)?.length, 1);
 });
 
 /** Every style key named `key` under `node`, however quoted. */
@@ -751,6 +963,13 @@ test("L13: every button is at least as high as Paseo's own at its size, and what
       .map((r) => printed(r.expression!)),
     ["controlSizing(width, TOUCH_PRIMARY)"],
   );
+  // What a line that a screen draws itself takes.
+  assert.deepEqual(
+    nodesIn(functionIn("client/visuals.tsx", "usePressHeight", visuals))
+      .filter(ts.isReturnStatement)
+      .map((r) => printed(r.expression!)),
+    ["TARGET[useControlSizing()]"],
+  );
   const button = functionIn("client/visuals.tsx", "Button", visuals);
   assert.deepEqual(initializers(button, "sizing").map(printed), ["useControlSizing()"]);
   assert.deepEqual(initializers(button, "height").map(printed), ["BUTTON_HEIGHT[size][sizing]"]);
@@ -849,8 +1068,7 @@ test("L14: no pressable of the client is filled by hand with the theme's text co
  * the button role for a screen reader but no look of Button. Each with the function it stands in.
  */
 const PRESS_ROWS = new Map([
-  ["connections-screen.tsx:PickLine", "a project's row in the lists by account and by service, opening the project"],
-  ["connections-screen.tsx:MapCardView", "a project's chip on a map card, opening the project"],
+  ["connections-picks.tsx:Line", "a line of the Connections page's list, putting its thing in the middle"],
 ]);
 const PRESS_ROLES = /^(?:button|switch)$/;
 
@@ -1053,14 +1271,9 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, a map node's, a map line's (its thickness, and a corner piece's size), and a pill's 9999.
+ * shapes, a map node's, and a pill's 9999.
  */
-const RADII = new Set([
-  "shapes.ts:CARD_RADIUS",
-  "shapes.ts:MAP_NODE_RADIUS",
-  "connections-layout.ts:MAP.line.strong",
-  "connections-map.ts:Piece.size",
-]);
+const RADII = new Set(["shapes.ts:CARD_RADIUS", "shapes.ts:MAP_NODE_RADIUS"]);
 const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
@@ -1147,8 +1360,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
 
 /** Each source held as a file of its own beside the client's, in one program, and the radii the check finds in each. */
 function radiiIn(bodies: readonly string[]): number[] {
-  const imports =
-    'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP } from "./connections-layout";\n';
+  const imports = 'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l3-case-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) => handRadii(program, program.getSourceFile(path)!).length);
@@ -1160,10 +1372,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
       "const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot }, d: { borderRadius: MAP_NODE_RADIUS } };",
       0,
     ],
-    [
-      'const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] }, c: { borderRadius: MAP.line.strong } };',
-      0,
-    ],
+    ['const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] } };', 0],
     [
       "const borderRadius = CARD_RADIUS;\nconst a = { borderRadius, b: { borderTopLeftRadius: true ? CARD_RADIUS : 9999 } };",
       0,
@@ -1206,7 +1415,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
   );
 });
 
-test("L3: every card, tile, notice, the map card and each section's card by projects has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
+test("L3: every card, tile, notice and the card in the middle of Connections has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
   assert.equal(CARD_RADIUS, 8);
   assert.equal(MAP_NODE_RADIUS, 18);
   // No project card keeps a radius of its own: the list by projects draws its rows in its section's card.
@@ -1226,8 +1435,7 @@ test("L3: every card, tile, notice, the map card and each section's card by proj
     ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
     ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
     ["SelectTile", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
-    ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
+    ["Picture", "connections-picture.tsx", "openEdge(theme)"],
   ] as const) {
     const nodes = nodesIn(functionIn(`client/${file}`, name));
     assert.ok(
@@ -1265,7 +1473,7 @@ function marklessPieces(file: string, code: string): string[] {
   });
 }
 
-test("L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in the Boxes fact Claude account and Connections' More", () => {
+test("L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in the Boxes fact Claude account", () => {
   // Each account's row: its own mark in the list's slot for it, its name beside it, both from the account's view.
   const accounts = nodesIn(functionIn("client/claude-screen.tsx", "Accounts"))
     .filter(ts.isObjectLiteralExpression)
@@ -1285,21 +1493,16 @@ test("L4: an account's name stands with its mark: as a row's mark on the Claude 
     /value: <AccountPiece mark=\{claude\.mark\} name=\{claude\.title\} how=\{claude\.how\} theme=\{theme\} \/>,/,
   );
   assert.doesNotMatch(facts, /value: claude\.title/);
-  const more = component("MoreDetails");
-  assert.match(
-    more,
-    /<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s+name=\{more\.account\.value\.name\}\s+how=\{more\.account\.how\}\s+theme=\{theme\}\s+\/>/,
-  );
-  // No piece anywhere is drawn without its mark; the check finds one, as in Connections' More.
+  // No piece anywhere is drawn without its mark; the check finds one, as in Boxes' facts.
   assert.deepEqual(
     sourcesIn(["client"]).flatMap(([file, code]) => marklessPieces(file, code)),
     [],
   );
-  const screen = readFileSync(join(CLIENT, "connections-screen.tsx"), "utf8");
+  const screen = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
   for (const broken of ["mark={null}", "mark={undefined}", ""]) {
-    const code = screen.replace(/<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s/, `<AccountPiece ${broken} `);
+    const code = screen.replace("<AccountPiece mark={claude.mark} ", `<AccountPiece ${broken} `);
     assert.notEqual(code, screen);
-    assert.equal(marklessPieces("connections-screen.tsx", code).length, 1, broken);
+    assert.equal(marklessPieces("boxes-screen.tsx", code).length, 1, broken);
   }
   // The piece draws the mark whenever it has one.
   assert.match(
@@ -1323,84 +1526,10 @@ test("L5: on a phone a More line and a tile put the pill at the left, under the 
     /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
   assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
-  // Connections: a More line's route pill is the line's pill (never in its value), at the left where the lines stack;
-  // a row of the list by routes takes the width on a phone and puts its pill at the left of its own line.
-  const details = functionIn("client/connections-screen.tsx", "MoreDetails");
-  const routeFacts = nodesIn(details)
-    .filter(ts.isObjectLiteralExpression)
-    .map(objectOf)
-    .filter((p) => p.has("pill"));
-  assert.deepEqual(
-    routeFacts.map((p) => [p.get("pill"), (p.get("value") ?? "").includes("RoutePill")]),
-    [
-      [
-        'line.pill === null ? undefined : (<RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme}/>)',
-        false,
-      ],
-    ],
-  );
-  const route = functionIn("client/connections-screen.tsx", "RouteLine");
-  assert.deepEqual(initializers(route, "phone").map(printed), ["usePhone()"]);
-  assert.deepEqual(
-    jsxIn(route, "RoutePill").map((e) => e.attributes.get("align")),
-    ['phone ? "flex-start" : "flex-end"'],
-  );
-  const holder = jsxIn(route, "View").filter((v) => v.children.includes("<RoutePill>"));
-  assert.deepEqual(
-    holder.map((v) => v.attributes.get("style")),
-    ['phone ? { marginRight: "auto" } : {}'],
-  );
 });
 
-test("L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
-  // A section of the list (Projects, an account, a service, Routes) is a folding section: its count is the pill after
-  // its title, its heading read as the title and the count's words ("Work, 2 projects"), and what follows the count
-  // stays quiet text after the pill.
-  const section = functionIn("client/connections-screen.tsx", "ListSection");
-  assert.deepEqual(
-    jsxIn(section, "FoldingSection").map((e) => [e.attributes.get("count"), e.attributes.get("label")]),
-    [["section.rows.length", "section.label"]],
-  );
-  assert.ok(!nodesIn(section).some((n) => ts.isIdentifier(n) && n.text === "countLine"), "no count as plain text");
-  const card = component("MapCardView");
-  assert.match(card, /<CountPill count=\{card\.chips\.length\} accessibilityLabel=\{card\.count\} theme=\{theme\} \/>/);
-  assert.doesNotMatch(card, />\s*\{card\.count\}\s*</);
-  // A group's count after its title is the same pill.
+test("L8: a folding section's count is the count pill after its title", () => {
   assert.match(component("FoldingSection", "visuals.tsx"), /<CountPill count=\{count\} theme=\{theme\} \/>/);
-  // The node's name: one size (the scale's base, 14 at Paseo's default) and no line height of its own, weight 600 but
-  // for a service, and nothing spread in to change it.
-  const screen = parseSource("connections-screen.tsx", component("MapNodeButton"));
-  const named = nodesIn(screen).filter(
-    (n): n is ts.JsxElement =>
-      ts.isJsxElement(n) &&
-      n.openingElement.tagName.getText() === "Words" &&
-      n.children.some((c) => c.getText() === "{node.label}"),
-  );
-  assert.equal(named.length, 1);
-  const attributes = named[0]!.openingElement.attributes.properties;
-  const attribute = (name: string) =>
-    attributes.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
-  assert.equal(attribute("size")?.initializer?.getText(), '"base"');
-  assert.equal(attribute("line"), undefined);
-  assert.equal(attribute("weight")?.initializer?.getText(), '{node.kind === "service" ? "normal" : "semibold"}');
-  assert.ok(
-    attributes.every((p) => ts.isJsxAttribute(p)),
-    "nothing spread into the name",
-  );
-  const style = attribute("style");
-  const value =
-    style?.initializer !== undefined && ts.isJsxExpression(style.initializer)
-      ? style.initializer.expression
-      : undefined;
-  assert.ok(value !== undefined && ts.isObjectLiteralExpression(value), "the name's style is one object");
-  const props = value.properties.map((p) =>
-    ts.isPropertyAssignment(p) ? `${p.name.getText()}: ${p.initializer.getText()}` : p.getText(),
-  );
-  assert.deepEqual(
-    props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)),
-    [],
-  );
-  assert.deepEqual(textOf("base", undefined, ONE), { fontSize: 14 });
 });
 
 /** The text sizes `client/visuals.tsx` exported before the type scale; no client file declares or imports one again. */
@@ -1571,7 +1700,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
       file,
     );
   }
-  for (const file of ["connections-screen.tsx", "sb-runs-screen.tsx"])
+  for (const file of ["connections-page.tsx", "sb-runs-screen.tsx"])
     assert.ok(
       jsxIn(clientFile(program, file), "Words").some((text) => text.attributes.get("theme") === "theme"),
       file,
@@ -1897,17 +2026,23 @@ test("L11: what a list's row opens, and a section that folds away, open and clos
   assert.deepEqual(shownOnlyWhen(section, "fold.open"), []);
 });
 
-test("L11: a section of Connections' list opens and closes softly; no other tab has a folding section of its own, Scheduled runs, Messages and the threads screen take the list's", () => {
+test("L11: what needs a look opens and closes softly under the Connections page's head; no tab has a folding section of its own, Scheduled runs, Messages and the threads screen take the list's", () => {
+  const head = functionIn("client/connections-page.tsx", "Head");
+  assert.deepEqual(softParts(head), ["fold?.open === true"]);
+  assert.deepEqual(shownOnlyWhen(head, "fold"), []);
   const folding = functionIn("client/visuals.tsx", "FoldingSection");
   assert.deepEqual(
     jsxIn(folding, "SoftPart").map((p) => [p.attributes.get("open"), p.attributes.get("still")]),
     [["!collapsed", "!soft"]],
   );
   assert.deepEqual(shownOnlyWhen(folding, "collapsed"), []);
-  const soft = sourcesIn(["client"]).flatMap(([file, code]) =>
-    jsxIn(parseSource(file, code), "FoldingSection").map((s) => [file, s.attributes.get("soft") ?? "none"]),
+  const drawn = sourcesIn(["client"]).filter(
+    ([file, code]) => jsxIn(parseSource(file, code), "FoldingSection").length > 0,
   );
-  assert.deepEqual(soft, [["client/connections-screen.tsx", "true"]]);
+  assert.deepEqual(
+    drawn.map(([file]) => file),
+    [],
+  );
 });
 
 test("L11: the Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", () => {
@@ -2013,27 +2148,6 @@ test("L13: the Agent Vault tab has one main button at a time: the form's in ever
   // Save is the save line's.
   const lines = (fn: string) => jsxIn(functionIn(screen, fn), "SaveLine").map((l) => shownUnder(l.node));
   assert.deepEqual([lines("NotConnected"), lines("Connected")], [[], [["unsaved"]]]);
-});
-
-test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {
-  const file = "client/connections-screen.tsx";
-  const glides = (fn: ts.Node) =>
-    nodesIn(fn)
-      .filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useGlide")
-      .map(printed);
-  const node = functionIn(file, "MapNodeButton");
-  assert.equal(glides(node).length, 2, `the node's dimming and its highlight: ${glides(node).join(", ")}`);
-  // No longer set at once: a dimmed node's opacity and a selected node's edge colour.
-  const atOnce = nodesIn(node)
-    .filter(
-      (n): n is ts.PropertyAssignment =>
-        ts.isPropertyAssignment(n) && /^(opacity|borderColor)$/.test(propertyName(n.name) ?? ""),
-    )
-    .map(printed)
-    .filter((p) => /node\.(dimmed|selected)/.test(p));
-  assert.deepEqual(atOnce, []);
-  assert.equal(jsxIn(functionIn(file, "MapLines"), "MapLine").length, 1, "MapLines draws each line as a MapLine");
-  assert.equal(glides(functionIn(file, "MapLine")).length, 1, "a line's strength fades");
 });
 
 test("L11: the gap check finds a SoftPart in a container that spaces its children with a gap", () => {
@@ -2717,7 +2831,6 @@ const OWN_SHAPES = new Set(
  * in this list.
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
-  "client/connections-screen.tsx": 36,
   "client/connections-sheet.tsx": 12,
   "client/project-services.tsx": 5,
 };

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings, type SettingsState } from "@getpaseo/plugin/client";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import type { ConnectionsView } from "./connections-choice";
 import { updateDocument, type Updatable } from "./settings-update";
 import {
   DEVICE_TEXTS,
@@ -96,10 +95,4 @@ export function useDeviceSetting<K extends DeviceKey>(
     else unsaved();
   };
   return { value, ready: stored !== null, change: apply };
-}
-
-/** Whether the Connections tab shows the list or the map, as chosen on this device, and how to choose; the list until it is read. */
-export function useViewChoice(): { chosen: ConnectionsView; choose(view: ConnectionsView): void } {
-  const setting = useDeviceSetting("connectionsView");
-  return { chosen: setting.value, choose: (view) => setting.change(() => view) };
 }

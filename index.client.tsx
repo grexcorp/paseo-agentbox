@@ -8,8 +8,19 @@ import { VaultBadge } from "./client/badge";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { sayConnected } from "./client/connected";
-import { ConnectionsScreen } from "./client/connections-screen";
-import { NavProvider, openPushTab, SETTINGS_TABS, type Nav, type TabId } from "./client/nav";
+import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-page";
+import {
+  CONNECTIONS_ICON,
+  CONNECTIONS_SCREEN,
+  isPage,
+  NavProvider,
+  navOf,
+  openPushTab,
+  SETTINGS_TABS,
+  tabTitle,
+  type Nav,
+  type TabId,
+} from "./client/nav";
 import { Overview } from "./client/overview";
 import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
@@ -19,9 +30,8 @@ import { SbThreadsScreen, THREADS_ICON, THREADS_SCREEN, ThreadsSidebarRow } from
 import { THREADS_TEXTS } from "./client/sb-threads-view";
 import { SettingsScreen } from "./client/settings-screen";
 
-const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Element> = {
+const TAB_SCREENS: Record<Exclude<TabId, "connections">, (props: PluginSurfaceProps) => React.JSX.Element> = {
   settings: Overview,
-  connections: ConnectionsScreen,
   vault: SettingsScreen,
   claude: ClaudeScreen,
   boxes: BoxesScreen,
@@ -32,10 +42,11 @@ const TAB_SCREENS: Record<TabId, (props: PluginSurfaceProps) => React.JSX.Elemen
 export default function contribute(client: PluginClientContext) {
   // Paseo gives settings screens no navigation, so the tabs get the client's.
   const nav: Nav = {
-    openTab: (id) => client.openSettings(id),
+    ...navOf(client),
     openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
   };
-  const removers = SETTINGS_TABS.map(({ id, title, icon }) => {
+  const removers = SETTINGS_TABS.flatMap(({ id, title, icon }) => {
+    if (isPage(id)) return [];
     const Screen = TAB_SCREENS[id];
     return client.addSettingsScreen({
       id,
@@ -80,6 +91,31 @@ export default function contribute(client: PluginClientContext) {
       icon: THREADS_ICON,
       keywords: ["threads", "messages", "switchboard"],
       onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
+    }),
+  );
+  // The Connections page: from the sidebar's footer, the command center and every line that leads to Connections.
+  removers.push(
+    client.addScreen({
+      id: CONNECTIONS_SCREEN,
+      title: tabTitle("connections"),
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <ConnectionsPage {...props} />
+        </NavProvider>
+      ),
+    }),
+    client.addSidebarFooterItem({
+      id: CONNECTIONS_SCREEN,
+      title: tabTitle("connections"),
+      Component: ConnectionsSidebarRow,
+    }),
+    client.addCommandCenterItem({
+      id: CONNECTIONS_SCREEN,
+      context: "global",
+      title: tabTitle("connections"),
+      icon: CONNECTIONS_ICON,
+      keywords: ["connections", "projects", "services", "accounts", "map"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: CONNECTIONS_SCREEN }),
     }),
   );
   // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push

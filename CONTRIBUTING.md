@@ -171,8 +171,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - What is still missing is named from the settings as saved, never from an answer read before them; an action that
      can only fail until something else is set names that instead of trying (L25).
 7. One order for every screen, so what is learned in one tab holds in the next. The measures stand in
-   `client/shapes.ts`, the pieces in `client/list.tsx` and `client/visuals.tsx`; no screen builds its own (L13, L26). A
-   tab drawn before this order is moved to it when it is changed:
+   `client/shapes.ts`, the pieces in `client/list.tsx` and `client/visuals.tsx`; no screen builds its own (L13 and L26
+   name the exceptions). A tab drawn before this order is moved to it when it is changed:
    - **Place:** what has to be done first stands at the top from the first answer that says so, else in its place
      below; a read that fails moves nothing.
    - **Distances:** five (`SPACE`), each with its one use.
@@ -180,7 +180,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      value, a switch, a chevron) ends at one. Text keeps clear of the button beside it and wraps before its line gets
      long (`ROW`).
    - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
-     most one small button, or a switch whose word stands once over their column, never under the text.
+     most one pill and one small button, or a switch whose word stands once over their column, never under the text.
    - **Cards** hold rows of one kind, never only a button, nor only an explanation: that opens from the info sign after
      a section's title. The lines in a card are never stronger than its edge (L7).
    - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line why; the
@@ -388,7 +388,7 @@ one class meet in a line only when they change the same sentence.
 - [agent-writable-state](docs/classes/agent-writable-state.md): state kept where an agent can write it, taken as the
   plugin's own; enforced by `server/switchboard/thread-state.ts` (SN4).
 - [partial-layout-input](docs/classes/partial-layout-input.md): a layout decision taken from a fixed or partial input;
-  enforced by `columns` in `client/connections-layout.ts`, with N8's parsed check.
+  enforced by `division` in `client/connections-place.ts`, with N8's parsed check.
 - [unknown-state](docs/classes/unknown-state.md): unknown or unreadable state; enforced by `resolveWorkspace` in
   `server/plugin.ts`, the `ResetOffer` type of `client/settings-update.ts` (D5), the client's one load type `Known` of
   `client/known.ts` (N1), `Read` and `Listed`.

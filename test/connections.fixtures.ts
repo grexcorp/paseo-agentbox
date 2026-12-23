@@ -13,7 +13,7 @@ import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
 import { boxNameOf, type Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
-import type { BoxesResult } from "../shared/rpc";
+import type { BoxesResult, CatalogService } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
 import {
   NOT_LISTENING_REASONS,
@@ -56,6 +56,19 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     ...patch,
   },
 });
+
+/** A service Infisical gave, in `bundles` (`listedServices`). */
+export const service = (name: string, bundles: string[] = []): CatalogService => ({
+  name,
+  type: "http",
+  description: null,
+  hostPattern: null,
+  allowedMethods: null,
+  allowedPathPrefixes: null,
+  bundles,
+});
+/** The services while Infisical has not answered yet. */
+export const UNLISTED = { state: "reading" } as const;
 
 const PROJECTS: TabProject[] = [
   { id: "p-shop", rootPath: "/home/user/projects/web-shop", title: "web-shop" },
@@ -205,10 +218,12 @@ export type Secrets = {
   port: string;
 };
 
+/** The project IDs of the generated hosts, as many as a crowded one has. */
+const LISTED = Array.from({ length: 16 }, (_, i) => `p${i + 1}`);
 const anyProjects = (s: Secrets) =>
   fc.uniqueArray(
     fc.record({
-      id: fc.constantFrom("p1", "p2", "p3", "p4", "p5", "p6", "p7"),
+      id: fc.constantFrom(...LISTED),
       rootPath: fc.oneof(
         fc.constantFrom(...NAMES.map((n) => `/srv/${n}`)),
         fc.constant(`${s.path}/web-shop`),
@@ -216,7 +231,7 @@ const anyProjects = (s: Secrets) =>
       ),
       title: fc.oneof(fc.string({ maxLength: 6 }), fc.constantFrom("web-shop", "Blog", "API")),
     }),
-    { maxLength: 7, selector: (p) => p.id },
+    { maxLength: LISTED.length, selector: (p) => p.id },
   );
 const anyBoxes = (s: Secrets): fc.Arbitrary<Known<BoxesResult>> =>
   fc.oneof(
@@ -259,7 +274,9 @@ const anyVault = (s: Secrets) =>
     fc
       .record({
         defaultServices: fc.subarray(ENTRIES),
-        assignments: fc.dictionary(fc.constantFrom("p1", "p2", "p3", "p4", "p8"), fc.subarray(ENTRIES), { maxKeys: 5 }),
+        assignments: fc.dictionary(fc.constantFrom("p1", "p2", "p3", "p4", "gone"), fc.subarray(ENTRIES), {
+          maxKeys: 5,
+        }),
       })
       .map((v) =>
         settingsSchema.parse({
@@ -289,15 +306,29 @@ const anyClaude = (s: Secrets) =>
         ),
         activeAccount: fc.constantFrom("", "work", "personal", "gone"),
         projectAccounts: fc.dictionary(
-          fc.constantFrom("p1", "p2", "p3", "p9"),
+          fc.constantFrom("p1", "p2", "p3", "gone"),
           fc.constantFrom("work", "studio", "gone"),
           { maxKeys: 4 },
         ),
       })
       .map((c) => read(claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway }))),
   );
-/** Project IDs of the generated hosts, and some Paseo no longer lists. */
-const ROUTE_ENDS = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
+/** Those, and two of projects Paseo no longer lists. */
+const ROUTE_ENDS = [...LISTED, "gone", "gone-2"];
+const anyRule = (from: fc.Arbitrary<string>, to: fc.Arbitrary<string>) =>
+  fc.record({
+    fromProject: from,
+    toProject: to,
+    provider: fc.constantFrom("claude", "", "a/b"),
+    model: fc.constantFrom("sonnet", ""),
+  });
+/** One project that may message every other, or be messaged by each. */
+const anyHub = fc.tuple(fc.constantFrom(...LISTED), fc.boolean()).chain(([hub, sends]) => {
+  const middle = fc.constant(hub);
+  return fc.tuple(
+    ...ROUTE_ENDS.map((id) => (sends ? anyRule(middle, fc.constant(id)) : anyRule(fc.constant(id), middle))),
+  );
+});
 const anyMessages = (s: Secrets) =>
   fc.oneof(
     NOT_READY,
@@ -307,14 +338,14 @@ const anyMessages = (s: Secrets) =>
         stage2Enabled: fc.boolean(),
         messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
         allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),
-        pairs: fc.array(
-          fc.record({
-            fromProject: fc.constantFrom(...ROUTE_ENDS, ""),
-            toProject: fc.constantFrom(...ROUTE_ENDS),
-            provider: fc.constantFrom("claude", "", "a/b"),
-            model: fc.constantFrom("sonnet", ""),
-          }),
-          { maxLength: 12 },
+        pairs: fc.oneof(
+          {
+            weight: 3,
+            arbitrary: fc.array(anyRule(fc.constantFrom(...ROUTE_ENDS, ""), fc.constantFrom(...ROUTE_ENDS)), {
+              maxLength: 12,
+            }),
+          },
+          { weight: 1, arbitrary: anyHub },
         ),
       })
       .map((m) =>
@@ -406,8 +437,8 @@ export function stringsIn(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** The source of one component of the screen (or of another file of `client/`), from its `function` line to the next top-level one. */
-export function component(name: string, file = "connections-screen.tsx"): string {
+/** The source of one component of a file of `client/`, from its `function` line to the next top-level one. */
+export function component(name: string, file: string): string {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", file), "utf8");
   // A generic component too: `function Segments<T extends string>(`.
   const start = screen.search(new RegExp(`function ${name}[(<]`));
@@ -479,6 +510,7 @@ export function bigModel(projects: number): ConnectionsModel {
     accounts,
     entries,
     routes: [],
+    applying: false,
     job: { settingsWritable: true, connections: null },
     counts: { projects, accounts: accounts.length, services: entries.length, routes: 0 },
   };

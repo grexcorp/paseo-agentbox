@@ -140,6 +140,11 @@ export function useControlSizing(): ControlSizing {
   return controlSizing(width, TOUCH_PRIMARY);
 }
 
+/** The least height of what a press hits here (`TARGET`), for a line a screen draws itself (L13 names which). */
+export function usePressHeight(): number {
+  return TARGET[useControlSizing()];
+}
+
 /**
  * The plugin's one switch, drawn as Paseo's own (its sizes `SWITCH`, its colours `switchColors`), for a line of the
  * plugin's where Paseo's `SettingsSwitch`, a whole settings row, does not fit; Paseo hands plugins no bare switch.
@@ -354,11 +359,11 @@ export function SelectTile({
 }
 
 /**
- * A row of a few segments of which one is chosen (List or Map), drawn as Paseo's segmented control: the chosen one a
- * light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`, `segmentTrack`).
- * Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet, Messages, Claude
- * accounts); this one stands in a tab's head line beside its title, where none does, since Paseo hands plugins no bare
- * segmented control.
+ * A row of a few segments of which one is chosen (Projects, Services or Accounts), drawn as Paseo's segmented control:
+ * the chosen one a light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`,
+ * `segmentTrack`). Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet,
+ * Messages, Claude accounts); this one stands where none does, above the Connections page's list, since Paseo hands
+ * plugins no bare segmented control.
  */
 export function Segments<T extends string>({
   options,
@@ -374,6 +379,9 @@ export function Segments<T extends string>({
   theme: PluginTheme;
 }) {
   const scale = typeScale(theme.fontSize);
+  const sizing = useControlSizing();
+  // What a finger hits is higher than the pill (its word with 5 above and below); that room takes none in the layout.
+  const room = Math.max(0, (TARGET[sizing] - scale.smallLine - 10) / 2);
   return (
     <View
       accessibilityRole="tablist"
@@ -396,25 +404,29 @@ export function Segments<T extends string>({
             accessibilityState={{ selected: on }}
             aria-selected={on}
             onPress={() => onChoose(option)}
-            style={{
-              paddingHorizontal: 14,
-              paddingVertical: 4,
-              borderRadius: 9999,
-              borderWidth: 1,
-              borderColor: colors.edge,
-              backgroundColor: colors.fill,
-            }}
+            style={{ paddingVertical: room, marginVertical: -room }}
           >
-            <Text
+            <View
               style={{
-                color: on ? colors.text : colors.quiet,
-                fontSize: scale.small,
-                lineHeight: scale.smallLine,
-                fontWeight: on ? WEIGHTS.semibold : WEIGHTS.normal,
+                paddingHorizontal: 14,
+                paddingVertical: 4,
+                borderRadius: 9999,
+                borderWidth: 1,
+                borderColor: colors.edge,
+                backgroundColor: colors.fill,
               }}
             >
-              {label(option)}
-            </Text>
+              <Text
+                style={{
+                  color: on ? colors.text : colors.quiet,
+                  fontSize: scale.small,
+                  lineHeight: scale.smallLine,
+                  fontWeight: on ? WEIGHTS.semibold : WEIGHTS.normal,
+                }}
+              >
+                {label(option)}
+              </Text>
+            </View>
           </Pressable>
         );
       })}
@@ -1316,6 +1328,7 @@ export function Choice({
         accessibilityRole="radio"
         accessibilityLabel={label}
         accessibilityState={{ checked: chosen, disabled }}
+        aria-checked={chosen}
         disabled={disabled}
         onPress={onChoose}
         style={{

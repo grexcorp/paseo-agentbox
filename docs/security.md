@@ -324,27 +324,34 @@ only through the one module that keeps that count, which hands it out no fresher
 What holds without exception: the part itself sends at most 5 replies per thread, also when the job is turned off
 and on again, since its count only grows (SN4).
 
-## Connections tab
+## Connections page
 
-The *Connections* tab adds no daemon code and no request of its own: it reads the project list, the box list the
+The *Connections* page adds no daemon code and no request of its own: it reads the project list, the box list the
 *Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
-every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
+every connected app gets anyway, Agent Vault's catalog (`agentbox.catalog`, the one the *Agent Vault* tab reads), and,
+for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, as often as the
 box list, and where the job is (`agentbox.sb.job.status`, the key every tab reads it with), which it uses only
-to decide whether the job is here. Outside a project's sheet (below) it changes only whether this device shows the
-list or the map, kept in the plugin's device settings, never on the host. It shows names and fixed words only: no
+to decide whether the job is here. It keeps nothing on the device. It shows names and fixed words only: no
 address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,
-folder path or credential file, not even behind *More*, on the map or in the sheet (what agents are told is shown
+folder path, credential file or text of a failed read, not even in the sheet (what agents are told is shown
 with every address in it in fixed words); of the listener's answer only its state counts, and a note on a route is
-shown with the fixed text the server sends for its kind. It reads no data of another plugin.
+shown with the fixed text the server sends for its kind. One dialog shows more: the editor of a
+project's services, the *Agent Vault* tab's own, names the host and port each service reaches, as it does there.
+The page reads no data of another plugin.
 
-A project's sheet is the tab's one place that writes: what it writes and deletes is invariant N7, its route
+The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
+and may reach no address: it gets numbers and colours, never a name (invariant N12).
+
+The page writes from three dialogs, each about one project: its services in the *Agent Vault* tab's own editor, its
+Claude account, and its sheet, which also opens for a project Paseo no longer lists, to remove what is left of it.
+What they write and delete is invariant N7; the sheet's route
 writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
-mark (invariant SS2). For its choices it reads, only while a sheet is open, the agent schedules
-(`agentbox.sb.agent-schedules`), what the project's agents are told (`agentbox.sb.instructions`) and Agent
-Vault's catalog (`agentbox.catalog`); and, while the job is here, Paseo's lists (`agentbox.sb.lists`), of whose
+mark (invariant SS2). For its choices the sheet reads, only while it is open, the agent schedules
+(`agentbox.sb.agent-schedules`) and what the project's agents are told (`agentbox.sb.instructions`); while the job is
+here the page reads Paseo's lists (`agentbox.sb.lists`), of whose
 projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own
-RPCs, which its server part already offers (the catalog is the one the *Agent Vault* tab reads); the sheet adds no
+RPCs, which its server part already offers; the page adds no
 request to Paseo or Infisical of its own.
 
 

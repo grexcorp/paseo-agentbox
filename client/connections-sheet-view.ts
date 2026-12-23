@@ -90,6 +90,49 @@ export interface Tick {
   /** Why the route does not work, or why the project is offered only to untick; null otherwise. */
   hint: string | null;
   disabled: boolean;
+  /** What unticking takes that ticking it again would not set: it asks first (`tickPress`). Empty while nothing is. */
+  lost: Lost[];
+}
+
+/** One thing that goes with a route, as the question before it names it. */
+export interface Lost {
+  label: string;
+  value: string;
+}
+
+/** What a press on a tick does: asks first, removes the route at once, or sets it with the agent a new route starts. */
+export type TickPress = { act: "ask"; lost: Lost[] } | { act: "remove" } | { act: "set"; agent: RouteAgent } | null;
+
+export function tickPress(tick: Pick<Tick, "on" | "lost">, newAgent: RouteAgent | null): TickPress {
+  if (tick.on) return tick.lost.length > 0 ? { act: "ask", lost: tick.lost } : { act: "remove" };
+  return newAgent === null ? null : { act: "set", agent: newAgent };
+}
+
+/** The question before a route goes with settings of its own: to which project it leads, its words, and what goes. */
+export interface Question {
+  to: string;
+  title: string;
+  text: string;
+  lost: Lost[];
+}
+
+/**
+ * The question about the route from the sheet's project to `asked` (the project itself: the route within it); null when
+ * nothing is asked, or the route is set no more or has nothing left to lose.
+ */
+export function askedAbout(
+  view: Pick<SheetView, "ticks" | "within">,
+  projectId: string,
+  asked: string | null,
+): Question | null {
+  if (asked === null) return null;
+  const within = asked === projectId;
+  const route = within ? view.within : view.ticks.find((tick) => tick.id === asked);
+  if (route === undefined || !route.on || route.lost.length === 0) return null;
+  const { lost } = route;
+  return "title" in route
+    ? { to: asked, title: T.askTitle(route.title), text: T.askText, lost }
+    : { to: asked, title: T.askWithin, text: T.askWithinText, lost };
 }
 
 /** A route out behind Details: its agent and archive when done, editable while the route has one rule. */
@@ -138,8 +181,11 @@ export interface SheetView {
   /** Why the project's rules for schedules set by agents can't be kept now (the record of projects is full); null while they can. */
   rulesProblem: string | null;
   routes: RouteDetail[];
-  /** Messages within the project; `problem` says why it can't be switched on now (it can always be switched off). */
-  within: { on: boolean; hint: string; problem: string | null };
+  /**
+   * Messages within the project; `problem` says why it can't be switched on now (it can always be switched off). What
+   * goes with its route is asked about first, as a tick's (`lost`).
+   */
+  within: { on: boolean; hint: string; problem: string | null; lost: Lost[] };
   rules: AgentScheduleRules;
   approved: Array<{ key: string; label: string; entry: ApprovedProviderMode }>;
   /** Why no provider and mode can be approved now (the cap, the project record, Paseo's providers); null while one can. */
@@ -304,7 +350,8 @@ function approvedLabel(entry: ApprovedProviderMode, index: ProviderIndex): strin
   const p = index.get(provider);
   const modelLabel = p?.models.get(model)?.label ?? model;
   const modeLabel = p?.modes.get(entry.mode)?.label ?? entry.mode;
-  return `${p?.provider.label ?? provider} · ${modelLabel} · ${modeLabel}`;
+  // A rule may be left without one of them.
+  return [p?.provider.label ?? provider, modelLabel, modeLabel].filter((word) => word !== "").join(" · ");
 }
 
 /** A schedule's next run in the reader's zone, or none when Paseo gives none or one that cannot be read (`paseoTime`). */
@@ -413,6 +460,9 @@ export function sheetView(inputs: SheetInputs): SheetView {
     (r) => r.toProject,
   );
   const newAgent = lists === null ? null : firstAgent(lists);
+  /** What goes with the rules to a project, in their order. */
+  const lostTo = (to: string): Lost[] =>
+    (rulesTo.get(to) ?? []).flatMap((rule, _, all) => lostWith(rule, all.length > 1, newAgent, index));
   /** Why Paseo's providers offer no agent to start now; null while they offer one. */
   const providersProblem =
     inputs.lists.state === "reading"
@@ -440,6 +490,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
       pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
       hint: gone ?? reason,
       disabled: !editable || (!on && addProblem !== null),
+      lost: lostTo(to),
     };
   };
   const ticks = [
@@ -460,6 +511,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
         : self !== undefined
           ? null
           : addProblem,
+    lost: withinOn ? lostTo(id) : [],
   };
   const approveProblem =
     own.allowed.length >= MAX_APPROVED
@@ -597,6 +649,16 @@ export function removedLines(
 /** A rule's agent in words: provider, model and mode by their labels where Paseo offers them. */
 function agentWords(rule: PairRule, index: ProviderIndex): string {
   return approvedLabel({ provider: modelRef(rule.provider, rule.model), mode: rule.mode }, index);
+}
+
+/** What goes with a rule: its agent where a new route would start another or the route has a second rule, and archive when done. */
+function lostWith(rule: PairRule, doubled: boolean, usual: RouteAgent | null, index: ProviderIndex): Lost[] {
+  const same =
+    usual !== null && rule.provider === usual.provider && rule.model === usual.model && rule.mode === usual.mode;
+  return [
+    ...(same && !doubled ? [] : [{ label: T.agent, value: agentWords(rule, index) }]),
+    ...(rule.archiveWhenDone ? [{ label: T.archive, value: T.archiveOn }] : []),
+  ];
 }
 
 /** `items` grouped by `key`, each group in the items' order. */

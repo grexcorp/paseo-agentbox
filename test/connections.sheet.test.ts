@@ -8,6 +8,7 @@ import { connectionsModel, type Inputs } from "../client/connections-model";
 import {
   addServiceWorded,
   agentOptions,
+  askedAbout,
   defaultAgent,
   leftOf,
   limitValue,
@@ -16,13 +17,14 @@ import {
   withoutAddresses,
   removeWaits,
   sheetView,
+  tickPress,
   type AgentSchedulesAnswer,
   type SheetInputs,
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { dayClock } from "../client/clock";
 import { PHASE_TEXTS } from "../client/sb-phase";
-import type { Known } from "../client/known";
+import { loaded, type Known } from "../client/known";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_DEFAULTS,
@@ -30,23 +32,23 @@ import {
   MAX_APPROVED,
   MAX_LIST,
   ROUTE_WRITE_TEXTS,
+  removeRoute,
   setAgentScheduleRules,
+  setRoute,
   setSameProject,
   settingsSchema as messagesSchema,
   unapproving,
+  type MessagesChange,
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
-import { mapLeast } from "../client/connections-map";
 import { tabProjectsOf } from "../client/tab-projects";
-import { typeScale } from "../client/type-scale";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { MAX_CATALOG } from "../shared/rpc";
 import {
   anyHost,
-  bigModel,
   inputs,
   LISTENING,
   pair,
@@ -56,10 +58,20 @@ import {
   ROUTES,
   stringsIn,
   JOB_ACTIVE,
-  withRoutes,
 } from "./connections.fixtures";
+import { sameData } from "../shared/same-data";
 import { linearOnLongList, type Sizes } from "./linear-cost";
-import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import {
+  drawnIn,
+  functionIn,
+  initializers,
+  jsxIn,
+  mounted,
+  nodesIn,
+  parseSource,
+  printed,
+  type Drawn,
+} from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
 
@@ -71,6 +83,7 @@ import type { PaseoProject } from "../server/switchboard/reads";
  */
 
 const T = CONNECTION_TEXTS.sheet;
+const SHEET = "client/connections-sheet.tsx";
 const LISTS: Lists = {
   projects: [
     { projectId: "p-shop", name: "web-shop", rootPath: "/srv/shop" },
@@ -179,6 +192,180 @@ test("the projects a project may message: every other project with a root path, 
     sheet("p-billing").ticks.find((t) => t.id === "p-notes")!.hint,
     "This route has more than one rule, so none applies; remove one.",
   );
+});
+
+test("N14: unticking a route asks first and names what goes with it when ticking it again would not bring it back: its own agent, archive when done, a second rule", () => {
+  const usual = { provider: "claude", model: "sonnet", mode: "plan" };
+  const rule = (patch: object = {}) => ({
+    fromProject: "p-shop",
+    toProject: "p-notes",
+    ...usual,
+    archiveWhenDone: false,
+    ...patch,
+  });
+  const pressed = (pairs: object[], own: Partial<SheetInputs> = {}) => {
+    const messages = { ...messagesOf(given()), pairs: pairs as MessagesSettings["pairs"] };
+    const view = sheet("p-shop", { messages: read(messages) }, own);
+    return tickPress(
+      view.ticks.find((t) => t.id === "p-notes")!,
+      view.newAgent,
+    );
+  };
+  assert.deepEqual(pressed([rule({ model: "opus" })]), {
+    act: "ask",
+    lost: [{ label: T.agent, value: "Claude · Opus · Plan" }],
+  });
+  assert.deepEqual(pressed([rule({ mode: "auto" })])?.act, "ask");
+  assert.deepEqual(pressed([rule({ archiveWhenDone: true })]), {
+    act: "ask",
+    lost: [{ label: T.archive, value: T.archiveOn }],
+  });
+  const twice = pressed([rule(), rule({ model: "opus" })]);
+  assert.deepEqual(twice?.act === "ask" && twice.lost.map((l) => l.value), [
+    "Claude · Sonnet · Plan",
+    "Claude · Opus · Plan",
+  ]);
+  // While Paseo's providers are unread nothing can be ticked again, so any route asks.
+  assert.equal(pressed([rule()], { lists: { state: "failed" } })?.act, "ask");
+  // As ticking sets it: goes at once. Not ticked: set with the usual agent.
+  assert.deepEqual(pressed([rule()]), { act: "remove" });
+  assert.deepEqual(pressed([]), { act: "set", agent: usual });
+});
+
+/** The usual agent of a new route, on the lists above. */
+const USUAL = { provider: "claude", model: "sonnet", mode: "plan" };
+/** A rule from p-shop to `toProject`, as ticking sets it but for `patch`. */
+const ruleTo = (toProject: string, patch: object = {}) => ({
+  fromProject: "p-shop",
+  toProject,
+  ...USUAL,
+  archiveWhenDone: false,
+  ...patch,
+});
+
+/**
+ * The sheet of p-shop run as the app runs it (`mounted`), over a messages document with these rules: what it draws, the
+ * document its writes made, and how many they were.
+ */
+function openSheet(pairs: object[], more: object = {}) {
+  let messages = messagesSchema.parse({ ...messagesOf(given()), pairs, ...more });
+  let writes = 0;
+  const lists = read(LISTS);
+  const draw = mounted<[object], Drawn>(SHEET, "ConnectionsSheet", {
+    ...{ T, CONNECTION_TEXTS, messagesDefinition: {}, askedAbout, loaded, sheetView, tickPress },
+    ...{ removeRoute, setRoute, setSameProject },
+    useSettings: () => ({ status: "ready", revision: 1, values: messages }),
+    useJobStatus: () => JOB_ACTIVE,
+    useSbLists: () => ({ lists, latest: lists, settled: lists }),
+    useSheetReads: () => ({
+      schedules: read(SCHEDULES),
+      schedulesSettled: read(SCHEDULES),
+      instructions: read({ told: "text", text: "" }),
+      services: read(CATALOG),
+    }),
+    useSheetWrites: () => ({
+      busy: false,
+      messages: (change: (doc: MessagesSettings) => MessagesChange, then?: () => void) => {
+        const { values, problem } = change(messages);
+        assert.equal(problem, null);
+        [messages, writes] = [values, writes + 1];
+        then?.();
+      },
+    }),
+  });
+  const drawn = () => {
+    const i = given({ messages: read(messages) });
+    const { projects, vault } = i;
+    return draw({ projectId: "p-shop", projects, messages, vault, routes: connectionsModel(i).routes, theme: {} });
+  };
+  /** The one element of `tag` drawn now, that `fits`. */
+  const one = (tag: string, fits: (props: Drawn["props"]) => boolean = () => true) => {
+    const found = drawnIn(drawn(), tag).filter((e) => fits(e.props));
+    assert.equal(found.length, 1, `${found.length} ${tag}`);
+    return found[0]!.props as Record<string, (...given: unknown[]) => void>;
+  };
+  return {
+    rules: () => messages.pairs,
+    writes: () => writes,
+    /** As another device does it: no write of the sheet's. */
+    change: (made: (doc: MessagesSettings) => MessagesSettings) => (messages = made(messages)),
+    tick: (id: string) => one("TickRow", (e) => (e.tick as { id: string }).id === id).onPress!(),
+    details: () => one("Button", (e) => e.label === T.details).onPress!(),
+    within: (on: boolean) => one("Details").onWithin!(on),
+    /** The question that stands in place of the sheet, with its two answers; null while the sheet stands. */
+    question: () => {
+      const [buttons] = drawnIn(drawn(), "DialogButtons");
+      if (buttons === undefined) return null;
+      const { title } = one("Dialog") as Record<string, unknown>;
+      return {
+        said: [title, one("DialogText").text, one("DialogFacts").facts],
+        cancel: buttons.props.close as () => void,
+        confirm: buttons.props.onConfirm as () => void,
+      };
+    },
+  };
+}
+
+test("N14: the sheet writes nothing before its question about a route with settings of its own is answered: Cancel leaves the route as it is, Remove Route takes that one alone", () => {
+  const own = ruleTo("p-notes", { model: "opus", archiveWhenDone: true });
+  const other = ruleTo("p-blog", { model: "opus" });
+  const sheet = openSheet([own, other]);
+  assert.equal(sheet.question(), null);
+  sheet.tick("p-notes");
+  assert.deepEqual(sheet.question()?.said, [
+    T.askTitle("research-notes"),
+    T.askText,
+    [
+      { label: T.agent, value: "Claude · Opus · Plan" },
+      { label: T.archive, value: T.archiveOn },
+    ],
+  ]);
+  sheet.question()!.cancel();
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 0, [own, other]]);
+  sheet.tick("p-notes");
+  assert.equal(sheet.writes(), 0);
+  sheet.question()!.confirm();
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 1, [other]]);
+  // Without settings of its own a route goes at once, and comes back as it was.
+  sheet.tick("p-notes");
+  sheet.tick("p-notes");
+  sheet.tick("p-notes");
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 4, [other, ruleTo("p-notes")]]);
+});
+
+test("N14: switching off messages within the project asks first too, where its route has settings of its own", () => {
+  const own = ruleTo("p-shop", { model: "opus", mode: "auto" });
+  const within = { allowSameProject: { "p-shop": true } };
+  const sheet = openSheet([own], within);
+  sheet.details();
+  sheet.within(false);
+  assert.deepEqual(sheet.question()?.said, [
+    T.askWithin,
+    T.askWithinText,
+    [{ label: T.agent, value: "Claude · Opus · Auto" }],
+  ]);
+  sheet.question()!.cancel();
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 0, [own]]);
+  sheet.within(false);
+  sheet.question()!.confirm();
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 1, []]);
+  // On, and off again as the switch set it: nothing to ask.
+  sheet.within(true);
+  assert.deepEqual(sheet.rules(), [ruleTo("p-shop")]);
+  sheet.within(false);
+  assert.deepEqual([sheet.question(), sheet.writes(), sheet.rules()], [null, 3, []]);
+});
+
+test("N14: the question about a route goes with the route, and never comes up by itself once the route is set again", () => {
+  const own = ruleTo("p-notes", { model: "opus" });
+  const sheet = openSheet([own]);
+  sheet.tick("p-notes");
+  assert.notEqual(sheet.question(), null);
+  sheet.change((doc) => ({ ...doc, pairs: [] }));
+  assert.equal(sheet.question(), null);
+  sheet.change((doc) => ({ ...doc, pairs: [own] }));
+  assert.equal(sheet.question(), null);
+  assert.equal(sheet.writes(), 0);
 });
 
 test("no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered; one set can still be unticked", () => {
@@ -369,8 +556,10 @@ test("Details: each route out with its agent and the options Paseo offers (a val
     on: true,
     hint: `${T.withinHint} ${T.agent}: Claude · haiku · Plan.`,
     problem: null,
+    // What goes with its route once the switch is off.
+    lost: [{ label: T.agent, value: "Claude · haiku · Plan" }],
   });
-  assert.deepEqual(sheet("p-notes").within, { on: false, hint: T.withinHint, problem: null });
+  assert.deepEqual(sheet("p-notes").within, { on: false, hint: T.withinHint, problem: null, lost: [] });
   assert.deepEqual(
     [view.schedulesOn, view.schedulesHint, view.rules],
     [false, T.agentSchedulesOff, AGENT_SCHEDULE_DEFAULTS],
@@ -770,7 +959,6 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
 });
 
 const ROOT = join(import.meta.dirname, "..");
-const SHEET = "client/connections-sheet.tsx";
 
 /** The tab's projects as Paseo's list holds them for the server: the fields `instructionsAnswer` reads. */
 function paseoProjects(projects: readonly { id: string; title: string; rootPath: string }[]): PaseoProject[] {
@@ -795,7 +983,7 @@ const SHEET_WRITES: Record<string, { from: string; names: readonly string[] }> =
  */
 const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
   setRoute: [["id"], ["tick.id"]],
-  removeRoute: [["id"], ["tick.id"]],
+  removeRoute: [["id"], ["tick.id", "asking.to"]],
   setRouteDetails: [["id"], ["to"]],
   setSameProject: [["id"]],
   setAgentScheduleRules: [["id"]],
@@ -809,8 +997,8 @@ const PROJECT_ARGUMENTS: Record<string, readonly (readonly string[])[]> = {
  * names, an `id` that is not the sheet's project (every binding of `id` is `projectId: id`, every `projectId` handed to
  * a piece of the sheet is `id`), a function of those not imported from its module, the writes handed on under another
  * name or kept in a variable, the reads' delete used but as `useSheetWrites`' own, `useSheetWrites` exported or called
- * more than once, or an updater of `useSheetWrites` used but in its one `updateChanged` with the change it was given
- * (the messages document's with its refusal worded by the phase, `phaseWorded(change, jobStatus)`, MT1; the Agent Vault
+ * more than once, or one of the page's updaters (`updates`) used but in `updateChanged` with the change it was given (the
+ * messages document's with its refusal worded by the phase, `phaseWorded(change, jobStatus)`, MT1; the Agent Vault
  * document's in the sheet's words, `addServiceWorded(change)`, as its preview says it).
  * Also the functions the sheet's writes call (`used`).
  */
@@ -903,7 +1091,7 @@ function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
     }
     problems.push(`writes handed on: ${printed(parent)}`);
   }
-  // useSheetWrites: one, not exported, called once; its two updaters used only in updateChanged, with the change it was given.
+  // useSheetWrites: one, not exported, called once.
   const hooks = source.statements.filter(
     (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "useSheetWrites",
   );
@@ -912,28 +1100,21 @@ function sheetWrites(code: string): { problems: string[]; used: Set<string> } {
   if (hook.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) problems.push("useSheetWrites is exported");
   const calls = nodesIn(source).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useSheetWrites");
   if (calls.length !== 1) problems.push(`useSheetWrites called ${calls.length} times`);
-  const updaters = nodesIn(hook).filter(
-    (n): n is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(n) &&
-      n.initializer !== undefined &&
-      ts.isCallExpression(n.initializer) &&
-      printed(n.initializer.expression).startsWith("useSettingsUpdater"),
-  );
-  if (updaters.length !== 2) problems.push(`useSheetWrites holds ${updaters.length} updaters`);
-  for (const updater of updaters) {
-    const name = printed(updater.name);
-    for (const use of nodesIn(source).filter(
-      (n): n is ts.Identifier => ts.isIdentifier(n) && n.text === name && n !== updater.name,
-    )) {
-      const call = use.parent;
-      const given = name === "updateMessages" ? "phaseWorded(change, jobStatus)" : "addServiceWorded(change)";
-      const ok =
-        ts.isCallExpression(call) &&
-        printed(call.expression) === "updateChanged" &&
-        call.arguments[0] === use &&
-        printed(call.arguments[1]!) === given;
-      if (!ok) problems.push(`${name} used as ${printed(call)}`);
-    }
+  // The page's two updaters are handed to it alone, and each is used only in updateChanged, with the change it was given.
+  const changes: Record<string, string> = {
+    "updates.messages": "phaseWorded(change, jobStatus)",
+    "updates.vault": "addServiceWorded(change)",
+  };
+  for (const use of nodesIn(source)) {
+    if (!ts.isIdentifier(use) || use.text !== "updates") continue;
+    const at = use.parent;
+    if ((ts.isPropertySignature(at) || (ts.isParameter(at) && at.parent === hook)) && at.name === use) continue;
+    const call = at.parent;
+    const first = ts.isCallExpression(call) && call.arguments[0] === at ? printed(call.expression) : null;
+    const change = changes[printed(at)];
+    if (first === "useSheetWrites" && printed(at) === "props.updates") continue;
+    if (first === "updateChanged" && printed((call as ts.CallExpression).arguments[1]!) === change) continue;
+    problems.push(`${printed(at)} used as ${printed(call)}`);
   }
   return { problems, used };
 }
@@ -979,28 +1160,34 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     ),
     plant(remove, "((w) => w.messages((doc) => removeRoute(doc, id, tick.id)))(writes)"),
     plant(remove, "(() => { const w = writes; return w; })()"),
-    // The updater used beside updateChanged, or with another change; a second hook call.
-    plant("const toast = useToast();", "const toast = useToast();\n  void updateMessages((doc) => doc);"),
+    // An updater used beside updateChanged, for the other document, with another change or kept; a second hook call.
+    plant("const toast = useToast();", "const toast = useToast();\n  void updates.messages((doc) => doc);"),
+    plant("const toast = useToast();", "const toast = useToast();\n  const { vault } = updates;"),
+    plant("const { projectId: id, theme, close } = props;", "const { projectId: id, theme, close, updates } = props;"),
     plant(
-      "updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
-      "updateChanged(updateVault, addServiceWorded((doc) => ({ values: doc, problem: null })), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.messages, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
+    ),
+    plant(
+      "updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.vault, addServiceWorded((doc) => ({ values: doc, problem: null })), SETTINGS_TEXTS.notSaved)",
     ),
     // Add the Service's refusal worded otherwise than its preview says it.
     plant(
-      "updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
-      "updateChanged(updateVault, ownWords(change), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.vault, ownWords(change), SETTINGS_TEXTS.notSaved)",
     ),
     plant(
-      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
-      "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
     ),
     plant(
-      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
-      "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, change, SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
     ),
     plant(
       "const [details, setDetails] = useState(false);",
-      "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(document, jobStatus, close, reads.remove);",
+      "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(props.updates, jobStatus, close, reads.remove);",
     ),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
@@ -1016,7 +1203,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
       "const { projectId: id, theme, close } = props;",
       "const { theme, close } = props;\n  const id = props.routes[0]!.to.id;",
     ),
-    plant("<Details view={view} projectId={id}", "<Details view={view} projectId={view.ticks[0]!.id}"),
+    plant("projectId={id}\n              lists={lists}", "projectId={view.ticks[0]!.id}\n              lists={lists}"),
     // The reads' delete used beside the one writer, which skips its lock.
     plant(
       "onPress={() => writes.remove(line.id, () => setAsking(null))}",
@@ -1065,19 +1252,21 @@ function lockedBy(attributes: ReadonlyMap<string, string>): boolean {
 
 /**
  * The controls of the sheet's code that write (any `on…` handler that calls a write of `useSheetWrites`, itself or
- * through a name of its function, however many names deep) without being locked by `locked` (`lockedBy`). Each as
- * `Tag: handler`.
+ * through a name of its function, however many names deep, also one a piece of the sheet is given, as `Details` its
+ * `onWithin`) without being locked by `locked` (`lockedBy`). Each as `Tag: handler`.
  */
 function unlockedWrites(code: string): string[] {
   const source = parseSource(SHEET, code);
-  const out: string[] = [];
   const holder = (node: ts.Node): ts.Node => {
     let at = node.parent;
     while (at !== undefined && !ts.isFunctionDeclaration(at)) at = at.parent;
     return at ?? source;
   };
+  /** The handlers the pieces of the sheet are given that write, as `Piece handler`. */
+  const handed = new Set<string>();
   /** Whether the handler calls a write, itself or through the names of its function it uses, however deep. */
   const writes = (value: string, fn: ts.Node): boolean => {
+    const piece = ts.isFunctionDeclaration(fn) ? fn.name?.text : undefined;
     const names = new Map(
       nodesIn(fn).flatMap((n) =>
         ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined
@@ -1096,6 +1285,7 @@ function unlockedWrites(code: string): string[] {
           ["messages", "vault", "remove", "forget"].includes(inner.name.text)
         )
           return true;
+        if (ts.isIdentifier(inner) && handed.has(`${piece} ${inner.text}`)) return true;
         if (ts.isIdentifier(inner) && !seen.has(inner.text) && names.has(inner.text)) {
           seen.add(inner.text);
           todo.push(names.get(inner.text)!);
@@ -1104,13 +1294,20 @@ function unlockedWrites(code: string): string[] {
     }
     return false;
   };
-  for (const element of jsxIn(source)) {
-    for (const [handler, value] of element.attributes) {
-      if (/^on[A-Z]/.test(handler) && writes(value, holder(element.node)) && !lockedBy(element.attributes))
-        out.push(`${element.tag}: ${value}`);
-    }
+  const writing = () =>
+    jsxIn(source).flatMap((element) =>
+      [...element.attributes]
+        .filter(([handler, value]) => /^on[A-Z]/.test(handler) && writes(value, holder(element.node)))
+        .map(([handler, value]) => ({ element, handler, value })),
+    );
+  // One piece may hand such a handler on to the next.
+  for (let size = -1; size !== handed.size;) {
+    size = handed.size;
+    for (const { element, handler } of writing()) handed.add(`${element.tag} ${handler}`);
   }
-  return out;
+  return writing()
+    .filter(({ element }) => !lockedBy(element.attributes))
+    .map(({ element, value }) => `${element.tag}: ${value}`);
 }
 
 test("D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is locked", () => {
@@ -1138,6 +1335,13 @@ test("D4: while a write of the sheet runs, and while the job is turned off, ever
   const field = code.replace("editable={!locked && view.rulesProblem === null}", "editable");
   assert.notEqual(field, code);
   assert.deepEqual(unlockedWrites(field).length, 2);
+  // The switch in Details, which is given what it does.
+  const within = code.replace(
+    "disabled={locked || (!view.within.on && view.within.problem !== null)}",
+    "disabled={!view.within.on && view.within.problem !== null}",
+  );
+  assert.notEqual(within, code);
+  assert.deepEqual(unlockedWrites(within), ["SettingsSwitch: onWithin"]);
   // A write reached through a name of its function, and one on another handler.
   const named = code
     .replace("onPress={() => writes.forget((doc) => withoutProject(doc, id))}", "onPress={() => forgetIt()}")
@@ -1162,6 +1366,32 @@ test("D4: while a write of the sheet runs, and while the job is turned off, ever
   );
   assert.notEqual(weakField, code);
   assert.deepEqual(unlockedWrites(weakField).length, 2);
+});
+
+test("N15: the sheet can always be closed: Done, its dialog's own close and Cancel of the question about a route take no lock, also while a write runs", () => {
+  const source = parseSource(SHEET, readFileSync(join(ROOT, SHEET), "utf8"));
+  const closing = jsxIn(source).filter((e) => e.attributes.get("onPress") === "close");
+  assert.deepEqual(
+    closing.map((e) => [e.tag, e.attributes.get("label"), e.attributes.has("disabled"), e.attributes.has("work")]),
+    [["Button", "T.done", false, false]],
+  );
+  assert.deepEqual(
+    jsxIn(source, "Dialog").map((e) => e.attributes.get("close")),
+    ["answered", "close"],
+  );
+  assert.deepEqual(
+    jsxIn(source, "DialogButtons").map((e) => e.attributes.get("close")),
+    ["answered"],
+  );
+  assert.deepEqual(initializers(source, "answered").map(printed), ["() => setAsked(null)"]);
+  // The dialog's buttons lock what they confirm, never Cancel.
+  const cancel = jsxIn(functionIn("client/visuals.tsx", "DialogButtons"), "Button").filter(
+    (e) => e.attributes.get("onPress") === "close",
+  );
+  assert.deepEqual(
+    cancel.map((e) => [...e.attributes.keys()]),
+    [["label", "onPress", "theme"]],
+  );
 });
 
 // ---- Cost at the schema's limits ---------------------------------------------------------------
@@ -1516,20 +1746,15 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
  * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold to 100000, as none
  * of them has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default
  * model last, and plan mode last or missing; duplicates, each provider, model and mode is listed twice
- * (`manyLists`); shared keys and chains do not apply, they have no bucket and no reference. The map's least width
- * reads the count of the accounts and of the services and walks the routes once: the routes grow a hundred times
- * past their cap, which the model does not hold itself, and the projects, of which it reads nothing, grow a
- * hundredfold up to their cap; the accounts stay at their cap (`MAX_ACCOUNTS`, in `bigModel`), the schema's bound
- * for the class (docs/classes/more-than-linear-work.md); it has no lookup, so the hit's place, shared keys,
- * duplicates and chains do not apply. The tab's projects: Paseo's projects grow a hundredfold; shared keys, half of
- * them in one folder group and one name group; the hit at the end, the groups come in the reverse order of the
- * projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project refers to
- * another.
+ * (`manyLists`); shared keys and chains do not apply, they have no bucket and no reference. The tab's projects: Paseo's
+ * projects grow a hundredfold; shared keys, half of them in one folder group and one name group; the hit at the end, the
+ * groups come in the reverse order of the projects; duplicates and chains do not apply, as Paseo lists a project once
+ * per grouping and no project refers to another.
  */
 const PICK_SIZES = [1000, 100_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
-test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, 10 and 1000 projects with the cap of services and routes, and the routes grown a hundred times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
+test("N17: the agent's options, a provider's default agent and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
   const byProviders = (p: number) => ({
     lists: manyLists([], p, 1),
@@ -1559,23 +1784,6 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
       defaultAgent(lists, agent.provider),
     );
   }
-  const scale = typeScale(undefined);
-  linearOnLongList(
-    "mapLeast",
-    `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
-    { at: [10, MAX_PROJECTS], ceilingMs: 10 },
-    (n) => withRoutes(bigModel(n), MAX_LIST, MAX_LIST),
-    (m) => mapLeast(m, scale),
-  );
-  const routesModel = bigModel(MAX_PROJECTS);
-  assert.equal(withRoutes(routesModel, 10 * MAX_LIST).routes!.length, 10 * MAX_LIST);
-  linearOnLongList(
-    "mapLeast",
-    `routes between ${MAX_PROJECTS} projects with ${MAX_ENTRIES} services each`,
-    { at: [MAX_LIST, 100 * MAX_LIST], ceilingMs: 10 },
-    (n) => withRoutes(routesModel, n),
-    (m) => mapLeast(m, scale),
-  );
   // Paseo's projects as useTabProjects reads them: the first half in one group of a shared folder and of a shared name,
   // the rest each in a group of its own folder and of its own name, the groups in the reverse order of the projects.
   const tab = (n: number) => {
@@ -1664,7 +1872,8 @@ const walked = {
     const p = lists?.providers.find((x) => x.provider === provider);
     const modelLabel = p?.models.find((m) => m.id === model)?.label ?? model;
     const modeLabel = p?.modes.find((m) => m.id === entry.mode)?.label ?? entry.mode;
-    return `${p?.label ?? provider} · ${modelLabel} · ${modeLabel}`;
+    // What a rule was left without is no word.
+    return [p?.label ?? provider, modelLabel, modeLabel].filter((word) => word !== "").join(" · ");
   },
   left(
     messages: MessagesSettings,
@@ -1743,6 +1952,19 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
         const out = routes.filter((r) => r.from.id === projectId && !r.within);
         const targets = projects.filter((p) => p.id !== projectId && p.rootPath !== "");
         const stale = out.filter((r) => !targets.some((p) => p.id === r.to.id));
+        const lostTo = (to: string) => {
+          const rules = messages.pairs.filter((x) => x.fromProject === projectId && x.toProject === to);
+          return rules.flatMap((x) => {
+            const { provider, model, mode } = x;
+            const usual = rules.length === 1 && sameData({ provider, model, mode }, view.newAgent);
+            return [
+              ...(usual
+                ? []
+                : [{ label: T.agent, value: walked.label({ provider: modelRef(provider, model), mode }, lists) }]),
+              ...(x.archiveWhenDone ? [{ label: T.archive, value: T.archiveOn }] : []),
+            ];
+          });
+        };
         const tick = (to: string, title: string, gone: string | null) => {
           const route = out.find((r) => r.to.id === to);
           return {
@@ -1752,6 +1974,7 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
             pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
             hint: gone ?? (route !== undefined && route.state.tone === "warning" ? route.state.reason : null),
             disabled: !view.editable || (route === undefined && view.addProblem !== null),
+            lost: lostTo(to),
           };
         };
         const ticks = [
@@ -1785,6 +2008,7 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
             walked.label(entry, lists),
           ),
         );
+        assert.deepEqual(view.within.lost, view.within.on ? lostTo(projectId) : []);
         const self = messages.pairs.find((r) => r.fromProject === projectId && r.toProject === projectId);
         assert.equal(
           view.within.hint,

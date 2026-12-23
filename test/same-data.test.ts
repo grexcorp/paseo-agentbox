@@ -1,6 +1,6 @@
 // The one structural compare of plain data in the plugin (`shared/same-data.ts`), in place of `isDeepStrictEqual` from
-// `node:util`, which the shipped code does not import (LG3). The Connections map's cache compares its whole input with
-// it (N11's `routesOnce`), the Switchboard part its pair rules, agent schedule rules and thread records. On plain data
+// `node:util`, which the shipped code does not import (LG3). The Connections page compares all it measured with it
+// (N11's `useSpots`), the Switchboard part its pair rules, agent schedule rules and thread records. On plain data
 // it must decide as `isDeepStrictEqual` does, and in linear time.
 import { test } from "node:test";
 import assert from "node:assert/strict";

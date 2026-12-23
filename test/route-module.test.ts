@@ -8,9 +8,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import type { TabProject } from "../client/boxes-view";
 import { connectionsModel, type Inputs } from "../client/connections-model";
-import { connectionsView, moreView } from "../client/connections-list";
-import { START } from "../client/connections-state";
-import { mapView } from "../client/connections-map";
+import { FIRST, focusView } from "../client/connections-focus";
 import { sheetView } from "../client/connections-sheet-view";
 import type { Known } from "../client/known";
 import { checklist, messagesTile, type MessagesReads } from "../client/sb-messages-view";
@@ -18,7 +16,7 @@ import { routes, type ListenerStatus, type RouteInputs, type RouteState } from "
 import { settingsSchema as vaultSchema, type Settings as VaultSettings } from "../shared/settings";
 import type { JobStatus, PairNotes } from "../shared/switchboard/rpc";
 import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
-import { inputs } from "./connections.fixtures";
+import { inputs, UNLISTED } from "./connections.fixtures";
 import { propertyOptions } from "./property";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
@@ -167,14 +165,16 @@ test("the route module with the Agent Vault document reading, failed and read: C
   const lacking = read(
     vaultSchema.parse({ defaultServices: [], assignments: { prj_web: ["github"], prj_docs: ["messages"] } }),
   );
-  assert.deepEqual(
-    stateOf({ vault: lacking }),
-    notWorking("prj_web doesn't have the messages service, so its agents can't send or answer messages."),
-  );
-  assert.deepEqual(
-    stateOf({ vault: lacking, nameOf: (id) => (id === "prj_web" ? "web" : id) }),
-    notWorking("web doesn't have the messages service, so its agents can't send or answer messages."),
-  );
+  // Which project lacks which service also stands apart from the sentence, for a row that says it shorter.
+  const lacks = { id: "prj_web", service: "messages" };
+  assert.deepEqual(stateOf({ vault: lacking }), {
+    ...notWorking("prj_web doesn't have the messages service, so its agents can't send or answer messages."),
+    lacks,
+  });
+  assert.deepEqual(stateOf({ vault: lacking, nameOf: (id) => (id === "prj_web" ? "web" : id) }), {
+    ...notWorking("web doesn't have the messages service, so its agents can't send or answer messages."),
+    lacks,
+  });
   // A bundle may hold the service: not lacking.
   const bundled = read(
     vaultSchema.parse({ defaultServices: [], assignments: { prj_web: ["bundle:tools"], prj_docs: ["messages"] } }),
@@ -275,48 +275,29 @@ function checkedAs(states: readonly RouteState[]): string {
   return "todo";
 }
 
-test("one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's word and tone and count the same routes", () => {
+test("one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the Messages checklist and tile, the Connections page and its sheet show each route with the route module's word and tone and count the same routes", () => {
   fc.assert(
     fc.property(anyHost, (host) => {
       const given = routes(host);
       const byKey = new Map(given.map((r) => [r.key, pill(r.state)]));
 
-      // Connections: the model, the tile, the list by routes, More of every project, the map and the sheet.
+      // Connections: the model, the page with each project in the middle, and the sheet. The page shows a route at both
+      // its projects, one within a project once, in the tone of its state, and marked where it does not work.
       const model = connectionsModel(
         inputs({ projects: PROJECTS, ...host, messages: read(host.messages) } satisfies Partial<Inputs>),
       );
       assert.deepEqual(new Map(model.routes!.map((r) => [r.key, pill(r.state)])), byKey, "the model");
-      const list = connectionsView(model, { ...START, pivot: "routes" });
-      assert.equal(list.tiles.find((t) => t.pivot === "routes")!.count, given.length, "the routes tile");
-      const rows = list.sections.flatMap((s) => s.rows).filter((r) => r.kind === "route");
-      assert.deepEqual(new Map(rows.map((r) => [r.id, pill(r.pill)])), byKey, "the list by routes");
       for (const p of model.projects) {
-        for (const line of moreView(p, model).routes) {
-          if (line.pill === null) continue;
-          const key =
-            line.key === "within"
-              ? `${p.id}>${p.id}`
-              : line.key.startsWith("to:")
-                ? `${p.id}>${line.key.slice(3)}`
-                : `${line.key.slice(5)}>${p.id}`;
-          assert.equal(pill(line.pill), byKey.get(key), `More of ${p.id}: ${line.key}`);
+        const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key: p.id } });
+        const shown = [...middle!.incoming, ...middle!.outgoing].flatMap((group) =>
+          group.key === "from" || group.key === "to" ? group.links : [],
+        );
+        const own = given.filter(({ rule }) => rule.fromProject === p.id || rule.toProject === p.id);
+        assert.deepEqual(shown.map((link) => link.key).sort(), own.map((r) => r.key).sort(), `the page of ${p.id}`);
+        for (const { key, line, needsLook } of shown) {
+          const tone = byKey.get(key)?.split("/")[1];
+          assert.deepEqual([line, needsLook], [{ message: tone }, tone === "warning"], `the page of ${p.id}: ${key}`);
         }
-      }
-      const map = mapView(model, null);
-      const drawn = map.edges.filter((e) => e.kind === "route");
-      for (const e of drawn) {
-        const key = `${e.from.slice("project:".length)}>${e.to.slice("project:".length)}`;
-        assert.equal(byKey.get(key)?.split("/")[1], e.route!.tone, `the map's line ${key}`);
-      }
-      const between = given.filter(
-        (r) =>
-          r.rule.fromProject !== r.rule.toProject &&
-          [r.rule.fromProject, r.rule.toProject].every((id) => PROJECTS.some((p) => p.id === id)),
-      );
-      assert.equal(drawn.length, between.length, "the map draws every route between listed projects");
-      for (const node of map.columns.find((c) => c.key === "projects")!.nodes) {
-        const within = byKey.get(`${node.key}>${node.key}`);
-        assert.equal(node.within === null ? undefined : pill(node.within), within, `the map's node ${node.key}`);
       }
       for (const p of PROJECTS.filter((p) => p.rootPath !== "")) {
         const sheet = sheetView({

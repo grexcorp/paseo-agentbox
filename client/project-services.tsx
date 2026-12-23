@@ -10,7 +10,7 @@ import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
 import { followDefaults, names, ownListLoss, serviceLines, type OwnListLoss } from "./bundle-picker-view";
-import { mutedTextColor } from "./colors";
+import { mutedTextColor, type CardLines } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { List, type ListRow } from "./list";
 import { SPACE } from "./shapes";
@@ -289,11 +289,14 @@ type Editing = { kind: "defaults" } | { kind: "project"; id: string; name: strin
 export function ProjectsSection({
   hostId,
   known,
+  lines,
   ...shared
 }: Shared & {
   hostId: string;
   /** Infisical has given the service list, now or before: else the rows name the entries as they are stored. */
   known: boolean;
+  /** The tab's card line (L7): this file is shared, as the Connections page draws the editor in it. */
+  lines: CardLines;
 }) {
   const { projects, refs } = useTabProjects(hostId);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -324,7 +327,7 @@ export function ProjectsSection({
   ];
   return (
     <>
-      <List rows={rows} lines="paseo" theme={theme} />
+      <List rows={rows} lines={lines} theme={theme} />
       {editing ? (
         <Dialog
           title={editing.kind === "defaults" ? titleCase(DEFAULTS) : asWritten(editing.name)}

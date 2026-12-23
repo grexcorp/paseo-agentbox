@@ -23,18 +23,14 @@ The part looks an item up in Paseo's lists, which have no cap, through a map mad
 (`readThreads`), the agent instructions (`instructionsFor`) and the schedule list (`readScheduleList`) (SN7, SN8); the
 agent instructions decide each rule through one index of the rules (`PairIndex`), never `pairRule` over all rules per
 rule (SN8).
-The Connections map counts its lines' crossings with its lanes sorted across once and found by binary search, so the
-work is about (lines + lanes) x log(lanes) (`crossings` in `client/connections-map.ts`), and works out where its lines
-run again only when what that reads changed, not on every drawing, as the screen makes the map anew on each
-(`routesOnce` in `client/connections-map.ts`, each kept across drawings in `MapLines`,
-`client/connections-screen.tsx`): its cache compares the whole input, every field of every line and node, by one
+The Connections page measures where its rows stand after every drawing and draws itself again only when what it
+measured changed (`useSpots` in `client/connections-spots.ts`): the whole of it is compared by one
 structural compare of plain data, linear in its size (`sameData` in `shared/same-data.ts`, which the Switchboard part
 compares its rules and thread records with too), never by a list of fields written next to the work, which drifts from
 what the work reads (N11).
-The Connections tab finds the projects of each account and service through one index made once per view, for each kind
-of key in one pass over the projects and their entries, never by a walk over the projects per node or section
-(`projectIndex` in `client/connections-model.ts`, which the map's `mapView` and the list's sections by account and by
-service in `connectionsView` read; N10, N4).
+The Connections page finds the projects of each account and service through one index made once per view, for each kind
+of key in one pass over the projects and their entries, never by a walk over the projects per line
+(`projectIndex` in `client/connections-model.ts`, which `focusView` in `client/connections-focus.ts` reads; N10).
 Every view over lists from outside stands in a cost test (`linearOnLongList` in `test/linear-cost.ts`); a new view
 comes with its cost test.
 A cost test makes the view at two or more sizes of its lists, the largest at least ten times the smallest and past the
@@ -59,7 +55,7 @@ they have no ceiling.
 A cost test runs with no other test file beside it: `npm test` runs every
 file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).
-The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
+The Connections model, the page's view and its curves stand in one (N1, N10, N11); the model makes the accounts' cards once, not
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
@@ -141,23 +137,11 @@ entry to another):
 - SN7 in `test/sb-pair-notes.test.ts`: "SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and
   100000 rules, as many projects, each listed twice, and as many models" (`linearOnLongList` in `test/linear-cost.ts`)
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` and `linearOnLongList` in `test/linear-cost.ts`)
-- N11 in `test/connections.map.test.ts`: "N11: the lines of a map are worked out in linear time: crossings and routes at
-  20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
-  (`linearOnLongList` in `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted
-  pair by pair, for any lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the
-  lines out again, though the screen makes the map anew on every drawing" and "N11: the lines are worked out once per
-  change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and
-  "N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or
-  a line added, removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a
-  model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and 100 and 3000 without
-  services, with five routes per project grown past their cap, with and without a selection" and "N10: the map's
-  projects per node come from one index: the map with it is exactly the map with a walk over the projects per node, for
-  any model and selection", and for N4 in
-  `test/connections.list.test.ts`: "N4: the list of a model is made in linear time: 100 and 1000 projects with 50
-  services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in
-  each of its four orders, with and without a search, and with every row opened" and "N4: by Claude accounts and by
-  services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any
-  host and search"
+- N10 in `test/connections-focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects
+  with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their
+  cap, with each kind of thing in the middle, in every list, with and without a search", and for N11 "N11: the curves
+  are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the card, in no order"
+  (`linearOnLongList` in `test/linear-cost.ts`)
 - N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
   projects with 50 and 2000 services each, grown past their caps, every second one shared by all, each list given twice,
   each project with an account of its own out of 20, each with a token date" (`linearOnLongList` in
@@ -209,7 +193,6 @@ entry to another):
   300 to 30000" (`linearOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels,
   and the removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where
   one comes twice, in their order"
-- N17 in `test/connections.sheet.test.ts`: "N17: the agent's options, a provider's default agent, the map's least width
-  and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, 10 and 1000 projects with
-  the cap of services and routes, and the routes grown a hundred times past their cap, and 1000, 10000 and 100000 of
-  Paseo's projects" (`linearOnLongList` in `test/linear-cost.ts`)
+- N17 in `test/connections.sheet.test.ts`: "N17: the agent's options, a provider's default agent
+  and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, and 1000, 10000 and 100000
+  of Paseo's projects" (`linearOnLongList` in `test/linear-cost.ts`)

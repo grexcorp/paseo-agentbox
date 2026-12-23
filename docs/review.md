@@ -53,20 +53,24 @@ shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Po
 rebuild, stop, start and delete boxes with it. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
-The Connections tab (client/connections-model.ts, client/connections-list.ts,
-client/connections-state.ts, client/connections-map.ts, client/connections-layout.ts, client/connections-choice.ts,
-client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
+The Connections page, a screen of Paseo's main window (client/connections-page.tsx, its list
+client/connections-picks.tsx, its picture client/connections-picture.tsx with the curves in
+client/connections-frame.tsx, its two dialogs client/connections-dialogs.tsx; without React
+client/connections-model.ts, client/connections-focus.ts, client/connections-list.ts,
+client/connections-place.ts; client/connections-spots.ts, which measures;
+client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
 Messages tab, client/sb-job-reads.ts, the one read of where the job is, shared with every tab of the
 messages job, client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
-reads what the client already has and shows names, as a list or a map, and changes which of the
-two this device shows (useViewChoice in client/settings-store.ts, device settings only). While the job
+reads what the client already has and shows names; the curves are drawn in Paseo's HtmlFrame, which
+gets numbers and colours only. It changes a project's services (in the Agent Vault tab's editor) and its
+Claude account. While the job
 of messages is here, a project's sheet (client/connections-sheet.tsx, its view
 client/connections-sheet-view.ts, its reads client/connections-sheet-reads.ts) changes the project's
 routes, messages within it, its rules for schedules set by agents and its service list through the
 named functions in shared/switchboard/settings.ts and shared/assignment.ts (addSingleService), and
-deletes one of its agent schedules. Every device setting (that view, the Overview's
+deletes one of its agent schedules. Every device setting (the Overview's
 intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
@@ -115,18 +119,21 @@ Severity:
   (other than `<base>:<port>/` with a port from 47100 to 47199 and the preview base, `http://127.0.0.1`
   unless the daemon's `AGENTBOX_PREVIEW_BASE` names another) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, Podman or its jobs).
-  For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
-  (also behind More or in the map's card), makes a request other than the box list and the two reads
+  For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
+  failed read (also behind Details; the services dialog, the Agent Vault tab's own editor, names the hosts and
+  ports of the services, and no other address), makes a request other than the box list and the two reads
   of a route's state (`agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, through
   client/sb-route-reads.ts), where the job is (`agentbox.sb.job.status`, through
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts, and `agentbox.catalog`, through
   client/service-list.ts), decides where the job of messages is other than by
-  `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's
-  routes, messages within it, its rules for schedules set by agents and its service list through
-  `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
-  `withoutProject` and `addSingleService`, offers a change while the job is turned off, deletes
+  `phaseView` (client/sb-phase.ts), changes anything but a project's
+  routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists
+  through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
+  `withoutProject`, its services through `addSingleService` and the Agent Vault tab's editor
+  (`ProjectServicesEditor`) and its Claude account through `setProjectAccount`, offers a change of the messages document
+  while the job is turned off, removes a route with settings of its own without asking, deletes
   anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box.
   For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also

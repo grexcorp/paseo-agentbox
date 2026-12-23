@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { runInThisContext } from "node:vm";
 import ts from "typescript";
 import { ROOT } from "./sources";
 
@@ -388,4 +389,89 @@ export function holderOf(node: ts.Node): string {
       return at.name.text;
   }
   return "(top)";
+}
+
+/** What a component run by `mounted` draws: a tag's name with its properties, and the elements in it. */
+export interface Drawn {
+  tag: string;
+  props: Readonly<Record<string, unknown>>;
+  children: readonly Drawn[];
+}
+
+/** The elements named `tag` in `drawn`, itself included, in their order. */
+export const drawnIn = (drawn: Drawn, tag: string): Drawn[] => [
+  ...(drawn.tag === tag ? [drawn] : []),
+  ...drawn.children.flatMap((child) => drawnIn(child, tag)),
+];
+
+/**
+ * The component or hook `name` of `file`, run as the function it is although Paseo's parts load only in Paseo: its code,
+ * compiled, with `around` for every name it takes from outside. The tags it draws are not run, each stands for itself
+ * (`Drawn`). Its state, refs and effects are kept from one call to the next, by the order they are asked for in, as React
+ * keeps them; a state set by an effect calls it again.
+ */
+export function mounted<Given extends unknown[], Result>(
+  file: string,
+  name: string,
+  around: Readonly<Record<string, unknown>>,
+): (...given: Given) => Result {
+  const fn = functionIn(file, name);
+  const js = ts.transpile(
+    fn.getText().replace(/^export /, ""),
+    {
+      target: ts.ScriptTarget.ESNext,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.React,
+      jsxFactory: "element",
+      jsxFragmentFactory: "fragment",
+    },
+    file,
+  );
+  const held: unknown[] = [];
+  let at = 0;
+  let effects: Array<() => void> = [];
+  let changed = false;
+  /** What this call of a hook keeps, made the first time. */
+  const slot = <T>(make: () => T): { value: T } => {
+    if (at === held.length) held.push({ value: make() });
+    return held[at++] as { value: T };
+  };
+  const made = (value: unknown, before?: unknown): unknown =>
+    typeof value === "function" ? (value as (before: unknown) => unknown)(before) : value;
+  const scope: Record<string, unknown> = {
+    ...Object.fromEntries(jsxIn(fn).map(({ tag }) => [tag, tag])),
+    fragment: "fragment",
+    element: (tag: string, props: Drawn["props"] | null, ...children: unknown[]): Drawn => ({
+      tag,
+      props: props ?? {},
+      children: children.flat(Infinity).filter((c): c is Drawn => typeof c === "object" && c !== null),
+    }),
+    useState: (first: unknown) => {
+      const state = slot(() => made(first));
+      const set = (next: unknown) => {
+        state.value = made(next, state.value);
+        changed = true;
+      };
+      return [state.value, set];
+    },
+    useRef: (first: unknown) => slot(() => ({ current: first })).value,
+    useEffect: (effect: () => void, reads: unknown[]) => {
+      const before = slot((): unknown[] | null => null);
+      if (before.value === null || reads.some((read, i) => !Object.is(read, before.value![i]))) effects.push(effect);
+      before.value = reads;
+    },
+    ...around,
+  };
+  const run = (
+    runInThisContext(`(({ ${Object.keys(scope).join(", ")} }) => (${js.trim()}))`) as (s: object) => unknown
+  )(scope) as (...given: Given) => Result;
+  return (...given) => {
+    for (let calls = 0; calls < 10; calls++) {
+      [at, effects, changed] = [0, [], false];
+      const result = run(...given);
+      for (const effect of effects) effect();
+      if (!changed) return result;
+    }
+    assert.fail(`${name} sets its state in every call`);
+  };
 }

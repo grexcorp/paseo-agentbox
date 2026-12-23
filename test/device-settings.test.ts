@@ -1,5 +1,5 @@
 // This device's own settings (`deviceSettings` in client/nav.tsx): written one value at a time through one helper
-// (`useDeviceSetting` in client/settings-store.ts), on the document as stored. Invariants N12 and G4.
+// (`useDeviceSetting` in client/settings-store.ts), on the document as stored. Invariant G4.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -46,13 +46,16 @@ const anyStored = fc.record(
   { requiredKeys: [], noNullPrototype: true },
 );
 const anyChange = fc.oneof(
-  fc.record({ key: fc.constant<DeviceKey>("connectionsView"), value: fc.constantFrom("list", "map") }),
   fc.record({ key: fc.constant<DeviceKey>("introDone"), value: fc.boolean() }),
   fc.record({
     key: fc.constant<DeviceKey>("collapsedGroups"),
     value: fc.constantFrom([], [{ host: "h1", section: "g1" }]),
   }),
 );
+
+test("G4: the device settings stay on this device: their document is one of the device, never of the host", () => {
+  assert.equal(deviceSettings.scope, "device");
+});
 
 test("a device setting is written alone, on the document as stored: every other value, known or not, odd or not, stays as it was", () => {
   fc.assert(
@@ -72,13 +75,13 @@ test("odd documents: a value that does not fit reads as its default but is not w
   const odd = {
     introDone: "yes",
     collapsedGroups: [{ host: "h1", section: "other" }, { host: "h1", section: "other", extra: 1 }, "x"],
-    connectionsView: "grid",
+    // Written by a version whose Connections was a tab with a list and a map: kept, never read.
+    connectionsView: "map",
     futureField: { kept: true },
   };
   assert.equal(deviceValue(odd, "introDone"), false);
-  assert.equal(deviceValue(odd, "connectionsView"), "list");
   assert.deepEqual(deviceValue(odd, "collapsedGroups"), [{ host: "h1", section: "other" }]);
-  assert.deepEqual(withDeviceValue(odd, "connectionsView", "map"), { ...odd, connectionsView: "map" });
+  assert.deepEqual(withDeviceValue(odd, "introDone", true), { ...odd, introDone: true });
   // A document that is no object at all cannot be read, so nothing is written over it.
   for (const broken of ["text", [1, 2], 3, null])
     assert.equal(deviceSettings.schema.safeParse(broken).success, false, String(broken));
@@ -98,11 +101,7 @@ test("one helper writes the device settings: every tab goes through it, it says 
       .sort();
   assert.deepEqual(using(/useSettings\(deviceSettings\)/), ["client/settings-store.ts"]);
   assert.deepEqual(using(/import \{[^}]*\bdeviceSettings\b[^}]*\} from/), ["client/settings-store.ts"]);
-  assert.deepEqual(using(/useDeviceSetting\(/), [
-    "client/boxes-screen.tsx",
-    "client/overview.tsx",
-    "client/settings-store.ts",
-  ]);
+  assert.deepEqual(using(/useDeviceSetting\(/), ["client/boxes-screen.tsx", "client/overview.tsx"]);
   const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
   const start = store.indexOf("export function useDeviceSetting<");
   assert.ok(start >= 0);

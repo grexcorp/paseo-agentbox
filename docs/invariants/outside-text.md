@@ -5,7 +5,7 @@ Code: `shared/outside-text.ts`
 Text the plugin gets from outside (an agent's answer, a model name or a folder from Paseo, an address from a
 settings document) is trimmed and bounded by one module, `shared/outside-text.ts`, at a cost linear in its length.
 Where a part reads it is in that part's invariants (SR9, C10, B6); lists from outside are SN7 and SN8, and for the
-views of the Connections tab N1, N4, N10 and N11.
+view of the Connections page N1 and N10.
 
 ### OT1
 

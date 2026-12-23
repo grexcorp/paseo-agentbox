@@ -43,9 +43,8 @@ export function resolved(checker: ts.TypeChecker, symbol: ts.Symbol | undefined)
 
 /**
  * Where a declaration stands, as `file:Name.key.key`: a variable, an interface or a type by its name, a property by
- * the names around it (`shapes.ts:SMALL_RADIUS.dot`, `connections-layout.ts:MAP.node.gap`,
- * `connections-map.ts:Piece.size`); null for one in no such place (a parameter, a property of an object made in a
- * function).
+ * the names around it (`shapes.ts:SMALL_RADIUS.dot`, `boxes-view.ts:BoxRow.facts`); null for one in no such place (a
+ * parameter, a property of an object made in a function).
  */
 export function declaredAt(declaration: ts.Node): string | null {
   const names: string[] = [];

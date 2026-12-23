@@ -4,32 +4,31 @@ Code: `client/visuals.tsx`, `client/list.tsx`, `client/ui-texts.ts`, `client/sha
 
 One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` and the one list of `client/list.tsx`
 (L26) draw it, the numbers they share live in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
-`client/type-scale.ts`. Most of these checks read the screens' code (`test/look.test.ts`); the radius, the map node's
-name, the labels, the card lines, the project mark and the text sizes read it parsed. A size below is the one at
+`client/type-scale.ts`. Most of these checks read the screens' code (`test/look.test.ts`); the radius, the
+labels, the card lines, the project mark and the text sizes read it parsed. A size below is the one at
 Paseo's default Interface size on the web (scale 1); what holds text is drawn at the Interface size (L10).
 
 ### L1
 
 Every More is one panel (`Facts`): inside the card, under the faint line of a card's rows (L7), inset by the card's
 padding, on the card's own fill (no fill of its own).
-Each fact is a line at least `MORE_LINE` (44 px) high, with that same faint line between lines: the label in quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
-the values leave (N8); then the value, its pill and its action at the line's right end.
-The Details row of `LearnMore` is at least as high, as in the sheet.
-A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Claude
-account: Studio, the active account.
-Open in Claude Accounts*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
+Each fact is a line at least `MORE_LINE` (44 px) high, with that same faint line between lines: the label in quiet
+text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), then the value, its pill and its action at the
+line's right end. The Details row of `LearnMore` is at least as high, as in the sheet.
+A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Set up
+by: An agent of Alpha. Delete it in Connections.
+Open in Connections*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
 its right end (`JumpChevron`), no jump words; a button that does something else keeps its words.
 What such a line reads is worked out once per line by `spokenLine` (`client/ui-texts.ts`), the same wide and stacked,
 the tab named by `openIn`.
 A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
-no line is read as the tab alone; Connections' view model gives them: an account's name, then how it is used (its first
-letter in lower case), or without an account how it gets none; the services' chips, or what it says without them.
-What a row of Boxes opens, Connections' More, what a schedule's row opens in Scheduled runs and what *Everything works*
-opens in Messages draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a
-fact); no tab draws a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
+no line is read as the tab alone.
+What a row of Boxes opens, what a schedule's row opens in Scheduled runs and what *Everything works* opens in Messages
+draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
+a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
 `MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Connections, Scheduled runs,
-Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each
-of which draws one `Facts`.
+Messages and threads screens a More's lines, found by type, go only to `Facts` or `ProjectFacts`, which draws one
+`Facts`.
 
 **Test:**
 
@@ -44,7 +43,7 @@ of which draws one `Facts`.
   is refused, however it takes the name"
 - "L1: the Details row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
   one"
-- in `test/connections.list.test.ts`: "L1: a More line that leads to another tab is pressed as a whole, read with its
+- "L1: a More line that leads to another tab is pressed as a whole, read with its
   label, its value and the tab it opens, and shows only a chevron at its right end", "L1: a More line that leads to
   another tab says its label, its value and the tab it opens, wide and stacked alike", "L1: a More line whose value is a
   piece cannot lead to another tab without its spoken value: the type needs it"
@@ -54,8 +53,8 @@ of which draws one `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the oldest
-of their latest checks is.
+In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the
+oldest of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
@@ -82,26 +81,26 @@ The words of both live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 ### L3
 
-Every rectangular card, tile, notice, the map card and each section's card in Connections' list has the radius
-`CARD_RADIUS` (8 px); no project has a card of its own (N8), a pill is fully round (9999), a map node keeps
+Every rectangular card, tile, notice and the card in the middle of Connections has the radius
+`CARD_RADIUS` (8 px); a pill is fully round (9999), a map node keeps
 `MAP_NODE_RADIUS`.
-The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a tile, a notice, the map
-card and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
+The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a tile, a notice, the
+card in the middle and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
 `client/edges.ts`), and a small shape a screen draws (a chip, a tick's box, a field's corners) its corners from its
 `CORNERS`.
 No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
-takes its radius by name from `SMALL_RADIUS`, a map line its own; a shape that grows with the text (an account's mark, a
+takes its radius by name from `SMALL_RADIUS`; a shape that grows with the text (an account's mark, a
 radio's ring, a map node) takes the type scale's `px` of its named radius.
 The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`,
-`MAP_NODE_RADIUS`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`,
+`MAP_NODE_RADIUS`, `SMALL_RADIUS.*`,
 9999, and `TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text. It
 stays beside the allowlist: an import list cannot refuse a radius written as a number.
 
 **Test:**
 
 - "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written"
-- "L3: every card, tile, notice, the map card and each section's card by projects has the one radius of 8; a pill and a
-  map node keep their own, small shapes are named"
+- "L3: every card, tile, notice and the card in the middle of Connections has the one radius of 8; a pill and a map
+  node keep their own, small shapes are named"
 - In `test/visuals.test.ts`: "L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme
   and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the text"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
@@ -109,18 +108,18 @@ stays beside the allowlist: an import list cannot refuse a radius written as a n
 
 ### L4
 
-Wherever an account's name stands its mark stands before it: as the mark of its row on the Claude accounts tab (L26), and
-else as the account piece (`AccountPiece`): its mark, its name, then how it is used in quiet text: the Boxes fact
-*Claude account*, the Connections rows, More and map.
-Its mark is the one the Connections tab draws; no piece in `client/` is drawn with `mark` left out, null or undefined (a
-piece without an account gets a null mark only from its data, as *No account*).
+Wherever an account's name stands its mark stands before it: as the mark of its row or line on the Claude accounts tab
+(L26) and on the Connections page, in the same column as every other mark there, and else as the account piece
+(`AccountPiece`): its mark, its name, then how it is used in quiet text: the Boxes fact *Claude account*.
+Its mark is the one the Connections page draws; no piece in `client/` is drawn with `mark` left out, null or undefined
+(a piece without an account gets a null mark only from its data, as *No account*).
 Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
 account's name without its mark; so does a row's quiet line, which is text alone (*Always Studio*).
 
 **Test:**
 
 - "L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in
-  the Boxes fact Claude account and Connections' More"
+  the Boxes fact Claude account"
 - in `test/claude.view.test.ts`: "L4: each account's mark is the one the Connections tab draws: its title's initial, on
   the colour of its place in the list"
 - in `test/boxes.view.test.ts`: "a project's Claude account: its own or the active one, with the latest 5-hour and
@@ -132,8 +131,6 @@ On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel a
 then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill of these stands at a line's right end.
 The row of a list has its pill at the right at every width, before its button and its chevron (L26).
-Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
-lines stack, and its list by routes puts the pill at the left of its own line on a phone.
 Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
 
 **Test:**
@@ -167,7 +164,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
   word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one and one on another state", "L6: every disclosure toggle says Less while open, checked in
-  each screen: Connections' More, the Connections sheet's Details and its text too"
+  each screen: the Connections sheet's Details and its text too"
 - in `test/boxes.view.test.ts`: "B19: while a job runs its row's line says so with a spinner, its button keeps its word,
   and nothing can be started there"
 
@@ -217,31 +214,23 @@ in the theme's border by hand, found with the type checker through any name that
 
 ### L8
 
-A group's count is the count pill after its title (`CountPill`): a folding section's, a section's of the Connections
-list (what follows the count after the pill, never joined into one line) and the map card's; its quiet text reads at
+A folding section's count is the count pill after its title (`CountPill`); its quiet text reads at
 4.5:1 or more on the pill in every Paseo theme.
-A section of the plugin's one list (L26) has no pill in its head: its count follows its title after a dot (*Clients ·
-4*), in the title's own quiet text.
-A project's name on a map node is exactly the base size (14 px at scale 1) at weight 600, with nothing after it to
-change the size.
+A section of the plugin's one list (L26) and a group of Connections' list have no pill in their head: the count follows
+the title after a dot (*Clients · 4*), in the title's own quiet text.
 
 **Test:**
 
-- "L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly
-  the base size (14 at Paseo's default)/600"
-- in `test/connections.list.test.ts`: "a count and what follows it: the count pill, then what follows as its own quiet
-  text, for a section of the list and a card of the map alike; never joined into one line"
+- "L8: a folding section's count is the count pill after its title"
 - in `test/visuals.test.ts`: "in every Paseo theme a count pill's quiet text is readable on the pill's raised surface
   (4.5:1 or more)"
 
 ### L9
 
 A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
-and the threads screen that names a project: Connections' rows by projects, its pick lines (by account and by service),
-the two projects of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot),
-Boxes' rows, the Claude accounts tab's projects (also those its one row for all the others opens) and Agent Vault's
-projects (rows of the one list, L26), what a row of Scheduled runs opens and Connections' route lines in More
-(`ProjectName`, `client/visuals.tsx`).
+and the threads screen that names a project: Connections' list and the lists of its picture, Boxes' rows, the Claude
+accounts tab's projects (also those its one row for all the others opens) and Agent Vault's projects (rows of the one
+list, L26), and what a row of Scheduled runs opens (`ProjectName`, `client/visuals.tsx`).
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
 project its agent works in; the project's name follows in the row's quiet line.
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
@@ -250,9 +239,7 @@ One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Pas
 (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`, `aria-hidden`), since the name stands
 beside it and the icon's fallback initial would be read.
 Without a reference its slot stays empty at the same size, so the names line up and a row never shifts.
-It cuts no column: at every Interface size the title column of Connections' list holds it, its gap and the longest More
-label, and at the map's least width a project node holds it and a name of ten characters; the row of a list (L26) wraps
-its name and cuts none.
+It cuts no name: the row of a list (L26) and a line of Connections' list wrap theirs beside it and cut none.
 The icon check reads code parsed, finds `ProjectIcon` under another import name, re-exported, through a namespace
 import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module, and outside `ProjectMark`.
 
@@ -262,12 +249,11 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
-  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude
-  accounts tab's projects, Agent Vault's projects and ProjectName", "L9: Scheduled runs' More and Connections' routes
-  name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with
-  its project's", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view
-  models read", "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's
-  project node it and a name"
+  list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects, Agent Vault's
+  projects and ProjectName", "L9: Scheduled runs' More names its project through ProjectName, so with its mark; a row of
+  Scheduled runs and of the threads screen starts with its project's", "L9: useTabProjects keeps each project's
+  reference by its ID, outside the plain projects the view models read", "L9: the mark cuts no name: a row of the one
+  list and a line of Connections' list break a long one into lines beside it"
 
 ### L10
 
@@ -298,9 +284,9 @@ can still hold a field in a view or a Pressable of its own height (an animated t
 `client/soft.tsx`'s alone, L12), and a block is not refused.
 What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
-fields), the search field's width, the width from which a notice's jump wraps under its sentence, a dialog field's least
-width, the chevron's column, a list row's mark, chevron and widest text (L26) and the Connections tab's columns (N8);
-paddings, gaps, lanes, hairlines and card radii stay.
+fields), the width from which a notice's jump wraps under its sentence, a dialog field's least
+width, the chevron's column, a list row's mark, chevron and widest text (L26) and the columns of the Connections page
+(N8); paddings, gaps, lanes, hairlines and card radii stay.
 Where touch leads a text field and the search field are at least as high as what a finger hits (44, `TARGET`).
 
 **Test:**
@@ -324,16 +310,13 @@ Where touch leads a text field and the search field are at least as high as what
   the old fixed sizes are gone", "L10: the field height check finds a text field whose height does not grow with its
   text, however its style is written", "L10: every text field in client/ grows with its text: its height and its
   holder's come from the type scale"
-- in `test/connections.choice.test.ts`: "N12: a map wider than the tab shows the list, and says so in one plain
-  sentence" (the notice's column)
 
 ### L11
 
 These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
 away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
-in Messages, the threads screen's sections), a section of Connections' list, what a row of the Agent Vault tab's settings
-opens and More settings under its form, and on the Connections map a node's highlight, the dimming of the others and each
-line's strength. Dialogs and the sheet change at once.
+in Messages, the threads screen's sections), what needs a look under the head of the Connections page, and what a row of
+the Agent Vault tab's settings opens and More settings under its form. Dialogs and the sheet change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
 0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
@@ -354,12 +337,11 @@ closing ends without a jump and nothing above the part moves.
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
 - in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
   and curve, and Reduce Motion turns it off", "L11: what a list's row opens, and a section that folds away, open and
-  close as a SoftPart, not at once", "L11: a section of Connections' list opens and closes softly; no other tab has a
-  folding section of its own, Scheduled runs, Messages and the threads screen take the list's", "L11: the Agent Vault
-  tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", "L11:
-  on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", "L11: the
-  gap check finds a SoftPart in a container that spaces its children with a gap", "L11: no SoftPart stands in a
-  container with a gap, so closing ends without a jump: the spacing is inside the part"
+  close as a SoftPart, not at once", "L11: what needs a look opens and closes softly under the Connections page's head;
+  no tab has a folding section of its own, Scheduled runs, Messages and the threads screen take the list's", "L11: the
+  Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at
+  once", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap", "L11: no SoftPart
+  stands in a container with a gap, so closing ends without a jump: the spacing is inside the part"
 
 ### L12
 
@@ -391,8 +373,8 @@ The raw status of a route, a Claude account, a box and its image, the Agent Vaul
 lines and the Messages switch (the fields of the RPC answers and documents its state comes from, `RAW_FIELDS`) is read
 only in that thing's state modules, however the field is read: a member, a literal key, a
 destructured name, and any field for a key that is no literal or a rest element. A home can be one function of a file.
-The one exception to drawing with plain views is the circle in Paseo's `HtmlFrame`: it stands with its reason in
-[connections.md](connections.md), not here.
+The one exception to drawing with plain views are the curves of the Connections page in Paseo's `HtmlFrame`: they stand
+with their reason in [connections.md](connections.md) (N12), not here.
 
 **Test:**
 
@@ -439,16 +421,16 @@ the role *button* or *switch* (or a role the check cannot read): a button is `Bu
 opens something a row or a section's head of the list (L26). Where a whole settings row fits (a label, a hint
 and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
 accounts); `Button` stands where none fits (a list's row, a card's head, a More line, a summary line, a dialog), since
-Paseo hands plugins no bare button. Two whole rows and chips that
-open what they name are named and keep the button role for a screen reader: a project's row in Connections' lists by
-account and by service (`PickLine`) and a project's chip on a map card (`MapCardView`). Every button is at least as high
-as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
+Paseo hands plugins no bare button. One whole row that opens what it names is named and keeps the button role for a
+screen reader: a line of Connections' list (`Line` in `client/connections-picks.tsx`, its least height from
+`usePressHeight`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
 *normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
 controls (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
 pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
-(`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`) and the head of a
-folding section (`FoldingSection`): padding of their own, which their margin takes back, never a `hitSlop`. Where the
+(`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`), a segment
+(`Segments`) and the head of a folding section (`FoldingSection`): padding of their own, which their margin takes
+back, never a `hitSlop`. Where the
 head's room reaches over the card under it, it lies above that card, so it is hit there too.
 
 **Test:**
@@ -465,9 +447,10 @@ head's room reaches over the card under it, it lies above that card, so it is hi
   while something typed is not saved"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
-- In `test/visuals.test.ts`: "L13: what a press hits of the switch and of a folding section's head is padding of its
-  own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
-  more on its fill, and it is drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
+- In `test/visuals.test.ts`: "L13: what a press hits of the switch, of a segment and of a folding section's head is
+  padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout",
+  "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is
+  drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
   stands out from the page, a card and a row under the mouse"
 
 ### L14
@@ -476,8 +459,8 @@ A choice among a few is drawn by a block, never by a screen: a tile of which one
 Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
 not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
 pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
-Messages, Claude accounts); `Segments` stands only in a tab's head line beside its title, where no settings row fits,
-since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
+Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page, since Paseo
+hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
 (`client/colors.ts`), their
 words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
 edge, however the colour is reached (read with the type checker, as the card line check of L7).
@@ -611,7 +594,7 @@ is drawn.
 
 Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a `List` with what its rows open
 (`RowMore`), a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`,
-Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as the map's card). The check follows an action's
+Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`). What a press does for a whole section of lists stands in
@@ -700,7 +683,9 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
-Scheduled runs and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is.
+Scheduled runs and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
+each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The

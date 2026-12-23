@@ -1,149 +1,124 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import { ADD_ACCOUNT } from "../shared/claude-texts";
 import { ROUTE_WRITE_TEXTS } from "../shared/switchboard/settings";
 import type { InstructionsNone } from "../shared/switchboard/rpc";
 import type { AddServiceProblem } from "../shared/assignment";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
-/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
-export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
-import { DISCLOSURE_TEXTS, titleCase } from "./ui-texts";
+import { DISCLOSURE_TEXTS, quoted, titleCase } from "./ui-texts";
 import { tabTitle, type TabId } from "./nav";
 
+/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
+export const sentence = (text: string) => `${text}.`;
+
+/** A sentence as the quiet line of a row says it (L27): without its full stop, but for more than one of them. */
+export const thought = (text: string) => (/[.!?]\s/.test(text) ? text : text.replace(/\.$/, ""));
+
+/** The quiet line of a row that leads to a tab, which it names: in its own words, or after them (L25). */
+export const leading = (text: string | null, tab: TabId): string => {
+  const open = CONNECTION_TEXTS.openIn(tab);
+  if (text === null) return open;
+  return text.includes(tabTitle(tab)) ? thought(text) : `${thought(text)} · ${open}`;
+};
+
 const SERVICES = "Services";
-const ROUTES = "Routes";
 const NEEDS_LOOK = "Needs a look";
 const WITHIN = "Within this project";
 
 /*
- * Every text of the Connections tab, in one place: the model (`client/connections-model.ts`), the
- * list (`client/connections-list.ts`) and the screen (`client/connections-screen.tsx`) take their
- * words from here. Where the Boxes tab already says the same thing, the words come from
- * `BOX_TEXTS`, so the two tabs never word one fact differently. Tab titles come from
- * `SETTINGS_TABS` (`client/nav.tsx`).
+ * Every text of the Connections page, in one place: the model (`client/connections-model.ts`), what the page says of it
+ * (`client/connections-focus.ts`, `client/connections-list.ts`), its parts that draw and the sheet of a project's routes
+ * (`client/connections-sheet.tsx`) take their words from here. Where the Boxes tab already says the same thing, the
+ * words come from `BOX_TEXTS`, so the two never word one fact differently. Titles come from `SETTINGS_TABS`
+ * (`client/nav.tsx`).
  */
 
 export const CONNECTION_TEXTS = {
-  tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
-  /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
-  tileLabel: ({
-    value,
-    label,
-    state,
-    attention,
-  }: {
-    value: string;
-    label: string;
-    state: string;
-    attention: boolean;
-  }) =>
-    `${state === "failed" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
-  /** A tile's number while it is not known yet. */
-  unknown: "…",
-  /** In place of a tile's number when its settings cannot be read. */
-  tileCantRead: "Can't be read",
-  search: "Find a project",
-
-  projects: BOX_TEXTS.projects,
-  more: "More",
-  /** The disclosure toggle while it is open. */
-  less: DISCLOSURE_TEXTS.less,
-  moreLabel: (title: string) => `More about ${title}`,
-  box: "Box",
-  claude: BOX_TEXTS.facts.claude,
-  services: SERVICES,
-  serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
-  projectCount: (n: number) => count(n, "project"),
-  /**
-   * A cell of a row, or a value under More, that has nothing to show; it is read as what it means ("No services").
-   * Paseo's own sign for a value of none (its Settings rows: `formatVersionWithPrefix` in the app's
-   * `desktop/updates/desktop-updates.ts`, the daemon's PID in `desktop-updates-section.tsx`).
-   */
-  blank: "\u2014",
-  /** A section's heading as it is read out, which also folds it: its title and its count. */
-  sectionLabel: (title: string, count: string, extra: string | null) =>
-    `${title}, ${count}${extra === null ? "" : `, ${extra.toLowerCase()}`}`,
-  /** A routes cell read with its mark: the count, then that one of them needs a look. */
-  routesSaid: (word: string, attention: boolean) => (attention ? `${word}, ${NEEDS_LOOK.toLowerCase()}` : word),
   checking: BOX_TEXTS.checking,
-  /** In a row or under More, where a document that cannot be read leaves a value unknown. */
+  /** Where a document that cannot be read leaves a value unknown. */
   cantRead: "Can't be read right now",
 
   noAccount: "No account",
   noAccounts: "No Claude accounts are listed yet.",
-  accountUnused: "No project uses this account.",
   noServices: BOX_TEXTS.noServices,
   noProjects: BOX_TEXTS.noProjects,
   noProjectsHint: BOX_TEXTS.noProjectsHint,
-  noMatch: "No project matches.",
   /** A settings document that cannot be read: what is wrong, and where to look. */
-  claudeUnreadable: "The Claude account settings can't be read.",
-  vaultUnreadable: "The Agent Vault settings can't be read.",
-  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
+  claudeUnreadable: "Claude accounts can't be read",
+  vaultUnreadable: "Agent Vault settings can't be read",
+  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong`,
 
-  /** The switch at the right of the title line, wide screens only. */
-  views: { list: "List", map: "Map" },
-  /** Instead of a map that does not fit the tab. */
-  tooMany: "Too many to draw here; this is the list.",
-  /** The map: its legend, what to do, and how to see everything again. */
-  boxRunning: "Box running",
-  uses: "Uses",
-  pick: "Pick anything to see what belongs to it.",
-  showAll: "Show All",
-  /** A node of the map read aloud: what it is (an account or a service; a project is said by its title), its name, then what it relates to. */
-  nodeLabel: (kind: string | null, name: string, parts: readonly string[]) => {
-    const said = kind === null ? name : `${kind} ${name}`;
-    return parts.length === 0 ? said : `${said}: ${parts.join(", ")}`;
-  },
-  service: "Service",
-
-  /**
-   * Routes: a route lets the agents of one project message those of another. The word stands on the tile, the column,
-   * the section, the More lines and the legend.
-   */
-  routes: ROUTES,
-  routeCount: (n: number) => (n === 0 ? "No routes" : count(n, "route")),
-  routesTo: "Routes to",
-  routesFrom: "Routes from",
-  /** In More, where a direction has no route. */
-  noRoute: "No project",
+  /** A route lets the agents of one project message those of another, or those of its own project each other. */
   within: WITHIN,
-  /** A route within a project, where a line names the other project. */
-  ownAgents: "Between its own agents",
-  /** A route read aloud and in a row: "web-shop to research-notes", "web-shop within this project". */
+  /** A route by its projects: "web-shop to research-notes", "web-shop within this project". */
   routeName: (from: string, to: string | null) =>
     to === null ? `${from} ${WITHIN.toLowerCase()}` : `${from} to ${to}`,
-  /** What a route allows, where it works or waits. */
-  routeAllows: (from: string, to: string | null) =>
-    to === null ? `Agents in ${from} may message each other.` : `Agents in ${from} may message ${to}.`,
-  /** A project's route within it, read aloud on the map: "within this project: Working". */
-  withinState: (word: string) => `${WITHIN.toLowerCase()}: ${word}`,
-  noRoutes: "No project may message another yet.",
-  noRouteMatch: "No route matches.",
-  /** A mark beside what does not work, read aloud. */
-  needsLook: NEEDS_LOOK,
-  messagesUnreadable: "The messages settings can't be read.",
-  /** Said once above the routes while they all wait for one thing. */
-  messagesOff: "Messages between projects are off.",
-  turnOn: "Turn them on in the Messages tab.",
-  unchecked: "The routes can't be checked right now.",
-  /** The map's legend for the routes. */
-  route: "Route",
-  routeWaits: "Route, off or not checked",
-  notWorking: "Not working",
+  messagesUnreadable: "Messages settings can't be read",
+  /** Said once above the picture while no message gets through, whatever a project may message. */
+  messagesOff: "Messages between projects are off",
+  turnOn: "Turn them on in the Messages tab",
+  unchecked: "Messages can't be checked right now",
+  /** While the part applies a change of the Messages settings, so no route can be said to work yet. */
+  applying: "The Messages settings are being applied",
+  applyingHint: "This takes a few seconds",
 
-  /** Opens a project's sheet in place (no chevron: it does not leave the tab), below its More panel and on a route's row. */
-  change: titleCase("Change…"),
-  changeLabel: (title: string) => `Change ${title}…`,
+  /** What the sheet folds away, and its word while it is open. */
+  more: "More",
+  less: DISCLOSURE_TEXTS.less,
   /** Projects Paseo no longer lists that still have settings for messages here. */
   removedTitle: "Removed projects",
-  removedHint: "Paseo no longer lists these projects. Their settings for messages are still here.",
+
+  /** The Connections page (client/connections-page.tsx). */
+  page: {
+    kinds: { project: BOX_TEXTS.projects, service: SERVICES, account: "Accounts" },
+    kindsLabel: "What the list shows",
+    search: "Find a project or service",
+    noMatch: "Nothing matches",
+    /** The page's head: how many things need a look, which opens them; without any, how many projects there are. */
+    needLook: (n: number) => `${n} ${n === 1 ? "needs" : "need"} a look`,
+    projectCount: (n: number) => count(n, "project"),
+    /** A line of the list read aloud: its name, then its signs. */
+    said: (title: string, linked: boolean, needsLook: boolean) =>
+      [title, ...(linked ? ["connected"] : []), ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : [])].join(", "),
+    /** What stands in the middle, over its card. */
+    middle: { project: "Project", service: "Service", account: BOX_TEXTS.facts.claude },
+    /** What stands beside the middle. */
+    from: "Can be messaged by",
+    uses: "Can use",
+    to: "Can message",
+    users: "Used by",
+    noProject: "No project yet",
+    groupTitle: (title: string, n: number) => (n === 0 ? title : `${title} · ${n}`),
+    showMore: (n: number) => `Show ${n} more`,
+    boxFails: "Its box doesn't work",
+    gone: "Not in Agent Vault any more",
+    goneFrom: (service: string) => `${service} isn't in Agent Vault any more`,
+    /** Why messages don't get through where a project has no messages service; without its name where the row has it. */
+    lacks: (project: string | null, service: string) => `${project ?? "It"} doesn't have the ${service} service`,
+    /** The two lines of a project's card. */
+    box: "Box",
+    noBox: BOX_TEXTS.noOverview,
+    service: "Agent Vault service",
+    bundle: "Agent Vault bundle",
+    change: titleCase("Change…"),
+    /** What *Change…* changes, read aloud: a page has more than one. */
+    changeSaid: (what: string, title: string) => `Change ${quoted(what)} of ${quoted(title)}`,
+    /** The way back to the list where one thing has the page to itself (a phone). */
+    back: "All connections",
+    servicesTitle: (title: string) => `Change Services of ${quoted(title)}`,
+    accountTitle: (title: string) => `Choose an Account for ${quoted(title)}`,
+    accountActive: "The active account",
+    accountHint: "Running agents keep their account until they are opened again.",
+    accountsUnread: "The Claude accounts can't be read right now, so none can be chosen.",
+    choose: titleCase("Choose"),
+    choosing: "Saving…",
+    notRead: "The services can't be read right now, so they can't be changed.",
+  },
 
   /** The sheet "Change" of a project (client/connections-sheet.tsx). */
   sheet: {
     sub: "Messages and schedules set by agents",
-    routes: ROUTES,
+    routes: "Routes",
     routesHint: "A route lets agents here send messages to that project.",
     noTargets: "No other project has a root path, so no route can be set.",
     notListed: "No longer listed by Paseo",
@@ -166,6 +141,15 @@ export const CONNECTION_TEXTS = {
     mode: "Mode",
     archive: "Archive when done",
     archiveHint: "Archives the started agent once it marks its answer done.",
+    archiveOn: "On",
+    askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
+    askText: "Agents here can't message it any more. Ticking it again doesn't bring these settings back.",
+    /** The same for the route within the project, which a switch removes. */
+    askWithin: titleCase("Remove the Route Within This Project?"),
+    askWithinText:
+      "Agents here can't message each other any more. Switching it on again doesn't bring these settings back.",
+    askRemove: titleCase("Remove Route"),
+    removing: "Removing…",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
     within: WITHIN,
     withinSwitch: "Agents here may message each other",
@@ -201,7 +185,7 @@ export const CONNECTION_TEXTS = {
     /** Why agents here are told nothing, by the server's reason. */
     toldNone: {
       "messages-off": "Nothing: messages between projects are off.",
-      "no-address": "Nothing: there is no address agents can send to; see Advanced in the Messages tab.",
+      "no-address": "Nothing: there is no address agents can send to; see Settings in the Messages tab.",
       "no-target": "Nothing: none of these routes leads to a project a message can reach by a name agents can use.",
       nothing: "Nothing: no route starts or ends here and agent schedules are off.",
     } satisfies Record<InstructionsNone, string>,
@@ -253,5 +237,4 @@ export const CONNECTION_TEXTS = {
 
   /** A jump to the tab where something is changed or explained: it always names the tab. */
   openIn: (id: TabId) => titleCase(`Open in ${tabTitle(id)}`),
-  addAccount: titleCase(ADD_ACCOUNT),
 } as const;

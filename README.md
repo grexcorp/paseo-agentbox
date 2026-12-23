@@ -62,7 +62,7 @@ follow [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.m
 - [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md): what the plugin
   does on its own, and what to add
 - [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md): settings, what a launch gets,
-  files, the *Boxes* and *Connections* tabs
+  files, the *Boxes* tab and the *Connections* page
 - [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md): choose the account
   each agent uses, see its limits, switch automatically
 - [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md): messages
