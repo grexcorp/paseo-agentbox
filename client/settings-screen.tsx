@@ -553,6 +553,7 @@ function Connected(tab: Tab) {
           services={cat?.services ?? []}
           known={cat?.fetchedAt != null}
           catalogError={cat ? (cat.error ?? (cat.fetchedAt ? null : LIST_NOT_READ)) : LIST_NOT_READ}
+          lines="paseo"
           theme={theme}
         />
         {stale.length > 0 ? (

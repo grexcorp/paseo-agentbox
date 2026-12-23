@@ -908,6 +908,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": [
       "ButtonKind",
+      "CardLines",
       "Tone",
       "accountLineColor",
       "dimmedOpacity",
