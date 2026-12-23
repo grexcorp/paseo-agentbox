@@ -189,7 +189,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
 
   return (
     <View
-      style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }}
+      style={{ gap: 14, marginBottom: BOTTOM_SPACE }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {compact ? null : (
@@ -814,7 +814,6 @@ function MoreDetails({
   const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
   return (
     <Facts
-      lines="strong"
       inset={inset}
       narrow={compact}
       theme={theme}

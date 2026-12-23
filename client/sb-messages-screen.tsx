@@ -113,7 +113,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
-      <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
+      <View style={{ gap: 14, marginBottom: 24 }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -170,7 +170,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   const locked = writing || !phase.settingsWritable;
 
   return (
-    <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
+    <View style={{ gap: 14, marginBottom: 24 }}>
       <JobCard view={card} busy={writing} onAction={act} theme={theme} />
       <AttentionCard theme={theme} lines="strong">
         <SettingsSwitch
@@ -389,7 +389,7 @@ function JobCard({
         />
         {open && more !== null ? (
           <View style={{ paddingBottom: 2 }}>
-            <Facts facts={facts} lines="strong" theme={theme} />
+            <Facts facts={facts} theme={theme} />
           </View>
         ) : null}
       </View>

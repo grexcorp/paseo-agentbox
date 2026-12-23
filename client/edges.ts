@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { cardLineColor, openCardEdge, themeLineColor, type CardLines } from "./colors";
+import { cardLineColor, faintLineColor, openCardEdge, themeLineColor, type CardLines } from "./colors";
 import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";
 import { typeScale } from "./type-scale";
 
@@ -39,12 +39,9 @@ export function openEdge(theme: PluginTheme, shape: EdgeShape = "card"): Edge {
   return { borderWidth: 1, ...corner(theme, shape), borderColor: openCardEdge(theme.colors) };
 }
 
-/** A divider inside a card, in the tab's line. */
-export function cardDivider(
-  theme: PluginTheme,
-  lines: CardLines,
-): { readonly borderTopWidth: 1; readonly borderTopColor: string } {
-  return { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, lines) };
+/** A divider inside a card, between its rows and the lines of what a row opens: the same faint line in every tab. */
+export function cardDivider(theme: PluginTheme): { readonly borderTopWidth: 1; readonly borderTopColor: string } {
+  return { borderTopWidth: 1, borderTopColor: faintLineColor(theme.colors) };
 }
 
 /** The edge of a chip (a service or bundle name as a small tag): the theme's border as the plugin draws a line. */

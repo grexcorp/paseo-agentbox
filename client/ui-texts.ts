@@ -33,6 +33,11 @@ export function quoted(name: string): string {
   return `“${asWritten(name)}”`;
 }
 
+/** The sentences of a quiet line, each given without its full stop: one alone stands without it, several each with it. */
+export function sentences(parts: readonly string[]): string {
+  return parts.length < 2 ? parts.join("") : parts.map((part) => `${part}.`).join(" ");
+}
+
 /**
  * What a line of a More panel says to a screen reader, in this order: its label, its value, and the tab it leads to
  * ("Claude account: Studio, the active account. Open in Claude Accounts"). The value is the text shown, or the words a
@@ -72,6 +77,13 @@ export const SAVE_TEXTS = {
 /** The words every dialog says alike. */
 export const DIALOG_TEXTS = {
   cancel: "Cancel",
+} as const;
+
+/** What the rows of a list (`List` in client/list.tsx) say beside their own words, the same in every tab. */
+export const LIST_TEXTS = {
+  /** A row's button read aloud: what it does, then the row it does it to, so no two buttons of a list sound alike. */
+  actionOn: (label: string, title: string) => `${label}, ${title}`,
+  dismiss: "Dismiss",
 } as const;
 
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */

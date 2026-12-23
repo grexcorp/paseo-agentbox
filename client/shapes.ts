@@ -6,13 +6,21 @@ import type { Grow } from "./words";
  * scale, `client/type-scale.ts`); paddings, gaps, hairlines and card radii stay.
  */
 
+/**
+ * The five gaps of a page (CONTRIBUTING.md, "UI design"): `xs` within one block of text; `s` between an icon and its
+ * word and between two buttons; `m` between a mark and its text and between a section's head and its card; `l` inside a
+ * card and its rows; `xl` between two sections and above the first. A screen takes its gaps from here (L26), so a page
+ * has these five and no others.
+ */
+export const SPACE = { xs: 4, s: 8, m: 12, l: 16, xl: 24 } as const;
+
 /** The radius of every rectangular card, tile, notice, stat tile and map card. */
 export const CARD_RADIUS = 8;
 
 /** The padding of a row in a card at each side, and the inset of a More panel under it (`Facts`): every tab's lists. */
 export const ROW_PADDING = 16;
 
-/** A row of a list in a card, in Boxes and in Connections alike: that padding at each side, 12 px above and below, at least 56 px high. */
+/** A row of the Connections tab's lists: that padding at each side, 12 px above and below, at least 56 px high. */
 export const LIST_ROW = { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 } as const;
 
 /**
@@ -36,8 +44,17 @@ export function moreLabel(s: Grow): number {
 /** The least height of a line of a More panel. */
 export const MORE_LINE = 44;
 
-/** A button's inner shape (`Button` in `client/visuals.tsx`): its padding at either side, the gap before its icon, the icon's size. */
-export const BUTTON = { padding: 14, gap: 4, icon: 13 } as const;
+/**
+ * The two sizes of a button (`Button` in `client/visuals.tsx`), as Paseo's own `Button` has them: `normal` in a dialog
+ * and a form, `small` in the row of a list and in what a row opens.
+ */
+export type ButtonSize = "normal" | "small";
+
+/** A button's inner shape at each size: its padding at either side, the gap before its icon, the icon's size. */
+export const BUTTON: Readonly<Record<ButtonSize, { padding: number; gap: number; icon: number }>> = {
+  normal: { padding: 14, gap: SPACE.xs, icon: 13 },
+  small: { padding: SPACE.m, gap: SPACE.xs, icon: 12 },
+};
 
 /**
  * How Paseo sizes its controls (`controlSizingForLayout` in Paseo's `control-sizing.ts`, 0.21.6): touch-sized in the
@@ -54,11 +71,36 @@ export function controlSizing(windowWidth: number, touchPrimary: boolean): Contr
 }
 
 /**
- * The least height of every button of the plugin, the height of Paseo's `SettingsAction` (Paseo's `Button` at size
- * `md`: `CONTROL_HEIGHTS.md` in Paseo's `control-geometry.ts`, 0.21.6): 44 touch-sized, Apple's default control, 32
- * pointer-sized. A least height, as Paseo's, so a label at a large Interface size still fits.
+ * The least height of a button at each size, the height of Paseo's own (`CONTROL_HEIGHTS` in Paseo's
+ * `control-geometry.ts`, 0.21.6): `normal` as its `SettingsAction` (size `md`), 44 touch-sized and 32 pointer-sized;
+ * `small` as its size `sm`, 32 and 28. A least height, as Paseo's, so a label at a large Interface size still fits.
  */
-export const BUTTON_HEIGHT: Readonly<Record<ControlSizing, number>> = { touch: 44, pointer: 32 };
+export const BUTTON_HEIGHT: Readonly<Record<ButtonSize, Readonly<Record<ControlSizing, number>>>> = {
+  normal: { touch: 44, pointer: 32 },
+  small: { touch: 32, pointer: 28 },
+};
+
+/**
+ * The least height of what a press hits, also where what is drawn is lower (a small button, a section head's action):
+ * 44 touch-sized (Apple's default control), 24 pointer-sized (WCAG 2.5.8).
+ */
+export const TARGET: Readonly<Record<ControlSizing, number>> = { touch: 44, pointer: 24 };
+
+/**
+ * A row of a list (`List` in `client/list.tsx`), as Paseo draws its own settings row (`createCardRowGeometry` in Paseo's
+ * `control-geometry.ts`, 0.21.6): `SPACE.l` inside at every side and at least this high, so a row with one line of text
+ * is 52 high pointer-sized and one with two is 67. Before the text stands its mark in a slot of `lead`, so the text of
+ * every row starts at one edge; the text is at most `text` wide and keeps `apart` to the row's button; the chevron at
+ * the row's end is `chevron` big and stands `chevronOut` further right, so its tip, not its box, ends at the edge.
+ */
+export const ROW = {
+  minHeight: { touch: 58, pointer: 52 },
+  lead: 16,
+  text: 560,
+  apart: { touch: SPACE.l, pointer: SPACE.xl },
+  chevron: 14,
+  chevronOut: 4,
+} as const;
 
 /**
  * The plugin's one switch (`Toggle` in `client/visuals.tsx`), as Paseo draws its own (`SWITCH_TOUCH`, `SWITCH_POINTER`

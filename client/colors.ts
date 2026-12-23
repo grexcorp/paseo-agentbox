@@ -163,9 +163,8 @@ export function meterColor(tone: "ok" | "warning" | "danger" | "default", colors
 
 /**
  * How a button reads, of two kinds and one exception: `main` filled in Paseo's accent for the one thing to do next (at
- * most one in a card), `side` framed for every other action (Refresh, More, Stop, a delete entry too: the confirmation
- * says the danger), and `delete` filled red only for the button that confirms a deletion. A text link is no button: it
- * is `OutsideLink` (`client/visuals.tsx`), only for what opens outside Paseo.
+ * most one in a card), `side` filled grey, as Paseo's own (`secondary`), for every other action (Start, Stop, a delete
+ * entry too: the confirmation says the danger), and `delete` filled red only for the button that confirms a deletion.
  */
 export type ButtonKind = "main" | "side" | "delete";
 
@@ -184,8 +183,15 @@ export function buttonColors(
     return { text: legible(strongerColors(colors).quietText, fill, colors), fill, border: fill };
   }
   if (kind === "main") return filled(colors.accentForeground, colors.accent, colors);
-  if (kind === "side")
-    return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
+  if (kind === "side") {
+    const fill = mix(
+      opaque(colors.surface2, ground(colors)),
+      colors.foreground,
+      SIDE_FILL[tint(colors)],
+      ground(colors),
+    );
+    return { text: legible(colors.foreground, fill, colors), fill, border: fill };
+  }
   // The danger colour is light in a dark theme, so the label takes the base surface there.
   return filled(darkTheme(colors) ? colors.surface0 : colors.accentForeground, colors.statusDanger, colors);
 }
@@ -193,6 +199,15 @@ export function buttonColors(
 // The least contrast of a button's label on its fill (WCAG AA for text); test/visuals.test.ts checks it in every
 // built-in theme.
 const LABEL_FLOOR = 4.5;
+
+/**
+ * How far a grey button's fill lies from the raised surface toward the text colour: the grey Paseo fills its own with
+ * (its `surface3`, which plugins do not get).
+ */
+const SIDE_FILL = { light: 0.08, dark: 0.13 } as const;
+
+/** Which of a pair of values for light and dark themes counts. */
+const tint = (colors: Colors) => (darkTheme(colors) ? "dark" : "light");
 
 /**
  * A filled button: the theme's label on the theme's fill, where the label reads at `LABEL_FLOOR`:1 on it. Where it
@@ -341,19 +356,18 @@ function moveUntil(from: number[], to: number[], share: number, enough: (rgb: nu
   return rgb;
 }
 
-// The least contrast on a card (`surface1`) of the card lines and of a button's outline; test/visuals.test.ts
-// checks them in every built-in theme. A light theme asks more of both (`LIGHT_FLOORS`).
+// The least contrast on a card (`surface1`) of the card lines; test/visuals.test.ts checks it in every built-in theme.
+// A light theme asks more (`LIGHT_FLOORS`).
 const LINE_FLOOR = 1.4;
-const OUTLINE_FLOOR = 2;
 
 /**
  * What a light theme asks of the plugin's quiet text and lines, so they read clearly on white: quiet text at 7:1 (WCAG
  * AAA) on the page, a card and the raised surface (`surface0` to `surface2`), card lines at 3:1 on a card (WCAG
- * non-text contrast), a button's outline a step more. The map's faint lines go only to 1.6:1: any darker, and a
- * selected line in an account's colour no longer stands out from the many beside it. A dark theme keeps the shares and
- * floors above as they are.
+ * non-text contrast). The faint lines (`faintLineColor`) go only to 1.6:1: any darker, and the lines inside a card
+ * stand out more than what they divide, and on the map a selected line in an account's colour no longer stands out from
+ * the many beside it. A dark theme keeps the shares and floors above as they are.
  */
-const LIGHT_FLOORS = { quietText: 7, line: 3, outline: 3.5, faint: 1.6 } as const;
+const LIGHT_FLOORS = { quietText: 7, line: 3, faint: 1.6 } as const;
 
 /**
  * The theme's border moved toward the text colour by `share`, or further, a hundredth at a time, until
@@ -389,17 +403,14 @@ function surfacesOf(colors: Colors): number[][] {
 /**
  * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
  * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
- * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor` in a tab of strong lines),
- * `outline` for a button's edge; the last two at least `LINE_FLOOR` and `OUTLINE_FLOOR` on a card. In a light theme
- * each goes on until it reaches its floor of `LIGHT_FLOORS`.
+ * fact labels, group titles), `line` for card edges (taken as `cardLineColor` in a tab of strong lines), at least
+ * `LINE_FLOOR` on a card. In a light theme each goes on until it reaches its floor of `LIGHT_FLOORS`.
  * A border with alpha is taken as it shows on the base surface.
  */
-export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
-  const light = !darkTheme(colors);
+export function strongerColors(colors: Colors): { quietText: string; line: string } {
   return {
     quietText: fromMuted(colors, 0.3),
-    line: fromBorder(colors, 0.12, light ? LIGHT_FLOORS.line : LINE_FLOOR),
-    outline: fromBorder(colors, 0.25, light ? LIGHT_FLOORS.outline : OUTLINE_FLOOR),
+    line: fromBorder(colors, 0.12, darkTheme(colors) ? LINE_FLOOR : LIGHT_FLOORS.line),
   };
 }
 
@@ -417,8 +428,8 @@ export function mutedTextColor(colors: Colors): string {
 }
 
 /**
- * The theme's border as the plugin draws a line (a field's edge, a chip's, a divider, a card's in a tab beside Paseo's
- * own cards): as the theme gives it in a dark theme, the stronger `line` (`LIGHT_FLOORS.line`) in a light one, also
+ * The theme's border as the plugin draws a line (a field's edge, a chip's, a card's in a tab beside Paseo's own
+ * cards): as the theme gives it in a dark theme, the stronger `line` (`LIGHT_FLOORS.line`) in a light one, also
  * where Paseo's own cards beside it stay pale. No view takes `border` itself.
  */
 export function themeLineColor(colors: Colors): string {
@@ -452,7 +463,7 @@ export function dimmedOpacity(colors: Colors): { words: number; pill: number } {
 export type CardLines = "strong" | "paseo";
 
 /**
- * The edge and dividers of a card the plugin draws: the stronger `line`, a step more contrast than the theme's
+ * The edge of a card the plugin draws: the stronger `line`, a step more contrast than the theme's
  * border, in a tab of `strong` lines; in a tab of `paseo` lines the theme's border as the plugin draws a line
  * (`themeLineColor`): as Paseo's own cards keep it in a dark theme, the stronger line in a light one.
  */
@@ -502,9 +513,19 @@ export function openCardEdge(colors: Colors): string {
 }
 
 /**
- * The lines of the Connections tab's map: faint ones a little off the theme's border, so many of
- * them stay quiet (in a light theme at `LIGHT_FLOORS.faint`), and strong ones (what belongs to the selection) in the text colour, so they stand
- * out in a dark theme too. An account's strong line takes its mark's colour instead.
+ * A faint line, a little off the theme's border (in a light theme at `LIGHT_FLOORS.faint`), so many of them stay quiet:
+ * between the rows inside a card (`cardDivider` in client/edges.ts), fainter than the card's edge, and on the map.
+ */
+export function faintLineColor(colors: Colors): string {
+  return darkTheme(colors)
+    ? mix(colors.border, colors.foreground, 0.06, ground(colors))
+    : fromBorder(colors, 0.06, LIGHT_FLOORS.faint);
+}
+
+/**
+ * The lines of the Connections tab's map: faint ones (`faintLineColor`), and strong ones (what belongs to the
+ * selection) in the text colour, so they stand out in a dark theme too. An account's strong line takes its mark's
+ * colour instead.
  */
 export interface LineColors {
   faint: string;
@@ -512,10 +533,7 @@ export interface LineColors {
 }
 
 export function mapLineColors(colors: Colors): LineColors {
-  const faint = darkTheme(colors)
-    ? mix(colors.border, colors.foreground, 0.06, ground(colors))
-    : fromBorder(colors, 0.06, LIGHT_FLOORS.faint);
-  return { faint, strong: colors.foreground };
+  return { faint: faintLineColor(colors), strong: colors.foreground };
 }
 
 /**

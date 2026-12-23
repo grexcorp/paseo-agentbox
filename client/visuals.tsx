@@ -6,18 +6,17 @@ import { ExternalLink, Icon, Modal, ProjectIcon, SettingsRow } from "@getpaseo/p
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
-  cardLineColor,
   dotColor,
   markColors,
   meterColor,
   pillColors,
+  quietTextColor,
   segmentTrack,
   selectionColors,
   mutedTextColor,
   stateWordColor,
   strongerColors,
   switchColors,
-  themeLineColor,
   type ButtonKind,
   type CardLines,
   type Tone,
@@ -26,6 +25,7 @@ import {
   ACCOUNT_MARK,
   BUTTON,
   BUTTON_HEIGHT,
+  type ButtonSize,
   controlSizing,
   type ControlSizing,
   SWITCH,
@@ -38,10 +38,12 @@ import {
   PROJECT_MARK,
   ROW_PADDING,
   SMALL_RADIUS,
+  SPACE,
+  TARGET,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
-import { DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { DIALOG_TEXTS, DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -59,13 +61,13 @@ const PhoneContext = createContext(false);
 /**
  * A tab's page: measures its width and tells the pieces drawn in it whether it is a phone's (narrower than
  * `PHONE_MAX`), so every row and More line with a pill follows one phone rule. Until measured, Paseo's compact
- * layout says it.
+ * layout says it. It also keeps the room above what every tab starts with, on top of the 16 Paseo gives a settings page.
  */
 export function Page({ compact, children }: { compact: boolean; children: ReactNode }) {
   const [width, setWidth] = useState<number | null>(null);
   const phone = width === null ? compact : width < PHONE_MAX;
   return (
-    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View style={{ paddingTop: SPACE.s }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <PhoneContext.Provider value={phone}>{children}</PhoneContext.Provider>
     </View>
   );
@@ -80,25 +82,13 @@ export function usePhone(): boolean {
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
  * icon carry the state, so colour is never the only signal.
  */
-export function StatusPill({
-  tone,
-  label,
-  count,
-  theme,
-}: {
-  tone: Tone;
-  label: PillWord;
-  /** How many have this state, said before the word ("2 Not ready"), as in a folding section's head. */
-  count?: number;
-  theme: PluginTheme;
-}) {
+export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
   const colors = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
-  const words = count === undefined ? label : `${count} ${label}`;
   return (
     <View
       accessible
-      accessibilityLabel={words}
+      accessibilityLabel={label}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -112,7 +102,7 @@ export function StatusPill({
       }}
     >
       <Icon name={colors.icon} size={scale.small} color={colors.text} />
-      <Text style={{ color: colors.text, fontSize: scale.small }}>{words}</Text>
+      <Text style={{ color: colors.text, fontSize: scale.small }}>{label}</Text>
     </View>
   );
 }
@@ -138,14 +128,9 @@ function touchPrimaryOnWeb(): boolean {
 }
 
 /** How Paseo sizes its controls on this device and window (`controlSizing`). */
-function useControlSizing(): ControlSizing {
+export function useControlSizing(): ControlSizing {
   const { width } = useWindowDimensions();
   return controlSizing(width, TOUCH_PRIMARY);
-}
-
-/** The least height of a button here: Paseo's `SettingsAction`'s on this device and window (`BUTTON_HEIGHT`). */
-function useButtonHeight(): number {
-  return BUTTON_HEIGHT[useControlSizing()];
 }
 
 /**
@@ -207,16 +192,21 @@ export function Toggle({
 
 /**
  * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
- * its kind (`buttonColors`), with an optional icon after the label, as high as Paseo's `SettingsAction`
- * (`BUTTON_HEIGHT`). Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
+ * its kind (`buttonColors`), with an optional icon after the label, in one of Paseo's two sizes (`BUTTON`,
+ * `BUTTON_HEIGHT`): `small` in the row of a list and in what a row opens, else as high as Paseo's `SettingsAction`. A
+ * finger hits at least `TARGET` of it, also where the button drawn is lower; that room takes none in the layout. With
+ * `outside` it opens something outside Paseo: it carries Paseo's ↗ and is read as a link. Disabled, it takes the
+ * disabled colours (`buttonColors`) and does nothing.
  * Paseo's `SettingsAction` is the button wherever a whole settings row fits (Overview, Agent Vault, Claude accounts);
- * this one stands where none does (in a card's head, a More line, a summary line, a dialog), since Paseo hands plugins
- * no bare button.
+ * this one stands where none does (in a row, a card's head, a More line, a dialog), since Paseo hands plugins no bare
+ * button.
  */
 export function Button({
   label,
   kind = "side",
+  size = "normal",
   icon,
+  outside = false,
   disabled = false,
   expanded,
   accessibilityLabel,
@@ -225,7 +215,10 @@ export function Button({
 }: {
   label: string;
   kind?: ButtonKind;
+  size?: ButtonSize;
   icon?: string;
+  /** Opens outside Paseo, such as a box's preview in the browser. */
+  outside?: boolean;
   disabled?: boolean;
   /** For a button that shows or hides something: whether it is shown. */
   expanded?: boolean;
@@ -235,70 +228,49 @@ export function Button({
 }) {
   const colors = buttonColors(kind, theme.colors, disabled);
   const scale = typeScale(theme.fontSize);
-  const height = useButtonHeight();
+  const sizing = useControlSizing();
+  const shape = BUTTON[size];
+  const height = BUTTON_HEIGHT[size][sizing];
+  const target = Math.max(height, TARGET[sizing]);
+  const drawn = outside ? "ExternalLink" : icon;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={outside ? "link" : "button"}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled, ...(expanded === undefined ? {} : { expanded }) }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: BUTTON.gap,
-        minHeight: height,
-        paddingHorizontal: BUTTON.padding,
-        borderRadius: 9999,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.fill,
-        opacity: pressed && !disabled ? 0.85 : 1,
-      })}
+      style={{ minHeight: target, marginVertical: (height - target) / 2, justifyContent: "center" }}
     >
-      <Text numberOfLines={1} style={{ color: colors.text, fontSize: scale.base, lineHeight: scale.baseLine }}>
-        {label}
-      </Text>
-      {icon === undefined ? null : <Icon name={icon} size={scale.px(BUTTON.icon)} color={colors.text} />}
-    </Pressable>
-  );
-}
-
-/**
- * The one text link, only for what opens outside Paseo (a box's preview in the browser): the label in the quiet text
- * colour with Paseo's outside arrow after it, as high as a button (`BUTTON_HEIGHT`), with no frame and no fill.
- */
-export function OutsideLink({
-  label,
-  accessibilityLabel,
-  onPress,
-  theme,
-}: {
-  label: string;
-  accessibilityLabel?: string;
-  onPress(): void;
-  theme: PluginTheme;
-}) {
-  const scale = typeScale(theme.fontSize);
-  const height = useButtonHeight();
-  const color = strongerColors(theme.colors).quietText;
-  return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={accessibilityLabel ?? label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: BUTTON.gap,
-        minHeight: height,
-        opacity: pressed ? 0.6 : 1,
-      })}
-    >
-      <Text numberOfLines={1} style={{ color, fontSize: scale.base, lineHeight: scale.baseLine }}>
-        {label}
-      </Text>
-      <Icon name="ExternalLink" size={scale.px(BUTTON.icon)} color={color} />
+      {({ pressed }) => (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: shape.gap,
+            minHeight: height,
+            paddingHorizontal: shape.padding,
+            borderRadius: 9999,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.fill,
+            opacity: pressed && !disabled ? 0.85 : 1,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.text,
+              fontWeight: WEIGHTS.medium,
+              ...(size === "small" ? textOf("small", "small", scale) : textOf("base", "base", scale)),
+            }}
+          >
+            {label}
+          </Text>
+          {drawn === undefined ? null : <Icon name={drawn} size={scale.px(shape.icon)} color={colors.text} />}
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -472,7 +444,8 @@ export function SummaryLine({
  * A slot as wide as the widest of `sizers` (each drawn without height, hidden from screen readers on the web, iOS and
  * Android, and from touches; a button among them is drawn disabled, so it cannot be focused either), so a
  * word or pill that changes in it never moves what stands beside it. Empty (`shown` null), it keeps the height of the
- * first sizer too, so a line that holds only it does not shrink or jump.
+ * first sizer too, so a line that holds only it does not shrink or jump. With `align="stretch"` what is shown is as
+ * wide as the slot, so buttons under each other are equally wide.
  */
 export function WordSlot({
   sizers,
@@ -481,7 +454,7 @@ export function WordSlot({
 }: {
   sizers: readonly ReactNode[];
   shown: ReactNode | null;
-  align: "flex-start" | "flex-end";
+  align: "flex-start" | "flex-end" | "stretch";
 }) {
   const hidden = {
     accessibilityElementsHidden: true,
@@ -538,74 +511,6 @@ export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; t
   );
 }
 
-/**
- * A sentence under a row about how something went, on a tint of its colour, with a button that
- * closes it and, when there is one, a technical reason folded behind a toggle that names it while
- * closed ("Details") and says "Less" while open.
- */
-export function RowNotice({
-  text,
-  tone,
-  details,
-  labels,
-  onDismiss,
-  theme,
-}: {
-  text: string;
-  tone: "success" | "warning" | "danger";
-  details: string | null;
-  labels: { details: string; hide: string; dismiss: string };
-  onDismiss(): void;
-  theme: PluginTheme;
-}) {
-  const [open, setOpen] = useState(false);
-  const colors = pillColors(tone, theme.colors);
-  const scale = typeScale(theme.fontSize);
-  return (
-    <View
-      accessibilityRole="alert"
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-start",
-        gap: 10,
-        paddingHorizontal: ROW_PADDING,
-        paddingVertical: NOTICE_PADDING,
-        backgroundColor: colors.fill,
-      }}
-    >
-      <View style={{ paddingTop: 2 }}>
-        <Icon name={colors.icon} size={scale.base} color={colors.text} />
-      </View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, ...textOf("small", "small", scale) }}>{text}</Text>
-        {open && details !== null ? (
-          <Text
-            style={{ color: strongerColors(theme.colors).quietText, ...textOf("code", undefined, scale, Platform.OS) }}
-          >
-            {details}
-          </Text>
-        ) : null}
-        {details === null ? null : (
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
-            <Text style={{ color: colors.text, fontSize: scale.small, textDecorationLine: "underline" }}>
-              {open ? labels.hide : labels.details}
-            </Text>
-          </Pressable>
-        )}
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={labels.dismiss}
-        onPress={onDismiss}
-        hitSlop={8}
-        style={{ padding: 2 }}
-      >
-        <Icon name="X" size={scale.base} color={colors.text} />
-      </Pressable>
-    </View>
-  );
-}
-
 /** Where a line of a More panel leads: another tab, named for a screen reader. */
 export interface FactJump {
   /** The tab it opens, in Title Case ("Open in Claude Accounts", `openIn`); the line says it after its label and value (`spokenLine`). */
@@ -639,7 +544,7 @@ export type Fact = FactParts &
 
 /**
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
- * fill. Each fact is a line at least `MORE_LINE` high, a hairline (`themeLineColor`) between lines: the label in
+ * fill. Each fact is a line at least `MORE_LINE` high, a hairline (`cardDivider`) between lines: the label in
  * quiet text in a column of `moreLabel` (`MORE_LABEL` at scale 1), then the value, its pill and its action, which
  * ends at the line's right end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a
  * chevron there, in a column of `MORE_CHEVRON` at scale 1, and is read as its label, its value and the tab it opens
@@ -650,14 +555,11 @@ export type Fact = FactParts &
  */
 export function Facts({
   facts,
-  lines,
   inset = ROW_PADDING,
   narrow,
   theme,
 }: {
   facts: readonly Fact[];
-  /** The tab's card line, for the hairline above the panel. */
-  lines: CardLines;
   /** The card's padding, by which the panel is inset. */
   inset?: number;
   /** The lines one under the other, as on a phone; the page decides when not given. */
@@ -670,17 +572,10 @@ export function Facts({
   const scale = typeScale(theme.fontSize);
   const label = { color: quiet, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
-    <View
-      style={{
-        marginHorizontal: inset,
-        borderTopWidth: 1,
-        borderTopColor: cardLineColor(theme.colors, lines),
-        paddingVertical: 2,
-      }}
-    >
+    <View style={{ marginHorizontal: inset, ...cardDivider(theme), paddingVertical: 2 }}>
       {facts.map((fact, index) => {
         const spoken = spokenLine(fact);
-        const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: themeLineColor(theme.colors) } : {};
+        const divider = index > 0 ? cardDivider(theme) : {};
         const value = (
           <View
             style={{
@@ -961,6 +856,64 @@ export function Dialog({
   );
 }
 
+/** A paragraph of a dialog; `quiet` for what stands under a field or a list: a rule, what goes, or what is wrong. */
+export function DialogText({
+  text,
+  tone = "plain",
+  theme,
+}: {
+  text: string;
+  tone?: "plain" | "quiet" | "wrong";
+  theme: PluginTheme;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const { foreground, statusDanger } = theme.colors;
+  const color = { plain: foreground, quiet: quietTextColor(theme.colors), wrong: statusDanger }[tone];
+  return (
+    <Text style={{ color, ...(tone === "plain" ? textOf("base", "base", scale) : textOf("small", "small", scale)) }}>
+      {text}
+    </Text>
+  );
+}
+
+/**
+ * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, green or, where
+ * something goes for good, red. `aside` is a way to another dialog, at the left.
+ */
+export function DialogButtons({
+  confirm,
+  kind = "main",
+  disabled = false,
+  onConfirm,
+  close,
+  aside = null,
+  theme,
+}: {
+  confirm: string;
+  kind?: "main" | "delete";
+  disabled?: boolean;
+  onConfirm(): void;
+  close(): void;
+  aside?: { label: string; disabled: boolean; onPress(): void } | null;
+  theme: PluginTheme;
+}) {
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.s, marginTop: SPACE.xs }}>
+      {aside === null ? null : (
+        <Button label={aside.label} disabled={aside.disabled} onPress={aside.onPress} theme={theme} />
+      )}
+      <View style={{ flexDirection: "row", gap: SPACE.s, marginLeft: "auto" }}>
+        <Button label={DIALOG_TEXTS.cancel} onPress={close} theme={theme} />
+        {kind === "delete" ? (
+          <Button kind="delete" label={confirm} disabled={disabled} onPress={onConfirm} theme={theme} />
+        ) : (
+          <Button kind="main" label={confirm} disabled={disabled} onPress={onConfirm} theme={theme} />
+        )}
+      </View>
+    </View>
+  );
+}
+
 /**
  * The title of a screen of its own in Paseo's main window (the threads screen), with the sentence that says what it
  * shows under it: the only text at the title size (L18). A settings tab has none, since Paseo names the tab.
@@ -1021,10 +974,7 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
       </Pressable>
       {shown
         ? Children.toArray(children).map((child, index) => (
-            <View
-              key={isValidElement(child) && child.key !== null ? child.key : index}
-              style={{ borderTopWidth: 1, borderTopColor: themeLineColor(theme.colors) }}
-            >
+            <View key={isValidElement(child) && child.key !== null ? child.key : index} style={cardDivider(theme)}>
               {child}
             </View>
           ))
@@ -1196,7 +1146,6 @@ export function FoldingSection({
   label,
   onToggle,
   soft = false,
-  pill,
   lead,
   note,
   theme,
@@ -1208,13 +1157,11 @@ export function FoldingSection({
   /** After the count, in quiet text, such as that the account is the active one. */
   note?: string | null;
   count: number;
-  /** The state of what it holds, in place of the count ("Setup · 2 Not ready"); null while all is well. */
-  pill?: { tone: Tone; label: PillWord; count?: number } | null;
   collapsed: boolean;
   /** Read out for the heading, such as the title with the count. */
   label: string;
   onToggle(): void;
-  /** Opens and closes softly (the Boxes tab's own groups); else at once. */
+  /** Opens and closes softly (the sections of Connections' list); else at once. */
   soft?: boolean;
   theme: PluginTheme;
   children: ReactNode;
@@ -1241,11 +1188,7 @@ export function FoldingSection({
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
         {lead}
         <Text style={{ color: quiet, fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>{title}</Text>
-        {pill === undefined ? (
-          <CountPill count={count} theme={theme} />
-        ) : pill !== null ? (
-          <StatusPill tone={pill.tone} label={pill.label} count={pill.count} theme={theme} />
-        ) : null}
+        <CountPill count={count} theme={theme} />
         {note !== undefined && note !== null ? (
           <Text style={{ color: quiet, fontSize: scale.small }}>{note}</Text>
         ) : null}
@@ -1344,7 +1287,7 @@ export function Choice({
 
 /**
  * A settings card of the plugin, its edge in the tab's card line: no card has a coloured edge, colour stands only in
- * pills (L23). Rows inside get dividers in the tab's card line (`cardDivider`).
+ * pills (L23). Rows inside get the faint dividers of every card (`cardDivider`).
  */
 export function AttentionCard({
   theme,
@@ -1360,7 +1303,7 @@ export function AttentionCard({
       {Children.toArray(children).map((child, index) => (
         <View
           key={isValidElement(child) && child.key !== null ? child.key : index}
-          style={index ? cardDivider(theme, lines) : undefined}
+          style={index ? cardDivider(theme) : undefined}
         >
           {child}
         </View>

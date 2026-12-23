@@ -1,0 +1,504 @@
+import { useState, type ReactNode } from "react";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import type { ProjectRef } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import type { Mark } from "./claude-view";
+import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
+import { ROW, ROW_PADDING, SPACE, TARGET } from "./shapes";
+import { SoftPart } from "./soft";
+import { textOf, typeScale } from "./type-scale";
+import { LIST_TEXTS } from "./ui-texts";
+import {
+  AccountMark,
+  AttentionCard,
+  Button,
+  LearnMore,
+  ProjectMark,
+  StateDot,
+  ToneIcon,
+  useControlSizing,
+  WordSlot,
+} from "./visuals";
+
+/*
+ * The one list of the plugin (L26): sections, each a head and a card, and in the card one row per thing. A row is drawn
+ * from its data alone, so no screen gives one a padding, a height or a place for its button of its own, and every list
+ * reads the same: a mark, the thing's name, one quiet line under it, at most one button, and a chevron where a press on
+ * the row opens more. Its measures are Paseo's own settings row's (`ROW` in client/shapes.ts).
+ */
+
+/**
+ * What stands before a row's text, in a slot of one width: a project's mark, an account's, a state's icon, or the plain
+ * icon of a thing that has no mark of its own.
+ */
+export type RowLead =
+  { project: string; refs: ReadonlyMap<string, ProjectRef> } | { account: Mark } | { tone: Tone } | { icon: string };
+
+/** The quiet line under a row's name: a state with its dot, what asks for a look, then what else there is to say. */
+export interface RowLine {
+  state?: { word: string; dot: "on" | "off" | "bad" | "busy" } | null;
+  /** In the warning colour ("Update available"). */
+  look?: string | null;
+  text?: string | null;
+}
+
+/** A row's one button. */
+export interface RowAction {
+  /**
+   * What a press does, in Title Case. The button keeps its word while that is under way and only cannot be pressed
+   * (`disabled`); what runs stands in the row's line, so nothing jumps.
+   */
+  label: string;
+  /** Opens outside Paseo, such as the preview in the browser: the button carries ↗. */
+  outside?: boolean;
+  disabled?: boolean;
+  onPress(): void;
+}
+
+/** What happened to a row's thing, under the row until it is dismissed. */
+export interface RowNote {
+  key: string;
+  tone: "success" | "warning" | "danger";
+  text: string;
+  onDismiss(): void;
+}
+
+/** One thing of a list. A row opens a part under it (`more`) or leads elsewhere (`go`), never both. */
+export type ListRow = {
+  key: string;
+  lead?: RowLead;
+  title: string;
+  line?: RowLine | null;
+  action?: RowAction | null;
+  notes?: readonly RowNote[];
+} & ({ more?: ReactNode; go?: undefined } | { more?: undefined; go(): void });
+
+/** What stands at the right end of a section's head: one press for the whole section, such as reading it again. */
+export interface HeadAction {
+  /** What a press does, in Title Case, shown unless `said` stands there and always read out. */
+  label: string;
+  /** Shown in the label's place: how old what the section shows is ("Updated 10:02 PM"), or that it is being read. */
+  said?: string;
+  icon: string;
+  /** While it is under way a spinner stands in the icon's place, and it cannot be pressed. */
+  busy?: boolean;
+  onPress(): void;
+}
+
+/**
+ * A section of a page: its head, as quiet as Paseo's own, then its card. Where the section folds away (`fold`), a
+ * chevron follows its title, as in Paseo's sidebar, and all of the head left of `action` is pressed. At the right end
+ * stands what a press does for the whole section (`action`), where the rows of the card end.
+ */
+export function Section({
+  title,
+  action = null,
+  fold = null,
+  theme,
+  children,
+}: {
+  title: string;
+  action?: HeadAction | null;
+  fold?: { open: boolean; onToggle(): void } | null;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const sizing = useControlSizing();
+  const quiet = quietTextColor(theme.colors);
+  const words = { color: quiet, ...textOf("small", undefined, scale) };
+  // What a finger hits is higher than the head's line, which is as high as its icon; that room takes none in the layout.
+  const target = {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE.s,
+    minHeight: TARGET[sizing],
+    marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
+  } as const;
+  return (
+    <View style={{ marginBottom: SPACE.xl }}>
+      <View style={{ flexDirection: "row", alignItems: "center", marginLeft: SPACE.xs, marginBottom: SPACE.m }}>
+        {fold === null ? (
+          <Text accessibilityRole="header" style={{ flex: 1, ...words }}>
+            {title}
+          </Text>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={title}
+            accessibilityState={{ expanded: fold.open }}
+            aria-expanded={fold.open}
+            onPress={fold.onToggle}
+            style={{ flex: 1, ...target }}
+          >
+            <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
+            <Chevron down={fold.open} theme={theme} />
+          </Pressable>
+        )}
+        {action === null ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={action.said === undefined ? action.label : `${action.label}. ${action.said}`}
+            accessibilityState={{ disabled: action.busy === true, busy: action.busy === true }}
+            disabled={action.busy === true}
+            onPress={action.onPress}
+            style={({ pressed }) => ({ ...target, marginRight: ROW_PADDING + 1, opacity: pressed ? 0.6 : 1 })}
+          >
+            <Text style={words}>{action.said ?? action.label}</Text>
+            <View style={{ width: scale.px(ROW.chevron), alignItems: "center" }}>
+              {action.busy === true ? (
+                <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />
+              ) : (
+                <Icon name={action.icon} size={scale.px(ROW.chevron)} color={quiet} />
+              )}
+            </View>
+          </Pressable>
+        )}
+      </View>
+      {fold === null ? children : <SoftPart open={fold.open}>{children}</SoftPart>}
+    </View>
+  );
+}
+
+/** What a press opens: to the right while closed and where it leads elsewhere, down while open. */
+function Chevron({ down, theme }: { down: boolean; theme: PluginTheme }) {
+  return (
+    <Icon
+      name={down ? "ChevronDown" : "ChevronRight"}
+      size={typeScale(theme.fontSize).px(ROW.chevron)}
+      color={quietTextColor(theme.colors)}
+    />
+  );
+}
+
+/**
+ * A list: one card with a row per thing. Its buttons are as wide as its widest, also as wide as those of `room` (the
+ * other words a button of this list may have, so lists beside each other agree and a changed word moves nothing). At
+ * most one button is the main one, the next thing to do: that of the row `next` names.
+ */
+export function List({
+  rows,
+  next = null,
+  room = [],
+  lines,
+  theme,
+}: {
+  rows: readonly ListRow[];
+  next?: string | null;
+  room?: readonly Pick<RowAction, "label" | "outside">[];
+  lines: CardLines;
+  theme: PluginTheme;
+}) {
+  const actions = [...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room];
+  const widths = actions.filter(
+    (a, i) => actions.findIndex((b) => b.label === a.label && !b.outside === !a.outside) === i,
+  );
+  // Where a row of the list has both, the buttons of those without a chevron keep its room, so all end at one edge.
+  const chevrons = rows.some((row) => row.action && opens(row));
+  return (
+    <AttentionCard theme={theme} lines={lines}>
+      {rows.map((row) => (
+        <Row key={row.key} row={row} main={row.key === next} widths={widths} chevrons={chevrons} theme={theme} />
+      ))}
+    </AttentionCard>
+  );
+}
+
+/**
+ * What a row opens (`more`): its facts (`children`), then what there is to explain (`notes`, with a link out of Paseo to
+ * where more stands), then what else can be done with the thing, each a button as small as the row's own. A button that
+ * opens a dialog ends with "…".
+ */
+export function RowMore({
+  notes = [],
+  link = null,
+  actions,
+  theme,
+  children,
+}: {
+  notes?: readonly string[];
+  link?: { href: string; about: string } | null;
+  actions: readonly RowAction[];
+  theme: PluginTheme;
+  children?: ReactNode;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const block = { paddingHorizontal: ROW_PADDING, paddingTop: SPACE.m } as const;
+  return (
+    <View style={{ paddingBottom: notes.length + actions.length === 0 ? 0 : SPACE.l }}>
+      {children}
+      {notes.length === 0 ? null : (
+        <View style={{ ...block, gap: SPACE.xs, maxWidth: scale.px(ROW.text) + 2 * ROW_PADDING }}>
+          {notes.map((note) => (
+            <Text key={note} style={{ color: quietTextColor(theme.colors), ...textOf("small", "small", scale) }}>
+              {note}
+            </Text>
+          ))}
+          {link === null ? null : (
+            <View style={{ flexDirection: "row" }}>
+              <LearnMore href={link.href} about={link.about} theme={theme} />
+            </View>
+          )}
+        </View>
+      )}
+      {actions.length === 0 ? null : (
+        <View style={{ ...block, flexDirection: "row", flexWrap: "wrap", gap: SPACE.s }}>
+          {actions.map((action) => (
+            <Button
+              key={action.label}
+              size="small"
+              label={action.label}
+              outside={action.outside}
+              disabled={action.disabled}
+              onPress={action.onPress}
+              theme={theme}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Whether a press on the row opens something. */
+const opens = (row: ListRow) => row.more !== undefined || row.go !== undefined;
+
+/** A row's button read out with the name of its row: a list holds many of one word. */
+const spoken = (action: RowAction, row: ListRow) => LIST_TEXTS.actionOn(action.label, row.title);
+
+/**
+ * A row, built as Paseo's own (`PressRow` in its `components/ui/press-row.tsx`): what is pressed lies under the row's
+ * content and fills it, and the button is its sibling above it, since a button in a button is no valid markup and a
+ * press on it would press the row too. A row that opens nothing is no button.
+ */
+function Row({
+  row,
+  main,
+  widths,
+  chevrons,
+  theme,
+}: {
+  row: ListRow;
+  main: boolean;
+  widths: readonly Pick<RowAction, "label" | "outside">[];
+  chevrons: boolean;
+  theme: PluginTheme;
+}) {
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  const scale = typeScale(theme.fontSize);
+  const sizing = useControlSizing();
+  const pressed = opens(row);
+  const { action } = row;
+  return (
+    <View>
+      <View
+        onPointerEnter={() => setOver(true)}
+        onPointerLeave={() => setOver(false)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          padding: ROW_PADDING,
+          minHeight: ROW.minHeight[sizing],
+          backgroundColor: pressed && over ? theme.colors.surface2 : "transparent",
+        }}
+      >
+        {pressed ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={row.title}
+            {...(row.go === undefined ? { accessibilityState: { expanded: open }, "aria-expanded": open } : {})}
+            onPress={row.go ?? (() => setOpen(!open))}
+            style={(state) => ({
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              left: 0,
+              outlineOffset: -2,
+              backgroundColor: state.pressed ? theme.colors.surface2 : "transparent",
+            })}
+          />
+        ) : null}
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            pointerEvents: pressed ? "none" : "auto",
+          }}
+        >
+          {row.lead === undefined ? null : <LeadSlot lead={row.lead} theme={theme} />}
+          <View style={{ flexShrink: 1, minWidth: 0, maxWidth: scale.px(ROW.text) }}>
+            <Text
+              // The name of the button the row is; read once.
+              accessibilityElementsHidden={pressed}
+              importantForAccessibility={pressed ? "no" : "auto"}
+              aria-hidden={pressed}
+              style={{ color: theme.colors.foreground, ...textOf("base", undefined, scale) }}
+            >
+              {row.title}
+            </Text>
+            {row.line ? <Line line={row.line} theme={theme} /> : null}
+          </View>
+        </View>
+        {action ? (
+          // The button's own room above and below makes no row higher.
+          <View style={{ marginVertical: -ROW_PADDING, marginLeft: ROW.apart[sizing] }}>
+            <WordSlot
+              sizers={widths.map((w) => (
+                <Button
+                  key={`${w.label} ${w.outside === true}`}
+                  size="small"
+                  label={w.label}
+                  outside={w.outside}
+                  disabled
+                  onPress={nothing}
+                  theme={theme}
+                />
+              ))}
+              shown={
+                main ? (
+                  <Button
+                    kind="main"
+                    size="small"
+                    label={action.label}
+                    outside={action.outside}
+                    disabled={action.disabled}
+                    accessibilityLabel={spoken(action, row)}
+                    onPress={action.onPress}
+                    theme={theme}
+                  />
+                ) : (
+                  <Button
+                    size="small"
+                    label={action.label}
+                    outside={action.outside}
+                    disabled={action.disabled}
+                    accessibilityLabel={spoken(action, row)}
+                    onPress={action.onPress}
+                    theme={theme}
+                  />
+                )
+              }
+              align="stretch"
+            />
+          </View>
+        ) : null}
+        {pressed ? (
+          // Its ink ends where a button would, not its box.
+          <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
+            <Chevron down={open} theme={theme} />
+          </View>
+        ) : action && chevrons ? (
+          <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
+        ) : null}
+      </View>
+      {(row.notes ?? []).map((note) => (
+        <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />
+      ))}
+      {row.more === undefined ? null : <SoftPart open={open}>{row.more}</SoftPart>}
+    </View>
+  );
+}
+
+const nothing = () => undefined;
+
+/** A row's mark in its slot, so the text of every row starts at one edge, whatever the mark's own size. */
+function LeadSlot({ lead, theme }: { lead: RowLead; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View style={{ width: scale.px(ROW.lead), marginRight: SPACE.m, alignItems: "center", flexShrink: 0 }}>
+      {"tone" in lead ? (
+        <ToneIcon tone={lead.tone} size={scale.px(ROW.lead)} theme={theme} />
+      ) : "account" in lead ? (
+        <AccountMark mark={lead.account} theme={theme} />
+      ) : "icon" in lead ? (
+        <Icon name={lead.icon} size={scale.px(ROW.lead)} color={quietTextColor(theme.colors)} />
+      ) : (
+        <ProjectMark id={lead.project} refs={lead.refs} theme={theme} />
+      )}
+    </View>
+  );
+}
+
+/** The quiet line under a row's name (`RowLine`). The spinner of what is under way takes the dot's room, so no word moves. */
+function Line({ line, theme }: { line: RowLine; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  const { state = null } = line;
+  const parts = [
+    ...(state === null ? [] : [{ text: state.word, color: stateWordColor(state.dot, theme.colors) }]),
+    ...(line.look ? [{ text: line.look, color: pillColors("warning", theme.colors).text }] : []),
+    ...(line.text ? [{ text: line.text, color: quietTextColor(theme.colors) }] : []),
+  ];
+  if (parts.length === 0) return null;
+  return (
+    // As high as Paseo's own line under a row's name, with more air where it breaks.
+    <View style={{ flexDirection: "row", marginTop: 2, marginBottom: -2 }}>
+      {state === null ? null : (
+        <View
+          style={{
+            width: 8,
+            height: scale.smallLine,
+            marginRight: SPACE.s,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <StateDot dot={state.dot} theme={theme} />
+        </View>
+      )}
+      <Text style={{ flexShrink: 1, color: quietTextColor(theme.colors), ...textOf("small", "small", scale) }}>
+        {parts.map((part, index) => (
+          <Text key={part.text} style={{ color: part.color }}>
+            {index === 0 ? part.text : ` · ${part.text}`}
+          </Text>
+        ))}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * What happened to a row's thing (`RowNote`), under the row on a tint of its colour, its text at the edge of the row's
+ * own (`led`: the row has a mark), with a button that dismisses it.
+ */
+function Note({ note, led, theme }: { note: RowNote; led: boolean; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  const colors = pillColors(note.tone, theme.colors);
+  const target = TARGET[useControlSizing()];
+  const icon = scale.px(ROW.lead);
+  return (
+    <View
+      accessibilityRole="alert"
+      style={{
+        flexDirection: "row",
+        alignItems: "flex-start",
+        paddingHorizontal: ROW_PADDING,
+        paddingVertical: SPACE.m,
+        backgroundColor: colors.fill,
+      }}
+    >
+      <View style={{ height: scale.smallLine, justifyContent: "center", marginRight: led ? SPACE.m : SPACE.s }}>
+        <Icon name={colors.icon} size={icon} color={colors.text} />
+      </View>
+      <Text style={{ flex: 1, color: colors.text, ...textOf("small", "small", scale) }}>{note.text}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={LIST_TEXTS.dismiss}
+        onPress={note.onDismiss}
+        style={{
+          width: target,
+          height: target,
+          alignItems: "flex-end",
+          justifyContent: "center",
+          marginVertical: (scale.smallLine - target) / 2,
+        }}
+      >
+        <Icon name="X" size={scale.px(ROW.chevron)} color={colors.text} />
+      </Pressable>
+    </View>
+  );
+}

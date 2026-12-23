@@ -99,7 +99,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
-      <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
+      <View style={{ gap: 14, marginBottom: 24 }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={RUNS_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -147,7 +147,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   };
 
   return (
-    <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
+    <View style={{ gap: 14, marginBottom: 24 }}>
       {view.phase !== null ? (
         <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={view.phase}>
@@ -389,7 +389,7 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
       </View>
       {open ? (
         <View style={{ paddingBottom: 2 }}>
-          <Facts facts={facts} lines="strong" theme={theme} />
+          <Facts facts={facts} theme={theme} />
         </View>
       ) : null}
     </View>
@@ -501,7 +501,6 @@ function LookLine({
                 ),
               },
             ]}
-            lines="strong"
             theme={theme}
           />
         </View>

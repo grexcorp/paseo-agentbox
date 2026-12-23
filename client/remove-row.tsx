@@ -1,12 +1,8 @@
 import { useState } from "react";
-import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsAction } from "@getpaseo/plugin/client/ui";
-import { quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
-import { DIALOG_TEXTS } from "./ui-texts";
-import { Button, Dialog } from "./visuals";
-import { Words } from "./words";
+import { Dialog, DialogButtons, DialogText } from "./visuals";
 
 /*
  * The one settings row that takes something away for good: its button only opens a dialog, which names the thing and
@@ -75,19 +71,19 @@ function RemoveAsk({
   return (
     <Dialog title={dialog.title} close={close}>
       {dialog.text.map((line) => (
-        <Words key={line} theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
-          {line}
-        </Words>
+        <DialogText key={line} text={line} theme={theme} />
       ))}
       {(dialog.items ?? []).map((item) => (
-        <Words key={item} theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
-          {item}
-        </Words>
+        <DialogText key={item} text={item} tone="quiet" theme={theme} />
       ))}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-        <Button label={DIALOG_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button kind="delete" label={dialog.confirm} disabled={busy} onPress={() => send(write)} theme={theme} />
-      </View>
+      <DialogButtons
+        kind="delete"
+        confirm={dialog.confirm}
+        disabled={busy}
+        onConfirm={() => send(write)}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }

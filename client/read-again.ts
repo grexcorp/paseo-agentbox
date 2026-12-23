@@ -4,6 +4,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { clock } from "./clock";
 import { CATALOG_KEY } from "./keys";
+import type { HeadAction } from "./list";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
 /*
@@ -32,6 +33,15 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
     disabled: reading,
     hint: said.length === 0 ? null : said.join(". "),
   };
+}
+
+/**
+ * Check Again as what stands at the right end of a section's head (`Section` in client/list.tsx): how old what the
+ * section shows is, in its place that it is being read, and one press that reads it again.
+ */
+export function readAgainHead({ disabled, hint, press }: Omit<ReadAgainView, "label"> & { press(): void }): HeadAction {
+  const reading = disabled || hint === null;
+  return { label: "Check Again", said: reading ? "Checking…" : hint, icon: "RotateCw", busy: reading, onPress: press };
 }
 
 /** The state of each shown query under `keys`, with the service list's answer for the one that holds it. */
