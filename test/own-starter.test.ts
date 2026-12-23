@@ -59,7 +59,7 @@ import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
-import { netGuardFixture, until } from "./harness";
+import { netGuardFixture, until, waitAsLongAgain } from "./harness";
 import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -810,6 +810,60 @@ test("OS4 B161: a process that cleared its environment ends with the session whi
   );
 });
 
+test("OS4 B161: a process that starts another and ends while the look at the box's processes runs does not hide it", async () => {
+  const b = box();
+  const file = join(b.dir, "session-pid");
+  const bin = join(b.dir, "bin");
+  mkdirSync(bin);
+  // The first look at the processes' states, then the orphan starts another and is gone before the look at the marks.
+  writeFileSync(
+    join(bin, "cat"),
+    `#!/bin/sh
+    /usr/bin/cat "$@"
+    case "$*" in */status*) ;; *) exit ;; esac
+    [ ! -e ${file}.go ] || exit 0
+    : > ${file}.go
+    while [ ! -s ${file}.next ] || kill -0 "$(/usr/bin/cat ${file}.orphan)"; do sleep 0.02; done 2>/dev/null
+    `,
+    { mode: 0o755 },
+  );
+  b.env.PATH = `${bin}:${b.env.PATH}`;
+  const orphan = `echo $$ > ${file}.orphan; while [ ! -e ${file}.go ]; do sleep 0.02; done; setsid sh -c "echo \\$\\$ > ${file}.next; exec sleep 600" &`;
+  const command = `(setsid sh -c '${orphan}' &); while [ ! -s ${file}.orphan ]; do sleep 0.02; done; exit 3`;
+  assert.equal(run(b, argv(b, ["sh", "-c", command])).status, 3);
+  const next = Number(readFileSync(`${file}.next`, "utf8"));
+  const left = runs(next);
+  if (left) process.kill(next, "SIGKILL");
+  assert.ok(!left, "the one it started has ended");
+});
+
+test(
+  "OS4 B161: a program whose first thread has ended while another runs on ends with the session",
+  { skip: existsSync("/usr/bin/python3") ? false : "no python3 here" },
+  async () => {
+    const b = box();
+    const file = join(b.dir, "session-pid");
+    const program = `import ctypes, os, threading, time
+threading.Thread(target=time.sleep, args=(600,)).start()
+open("${file}", "w").write(str(os.getpid()) + "\\n")
+ctypes.CDLL(None).pthread_exit(None)`;
+    const child = spawn(process.execPath, argv(b, ["/usr/bin/python3", "-c", program]), {
+      env: b.env,
+      stdio: "ignore",
+    });
+    await until(() => existsSync(file) && readFileSync(file, "utf8").endsWith("\n"), "the session runs");
+    const pid = Number(readFileSync(file, "utf8"));
+    await until(() => !runs(pid), "its first thread has ended");
+    const threads = () => (existsSync(`/proc/${pid}/task`) ? readdirSync(`/proc/${pid}/task`).length : 0);
+    assert.equal(threads(), 2);
+    child.kill("SIGTERM");
+    await ended(child);
+    const left = threads();
+    if (left > 1) process.kill(pid, "SIGKILL");
+    assert.ok(left <= 1, "no thread runs on");
+  },
+);
+
 test("OS4 B161: TERM to all three, then SIGKILL to the starter before the grace is over: the watcher ends the session and removes its file", async () => {
   await endsWhole(
     (file) => withBackground(file, FOREVER, DEAF),
@@ -844,9 +898,18 @@ test("OS4 B161: when a process above the starter's parent ends (the daemon above
   assert.ok(starter);
   daemon.kill("SIGKILL");
   await ended(daemon);
-  // Longer than the starter takes to see that its own parent is gone.
+  // As long again as a starter takes in this run to see that its own parent is gone.
+  const lost = box();
+  const parent = spawn("/bin/sh", ["-c", '"$@" & wait', "sh", process.execPath, ...argv(lost, ["sleep", "600"])], {
+    env: lost.env,
+    stdio: "ignore",
+  });
+  await until(() => lost.runs().some((r) => r.argv.includes("-i")), "the other session starts");
   const since = Date.now();
-  await until(() => Date.now() - since > 2500, "two looks at the parent", { timeoutMs: 5000 });
+  parent.kill("SIGKILL");
+  await until(() => lost.runs().some((r) => r.argv.at(-1) === "TERM"), "a lost parent is seen", { timeoutMs: 10_000 });
+  await until(() => sessions(lost).length === 0, "the other session ends", { timeoutMs: 20_000 });
+  await waitAsLongAgain(Date.now() - since);
   assert.ok(runs(starter) && runs(session), "the session runs on");
   assert.ok(!b.runs().some((r) => r.argv.at(-1) === "TERM"));
   writeFileSync(fifo, "hello\n");

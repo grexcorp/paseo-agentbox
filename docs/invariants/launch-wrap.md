@@ -225,8 +225,10 @@ runs no Podman. A file names a live process only while a process with its pid an
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
 defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
 job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.
-The session file means that something of the session may still run in the box: it stands until the starter, or its
-watcher, has ended all of it (OS4), and is gone after any end.
+The session file means that something of the session may still run in the box: the starter removes it only once nothing
+of it does (OS4), else its watcher after its own tries, so it is gone after any end.
+It holds the box only while the starter lives: once the starter was killed hard or gave up on a Podman that does not
+answer, a job on the box may begin while the watcher still ends the session.
 
 **Test:**
 
@@ -279,8 +281,10 @@ Each call of Podman has a limit, and all of the starter's end one of 30 s, well 
 stop: when Podman does not answer, the starter ends all the same and leaves its session file to the watcher, which tries
 once more.
 When only a process above the starter's parent ends (the daemon above its terminal worker), the session runs on.
-Known limit: a process that both removed the mark from its environment, or keeps it from being read (`ssh-agent`), and
-left its parent and kernel session is not found and runs on.
+This holds for the commands of a worktree (setup, teardown, a port script) as for agents and terminals.
+Known limit: a process that left its parent and kernel session is not found, and runs on, when its environment no longer
+shows the mark: it removed it, wrote its process title over it (as some daemons do), or keeps it from being read
+(`ssh-agent`).
 The terminal of a service gets HUP in place of TERM: an interactive shell ignores TERM, and the service would hold its
 port in the box until the KILL (invariant OS12).
 An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
@@ -300,7 +304,9 @@ its pid) and then removes the file, only while it still names the starter.
   background commands in process groups of their own, also with their parent gone, end with the session: at a signal, and
   at its normal end, whose code stays the command's", "OS4 B161: a child in the session's own process group ends with it,
   also where the box's sh is dash", "OS4 B161: a process that cleared its environment ends with the session while its
-  parent, or its kernel session, is the session's", "OS4 B161: TERM to all three, then SIGKILL to the starter before the
+  parent, or its kernel session, is the session's", "OS4 B161: a process that starts another and ends while the look at
+  the box's processes runs does not hide it", "OS4 B161: a program whose first thread has ended while another runs on
+  ends with the session", "OS4 B161: TERM to all three, then SIGKILL to the starter before the
   grace is over: the watcher ends the session and removes its file", "OS4 B161: when a process above the starter's parent
   ends (the daemon above its terminal worker), the session runs on and takes input", "OS4 B161: while Podman does not
   answer, the starter still ends, well below the 90 s systemd waits for a unit" (`test/own-starter.test.ts`)

@@ -657,15 +657,18 @@ const END_SIGNAL = options.servicePort === null ? "TERM" : "HUP";
 // shell to note its pid, seconds to wait for the end, signal. Exit 0: nothing of the session runs; 3: something still
 // does; anything else: no answer. The session's processes are the noted one, those with the mark in their environment,
 // and, for one that changed its own, the children of these and the others of their kernel sessions (0: one the box
-// does not see). KILL is sent until none is left, as a process may start another meanwhile.
+// does not see). One whose first thread has ended while others run shows as a zombie with threads, and still runs. As a
+// process may start another and end while the look runs, KILL is sent until none is left, and only several looks in a
+// row that find none count as the end.
 const LEFT_PROGRAM = [
   '$0 == "--" { marks = 1; next }',
   '!marks && $1 == "State:" { state = $2 }',
-  '!marks && $1 == "Pid:" { pid = $2; parent[pid] = 0; dead[pid] = state ~ /^[ZX]/ }',
+  '!marks && $1 == "Pid:" { pid = $2; parent[pid] = 0 }',
   '!marks && $1 == "PPid:" { parent[pid] = $2 }',
   '!marks && $1 == "NSsid:" { group[pid] = $2 }',
+  '!marks && $1 == "Threads:" { dead[pid] = state ~ /^[ZX]/ && $2 <= 1 }',
   'marks && /^==> .proc.[0-9]+.environ <==$/ { split($2, path, "/"); at = path[3]; next }',
-  'marks && $0 == mark { hit[at] = 1 }',
+  'marks && $0 == mark { hit[at] = 1; if (!(at in parent)) parent[at] = 0 }',
   'END {',
   '  if (root != "") hit[root] = 1',
   '  do {',
@@ -686,10 +689,11 @@ const END_SCRIPT = [
   '    awk -v root="$root" -v mark="' + SESSION_MARK_ENV + '=$id" "$program"',
   '}',
   'while [ ! -s "$file" ] && [ "$(date +%s)" -lt "$note" ]; do sleep 0.1; done',
-  'last=$(($(date +%s) + patience)) sent=',
+  'last=$(($(date +%s) + patience)) sent= none=0',
   'while :; do',
   '  pids=$(left) || exit 4',
-  '  [ -n "$pids" ] || break',
+  '  if [ -z "$pids" ]; then none=$((none + 1)); [ "$none" -lt 3 ] || break; sleep 0.05; continue; fi',
+  '  none=0',
   '  if [ -z "$sent" ] || [ "$signal" = KILL ]; then kill -s "$signal" $pids 2>/dev/null; sent=1; fi',
   '  [ "$(date +%s)" -lt "$last" ] || exit 3',
   '  sleep 0.1',
@@ -702,8 +706,7 @@ const endArgs = (noteS, patienceS, signal) =>
   ["exec", "--user=" + BOX_USER, container, "sh", "-c", END_SCRIPT, "sh", LEFT_PROGRAM, pidFile, sessionId, String(noteS), String(patienceS), signal];
 
 // 4b. The watcher, for an end the starter cannot handle (SIGKILL): a shell in a session of its own, reading a pipe
-// only the starter holds. It ignores the TERM systemd sends to every process of the daemon's unit, and so do the
-// Podman calls it makes. Its read ends when the starter's process does, in any way; if the session file still names
+// only the starter holds. It ignores the TERM systemd sends to every process of the daemon's unit. Its read ends when the starter's process does, in any way; if the session file still names
 // the starter then, the starter did not end the session itself: the watcher ends it in the box (waiting up to the grace
 // for the shell there to note its pid) and removes the file, only while it still names the starter.
 const WATCH_SCRIPT = [
