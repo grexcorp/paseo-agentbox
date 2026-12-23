@@ -6,18 +6,15 @@ import { accountLabel, claudeSettingsDefinition, setProjectAccount } from "../sh
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { loaded } from "./known";
-import { List } from "./list";
 import { ProjectServicesEditor } from "./project-services";
 import { useCatalog } from "./service-list";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import type { Trouble } from "./connections-focus";
 import { Choice, Dialog, DialogButtons, DialogText } from "./visuals";
 
 /*
  * The dialogs of the Connections page that change something: a project's services (the Agent Vault tab's own editor) and
- * its Claude account. Its routes and schedules are changed in the sheet (`client/connections-sheet.tsx`). Also what
- * needs a look, each a row that leads to its project.
+ * its Claude account. Its routes and schedules are changed in the sheet (`client/connections-sheet.tsx`).
  */
 
 const T = CONNECTION_TEXTS.page;
@@ -72,64 +69,33 @@ export function AccountDialog({ project, theme, close }: ProjectDialog) {
     if (said !== null) toast.error(said);
     return said === null;
   };
-  const accounts = values.state === "read" ? values.value.accounts : [];
   return (
     <Dialog title={T.accountTitle(project.title)} close={close}>
       <DialogText text={T.accountHint} theme={theme} />
-      <Choice
-        label={T.accountActive}
-        chosen={chosen === null}
-        disabled={busy}
-        onChoose={() => setPicked(null)}
-        theme={theme}
-      />
-      {values.state !== "read"
-        ? null
-        : accounts.map((account) => (
-            <Choice
-              key={account.name}
-              label={accountLabel(values.value, account.name)}
-              chosen={chosen === account.name}
-              disabled={busy}
-              onChoose={() => setPicked(account.name)}
-              theme={theme}
-            />
-          ))}
+      {values.state === "read" ? (
+        [null, ...values.value.accounts.map(({ name }) => name)].map((account) => (
+          <Choice
+            key={account ?? ""}
+            label={account === null ? T.accountActive : accountLabel(values.value, account)}
+            chosen={chosen === account}
+            disabled={busy}
+            onChoose={() => setPicked(account)}
+            theme={theme}
+          />
+        ))
+      ) : (
+        <DialogText
+          text={values.state === "reading" ? CONNECTION_TEXTS.checking : T.accountsUnread}
+          tone="quiet"
+          theme={theme}
+        />
+      )}
       <DialogButtons
         confirm={T.choose}
         disabled={values.state !== "read" || chosen === now}
         work={{ word: T.choosing, now: busy }}
         onConfirm={() => send(save)}
         close={close}
-        theme={theme}
-      />
-    </Dialog>
-  );
-}
-
-/** What needs a look, each with its reason; a press leads to its project. */
-export function TroublesDialog({
-  troubles,
-  onPick,
-  theme,
-  close,
-}: {
-  troubles: readonly Trouble[];
-  onPick(project: string): void;
-  theme: PluginTheme;
-  close(): void;
-}) {
-  return (
-    <Dialog title={T.needLookTitle} close={close}>
-      <List
-        rows={troubles.map(({ key, project, title, reason }) => ({
-          key,
-          lead: { tone: "warning" as const },
-          title,
-          line: { look: reason },
-          go: () => onPick(project),
-        }))}
-        lines="paseo"
         theme={theme}
       />
     </Dialog>

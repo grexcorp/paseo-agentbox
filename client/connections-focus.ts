@@ -1,4 +1,4 @@
-import { accountFacts, markOf, noticesOf, type Notice } from "./connections-list";
+import { markOf, noticesOf, type Notice } from "./connections-list";
 import {
   projectIndex,
   type ConnectionsModel,
@@ -9,7 +9,7 @@ import {
   type ProjectsKey,
   type ProjectsOf,
 } from "./connections-model";
-import { CONNECTION_TEXTS } from "./connections-texts";
+import { CONNECTION_TEXTS, thought } from "./connections-texts";
 import type { Tone } from "./colors";
 import { bundleOf, isBundleEntry } from "../shared/assignment";
 import { count } from "./count";
@@ -44,6 +44,16 @@ export interface FocusState {
 }
 
 export const FIRST: FocusState = { kind: "project", search: "", chosen: null };
+
+/**
+ * A press puts a thing in the middle. One pressed beside the list (in the picture, or among what needs a look) turns the
+ * list to its kind too, so its line is there, marked.
+ */
+export const chose = (state: FocusState, thing: Thing, beside: boolean): FocusState => ({
+  ...state,
+  kind: beside ? thing.kind : state.kind,
+  chosen: thing,
+});
 
 /** An account's mark and name. */
 export type AccountName = ReturnType<typeof markOf>;
@@ -83,8 +93,10 @@ export interface Link {
   key: string;
   /** What a press puts in the middle; null for what is on no list (a removed project, the project's own agents). */
   thing: Thing | null;
+  /** It is the project's own agents: a route within it. */
+  within: boolean;
   title: string;
-  /** Why it does not work. */
+  /** Why it does not work, in a row's few words. */
   reason: string | null;
   needsLook: boolean;
   /** Its curve: a use in the account's colour (its slot; null without an account), a message by its state. */
@@ -101,22 +113,39 @@ export interface Group {
   change: "services" | "routes" | null;
 }
 
-export interface Middle {
-  thing: Thing;
+interface MiddleParts {
   title: string;
+  /** Its colour is that of the card's edge: a project's account, or the account itself. */
   account: AccountName | null;
-  /** A project's box; null where the host has none to show. */
-  box: ModelProject["box"];
-  /** Under the title of a service or an account: what it is, or what is wrong with it. */
-  about: string | null;
-  needsLook: boolean;
-  /** How a project gets its account ("The active account"). */
-  how: string | null;
   incoming: Group[];
   outgoing: Group[];
 }
 
+/** The thing in the middle: a project with its box and its account, or a service or an account with what it is. */
+export type Middle = MiddleParts &
+  (
+    | {
+        thing: Thing & { kind: "project" };
+        /** Null where the host has none to show. */
+        box: ModelProject["box"];
+        /** Its account's name, that it has none, or, while that is not known, what stands there. */
+        accountTitle: string;
+        /** How it gets its account ("The active account"), or why it has none. */
+        how: string;
+        /** Whether there is an account to choose. */
+        choosable: boolean;
+      }
+    | {
+        thing: Thing & { kind: "service" | "account" };
+        /** What it is where its kind does not say it all, or that Agent Vault no longer has it (`gone`). */
+        about: string | null;
+        gone: boolean;
+      }
+  );
+
 export interface FocusView {
+  /** The page's head: how many things need a look (`troubles`), or without any how many projects there are. */
+  head: string;
   sections: PickSection[];
   /** With a search: how many it finds. */
   found: string | null;
@@ -133,9 +162,15 @@ function isGone(entry: string, offered: Offered | null): boolean {
   return isBundleEntry(entry) ? !offered.bundles.has(bundleOf(entry)) : !offered.services.has(entry);
 }
 
+/** Whether a route does not work for a reason of its own; one that waits (a muted one) is said by the notice above. */
 const failing = (route: ModelRoute) => route.state.tone === "warning";
-/** Why a route does not work; nothing where the notice above says it once for every route (a muted one). */
-const reasonOf = (route: ModelRoute) => (failing(route) ? (route.state.reason ?? route.state.word) : null);
+
+/** Why it does not work, in a row's few words; `named` is the project the row names already, where it names one. */
+function reasonOf({ from, to, state }: ModelRoute, named: string | null): string {
+  if (state.lacks === undefined) return thought(state.reason ?? state.word);
+  const { id, service } = state.lacks;
+  return T.lacks(id === named ? null : (id === from.id ? from : to).title, service);
+}
 
 /**
  * Everything that needs a look, each once, by the project it is set at, in the projects' order: a box that does not
@@ -168,7 +203,7 @@ export function troubles(model: ConnectionsModel, offered: Offered | null): Trou
       key: `route ${r.key}`,
       project: p.id,
       title: CONNECTION_TEXTS.routeName(r.from.title, r.within ? null : r.to.title),
-      reason: reasonOf(r)!,
+      reason: reasonOf(r, null),
       entry: null,
     })),
   ]);
@@ -181,8 +216,9 @@ function routeLink(route: ModelRoute, end: ModelRoute["to"]): Link {
   return {
     key: route.key,
     thing: end.listed && !route.within ? { kind: "project", key: end.id } : null,
+    within: route.within,
     title: route.within ? CONNECTION_TEXTS.within : end.title === "" ? CONNECTION_TEXTS.sheet.emptyId : end.title,
-    reason: reasonOf(route),
+    reason: failing(route) ? reasonOf(route, route.within ? null : end.id) : null,
     needsLook: failing(route),
     line: { message: route.state.tone },
   };
@@ -206,13 +242,14 @@ function group(
   };
 }
 
-function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offered | null, bad: boolean): Middle {
+function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offered | null): Middle {
   const slot = p.account?.slot ?? null;
   const use = (e: ModelEntry): Link => {
     const gone = isGone(e.entry, offered);
     return {
       key: e.entry,
       thing: { kind: "service", key: e.entry },
+      within: false,
       title: e.label,
       reason: gone ? T.gone : null,
       needsLook: gone,
@@ -226,9 +263,9 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
     title: p.title,
     account: p.account === null ? null : markOf(p.account),
     box: p.box,
-    about: null,
-    needsLook: bad,
-    how: p.how,
+    accountTitle: p.account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : T.middle.account),
+    how: thought(p.how),
+    choosable: model.accounts.length > 0,
     incoming: [
       group("from", T.from, routes?.in.map((r) => routeLink(r, r.from)) ?? null, model.messages, T.noProject, null),
     ],
@@ -246,40 +283,38 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
   };
 }
 
-const user = (p: ModelProject, needsLook: boolean): Link => ({
+/** A project that uses the thing in the middle. */
+const user = (p: ModelProject): Link => ({
   key: p.id,
   thing: { kind: "project", key: p.id },
+  within: false,
   title: p.title,
   reason: null,
-  needsLook,
+  needsLook: false,
   line: { use: p.account?.slot ?? null },
 });
 
 function serviceMiddle(e: ModelEntry, model: ConnectionsModel, projectsOf: ProjectsOf, gone: boolean): Middle {
-  const users = projectsOf({ kind: "service", key: e.entry }).map((p) => user(p, false));
+  const users = projectsOf({ kind: "service", key: e.entry }).map(user);
   return {
     thing: { kind: "service", key: e.entry },
     title: e.label,
     account: null,
-    box: null,
     about: gone ? T.gone : isBundleEntry(e.entry) ? T.bundle : T.service,
-    needsLook: gone,
-    how: null,
+    gone,
     incoming: [],
     outgoing: [group("users", T.users, users, model.vault, T.noProject, null)],
   };
 }
 
 function accountMiddle(a: ModelAccount, model: ConnectionsModel, projectsOf: ProjectsOf): Middle {
-  const users = projectsOf({ kind: "account", key: a.name }).map((p) => user(p, false));
+  const users = projectsOf({ kind: "account", key: a.name }).map(user);
   return {
     thing: { kind: "account", key: a.name },
     title: a.label,
     account: markOf(a),
-    box: null,
-    about: accountFacts(a).extra ?? T.account,
-    needsLook: false,
-    how: null,
+    about: a.active ? T.accountActive : null,
+    gone: false,
     incoming: [],
     outgoing: [group("users", T.users, users, model.claude, T.noProject, null)],
   };
@@ -322,7 +357,7 @@ export function focusView(model: ConnectionsModel, offered: Offered | null, stat
     if (thing === null) return null;
     if (thing.kind === "project") {
       const p = projectsOf(thing)[0];
-      return p === undefined ? null : projectMiddle(p, model, offered, badProjects.has(p.id));
+      return p === undefined ? null : projectMiddle(p, model, offered);
     }
     if (thing.kind === "service") {
       const e = model.entries?.find((one) => one.entry === thing.key);
@@ -383,6 +418,7 @@ export function focusView(model: ConnectionsModel, offered: Offered | null, stat
           .filter((section) => section.picks.length > 0);
   const found = sections.reduce((n, section) => n + section.picks.length, 0);
   return {
+    head: bad.length > 0 ? T.needLook(bad.length) : T.projectCount(model.projects.length),
     sections,
     found: search === "" ? null : count(found, "result"),
     empty: found > 0 ? null : search !== "" ? { label: T.noMatch, hint: null } : nothing(model, state.kind),
@@ -394,9 +430,11 @@ export function focusView(model: ConnectionsModel, offered: Offered | null, stat
 
 /** Why a list is empty: nothing there yet, still read, or not readable. */
 function nothing(model: ConnectionsModel, kind: ThingKind): { label: string; hint: string | null } {
-  if (kind === "project") return { label: CONNECTION_TEXTS.noProjects, hint: CONNECTION_TEXTS.noProjectsHint };
+  if (kind === "project")
+    return { label: thought(CONNECTION_TEXTS.noProjects), hint: thought(CONNECTION_TEXTS.noProjectsHint) };
   const state = kind === "service" ? model.vault : model.claude;
   if (state === "reading") return { label: CONNECTION_TEXTS.checking, hint: null };
   if (state === "failed") return { label: CONNECTION_TEXTS.cantRead, hint: null };
-  return { label: kind === "service" ? CONNECTION_TEXTS.noServices : CONNECTION_TEXTS.noAccounts, hint: null };
+  const none = kind === "service" ? CONNECTION_TEXTS.noServices : CONNECTION_TEXTS.noAccounts;
+  return { label: thought(none), hint: null };
 }

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { FIRST, focusView, KINDS, type FocusState, type Offered, type Thing } from "../client/connections-focus";
+import { chose, FIRST, focusView, KINDS, type FocusState, type Offered, type Thing } from "../client/connections-focus";
 import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
-import { curves, division, type End } from "../client/connections-place";
+import { curves, division, kept, up, type Curve, type End } from "../client/connections-place";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import {
   anyHost,
@@ -41,20 +41,24 @@ test("N1 for the page: for each project the middle has exactly the model's conne
       const model = connectionsModel(i);
       for (const p of model.projects) {
         const { middle } = focusView(model, null, at({ kind: "project", key: p.id }));
-        assert.equal(middle!.thing.key, p.id);
-        assert.equal(middle!.account?.name ?? null, p.account?.label ?? null);
-        assert.equal(middle!.box, p.box);
-        const [uses, to] = middle!.outgoing;
+        assert.ok(middle !== null && "box" in middle);
+        assert.equal(middle.thing.key, p.id);
+        assert.equal(middle.account?.name ?? null, p.account?.label ?? null);
+        assert.equal(middle.box, p.box);
+        // Its account's name, or why none stands there: "No account" only where that is known.
+        assert.equal(middle.accountTitle, p.account?.label ?? middle.accountTitle);
+        assert.equal(middle.accountTitle === CONNECTION_TEXTS.noAccount, p.account === null && model.claude === "read");
+        const [uses, to] = middle.outgoing;
         assert.deepEqual(sorted(uses!.links.map((l) => l.key)), sorted((p.entries ?? []).map((e) => e.entry)));
         const routes = (model.routes ?? []).filter((r) => r.from.id === p.id);
         assert.deepEqual(sorted(to!.links.map((l) => l.key)), sorted(routes.map((r) => r.key)));
         const into = (model.routes ?? []).filter((r) => r.to.id === p.id && !r.within);
-        assert.deepEqual(sorted(middle!.incoming[0]!.links.map((l) => l.key)), sorted(into.map((r) => r.key)));
+        assert.deepEqual(sorted(middle.incoming[0]!.links.map((l) => l.key)), sorted(into.map((r) => r.key)));
         // What is not known never reads as none.
         for (const [group, known] of [
           [uses!, model.vault],
           [to!, model.messages],
-          [middle!.incoming[0]!, model.messages],
+          [middle.incoming[0]!, model.messages],
         ] as const) {
           if (known === "reading") assert.equal(group.empty, CONNECTION_TEXTS.checking);
           if (known === "failed") assert.equal(group.empty, CONNECTION_TEXTS.cantRead);
@@ -119,7 +123,7 @@ test("N4 for the page: each list has every thing of its kind once, one is in the
   );
 });
 
-test("the button's number is that of the entries it opens, and the list has a sign at exactly their projects and services", () => {
+test("the head's number is that of the entries it opens, and the list has a sign at exactly their projects and services", () => {
   const offered: Offered = { services: new Set(["github"]), bundles: new Set() };
   let some = 0;
   fc.assert(
@@ -132,6 +136,8 @@ test("the button's number is that of the entries it opens, and the list has a si
           .filter((p) => p.needsLook)
           .map((p) => p.thing.key);
       assert.equal(new Set(view.troubles.map((t) => t.key)).size, view.troubles.length);
+      const n = view.troubles.length;
+      assert.equal(view.head, n > 0 ? T.needLook(n) : T.projectCount(model.projects.length));
       assert.deepEqual(sorted(signed("project")), sorted(new Set(view.troubles.map((t) => t.project))));
       assert.deepEqual(
         sorted(signed("service")),
@@ -190,6 +196,12 @@ test("where what was in the middle is gone, a project stands there again; withou
   }
   const empty = focusView(connectionsModel(inputs({ projects: [] })), null, FIRST);
   assert.deepEqual([empty.middle, empty.empty?.label], [null, CONNECTION_TEXTS.noProjects]);
+});
+
+test("a press beside the list turns it to the kind of what was pressed; one in the list leaves it as it is", () => {
+  const service: Thing = { kind: "service", key: "github" };
+  assert.deepEqual(chose(FIRST, service, true), { ...FIRST, kind: "service", chosen: service });
+  assert.deepEqual(chose(FIRST, service, false), { ...FIRST, chosen: service });
 });
 
 test("projects stand under their account, those without one last; while the accounts are not known, in one list", () => {
@@ -255,33 +267,74 @@ test("the page is divided by its width: 600, 820 and 1340 px each begin another 
       ["three", true],
     ],
   );
-  assert.equal(division(819).list, 232);
   const { list, incoming, gap, middle } = division(1600);
   assert.deepEqual([list, incoming, gap, middle], [352, 272, 120, 316]);
-  // At every width what it reaches has at least 200 px left.
-  for (let w = 820; w <= 2600; w++) {
+  for (let w = 600; w <= 2600; w++) {
     const d = division(w);
-    const left = w - d.list! - 48 - (d.kind === "three" ? d.incoming + d.gap : 0) - d.middle! - d.gap;
+    // The choice above the list is 241 wide, with 24 and 12 beside it.
+    assert.ok(d.list! >= 277, `${w}: ${d.list}`);
+    if (!d.curves) continue;
+    // What it reaches has at least 200 px left, and an arrow room to bend.
+    const left = w - d.list! - 2 * d.beside - (d.incoming === null ? 0 : d.incoming + d.gap) - d.middle! - d.gap;
     assert.ok(left >= 200, `${w}: ${left}`);
+    assert.ok(d.gap >= 56, `${w}: ${d.gap}`);
   }
 });
 
+test("a larger Interface size divides the page as a narrower one, each of its columns that much wider", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 300, max: 3000 }), fc.integer({ min: 80, max: 200 }), (width, percent) => {
+      const factor = percent / 100;
+      const [large, as] = [division(width, factor), division(width / factor)];
+      assert.deepEqual([large.kind, large.curves], [as.kind, as.curves]);
+      for (const key of ["list", "incoming", "gap", "middle", "right"] as const) {
+        const [a, b] = [large[key], as[key]];
+        assert.ok(a === null ? b === null : Math.abs(a - b! * factor) <= 0.5, `${key}: ${a} for ${b}`);
+      }
+    }),
+    params,
+  );
+});
+
+const anyRows = (maxLength: number) =>
+  fc.array(fc.record({ height: fc.integer({ min: 24, max: 90 }), gap: fc.integer({ min: 0, max: 60 }) }), {
+    maxLength,
+  });
 const anyColumns = fc.record({
   card: fc.record({
     x: fc.constant(400),
     y: fc.integer({ min: 0, max: 60 }),
     width: fc.constant(316),
-    height: fc.integer({ min: 60, max: 400 }),
+    height: fc.integer({ min: 52, max: 400 }),
   }),
-  left: fc.array(fc.record({ height: fc.integer({ min: 24, max: 90 }), gap: fc.integer({ min: 0, max: 60 }) }), {
-    maxLength: 40,
-  }),
-  right: fc.array(fc.record({ height: fc.integer({ min: 24, max: 90 }), gap: fc.integer({ min: 0, max: 60 }) }), {
-    maxLength: 60,
-  }),
+  left: anyRows(40),
+  right: anyRows(60),
 });
 
-test("no two curves cross, and each ends at the card and at its row", () => {
+/** The points a curve passes, from where it starts to where it ends: its bend, then its level end. */
+const pointsOf = ({ line }: Curve): Array<{ x: number; y: number }> => {
+  const [x0, y0, x1, y1, x2, y2, x3, y3, x4, y4] = line as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const bend = Array.from({ length: 41 }, (_, i) => {
+    const t = i / 40;
+    const at = (a: number, b: number, c: number, d: number) =>
+      (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d;
+    return { x: at(x0, x1, x2, x3), y: at(y0, y1, y2, y3) };
+  });
+  return [...bend, { x: x4, y: y4 }];
+};
+
+test("no two curves cross, and each runs from its row to the card or from the card to its row", () => {
   fc.assert(
     fc.property(anyColumns, ({ card, left, right }) => {
       const column = (rows: typeof left, side: End["side"]): End[] => {
@@ -296,23 +349,69 @@ test("no two curves cross, and each ends at the card and at its row", () => {
       const ends = [...column(left, "left"), ...column(right, "right")];
       const drawn = curves(card, ends);
       assert.equal(drawn.length, ends.length);
-      const heightAt = ({ from, to }: (typeof drawn)[number], t: number) => {
-        const near = (1 - t) ** 3 + 3 * (1 - t) ** 2 * t;
-        return from.y * near + to.y * (1 - near);
-      };
       drawn.forEach((c, i) => {
-        const { side, at, arrow } = ends[i]!;
-        assert.equal(c.from.x, side === "left" ? card.x : card.x + card.width);
-        assert.ok(c.from.y > card.y && c.from.y < card.y + card.height);
-        assert.deepEqual(c.to, { x: side === "left" ? at.x + at.width : at.x, y: at.y + at.height / 2 });
-        assert.equal(c.arrow, !arrow ? null : side === "left" ? "from" : "to");
-        const next = drawn[i + 1];
-        if (next === undefined || ends[i + 1]!.side !== side) return;
-        // Both run over the same width with the same bend, so where one is above the other at each point, they never meet.
-        assert.equal(next.bend, c.bend);
-        for (let t = 0; t <= 1; t += 0.05) assert.ok(heightAt(c, t) < heightAt(next, t));
+        const { side, at, arrow, color } = ends[i]!;
+        assert.equal(c.color, color);
+        const points = pointsOf(c);
+        const [first, last] = [points[0]!, points.at(-1)!];
+        const [port, row] = side === "left" ? [last, first] : [first, last];
+        assert.equal(row.y, at.y + at.height / 2);
+        assert.ok(port.y > card.y && port.y < card.y + card.height);
+        // A use ends in a dot at the edge, a message in an arrow whose tip stands just before it.
+        const [from, to] = side === "left" ? [at.x + at.width, card.x] : [card.x + card.width, at.x];
+        assert.equal(first.x, from);
+        assert.deepEqual([c.arrow === null, c.dot === null], [!arrow, arrow]);
+        if (c.dot !== null) assert.deepEqual([last, c.dot], [{ x: to, y: last.y }, [to, last.y]]);
+        if (c.arrow !== null) {
+          const [tipX, tipY] = c.arrow;
+          assert.ok(tipX! <= to && tipX! >= to - 2);
+          assert.equal(tipY, last.y);
+          assert.equal(last.x, c.arrow[2]);
+        }
+        for (const { x } of points) assert.ok(x >= from && x <= to);
       });
+      // Curves of one side bend over the same stretch: at each step along it one stays above the other, and past it both
+      // run level, so they never meet. Those of two sides have the card between them.
+      for (const side of ["left", "right"] as const) {
+        const ofSide = drawn.filter((_, i) => ends[i]!.side === side).map(pointsOf);
+        ofSide.slice(1).forEach((points, i) => {
+          points.slice(0, -1).forEach(({ x, y }, step) => {
+            const above = ofSide[i]![step]!;
+            assert.ok(Math.abs(above.x - x) < 1e-6);
+            assert.ok(above.y < y, `${side} ${i}: ${above.y} and ${y} at ${x}`);
+          });
+        });
+      }
     }),
+    params,
+  );
+});
+
+test("where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside it", () => {
+  const card = { x: 24, y: 40, width: 284, height: 190 };
+  const c = up(card, { x: 24, y: 290, width: 284, height: 52 }, "#123");
+  const points = pointsOf(c);
+  for (const { x } of points) assert.ok(Math.abs(x - points[0]!.x) < 1e-6);
+  assert.equal(points[0]!.y, 290);
+  assert.ok(points[0]!.x > card.x && points[0]!.x < card.x + card.width);
+  const [tipX, tipY] = c.arrow!;
+  assert.equal(tipX, points[0]!.x);
+  assert.ok(tipY! >= card.y + card.height && tipY! <= card.y + card.height + 2);
+  assert.equal(points.at(-1)!.y, c.arrow![3]);
+});
+
+test("a list scrolls to its chosen line only where it is not all in sight, and then it is", () => {
+  fc.assert(
+    fc.property(
+      fc.record({ y: fc.integer({ min: 0, max: 5000 }), height: fc.integer({ min: 30, max: 60 }) }),
+      fc.record({ y: fc.integer({ min: 0, max: 5000 }), height: fc.integer({ min: 200, max: 1200 }) }),
+      (line, seen) => {
+        const inSight = (y: number) => line.y >= y && line.y + line.height <= y + seen.height;
+        const to = kept(line, seen);
+        assert.equal(to === null, inSight(seen.y));
+        if (to !== null) assert.ok(to >= 0 && inSight(to));
+      },
+    ),
     params,
   );
 });

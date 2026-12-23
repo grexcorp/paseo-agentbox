@@ -5,11 +5,15 @@ import type { InstructionsNone } from "../shared/switchboard/rpc";
 import type { AddServiceProblem } from "../shared/assignment";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
-/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
-export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
 import { DISCLOSURE_TEXTS, quoted, titleCase } from "./ui-texts";
 import { tabTitle, type TabId } from "./nav";
+
+/** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
+export const sentence = (text: string) => `${text}.`;
+
+/** A sentence as the quiet line of a row says it (L27): without its full stop, but for more than one of them. */
+export const thought = (text: string) => (/[.!?]\s/.test(text) ? text : text.replace(/\.$/, ""));
 
 const SERVICES = "Services";
 const ROUTES = "Routes";
@@ -78,9 +82,9 @@ export const CONNECTION_TEXTS = {
   noProjectsHint: BOX_TEXTS.noProjectsHint,
   noMatch: "No project matches.",
   /** A settings document that cannot be read: what is wrong, and where to look. */
-  claudeUnreadable: "The Claude account settings can't be read.",
-  vaultUnreadable: "The Agent Vault settings can't be read.",
-  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong.`,
+  claudeUnreadable: "Claude accounts can't be read",
+  vaultUnreadable: "Agent Vault settings can't be read",
+  saysWhy: (id: TabId) => `The ${tabTitle(id)} tab says what is wrong`,
 
   /** The switch at the right of the title line, wide screens only. */
   views: { list: "List", map: "Map" },
@@ -123,11 +127,11 @@ export const CONNECTION_TEXTS = {
   noRouteMatch: "No route matches.",
   /** A mark beside what does not work, read aloud. */
   needsLook: NEEDS_LOOK,
-  messagesUnreadable: "The messages settings can't be read.",
-  /** Said once above the routes while they all wait for one thing. */
-  messagesOff: "Messages between projects are off.",
-  turnOn: "Turn them on in the Messages tab.",
-  unchecked: "The routes can't be checked right now.",
+  messagesUnreadable: "Messages settings can't be read",
+  /** Said once above the picture while no message gets through, whatever a project may message. */
+  messagesOff: "Messages between projects are off",
+  turnOn: "Turn them on in the Messages tab",
+  unchecked: "Messages can't be checked right now",
   /** The map's legend for the routes. */
   route: "Route",
   routeWaits: "Route, off or not checked",
@@ -147,12 +151,14 @@ export const CONNECTION_TEXTS = {
     kindsLabel: "What the list shows",
     search: "Find a project or service",
     noMatch: "Nothing matches",
-    /** The button that lists what needs a look, and the title of what it opens. */
-    needLook: (n: number) => titleCase(`${n} ${n === 1 ? "Needs" : "Need"} a Look`),
-    needLookTitle: titleCase("What Needs a Look"),
+    /** The page's head: how many things need a look, which opens them; without any, how many projects there are. */
+    needLook: (n: number) => `${n} ${n === 1 ? "needs" : "need"} a look`,
+    projectCount: (n: number) => count(n, "project"),
     /** A line of the list read aloud: its name, then its signs. */
     said: (title: string, linked: boolean, needsLook: boolean) =>
       [title, ...(linked ? ["connected"] : []), ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : [])].join(", "),
+    /** What stands in the middle, over its card. */
+    middle: { project: "Project", service: "Service", account: BOX_TEXTS.facts.claude },
     /** What stands beside the middle. */
     from: "Can be messaged by",
     uses: "Can use",
@@ -160,21 +166,27 @@ export const CONNECTION_TEXTS = {
     users: "Used by",
     noProject: "No project yet",
     groupTitle: (title: string, n: number) => (n === 0 ? title : `${title} · ${n}`),
+    showMore: (n: number) => `Show ${n} more`,
     boxFails: "Its box doesn't work",
     gone: "Not in Agent Vault any more",
     goneFrom: (service: string) => `${service} isn't in Agent Vault any more`,
+    /** Why messages don't get through where a project has no messages service; without its name where the row has it. */
+    lacks: (project: string | null, service: string) => `${project ?? "It"} doesn't have the ${service} service`,
+    /** The two lines of a project's card. */
+    box: "Box",
+    noBox: BOX_TEXTS.noOverview,
     service: "Agent Vault service",
     bundle: "Agent Vault bundle",
-    account: "Claude account",
-    noBox: BOX_TEXTS.noOverview,
     change: titleCase("Change…"),
-    /** Buttons of one word, read out with what they change. */
-    changeSaid: (what: string, title: string) => `${titleCase("Change")} ${what} of ${quoted(title)}`,
-    back: titleCase("All Connections"),
-    servicesTitle: (title: string) => `${titleCase("Change Services of")} ${quoted(title)}`,
-    accountTitle: (title: string) => `${titleCase("Choose an Account for")} ${quoted(title)}`,
+    /** What *Change…* changes, read aloud: a page has more than one. */
+    changeSaid: (what: string, title: string) => `Change ${quoted(what)} of ${quoted(title)}`,
+    /** The way back to the list where one thing has the page to itself (a phone). */
+    back: "All connections",
+    servicesTitle: (title: string) => `Change Services of ${quoted(title)}`,
+    accountTitle: (title: string) => `Choose an Account for ${quoted(title)}`,
     accountActive: "The active account",
-    accountHint: "Agents that run keep their account until they are restarted.",
+    accountHint: "Running agents keep their account until they are opened again.",
+    accountsUnread: "The Claude accounts can't be read right now, so none can be chosen.",
     choose: titleCase("Choose"),
     choosing: "Saving…",
     notRead: "The services can't be read right now, so they can't be changed.",
@@ -207,7 +219,7 @@ export const CONNECTION_TEXTS = {
     archive: "Archive when done",
     archiveHint: "Archives the started agent once it marks its answer done.",
     archiveOn: "On",
-    askTitle: (title: string) => `${titleCase("Remove the Route to")} ${quoted(title)}?`,
+    askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
     askText: "Agents here can't message it any more. Ticking it again does not bring these settings back.",
     askRemove: titleCase("Remove Route"),
     removing: "Removing…",

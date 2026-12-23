@@ -1,0 +1,212 @@
+import { useState, type Ref } from "react";
+import { View, type ViewStyle } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { accountLineColor, quietTextColor, routeLineColor } from "./colors";
+import type { Group, Link, Middle, Thing } from "./connections-focus";
+import { CurvesFrame } from "./connections-frame";
+import { curves, up, type Curve, type Division, type End } from "./connections-place";
+import { useSpots, type Mark } from "./connections-spots";
+import { CONNECTION_TEXTS } from "./connections-texts";
+import { openEdge } from "./edges";
+import { List, Section, type HeadAction, type ListRow } from "./list";
+import type { TabId } from "./nav";
+import type { ProjectRefs } from "./tab-projects";
+
+/*
+ * The picture of the Connections page: the thing in the middle in a card with its account's colour, at its left who may
+ * message it, at its right what it uses and whom it may message, each a list whose rows put their thing in the middle,
+ * and the curves between them where the page is wide enough (`Division`). The curves lie behind the cards.
+ */
+
+const T = CONNECTION_TEXTS.page;
+
+/** What can be changed from the picture, each in a dialog of the page. */
+export type Change = "services" | "routes" | "account";
+
+/** Rows of a list shown before *Show … more*; one more than these is shown too, since that line is as high as it. */
+const SHOWN = 12;
+
+interface PictureProps {
+  middle: Middle;
+  place: Division;
+  refs: ProjectRefs;
+  theme: PluginTheme;
+  /** The card in the middle, which takes the focus where its thing was pressed beside the list. */
+  card: Ref<View>;
+  /** What stands at the end of the card's head: how old the picture is, where nothing above it says so (a phone). */
+  action: HeadAction | null;
+  onPick(thing: Thing): void;
+  onChange(what: Change): void;
+  onJump(tab: TabId): void;
+}
+
+export function Picture({ middle, place, refs, theme, card, action, onPick, onChange, onJump }: PictureProps) {
+  const { frame, spots, mark } = useSpots();
+  // The one list shown whole, by its thing too: another thing's lists begin short again.
+  const [whole, setWhole] = useState<string | null>(null);
+  const listOf = (group: Group) => `${middle.thing.kind} ${middle.thing.key} ${group.key}`;
+  const shownOf = (group: Group) =>
+    group.links.length > SHOWN + 1 && whole !== listOf(group) ? group.links.slice(0, SHOWN) : group.links;
+
+  const list = (group: Group) => {
+    const shown = shownOf(group);
+    const rows: ListRow[] = shown.map((link) => {
+      const { thing } = link;
+      return {
+        key: link.key,
+        lead: leadOf(link, refs),
+        title: link.title,
+        line: link.reason === null ? null : { look: link.reason },
+        below: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
+        ...(thing === null ? {} : { go: () => onPick(thing) }),
+      };
+    });
+    if (group.empty !== null) rows.push({ key: "empty", title: group.empty });
+    if (shown.length < group.links.length)
+      rows.push({
+        key: "more",
+        lead: { icon: "Ellipsis" },
+        title: T.showMore(group.links.length - shown.length),
+        go: () => setWhole(listOf(group)),
+      });
+    const { change } = group;
+    return (
+      <Section
+        key={group.key}
+        title={T.groupTitle(group.title, group.links.length)}
+        action={
+          change === null
+            ? null
+            : {
+                label: T.changeSaid(group.title, middle.title),
+                said: T.change,
+                icon: "Pencil",
+                onPress: () => onChange(change),
+              }
+        }
+        theme={theme}
+      >
+        <List rows={rows} lines="strong" theme={theme} />
+      </Section>
+    );
+  };
+
+  // Its edge is stronger than a card's and has the colour of its account, as the curves of what it uses.
+  const { account } = middle;
+  const edge = {
+    ...openEdge(theme),
+    borderWidth: 2,
+    ...(account === null ? {} : { borderColor: accountLineColor(account.mark.slot, theme.colors) }),
+  };
+  const centre = (
+    <Section title={T.middle[middle.thing.kind]} action={action} theme={theme}>
+      <View ref={card} tabIndex={-1} role="group" accessibilityLabel={middle.title}>
+        <List rows={cardRows({ middle, refs, onChange, onJump })} lines="strong" theme={theme} />
+        <Spot mark={mark(CARD)} edge={edge} />
+      </View>
+    </Section>
+  );
+  if (!place.curves)
+    return (
+      <View>
+        {centre}
+        {[...middle.outgoing, ...middle.incoming].map(list)}
+      </View>
+    );
+
+  const colorOf = ({ line, needsLook }: Link): string => {
+    if (needsLook) return routeLineColor("warning", true, theme.colors);
+    if ("message" in line) return routeLineColor(line.message, line.message === "success", theme.colors);
+    return line.use === null ? quietTextColor(theme.colors) : accountLineColor(line.use, theme.colors);
+  };
+  const ends = (side: End["side"], groups: readonly Group[]): End[] =>
+    groups.flatMap((group) =>
+      shownOf(group).flatMap((link) => {
+        const at = spots[rowKey(group, link)];
+        return at === undefined ? [] : [{ side, at, color: colorOf(link), arrow: "message" in link.line }];
+      }),
+    );
+  const drawn = (): Curve[] => {
+    const at = spots[CARD];
+    if (at === undefined) return [];
+    if (place.incoming !== null)
+      return curves(at, [...ends("left", middle.incoming), ...ends("right", middle.outgoing)]);
+    // Below the card one arrow stands for them all, in the colour of one that works.
+    const under = ends("left", middle.incoming);
+    const works = middle.incoming.flatMap(shownOf).find((link) => !link.needsLook);
+    return [
+      ...curves(at, ends("right", middle.outgoing)),
+      ...(under.length === 0 ? [] : [up(at, under[0]!.at, works === undefined ? under[0]!.color : colorOf(works))]),
+    ];
+  };
+  return (
+    <View ref={frame} style={{ flexDirection: "row", alignItems: "flex-start", gap: place.gap }}>
+      <CurvesFrame curves={drawn()} />
+      {place.incoming === null ? null : <View style={{ width: place.incoming }}>{middle.incoming.map(list)}</View>}
+      <View style={{ width: place.middle! }}>
+        {centre}
+        {place.incoming === null ? middle.incoming.map(list) : null}
+      </View>
+      <View style={{ flex: 1, maxWidth: place.right! }}>{middle.outgoing.map(list)}</View>
+    </View>
+  );
+}
+
+const CARD = "card";
+const rowKey = (group: Group, link: Link) => `${group.key} ${link.key}`;
+
+/** Lies over all of what it stands in and says where that is; it lets every press through and draws nothing but `edge`. */
+function Spot({ mark, edge = {} }: { mark: Mark; edge?: ViewStyle }) {
+  return (
+    <View
+      ref={mark.ref}
+      onLayout={mark.onLayout}
+      style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, pointerEvents: "none", ...edge }}
+    />
+  );
+}
+
+/** What stands before a row's name; the slot of a project Paseo no longer lists stays empty. */
+function leadOf({ thing, within }: Link, refs: ProjectRefs): ListRow["lead"] {
+  if (thing?.kind === "service") return { icon: "KeyRound" };
+  return within ? { icon: "MessagesSquare" } : { project: thing?.key ?? "", refs };
+}
+
+/** The rows of the card in the middle: a project with its box and its account, a service or an account with what it is. */
+function cardRows({ middle, refs, onChange, onJump }: Pick<PictureProps, "middle" | "refs" | "onChange" | "onJump">) {
+  const { account, thing, title } = middle;
+  const mark = account === null ? undefined : { account: account.mark };
+  if (!("box" in middle)) {
+    const { about, gone } = middle;
+    const row: ListRow = {
+      key: "name",
+      lead: thing.kind === "service" ? { icon: "KeyRound" } : mark,
+      title,
+      line: about === null ? null : gone ? { look: about } : { text: about },
+      go: () => onJump(thing.kind === "service" ? "vault" : "claude"),
+    };
+    return [row];
+  }
+  const { box, accountTitle, how, choosable } = middle;
+  const word = box?.word ?? T.noBox;
+  const rows: ListRow[] = [
+    { key: "name", lead: { project: thing.key, refs }, title },
+    {
+      key: "box",
+      lead: { icon: "Box" },
+      title: T.box,
+      line: box?.dot ? { state: { word, dot: box.dot } } : { text: word },
+      go: () => onJump("boxes"),
+    },
+    {
+      key: "account",
+      lead: mark ?? { icon: "User" },
+      title: accountTitle,
+      line: { text: how },
+      ...(choosable
+        ? { action: { label: T.change, onPress: () => onChange("account") } }
+        : { go: () => onJump("claude") }),
+    },
+  ];
+  return rows;
+}
