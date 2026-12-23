@@ -15,6 +15,7 @@ pair "store them again" (P4), the Switchboard keys "until they are stored again"
 
 - P4 (`test/credentials.test.ts`)
 - "a CA file its record does not describe is not used after a restart", "a changed CA whose record cannot be written
-  leaves the file launches use as it was" in `test/proxy-ca.test.ts`
+  leaves the file launches use as it was", "a changed CA whose record cannot be moved into place leaves the file launches
+  use as it was" in `test/proxy-ca.test.ts`
 - SK3 (`test/sb-keys.test.ts`)
 - SC3 (`test/sb-core.test.ts`)

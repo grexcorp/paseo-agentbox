@@ -272,9 +272,12 @@ export class ProxyCaStore {
           ? logLine`the proxy's CA changed from ${outside(previous!.fingerprint)} to ${outside(ca.fingerprint)}`
           : logLine`stored the CA of the proxy at ${outside(url)} (${outside(ca.fingerprint)})`;
       }
-      // The file is written every time, so one deleted in the meantime comes back; together with its record, so a
-      // full disk leaves both as they were. Launches get the path only after that, so a restart finds what they use.
-      await this.save(record, [{ path: this.pemPath, content: ca.pem, mode: 0o644 }]);
+      // The file is written every time, so one deleted in the meantime comes back; together with its record and after
+      // it, so a failure leaves launches the file as it was. They get the path only then, so a restart finds what they use.
+      await this.save(record, [{ path: this.pemPath, content: ca.pem, mode: 0o644 }]).catch((error: unknown) => {
+        this.failedAt.set(url, this.now());
+        throw error;
+      });
       this.state = record;
       if (message) this.log(message);
       if (this.error?.proxyUrl === url) this.error = null;
@@ -327,9 +330,9 @@ export class ProxyCaStore {
     };
   }
 
-  private async save(state: StoredCa, before: readonly FileWrite[] = []): Promise<void> {
+  private async save(state: StoredCa, after: readonly FileWrite[] = []): Promise<void> {
     const content = JSON.stringify(state, null, 2) + "\n";
-    await this.folder.writeTogether([...before, { path: this.statePath, content, mode: 0o600 }]);
+    await this.folder.writeTogether([{ path: this.statePath, content, mode: 0o600 }, ...after]);
   }
 
   /** Resolves once every write handed in so far has ended. */

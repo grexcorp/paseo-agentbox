@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -333,6 +333,40 @@ test("a changed CA whose record cannot be written leaves the file launches use a
   await store.refresh("http://a:1");
   assert.equal(fingerprint(), store.status("", "http://a:1").fingerprint);
   assert.ok(store.status("", "http://a:1").changed, "the change is told once it is stored");
+});
+
+test("a CA whose write failed, also one of the connection test, is fetched again after a few minutes", async (t) => {
+  const dir = join(tempDir("av-ca-"), "store");
+  let now = Date.now();
+  const store = new ProxyCaStore(
+    folder(dir),
+    new Lifetime(),
+    () => fetchProxyCa(mock.url),
+    () => now,
+  );
+  await store.refresh("http://a:1");
+  mock.caPem = CA_B;
+  const tested = await fetchProxyCa(mock.url);
+  const full = t.mock.method(DataFolder.prototype, "writeTogether", () =>
+    Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" })),
+  );
+  await assert.rejects(store.store("http://a:1", tested));
+  full.mock.restore();
+  now += 6 * 60_000;
+  assert.equal(store.due("http://a:1"), true);
+});
+
+test("a changed CA whose record cannot be moved into place leaves the file launches use as it was", async () => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await store.refresh("http://a:1");
+  // Nothing can be renamed over a folder.
+  rmSync(join(dir, "proxy-ca.json"));
+  mkdirSync(join(dir, "proxy-ca.json"));
+  mock.caPem = CA_B;
+  await assert.rejects(store.refresh("http://a:1"));
+  const { fingerprint256 } = new X509Certificate(readFileSync(store.pathFor("http://a:1"), "utf8"));
+  assert.equal(`SHA256:${fingerprint256}`, store.status("", "http://a:1").fingerprint);
 });
 
 test("ci: a stop waits for a CA write under way", async () => {
