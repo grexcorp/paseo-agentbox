@@ -1,18 +1,21 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { APP_GIT_MS, APP_GIT_REFUSED, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
 import type { WrappedCommand, WrappedRunner } from "../server/box-command";
+import { JOB_FILE } from "../server/box-lock";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, GIT_SOCKET_VAR } from "../server/host-profile";
 import { forgetRefusedLogins } from "../server/infisical";
+import { holderOf } from "../server/lock-reader.mjs";
 import { OWN_STARTER_SENTENCES } from "../server/own-starter";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
+import { sayConnected } from "../client/connected";
 import { workspace } from "./fake-host";
 import { boundChecked, builtInEnv, createHarness, netGuardFixture, until } from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -309,6 +312,34 @@ test("the app's git: a click that cannot run says why, and nothing starts", asyn
   });
 });
 
+test("the app's git: after a restart of the plugin, a click and the background fetch run once an app is connected, without the Boxes tab", async (t) => {
+  const m = await boxMode(t, { seen: false });
+  assert.deepEqual(await m.click(), said(APP_GIT_REFUSED.starting));
+  // What the app runs by itself as it connects, and again once the plugin has restarted.
+  sayConnected({
+    subscribe: ({ name }, input) => {
+      m.h.subscribe(name, input);
+      return Object.assign(() => undefined, { ready: Promise.resolve(), release: () => Promise.resolve() });
+    },
+  });
+  await m.click(BACKGROUND);
+  assert.equal(m.runs.length, 1, "the background fetch runs");
+  assert.equal((await m.click()).code, 0);
+  assert.equal(m.runs.length, 2);
+  await revoked();
+});
+
+test("the app's word that it is connected ends with the plugin in the app, and a host that refuses it is no error there", async () => {
+  let released = 0;
+  const handle = (ready: Promise<void>) =>
+    Object.assign(() => void released++, { ready, release: () => Promise.resolve() });
+  sayConnected({ subscribe: () => handle(Promise.resolve()) })();
+  assert.equal(released, 1);
+  // An unhandled rejection would fail this file.
+  sayConnected({ subscribe: () => handle(Promise.reject(new Error("no subscription"))) })();
+  await new Promise((resolve) => setImmediate(resolve));
+});
+
 test("the app's git: git's failure without access starts with what kept it from it", async (t) => {
   const fails = (host: string) => ({
     end: {
@@ -343,8 +374,96 @@ test("the app's git: git's failure without access starts with what kept it from 
   });
 });
 
+/** What git (2.47) and curl say when the remote or the proxy before it refuses the access, each seen with a real one. */
+const NO_ACCESS = [
+  "fatal: could not read Username for 'https://git.example.com': terminal prompts disabled",
+  "fatal: could not read Password for 'https://u@git.example.com': terminal prompts disabled",
+  "fatal: Authentication failed for 'https://git.example.com/a.git/'",
+  "fatal: unable to access 'https://git.example.com/a.git/': The requested URL returned error: 403",
+  "fatal: unable to access 'https://git.example.com/a.git/': CONNECT tunnel failed, response 407",
+  "fatal: unable to access 'https://git.example.com/a.git/': Received HTTP code 403 from proxy after CONNECT",
+  "error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403\nfatal: the remote end hung up unexpectedly",
+];
+/** Failures that have nothing to do with the access. */
+const OTHER_FAILURES = [
+  "error: Your local changes to the following files would be overwritten by merge:\n\ta.txt\nAborting",
+  "fatal: Not possible to fast-forward, aborting.",
+  " ! [rejected]        HEAD -> main (fetch first)\nerror: failed to push some refs to 'https://git.example.com/a.git'",
+  "fatal: unable to access 'https://git.example.com/a.git/': Could not resolve host: git.example.com",
+  "fatal: unable to access 'https://git.example.com/a.git/': The requested URL returned error: 500",
+  "fatal: repository 'https://git.example.com/a.git/' not found",
+  "ssh: connect to host git.example.com port 22: Connection timed out\nfatal: Could not read from remote repository.",
+];
+
+test("the app's git: a sentence on the missing access comes only when git fails at the access", async (t) => {
+  const { noBundle, notSetUp, untrusted, noWorkspace, failed } = APP_GIT_REFUSED;
+  const noAccess = NO_ACCESS[0] ?? "";
+  for (const [name, sentence, messages, settings, change] of [
+    ["no bundle", noBundle, NO_ACCESS, { defaultServices: [] }, null],
+    ["Infisical is not set up", notSetUp, [noAccess], { infisicalUrl: "" }, null],
+    ["untrusted", untrusted, [noAccess], {}, { metadata: { [UNTRUSTED_KEY]: true } }],
+    ["no workspace", noWorkspace, [noAccess], {}, { cwd: "/elsewhere" }],
+  ] as const) {
+    await t.test(name, async (t) => {
+      const m = await boxMode(t, { settings });
+      if (change) m.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: m.project, ...change }));
+      const says = async (stderr: string, first: string) => {
+        m.auto.end = { code: 1, stderr: `${stderr}\n` };
+        assert.equal((await m.click()).stderr, `Agentbox: ${first}\n${stderr}\n`);
+      };
+      for (const message of messages) await says(message, sentence);
+      for (const message of OTHER_FAILURES) await says(message, failed);
+      assert.equal(mock.sessions.length, 0);
+    });
+  }
+  await t.test("with a session, an address in no bundle", async (t) => {
+    const m = await boxMode(t);
+    const first = async (stderr: string) => {
+      m.auto.end = { code: 1, stderr: `${stderr}\n` };
+      return (await m.click()).stderr.split("\n")[0] ?? "";
+    };
+    for (const message of NO_ACCESS.slice(0, -1))
+      assert.match(
+        await first(message.replaceAll("git.example.com", "other.example.com")),
+        /^Agentbox: other\.example\.com is in none of this project's bundles/,
+      );
+    for (const message of OTHER_FAILURES)
+      assert.equal(await first(message.replaceAll("git.example.com", "other.example.com")), `Agentbox: ${failed}`);
+  });
+});
+
+test("the app's git: a remote over SSH without access gets the sentence that the project's access does not apply there", async (t) => {
+  for (const [name, settings] of [
+    ["with a session", {}],
+    ["without one", { defaultServices: [] }],
+  ] as const) {
+    await t.test(name, async (t) => {
+      const m = await boxMode(t, { settings });
+      for (const stderr of [
+        // ssh ends its lines with \r\n.
+        "git@git.example.com: Permission denied (publickey,password).\r\nfatal: Could not read from remote repository.\n",
+        "Host key verification failed.\r\nfatal: Could not read from remote repository.\n",
+        // The built-in box image has no ssh.
+        "error: cannot run ssh: No such file or directory\nfatal: unable to fork\n",
+        "ssh -i key: 1: ssh: not found\nfatal: Could not read from remote repository.\n",
+      ]) {
+        m.auto.end = { code: 128, stderr };
+        assert.equal((await m.click()).stderr, `Agentbox: ${APP_GIT_REFUSED.ssh}\n${stderr}`);
+      }
+      // What a server prints comes behind "remote: ", and a path that is no repository is no SSH.
+      for (const stderr of [
+        "remote: git@git.example.com: Permission denied (publickey).\nfatal: the remote end hung up unexpectedly\n",
+        "fatal: '/nope' does not appear to be a git repository\nfatal: Could not read from remote repository.\n",
+      ]) {
+        m.auto.end = { code: 128, stderr };
+        assert.equal((await m.click()).stderr, `Agentbox: ${APP_GIT_REFUSED.failed}\n${stderr}`);
+      }
+    });
+  }
+});
+
 test("the app's git: an untrusted workspace, or a folder without one, gets no session", async (t) => {
-  const failing = { end: { code: 1, stderr: "fatal: no\n" } };
+  const failing = { end: { code: 1, stderr: `${NO_ACCESS[0]}\n` } };
   await t.test("untrusted, also when a trusted one has the same folder", async (t) => {
     const m = await boxMode(t, { auto: failing });
     const metadata = { [UNTRUSTED_KEY]: true };
@@ -446,6 +565,25 @@ test("the background fetch that runs into its time limit counts as a failure", a
   m.manual.advance(FETCH_EVERY_MS);
   await m.click(BACKGROUND);
   assert.equal(m.runs.length, 1, "its pause doubled");
+});
+
+test("a background fetch the busy box refuses is no failure of the repository: no line in the log, and the next round fetches", async (t) => {
+  const m = await boxMode(t, { real: true });
+  // The mark of a Set Up Again under way, held by this process: the real starter refuses.
+  const job = join(m.data, "boxes", "a", JOB_FILE);
+  writeFileSync(job, holderOf(process.pid) ?? assert.fail("no start time"));
+  assert.equal((await m.click()).stderr, `Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
+  assert.deepEqual(await m.click(BACKGROUND), { code: 0, stdout: "", stderr: "" });
+  assert.equal(mock.sessions.length, 2, "the fetch was tried");
+  assert.deepEqual(
+    m.logs.filter((l) => l.includes("background fetch")),
+    [],
+  );
+  rmSync(job);
+  m.manual.advance(3 * 60_000);
+  await m.click(BACKGROUND);
+  assert.equal(mock.sessions.length, 3, "Paseo's next round fetches");
+  await revoked();
 });
 
 test("the background fetch starts nothing for a stopped or missing box or a repository without a remote", async (t) => {

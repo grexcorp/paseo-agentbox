@@ -6,7 +6,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
 `server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`, `server/app-git.ts`,
-`server/app-git-form.ts`
+`server/app-git-form.ts`, `client/connected.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -152,7 +152,9 @@ folder or worktree the call comes from, never in one a link or a `gitdir:` names
 ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
 client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
 new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
-a click or a box action ends it first.
+a click or a box action ends it first, and one a busy box refuses is no failure: the next round fetches. A failure is put
+down to missing access only when Git failed at the access. After a restart of the plugin a click runs once an app is
+connected, without a tab opened.
 
 **Test:**
 
@@ -174,12 +176,18 @@ a click or a box action ends it first.
   an answer", "the app's git: a client that ends or goes away ends git and its session at once", "the app's git: a
   session that comes after its client has gone is revoked, and git never starts", "the app's git: past its time limit,
   below Paseo's 120 s, git ends and a click gets a sentence", "the app's git: a click that cannot run says why, and
-  nothing starts", "the app's git: git's failure without access starts with what kept it from it", "the app's git: an
+  nothing starts", "the app's git: after a restart of the plugin, a click and the background fetch run once an app is
+  connected, without the Boxes tab", "the app's word that it is connected ends with the plugin in the app, and a host
+  that refuses it is no error there", "the app's git: git's failure without access starts with what kept it from it",
+  "the app's git: a sentence on the missing access comes only when git fails at the access", "the app's git: a remote
+  over SSH without access gets the sentence that the project's access does not apply there", "the app's git: an
   untrusted workspace, or a folder without one, gets no session", "the app's git: a folder outside, a link out and a
   gitdir: into another project never reach that project's box", "the background fetch runs for real at most every 15
   minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
   failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts
-  as a failure", "the background fetch starts nothing for a stopped or missing box or a repository without a remote",
+  as a failure", "a background fetch the busy box refuses is no failure of the repository: no line in the log, and
+  the next round fetches", "the background fetch starts nothing for a stopped or missing box or a repository without a
+  remote",
   "one git command of the app at a time per project, a click before the background fetch", "a box
   action ends the background fetch in its box first, which nobody could close", "the git client of box
   mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in

@@ -40,7 +40,8 @@ const STARTER_REFUSALS: ReadonlySet<string> = new Set(
 /** The sentences of a user's fetch, pull or push that did not run or failed, each after "Agentbox: ". */
 export const APP_GIT_REFUSED = Object.freeze({
   form: "this Git command is not one the app may run in a box. Run it in a terminal of the project.",
-  starting: "the plugin has just started and does not know the projects yet. Open the Boxes tab, then try again.",
+  starting:
+    "the plugin has just started and does not know the projects yet. Try again in a moment; if it stays so, open the Boxes tab first.",
   noProject: "this folder belongs to no project with a box, so nothing was fetched or sent.",
   noBox: "this project has no box yet. Press Create Box in the Boxes tab, then try again.",
   late: "Git took too long and was ended. Try again; if it happens again, run it in a terminal of the project.",
@@ -52,6 +53,7 @@ export const APP_GIT_REFUSED = Object.freeze({
   untrusted: "this workspace is not trusted, so Git ran without access.",
   noWorkspace:
     "Paseo lists no workspace for this folder, so Git ran without access. Open the folder in Paseo, then try again.",
+  ssh: "this remote is reached over SSH, where the project's access does not apply. Give the remote its https:// address in a terminal of the project (git remote set-url), then try again.",
   failed: "Git reported an error in the box:",
 } as const);
 
@@ -61,8 +63,8 @@ interface Answer {
   stderr: string;
 }
 
-/** What one call came to: git's own end, or the sentence of why it did not run. */
-type Outcome = { ok: boolean; answer: Answer };
+/** What one call came to: git's own end, or the sentence of why it did not run; `busy` when a box action held the box. */
+type Outcome = { ok: boolean; answer: Answer; busy?: boolean };
 
 /** A background fetch that was not made, which is no failure of the repository. */
 const NOT_MADE = "not made";
@@ -79,7 +81,7 @@ export interface AppGitOptions {
   lifetime: Registrar;
   boxes: Pick<Boxes, "projectAt" | "missing" | "running" | "command">;
   launches: Pick<Launches, "appGit">;
-  /** Paseo as last seen, or null before the first hook or RPC. */
+  /** Paseo as last seen, or null before the first hook, RPC or connected app. */
   paseo: () => PaseoCalls | null;
   projects: (paseo: PaseoCalls) => Promise<ProjectFolder[]>;
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<LaunchWorkspace>;
@@ -297,7 +299,7 @@ export class AppGit {
       this.sentenceOf(error, limit),
     );
     // Neither a success nor the repository's failure: Paseo's next round fetches.
-    if (cut() && !outcome.ok) {
+    if ((cut() || outcome.busy) && !outcome.ok) {
       pace.next = now;
       return outcome;
     }
@@ -366,8 +368,13 @@ export class AppGit {
     const waited = `Agentbox: ${OWN_STARTER_SENTENCES.creating}\n`;
     const text = stderr.startsWith(waited) ? stderr.slice(waited.length) : stderr;
     // The starter's own sentence alone: git did not run. Anything else is git's, also what a hook in the box prints.
-    const sentence = STARTER_REFUSALS.has(text.trimEnd()) ? "" : `Agentbox: ${failedBecause(text, ready, workspace)}\n`;
-    return { ok: false, answer: { code: end.code ?? 1, stdout, stderr: `${sentence}${text}` } };
+    const refusal = text.trimEnd();
+    const sentence = STARTER_REFUSALS.has(refusal) ? "" : `Agentbox: ${failedBecause(text, ready, workspace)}\n`;
+    return {
+      ok: false,
+      answer: { code: end.code ?? 1, stdout, stderr: `${sentence}${text}` },
+      busy: refusal === `Agentbox: ${OWN_STARTER_SENTENCES.busy}`,
+    };
   }
 
   /**
@@ -405,14 +412,38 @@ export class AppGit {
   }
 }
 
-/** Why git failed, as far as the plugin can tell: what kept it without access, else that it is git's own error. */
+/**
+ * The lines git and curl end with when the remote, or the proxy before it, refuses the access (401, 403 or 407), with
+ * the address where the line names one. A 404 is none: git says the same of an address with a typing error.
+ */
+const HTTP_REFUSED = [
+  /^fatal: could not read (?:Username|Password) for '(https?:\/\/[^']+)'/m,
+  /^fatal: Authentication failed for '(https?:\/\/[^']+)'/m,
+  /^fatal: unable to access '(https?:\/\/[^']+)': (?:The requested URL returned error: |CONNECT tunnel failed, response |Received HTTP code )(?:401|403|407)\b/m,
+  /^error: RPC failed; HTTP (?:401|403|407)\b/m,
+];
+/**
+ * The lines of a remote over SSH without access: ssh's own, and those of git and the shell in a box without ssh, as the
+ * built-in image is. A connection ssh cannot make is none, nor git's "Could not read from remote repository.", which
+ * comes for a wrong path too.
+ */
+const SSH_REFUSED = [
+  /^\S+: Permission denied \([a-z0-9,-]+\)\.$/m,
+  /^Host key verification failed\.$/m,
+  /^error: cannot run ssh: /m,
+  /: ssh: (?:command )?not found$/m,
+];
+
+/** Why git failed: what kept it without access when it failed at the access, else that it is git's own error. */
 function failedBecause(stderr: string, ready: AppGitReady, workspace: LaunchWorkspace | null): string {
+  if (SSH_REFUSED.some((line) => line.test(stderr))) return APP_GIT_REFUSED.ssh;
+  const refusal = HTTP_REFUSED.map((line) => line.exec(stderr)).find((found) => found !== null);
+  if (!refusal) return APP_GIT_REFUSED.failed;
   if (workspace === null) return APP_GIT_REFUSED.noWorkspace;
   if (workspace.untrusted) return APP_GIT_REFUSED.untrusted;
   if (ready.notSetUp) return APP_GIT_REFUSED.notSetUp;
   if (ready.session === null) return APP_GIT_REFUSED.noBundle;
-  const address = /unable to access '(https?:\/\/[^/']+)/.exec(stderr)?.[1];
-  const url = address === undefined ? null : urlOf(address);
+  const url = refusal[1] === undefined ? null : urlOf(refusal[1]);
   if (url === null) return APP_GIT_REFUSED.failed;
   const key = `${url.hostname}:${url.port || (url.protocol === "https:" ? "443" : "80")}`;
   if (keyCovered(key, ready.session.hostKeys)) return APP_GIT_REFUSED.failed;
