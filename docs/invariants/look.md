@@ -53,8 +53,8 @@ of which draws one `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In Boxes that is the head of its first section, whichever comes first: at the head's right end *Updated …* and ↻, one
-press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
+In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
+(whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
 Scheduled runs and the threads screen have a summary line above their cards, one piece (`SummaryLine`,
 `client/visuals.tsx`), drawn once by each, which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh*
@@ -168,15 +168,18 @@ A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only i
 (Boxes, Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
-Inside a card, between its rows and the lines of what a row opens, stands one faint line, the same in every tab
-(`cardDivider`, `faintLineColor`): fainter than the card's edge, so a card reads as one group.
+Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
+`rowLineColor`), never stronger than the card's edge, so a card reads as one group: `faintLineColor`, and in a dark
+theme beside Paseo's own cards the theme's border, which is the edge there and the line between the rows of Paseo's.
+What stands in a card takes its line from the card itself (`CardLinesContext` in `client/visuals.tsx`), so no screen
+hands on another.
 A tab is its screen's import graph: a client file only the strong tabs' screens reach, however deep, is theirs (a new
 file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
 reach is shared and takes the tab's line as its `lines` prop.
 Screens take a card's line only through the building blocks: the card pieces (a `List` with the line as its `lines`),
 and the edges block's `cardEdge` (the line as its second argument) and `openEdge` (an opened card's edge), and a chip's
 edge as `chipEdge`; the line between rows is the pieces' to draw. `cardDivider`, `cardLineColor`, `faintLineColor`,
-`openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is
+`rowLineColor`, `openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is
 `quietTextColor` or `mutedTextColor`.
 A card piece, `cardLineColor` and the edges block's functions count under any import name, a namespace import or a
 const that stands for them. The check stays beside the allowlist: a line named by a literal (`"strong"` in a tab of
@@ -198,7 +201,8 @@ in the theme's border by hand, found with the type checker through any name that
   in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the
   text", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
   clearly stronger than a card's border", "in every Paseo theme a card's edge stands out more than the border, and the
-  lines between its rows less than its edge"
+  lines between its rows less than its edge", "L7: the line between a card's rows is there and never stronger than the
+  card's edge, in every Paseo theme, in a tab of strong lines and beside Paseo's own cards"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
   colours are refused in every form, the edges block passes"
 
@@ -207,6 +211,8 @@ in the theme's border by hand, found with the type checker through any name that
 A group's count is the count pill after its title (`CountPill`): a folding section's, a section's of the Connections
 list (what follows the count after the pill, never joined into one line) and the map card's; its quiet text reads at
 4.5:1 or more on the pill in every Paseo theme.
+A section of the plugin's one list (L26) has no pill in its head: its count follows its title after a dot (*Clients ·
+4*), in the title's own quiet text.
 A project's name on a map node is exactly the base size (14 px at scale 1) at weight 600, with nothing after it to
 change the size.
 
@@ -282,6 +288,7 @@ dialog's icon, the height of every text field and of the view that holds it (the
 fields), the search field's width, the width from which a notice's jump wraps under its sentence, a dialog field's least
 width, the chevron's column, a list row's mark, chevron and widest text (L26) and the Connections tab's columns (N8);
 paddings, gaps, lanes, hairlines and card radii stay.
+Where touch leads a text field and the search field are at least as high as what a finger hits (44, `TARGET`).
 
 **Test:**
 
@@ -293,7 +300,8 @@ paddings, gaps, lanes, hairlines and card radii stay.
   size, its line height grown with it, never below its size", "L10: an Interface size outside Paseo's range clamps to its end,
   and so does each of Paseo's sizes", "L10: at every Interface size Paseo offers, a text's named size and line are the
   scale's, a text without a line has no line height, and code is in the code font", "L10: at every Interface size Paseo offers, a text field's height and the
-  search field's grow with its text, at the scale's base size", "L10: a text field's style keeps the scale's text size
+  search field's grow with its text, at the scale's base size, and are 44 or more where a finger presses them", "L10: a
+  text field's style keeps the scale's text size
   and height and the block's border over its caller's style, also where that style sets them to undefined"
 - in `test/import-allowlist.test.ts`: "L10: in a screen, the allowlist or the type checker refuses each form of the L10
   checks' self-tests but a field held by a view or a Pressable of a fixed height; a field's size or height set to
@@ -409,8 +417,9 @@ is written as a literal, so a check can count the main ones per card (the cards 
 a list, no card holds two, and a function that draws one outside a card of its own counts as a main one in the card it
 is drawn in (so it is never drawn per item, twice in one card, or beside another main one). A `List` holds one at most,
 that of the row it names (L26), and the end of a dialog, `DialogButtons` (*Cancel*, then the verb), counts as the
-dialog's. No `Text` takes a press: what opens outside Paseo (a box's preview, a page of the docs) is a button too, with
-↗ after its word and read as a link (`outside`). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
+dialog's. No `Text` takes a press: what opens outside Paseo because it is the thing to do there (a box's preview, the
+page that says how a step is done) is a button too, with ↗ after its word and read as a link (`outside`); what only
+tells more is *Learn More* (L19). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
 the role *button* or *switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`, and what
 opens something a row or a section's head of the list (L26). Where a whole settings row fits (a label, a hint
 and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
@@ -656,28 +665,54 @@ at most one small button, for what comes next. It has no pill: a thing that is f
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
 while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
-with the thing, each a small button.
-The buttons of a list are as wide as its widest and end at one edge. At most one is the main one, that of the row the
-list names (`next`): the thing to do next.
+with the thing, each a small button and all equally wide; where they break into lines, what a finger hits of two of them
+does not overlap.
+The buttons of a list are as wide as its widest and end at one edge (`buttonRoom` in `client/list-room.ts` finds their
+words in one pass). At most one is the main one, that of the row the list names (`next`): the thing to do next.
 A button keeps its word while what it does is under way and only cannot be pressed; the row's line says that it runs,
 with a spinner in the dot's place, so nothing jumps. What became of it stands under the row until it is dismissed
 (`RowNote`).
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
-again, L2) stands at its right end, where the rows of its card end; so the chevron of a section that folds away stands
-right after its title, as in Paseo's sidebar.
+again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
+chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
+A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
+that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
-no padding, margin or gap as a number of its own. The inner shapes of the building blocks (a pill's, a field's) are left
+no padding, margin, gap or least height as a number of its own. The inner shapes of the building blocks (a pill's, a field's) are left
 out. A screen not yet moved to `SPACE` is named in the test with how many it still writes: that number only falls.
 
 **Test:**
 
 - In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
   button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: the distance check
-  finds a padding, a margin or a gap a file writes itself, however it is written, and lets SPACE and 0 pass", "L26: a
-  screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did"
+  finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
+  pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
+  "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
 - In `test/import-allowlist.test.ts`: "L12: the import allowlist keeps a button's, a choice's and a pill's colours, a
   button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form"
 - In `test/boxes.view.test.ts`: "a row has at most one button, for what comes next: Create Box where the box is missing,
   Start when stopped, its preview while it runs", "no row offers the same twice: the word of its button is not in the
   opened row too, for every box, job and action sent", "B19: while a job runs its row's line says so with a spinner, its
-  button keeps its word, and nothing can be started there"
+  button keeps its word, and nothing can be started there", "L26: buttons that are equally wide make room for each of
+  their words once, one that opens outside Paseo apart from one that doesn't", "L26: the words a list's buttons make
+  room for are found in linear time: 1000 and 30000 rows, half of them with a word that comes first in the middle"
+
+### L27
+
+What a list and a dialog say is short, so it is read.
+A row's title has at most 40 characters and its quiet line at most 80, names someone gave left out; the line is one
+thought without its full stop, or two sentences each with it.
+A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
+what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
+above them.
+Its title ends with a question mark only where something is deleted (its button is the red one).
+The two are checked for every text of the Boxes tab and its setup; a tab drawn before them is moved to them when it is
+changed.
+
+**Test:**
+
+- In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
+  quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
+  says what happens in at most two sentences, and its title asks only before something is deleted"
+- In `test/look.test.ts`: "L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above
+  its value where the window is a phone's: no page around a dialog says so"

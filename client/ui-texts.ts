@@ -92,6 +92,8 @@ export const LIST_TEXTS = {
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,
   notAllRead: "Not everything could be read",
+  /** In the place of what is being read. */
+  checking: "Checking…",
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;
@@ -136,7 +138,6 @@ export const PILL_WORDS = [
   "Test failed",
   "To do",
   "Unknown",
-  "Update",
   "Waiting",
   "Waits for first run",
   "Working",

@@ -472,6 +472,15 @@ export function cardLineColor(colors: Colors, lines: CardLines): string {
 }
 
 /**
+ * The line between the rows inside a card with an edge of `lines`, never stronger than that edge (invariant L7): the
+ * faint line, and in a dark theme beside Paseo's own cards the theme's border, the edge there and the line between the
+ * rows of Paseo's cards.
+ */
+export function rowLineColor(colors: Colors, lines: CardLines): string {
+  return lines === "paseo" && darkTheme(colors) ? colors.border : faintLineColor(colors);
+}
+
+/**
  * The marks of the Claude accounts, by the account's position in the settings, so an account has
  * the same colour in every list. Light themes get deeper colours with a white letter, dark themes
  * lighter ones with a dark letter. The account's name is always written beside its mark, so colour
@@ -514,7 +523,7 @@ export function openCardEdge(colors: Colors): string {
 
 /**
  * A faint line, a little off the theme's border (in a light theme at `LIGHT_FLOORS.faint`), so many of them stay quiet:
- * between the rows inside a card (`cardDivider` in client/edges.ts), fainter than the card's edge, and on the map.
+ * between the rows inside a card (`rowLineColor`), and on the map.
  */
 export function faintLineColor(colors: Colors): string {
   return darkTheme(colors)

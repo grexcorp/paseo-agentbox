@@ -63,7 +63,7 @@ The Connections model, list and map stand in one (N1, N4, N10, N11); the model m
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
-too (B10).
+too (B10); so does what a list's buttons make room for (`buttonRoom` in `client/list-room.ts`, L26).
 The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`): `listServices` fails a read past it
 before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
@@ -133,7 +133,7 @@ entry to another):
 - B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made within a budget per size:
   1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, and the groups at their
   caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
-  order, and a row's Move names its group" and "B19: a name with several jobs shows the first one the answer lists at
+  order, and every row that can have a group can be moved" and "B19: a name with several jobs shows the first one the answer lists at
   its row, as if it were the only job of that name"
 - B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card and services line at the schema's limits are made
   in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000,

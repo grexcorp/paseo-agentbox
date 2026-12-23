@@ -175,15 +175,21 @@ test("L10: at every Interface size Paseo offers, a text's named size and line ar
   assert.deepEqual([codeFont("ios"), codeFont("android")], ["Menlo", "monospace"]);
 });
 
-test("L10: at every Interface size Paseo offers, a text field's height and the search field's grow with its text, at the scale's base size", () => {
+test("L10: at every Interface size Paseo offers, a text field's height and the search field's grow with its text, at the scale's base size, and are 44 or more where a finger presses them", () => {
   for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
     const scale = typeScale(paseoSizes(base));
     const grown = (n: number) => Math.round((n * base) / TYPE_BASE);
-    assert.deepEqual(fieldOf("field", scale), { height: grown(36), fontSize: scale.base }, String(base));
-    assert.deepEqual(fieldOf("search", scale), { height: grown(34), fontSize: scale.base }, String(base));
+    for (const [kind, height] of [
+      ["field", grown(36)],
+      ["search", grown(34)],
+    ] as const) {
+      assert.deepEqual(fieldOf(kind, scale, "pointer"), { height, fontSize: scale.base }, `${kind} ${base}`);
+      const touch = { height: Math.max(44, height), fontSize: scale.base };
+      assert.deepEqual(fieldOf(kind, scale, "touch"), touch, `${kind} ${base} touch`);
+    }
   }
   assert.deepEqual(
-    [fieldOf("field", typeScale(undefined)), fieldOf("search", typeScale(undefined))],
+    [fieldOf("field", typeScale(undefined), "pointer"), fieldOf("search", typeScale(undefined), "pointer")],
     [
       { height: 36, fontSize: 14 },
       { height: 34, fontSize: 14 },
@@ -196,10 +202,11 @@ test("L10: a text field's style keeps the scale's text size and height and the b
     const scale = typeScale(paseoSizes(base));
     // Undefined is what the style type lets through for a key it refuses (`height?: never`).
     const style = { flex: 1, height: undefined, minHeight: undefined, fontSize: undefined, borderColor: undefined };
-    assert.deepEqual(
-      fieldStyleOf(style, { borderColor: "red" }, scale),
-      { flex: 1, minHeight: undefined, borderColor: "red", ...fieldOf("field", scale) },
-      String(base),
-    );
+    for (const sizing of ["pointer", "touch"] as const)
+      assert.deepEqual(
+        fieldStyleOf(style, { borderColor: "red" }, scale, sizing),
+        { flex: 1, minHeight: undefined, borderColor: "red", ...fieldOf("field", scale, sizing) },
+        `${base} ${sizing}`,
+      );
   }
 });

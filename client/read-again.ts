@@ -14,6 +14,9 @@ import { SUMMARY_TEXTS } from "./ui-texts";
  * itself is in client/service-list.ts.
  */
 
+/** Its label while it can be pressed; the one place it stands (`test/honest-actions.tree.test.ts`). */
+const LABEL = "Check Again";
+
 /** What Check Again shows: its label, whether it can be pressed, and when what is shown was read. */
 export interface ReadAgainView {
   label: string;
@@ -29,7 +32,7 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
     ...(failed && !reading ? [SUMMARY_TEXTS.notAllRead] : []),
   ];
   return {
-    label: reading ? "Checking…" : "Check Again",
+    label: reading ? SUMMARY_TEXTS.checking : LABEL,
     disabled: reading,
     hint: said.length === 0 ? null : said.join(". "),
   };
@@ -41,7 +44,8 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
  */
 export function readAgainHead({ disabled, hint, press }: Omit<ReadAgainView, "label"> & { press(): void }): HeadAction {
   const reading = disabled || hint === null;
-  return { label: "Check Again", said: reading ? "Checking…" : hint, icon: "RotateCw", busy: reading, onPress: press };
+  const said = reading ? SUMMARY_TEXTS.checking : hint;
+  return { label: LABEL, said, icon: "RotateCw", busy: reading, onPress: press };
 }
 
 /** The state of each shown query under `keys`, with the service list's answer for the one that holds it. */

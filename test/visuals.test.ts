@@ -22,6 +22,7 @@ import {
   pillColors,
   routeLineColor,
   quietTextColor,
+  rowLineColor,
   segmentTrack,
   selectionColors,
   switchColors,
@@ -656,6 +657,16 @@ test("a card's lines: in a tab of strong lines the stronger line, not the theme'
   }
 });
 
+test("L7: the line between a card's rows is there and never stronger than the card's edge, in every Paseo theme, in a tab of strong lines and beside Paseo's own cards", () => {
+  for (const colors of [LIGHT, ...PASEO_THEMES])
+    for (const lines of ["strong", "paseo"] as const) {
+      const card = opaque(colors.surface1, colors.surface0);
+      const [inner, edge] = [ratio(rowLineColor(colors, lines), card), ratio(cardLineColor(colors, lines), card)];
+      assert.ok(inner <= edge, `${lines}: ${inner.toFixed(2)}:1 in a card whose edge is ${edge.toFixed(2)}:1`);
+      assert.ok(inner > 1.05, `${lines}: ${inner.toFixed(2)}:1 is no line`);
+    }
+});
+
 /** The lines of a source where a `border…Color` style (or prop) takes the theme's border (`themeColorsAt`). */
 function themeBorders(program: ts.Program, file: ts.SourceFile): number[] {
   return themeColorsAt(program, file, /^border(?:Top|Bottom|Left|Right)?Color$/, new Set(["border"]));
@@ -770,7 +781,8 @@ const CARD_PIECES = new Set(["AttentionCard", "Tile", "List"]);
 /**
  * The functions that give a card's line, an opened card's edge and the stronger colours: client/colors.ts's, and the
  * edges block's (client/edges.ts), of which `cardEdge` takes the line as its second argument as `cardLineColor` does.
- * The lines between a card's rows are the same in every tab (`cardDivider`).
+ * The lines between a card's rows follow the card they stand in by themselves (`CardLinesContext` in
+ * client/visuals.tsx).
  */
 const LINE_FUNCTIONS = new Set(["cardLineColor", "openCardEdge", "strongerColors", "cardEdge", "openEdge"]);
 /** The functions whose second argument is the tab's line. */
@@ -1069,8 +1081,9 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
         const line = cardLineColor(colors, lines);
         assert.deepEqual(cardEdge(theme, lines), { borderWidth: 1, borderRadius: 8, borderColor: line });
         assert.deepEqual(cardEdge(theme, lines, "node"), { borderWidth: 1, borderRadius: node, borderColor: line });
+        const inner = { borderTopWidth: 1, borderTopColor: rowLineColor(colors, lines) };
+        assert.deepEqual(cardDivider(theme, lines), inner);
       }
-      assert.deepEqual(cardDivider(theme), { borderTopWidth: 1, borderTopColor: faintLineColor(colors) });
       const open = openCardEdge(colors);
       assert.deepEqual(openEdge(theme), { borderWidth: 1, borderRadius: 8, borderColor: open });
       assert.deepEqual(openEdge(theme, "node"), { borderWidth: 1, borderRadius: node, borderColor: open });

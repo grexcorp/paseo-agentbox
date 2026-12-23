@@ -42,7 +42,7 @@ import {
   TARGET,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
-import { textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
+import { fieldOf, textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
 import { DIALOG_TEXTS, DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
@@ -57,6 +57,12 @@ export type { ButtonKind, CardLines, Tone };
 const NOTICE_PADDING = 12;
 
 const PhoneContext = createContext(false);
+
+/**
+ * The edge of the card around a piece (`CardLines`), which its own inner lines follow: what an `AttentionCard` holds
+ * reads it here, so no screen can hand on another. Paseo's own cards and dialogs have Paseo's border.
+ */
+const CardLinesContext = createContext<CardLines>("paseo");
 
 /**
  * A tab's page: measures its width and tells the pieces drawn in it whether it is a phone's (narrower than
@@ -415,9 +421,8 @@ export function Segments<T extends string>({
 
 /**
  * A tab's summary line, the same in every tab: its counts, when what they count was read ("Updated …"), then Refresh
- * right after it as a side button (`Button`, framed), never a text link, saying so while it reads again; the tab's own buttons
- * (`children`) at the line's end. Without `counts` (a tab with nothing to count, such as Boxes without a box
- * overview) only the tab's own buttons stand.
+ * right after it as a side button (`Button`), never a text link, saying so while it reads again; the tab's own buttons
+ * (`children`) at the line's end. Without `counts` (a tab with nothing to count) only the tab's own buttons stand.
  */
 export function SummaryLine({
   counts,
@@ -595,11 +600,12 @@ export function Facts({
   const quiet = strongerColors(theme.colors).quietText;
   const scale = typeScale(theme.fontSize);
   const label = { color: quiet, fontSize: scale.small, lineHeight: scale.smallLine };
+  const line = cardDivider(theme, useContext(CardLinesContext));
   return (
-    <View style={{ marginHorizontal: inset, ...cardDivider(theme), paddingVertical: 2 }}>
+    <View style={{ marginHorizontal: inset, ...line, paddingVertical: 2 }}>
       {facts.map((fact, index) => {
         const spoken = spokenLine(fact);
-        const divider = index > 0 ? cardDivider(theme) : {};
+        const divider = index > 0 ? line : {};
         const value = (
           <View
             style={{
@@ -902,9 +908,19 @@ export function DialogText({
 }
 
 /**
- * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, green or, where
- * something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a way
- * to another dialog, at the left.
+ * What more a dialog says before the press, under its sentences: how long it takes, what stays, what goes, as the lines
+ * of a More panel at the dialog's own edge. Paseo draws a dialog outside the page, where `usePhone` says nothing, and on
+ * a phone as wide as the window, so the window says whether each label stands above its value.
+ */
+export function DialogFacts({ facts, theme }: { facts: readonly Fact[]; theme: PluginTheme }) {
+  const { width } = useWindowDimensions();
+  return <Facts facts={facts} inset={0} narrow={width < PHONE_MAX} theme={theme} />;
+}
+
+/**
+ * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, in the accent or,
+ * where something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a
+ * way to another dialog, at the left.
  */
 export function DialogButtons({
   confirm,
@@ -926,7 +942,8 @@ export function DialogButtons({
   theme: PluginTheme;
 }) {
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.s, marginTop: SPACE.xs }}>
+    // With the gap of Paseo's dialog body above it, SPACE.xl.
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACE.s, marginTop: SPACE.s }}>
       {aside === null ? null : (
         <Button label={aside.label} disabled={aside.disabled} onPress={aside.onPress} theme={theme} />
       )}
@@ -979,6 +996,7 @@ export function LearnMore(props: { theme: PluginTheme } & ({ href: string; about
 function Details({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
   const [shown, setShown] = useState(false);
   const scale = typeScale(theme.fontSize);
+  const line = cardDivider(theme, useContext(CardLinesContext));
   return (
     <View>
       <Pressable
@@ -1002,7 +1020,7 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
       </Pressable>
       {shown
         ? Children.toArray(children).map((child, index) => (
-            <View key={isValidElement(child) && child.key !== null ? child.key : index} style={cardDivider(theme)}>
+            <View key={isValidElement(child) && child.key !== null ? child.key : index} style={line}>
               {child}
             </View>
           ))
@@ -1252,7 +1270,10 @@ export function CountPill({
   );
 }
 
-/** One choice of several, as a radio: a ring with a dot in it when chosen, the label, and what may follow it. */
+/**
+ * One choice of several, as a radio: a ring with a dot in it when chosen, the label, and what may follow it. All of its
+ * line left of that is pressed, as high as the text field that may stand there (`fieldOf`).
+ */
 export function Choice({
   label,
   chosen,
@@ -1271,16 +1292,23 @@ export function Choice({
   children?: ReactNode;
 }) {
   const scale = typeScale(theme.fontSize);
+  const field = fieldOf("field", scale, useControlSizing());
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 36 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.l }}>
       <Pressable
         accessibilityRole="radio"
         accessibilityLabel={label}
         accessibilityState={{ checked: chosen, disabled }}
         disabled={disabled}
         onPress={onChoose}
-        hitSlop={4}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+        style={{
+          flexGrow: children === undefined ? 1 : 0,
+          flexShrink: 1,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE.s,
+          minHeight: field.height,
+        }}
       >
         <View
           style={{
@@ -1304,7 +1332,9 @@ export function Choice({
             />
           ) : null}
         </View>
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>
+        <Text
+          style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}
+        >
           {label}
         </Text>
       </Pressable>
@@ -1315,7 +1345,7 @@ export function Choice({
 
 /**
  * A settings card of the plugin, its edge in the tab's card line: no card has a coloured edge, colour stands only in
- * pills (L23). Rows inside get the faint dividers of every card (`cardDivider`).
+ * pills (L23). The lines between its rows and in what they hold are never stronger than its edge (`cardDivider`).
  */
 export function AttentionCard({
   theme,
@@ -1327,16 +1357,18 @@ export function AttentionCard({
   children: ReactNode;
 }) {
   return (
-    <View style={{ ...cardEdge(theme, lines), overflow: "hidden", backgroundColor: theme.colors.surface1 }}>
-      {Children.toArray(children).map((child, index) => (
-        <View
-          key={isValidElement(child) && child.key !== null ? child.key : index}
-          style={index ? cardDivider(theme) : undefined}
-        >
-          {child}
-        </View>
-      ))}
-    </View>
+    <CardLinesContext.Provider value={lines}>
+      <View style={{ ...cardEdge(theme, lines), overflow: "hidden", backgroundColor: theme.colors.surface1 }}>
+        {Children.toArray(children).map((child, index) => (
+          <View
+            key={isValidElement(child) && child.key !== null ? child.key : index}
+            style={index ? cardDivider(theme, lines) : undefined}
+          >
+            {child}
+          </View>
+        ))}
+      </View>
+    </CardLinesContext.Provider>
   );
 }
 
@@ -1412,7 +1444,7 @@ export function ProjectName({
   refs: ReadonlyMap<string, ProjectRef>;
   theme: PluginTheme;
   value?: boolean;
-  /** The name as a row's title: the base size, in the weight of Boxes' rows. */
+  /** The name as a row's title: the base size, semibold, as the Connections tab's rows have it. */
   title?: boolean;
 }) {
   const scale = typeScale(theme.fontSize);

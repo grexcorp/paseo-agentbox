@@ -5,6 +5,7 @@ import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
+import { buttonRoom, type ButtonWords } from "./list-room";
 import { ROW, ROW_PADDING, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
@@ -124,9 +125,19 @@ export function Section({
   } as const;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
-      <View style={{ flexDirection: "row", alignItems: "center", marginLeft: SPACE.xs, marginBottom: SPACE.m }}>
+      <View
+        style={{
+          flexDirection: "row",
+          // Where both don't fit beside each other (a phone), what is said goes under the title; no word is cut.
+          flexWrap: "wrap",
+          alignItems: "center",
+          rowGap: SPACE.m,
+          marginLeft: SPACE.xs,
+          marginBottom: SPACE.m,
+        }}
+      >
         {fold === null ? (
-          <Text accessibilityRole="header" style={{ flex: 1, ...words }}>
+          <Text accessibilityRole="header" style={{ flexGrow: 1, flexShrink: 1, ...words }}>
             {title}
           </Text>
         ) : (
@@ -136,7 +147,7 @@ export function Section({
             accessibilityState={{ expanded: fold.open }}
             aria-expanded={fold.open}
             onPress={fold.onToggle}
-            style={{ flex: 1, ...target }}
+            style={{ flexGrow: 1, flexShrink: 1, ...target }}
           >
             <Text style={{ flexShrink: 1, ...words }}>{title}</Text>
             <Chevron down={fold.open} theme={theme} />
@@ -149,7 +160,12 @@ export function Section({
             accessibilityState={{ disabled: action.busy === true, busy: action.busy === true }}
             disabled={action.busy === true}
             onPress={action.onPress}
-            style={({ pressed }) => ({ ...target, marginRight: ROW_PADDING + 1, opacity: pressed ? 0.6 : 1 })}
+            style={({ pressed }) => ({
+              ...target,
+              marginLeft: "auto",
+              marginRight: ROW_PADDING + 1,
+              opacity: pressed ? 0.6 : 1,
+            })}
           >
             <Text style={words}>{action.said ?? action.label}</Text>
             <View style={{ width: scale.px(ROW.chevron), alignItems: "center" }}>
@@ -192,14 +208,11 @@ export function List({
 }: {
   rows: readonly ListRow[];
   next?: string | null;
-  room?: readonly Pick<RowAction, "label" | "outside">[];
+  room?: readonly ButtonWords[];
   lines: CardLines;
   theme: PluginTheme;
 }) {
-  const actions = [...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room];
-  const widths = actions.filter(
-    (a, i) => actions.findIndex((b) => b.label === a.label && !b.outside === !a.outside) === i,
-  );
+  const widths = buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]);
   // Where a row of the list has both, the buttons of those without a chevron keep its room, so all end at one edge.
   const chevrons = rows.some((row) => row.action && opens(row));
   return (
@@ -213,8 +226,8 @@ export function List({
 
 /**
  * What a row opens (`more`): its facts (`children`), then what there is to explain (`notes`, with a link out of Paseo to
- * where more stands), then what else can be done with the thing, each a button as small as the row's own. A button that
- * opens a dialog ends with "…".
+ * where more stands), then what else can be done with the thing, each a button as small as the row's own and all equally
+ * wide. A button that opens a dialog ends with "…".
  */
 export function RowMore({
   notes = [],
@@ -230,7 +243,9 @@ export function RowMore({
   children?: ReactNode;
 }) {
   const scale = typeScale(theme.fontSize);
+  const sizing = useControlSizing();
   const block = { paddingHorizontal: ROW_PADDING, paddingTop: SPACE.m } as const;
+  const widths = buttonRoom(actions);
   return (
     <View style={{ paddingBottom: notes.length + actions.length === 0 ? 0 : SPACE.l }}>
       {children}
@@ -249,22 +264,52 @@ export function RowMore({
         </View>
       )}
       {actions.length === 0 ? null : (
-        <View style={{ ...block, flexDirection: "row", flexWrap: "wrap", gap: SPACE.s }}>
+        <View
+          style={{
+            ...block,
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: SPACE.s,
+            // Where they break into lines, what a finger hits of one ends where that of the next begins.
+            rowGap: sizing === "touch" ? SPACE.m : SPACE.s,
+          }}
+        >
           {actions.map((action) => (
-            <Button
+            <WordSlot
               key={action.label}
-              size="small"
-              label={action.label}
-              outside={action.outside}
-              disabled={action.disabled}
-              onPress={action.onPress}
-              theme={theme}
+              sizers={sizersOf(widths, theme)}
+              shown={
+                <Button
+                  size="small"
+                  label={action.label}
+                  outside={action.outside}
+                  disabled={action.disabled}
+                  onPress={action.onPress}
+                  theme={theme}
+                />
+              }
+              align="stretch"
             />
           ))}
         </View>
       )}
     </View>
   );
+}
+
+/** What makes a button's slot (`WordSlot`) as wide as the widest of `widths`, so buttons beside and under each other agree. */
+function sizersOf(widths: readonly ButtonWords[], theme: PluginTheme): ReactNode[] {
+  return widths.map((words) => (
+    <Button
+      key={`${words.label} ${words.outside === true}`}
+      size="small"
+      label={words.label}
+      outside={words.outside}
+      disabled
+      onPress={nothing}
+      theme={theme}
+    />
+  ));
 }
 
 /** Whether a press on the row opens something. */
@@ -287,7 +332,7 @@ function Row({
 }: {
   row: ListRow;
   main: boolean;
-  widths: readonly Pick<RowAction, "label" | "outside">[];
+  widths: readonly ButtonWords[];
   chevrons: boolean;
   theme: PluginTheme;
 }) {
@@ -354,17 +399,7 @@ function Row({
           // The button's own room above and below makes no row higher.
           <View style={{ marginVertical: -ROW_PADDING, marginLeft: ROW.apart[sizing] }}>
             <WordSlot
-              sizers={widths.map((w) => (
-                <Button
-                  key={`${w.label} ${w.outside === true}`}
-                  size="small"
-                  label={w.label}
-                  outside={w.outside}
-                  disabled
-                  onPress={nothing}
-                  theme={theme}
-                />
-              ))}
+              sizers={sizersOf(widths, theme)}
               shown={
                 main ? (
                   <Button
@@ -451,7 +486,8 @@ function Line({ line, theme }: { line: RowLine; theme: PluginTheme }) {
             width: 8,
             height: scale.smallLine,
             marginRight: SPACE.s,
-            alignItems: "center",
+            // The spinner is wider than the dot: it starts where the dot would, at the edge of the text above.
+            alignItems: "flex-start",
             justifyContent: "center",
           }}
         >
@@ -484,8 +520,7 @@ function Note({ note, led, theme }: { note: RowNote; led: boolean; theme: Plugin
       style={{
         flexDirection: "row",
         alignItems: "flex-start",
-        paddingHorizontal: ROW_PADDING,
-        paddingVertical: SPACE.m,
+        padding: ROW_PADDING,
         backgroundColor: colors.fill,
       }}
     >
@@ -503,6 +538,7 @@ function Note({ note, led, theme }: { note: RowNote; led: boolean; theme: Plugin
           alignItems: "flex-end",
           justifyContent: "center",
           marginVertical: (scale.smallLine - target) / 2,
+          marginRight: -ROW.crossOut,
         }}
       >
         <Icon name="X" size={scale.px(ROW.chevron)} color={colors.text} />

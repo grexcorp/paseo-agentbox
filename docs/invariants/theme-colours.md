@@ -46,8 +46,8 @@ above the border; the faint lines (`faintLineColor`: between the rows inside a c
 more, below a card line.
 Where a fixed share falls short (in themes whose border is faint, as some of 0.21.2's derived ones), the colour steps
 further toward the text colour until it reaches its floor; in the dark themes of 0.20.3 the share alone reaches it.
-In a dark theme every colour of `client/colors.ts` is the one it was before the light theme got more contrast, and
-the views draw Paseo's muted text and border as the theme gives them.
+In a dark theme every colour of `client/colors.ts` but the grey button's is the one it was before the light theme got
+more contrast, and the views draw Paseo's muted text and border as the theme gives them.
 In every light built-in theme (one `darkTheme` does not count as dark) the plugin reads clearly on white: its quiet
 text (`strongerColors().quietText`, `quietTextColor`, `mutedTextColor`, a muted pill's word, a quiet state word) at 7:1
 or more on the page, a card and the raised surface; its lines (`line`, a card's edge in every tab, `themeLineColor`, an

@@ -55,7 +55,7 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
         "View",
         new Map([
           ["marginHorizontal", "inset"],
-          ["...cardDivider(theme)", ""],
+          ["...line", ""],
           ["paddingVertical", "2"],
         ]),
       ],
@@ -74,8 +74,10 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
     labels.map((t) => t.attributes.get("style")).join("; "),
   );
   assert.deepEqual(initializers(facts, "scale").map(printed), ["typeScale(theme.fontSize)"]);
-  // The same faint line between lines, not above the first; every line, wide or stacked, MORE_LINE high.
-  assert.deepEqual(initializers(facts, "divider").map(printed), ["index > 0 ? cardDivider(theme) : {}"]);
+  // The same faint line between lines, not above the first, that of the card around it (L7); every line, wide or
+  // stacked, MORE_LINE high.
+  assert.deepEqual(initializers(facts, "line").map(printed), ["cardDivider(theme, useContext(CardLinesContext))"]);
+  assert.deepEqual(initializers(facts, "divider").map(printed), ["index > 0 ? line : {}"]);
   const lines = jsxIn(facts, "FactLine");
   assert.equal(lines.length, 2);
   for (const line of lines) {
@@ -368,11 +370,16 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
   assert.deepEqual(initializers(button, "height").map(printed), ["BUTTON_HEIGHT[size][sizing]"]);
   assert.deepEqual(styleKeys(button, "minHeight").map(printed), ["minHeight: target", "minHeight: height"]);
   assert.deepEqual(styleKeys(button, "height").map(printed), []);
-  const label = jsxIn(button, "Text").filter((t) => JSON.stringify(t.children) === '["{label}"]');
+  // One text, that of its label or of what it says while it works.
   assert.deepEqual(
-    label.map((t) => [t.attributes.get("numberOfLines"), [...objectOf(t.values.get("style")).keys()]]),
+    jsxIn(button, "Text").map((t) => [
+      t.children.join(),
+      t.attributes.get("numberOfLines"),
+      [...objectOf(t.values.get("style")).keys()],
+    ]),
     [
       [
+        "{text}",
         "1",
         [
           "color",
@@ -1532,7 +1539,8 @@ const FIELDS = ["TextInput", "Field", "SearchField"];
  * element that holds it, that holds a number or a name of a fixed one outside the type scale's `px` (`TypeScale.px`,
  * by the declaration it stands for). A style is followed with the type checker through spreads, both sides of a
  * choice, a style returned by a function of the press state, a const and a function that returns one; a name of a
- * number through the variables it names. Anything inside `px` grows.
+ * number through the variables it names. Anything inside `px` grows, and so does the larger (`Math.max`) of that and a
+ * fixed one, which is a floor under it and clamps nothing.
  */
 function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
   const checker = program.getTypeChecker();
@@ -1542,6 +1550,8 @@ function fixedFieldHeights(program: ts.Program, file: ts.SourceFile): string[] {
   const fixed = (value: ts.Node, depth: number): boolean => {
     if (depth > 12) return false;
     if (ts.isCallExpression(value) && isScalePx(checker, value)) return false;
+    if (ts.isCallExpression(value) && printed(value.expression) === "Math.max")
+      return value.arguments.every((argument) => fixed(argument, depth + 1));
     if (ts.isNumericLiteral(value)) return true;
     if (ts.isIdentifier(value) && !(ts.isPropertyAccessExpression(value.parent) && value.parent.name === value)) {
       const declaration = declarationOf(value);
@@ -1636,6 +1646,15 @@ test("L10: the field height check finds a text field whose height does not grow 
     [
       "const fake = { px: (n: number) => n };\nconst a = <TextInput style={{ height: fake.px(36) }} />;",
       ["height: fake.px(36)"],
+    ],
+    // The larger of a height that grows and a floor under it grows; of two fixed ones, or the smaller, does not.
+    [
+      "const FLOOR = { touch: 44 };\nconst a = <TextInput style={{ height: Math.max(scale.px(36), FLOOR.touch) }} />;",
+      [],
+    ],
+    [
+      "const a = <TextInput style={{ height: Math.max(36, 44), minHeight: Math.min(scale.px(36), 44) }} />;",
+      ["height: Math.max(36, 44)", "minHeight: Math.min(scale.px(36), 44)"],
     ],
     // A maximum height that does not grow clamps the field at a large Interface size.
     [
@@ -2305,14 +2324,26 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
     jsxIn(list, "Row").map((row) => row.attributes.get("main")),
     ["row.key === next"],
   );
-  const row = functionIn("client/list.tsx", "Row");
-  const kinds = jsxIn(row, "Button").map((b) => [b.attributes.get("size"), b.attributes.get("kind") ?? "side"]);
-  // The hidden ones that keep the column as wide as its widest word, then the row's own, as the main one or not.
-  assert.deepEqual(kinds, [
-    ['"small"', "side"],
+  const kinds = (name: string) =>
+    jsxIn(functionIn("client/list.tsx", name), "Button").map((b) => [
+      b.attributes.get("size"),
+      b.attributes.get("kind") ?? "side",
+    ]);
+  // The row's own, as the main one or not; those of what a row opens; and the hidden ones both are as wide as.
+  assert.deepEqual(kinds("Row"), [
     ['"small"', '"main"'],
     ['"small"', "side"],
   ]);
+  assert.deepEqual([kinds("RowMore"), kinds("sizersOf")], [[['"small"', "side"]], [['"small"', "side"]]]);
+  for (const name of ["Row", "RowMore"])
+    assert.deepEqual(
+      jsxIn(functionIn("client/list.tsx", name), "WordSlot").map((slot) => [
+        slot.attributes.get("sizers"),
+        slot.attributes.get("align"),
+      ]),
+      [["sizersOf(widths, theme)", '"stretch"']],
+      name,
+    );
   const file = parseSource("client/list.tsx", readFileSync(join(CLIENT, "list.tsx"), "utf8"));
   assert.deepEqual(
     ["StatusPill", "CountPill"].flatMap((pill) => jsxIn(file, pill)),
@@ -2326,11 +2357,11 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
 });
 
 const DISTANCE =
-  /^(?:(?:padding|margin)(?:Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?|gap|rowGap|columnGap)$/;
+  /^(?:(?:padding|margin)(?:Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?|gap|rowGap|columnGap|minHeight)$/;
 
 /**
- * Each distance `code` writes itself (L26): a padding, a margin or a gap (a style key however quoted, or a shorthand)
- * whose value is or holds a number other than 0, in place, on either side of a choice, in a sum, or through a const of
+ * Each distance `code` writes itself (L26): a padding, a margin, a gap or a least height, by which a line gets its air
+ * too (a style key however quoted, or a shorthand), whose value is or holds a number other than 0, in place, on either side of a choice, in a sum, or through a const of
  * the file or a field of one. A name from another file is no number of this one: the import allowlist says which.
  */
 function ownDistances(file: string, code: string): string[] {
@@ -2368,7 +2399,7 @@ function ownDistances(file: string, code: string): string[] {
   });
 }
 
-test("L26: the distance check finds a padding, a margin or a gap a file writes itself, however it is written, and lets SPACE and 0 pass", () => {
+test("L26: the distance check finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0 pass", () => {
   const cases: [string, number][] = [
     ["const a = { gap: SPACE.s, marginTop: 0, paddingHorizontal: -SPACE.m };", 0],
     ["const a = { width: 10, borderWidth: 1, flex: 1 };", 0],
@@ -2381,11 +2412,32 @@ test("L26: the distance check finds a padding, a margin or a gap a file writes i
     ["const OWN = { gap: 0, wide: 10 } as const;\nconst a = { columnGap: OWN.wide, rowGap: OWN.gap };", 1],
     ["const gap = 6;\nconst a = { gap };", 1],
     ["const a = { marginBottom: scale.px(10) };", 1],
+    ["const a = { minHeight: 52 };", 1],
+    ["const a = { minHeight: 0, minWidth: 120, height: 8 };", 0],
   ];
   assert.deepEqual(
     cases.map(([code]) => ownDistances("client/a.tsx", code).length),
     cases.map(([, n]) => n),
   );
+});
+
+test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's: no page around a dialog says so", () => {
+  const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
+  assert.deepEqual(
+    facts.map((f) => Object.fromEntries(f.attributes)),
+    [{ facts: "facts", inset: "0", narrow: "width < PHONE_MAX", theme: "theme" }],
+  );
+  assert.deepEqual(initializers(functionIn("client/visuals.tsx", "Facts"), "stacked").map(printed), [
+    "narrow ?? phone",
+  ]);
+});
+
+test("L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it", () => {
+  const choice = functionIn("client/visuals.tsx", "Choice");
+  assert.deepEqual(initializers(choice, "field").map(printed), ['fieldOf("field", scale, useControlSizing())']);
+  const [pressable] = jsxIn(choice, "Pressable");
+  const style = objectOf(pressable!.values.get("style"));
+  assert.deepEqual([style.get("minHeight"), style.get("flexGrow")], ["field.height", "children === undefined ? 1 : 0"]);
 });
 
 /** The building blocks, whose pieces have inner shapes of their own (a pill's padding, a field's, half a height). */
@@ -2398,15 +2450,15 @@ const OWN_SHAPES = new Set(
  * change that takes some away lowers its number, and with its last one a file leaves the list.
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
-  "client/claude-screen.tsx": 9,
+  "client/claude-screen.tsx": 10,
   "client/connections-screen.tsx": 36,
   "client/connections-sheet.tsx": 12,
   "client/overview.tsx": 2,
   "client/panel.tsx": 4,
-  "client/project-services.tsx": 4,
-  "client/sb-messages-screen.tsx": 19,
-  "client/sb-runs-screen.tsx": 27,
-  "client/sb-threads-screen.tsx": 14,
+  "client/project-services.tsx": 5,
+  "client/sb-messages-screen.tsx": 20,
+  "client/sb-runs-screen.tsx": 29,
+  "client/sb-threads-screen.tsx": 15,
 };
 
 test("L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did", () => {

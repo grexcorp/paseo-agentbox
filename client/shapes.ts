@@ -91,7 +91,8 @@ export const TARGET: Readonly<Record<ControlSizing, number>> = { touch: 44, poin
  * `control-geometry.ts`, 0.21.6): `SPACE.l` inside at every side and at least this high, so a row with one line of text
  * is 52 high pointer-sized and one with two is 67. Before the text stands its mark in a slot of `lead`, so the text of
  * every row starts at one edge; the text is at most `text` wide and keeps `apart` to the row's button; the chevron at
- * the row's end is `chevron` big and stands `chevronOut` further right, so its tip, not its box, ends at the edge.
+ * the row's end is `chevron` big and stands `chevronOut` further right, so its tip, not its box, ends at the edge; the
+ * cross of a note under the row, as big, stands `crossOut` further right for the same reason.
  */
 export const ROW = {
   minHeight: { touch: 58, pointer: 52 },
@@ -100,6 +101,7 @@ export const ROW = {
   apart: { touch: SPACE.l, pointer: SPACE.xl },
   chevron: 14,
   chevronOut: 4,
+  crossOut: 3,
 } as const;
 
 /**

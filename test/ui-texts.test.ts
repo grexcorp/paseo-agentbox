@@ -488,7 +488,6 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
   for (const text of [
     "Set Up Again…",
     "Move to Group…",
-    "Group: X…",
     "X",
     "Less",
     "More",
