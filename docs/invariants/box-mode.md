@@ -988,3 +988,31 @@ the copy of a new Paseo right after it swaps it in.
 - "updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock",
   "updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no
   stage left" in `test/box-mode-updater.test.ts`
+
+### BM38
+
+In box mode the daemon has the host user's Git name and e-mail as of its last start, and the plugin can read them. At
+each start the starter reads `user.name` and `user.email` with the host user's HOME and
+`git config --global --get` and sets them, and nothing else, in the global Git configuration of `PASEO_HOME`
+(`hand_git_identity` in `box-mode/checks.sh`), with the real git and as the boxes' uid, never as the host user, so a
+link the boxes' user put there leads no write of the host user's. A value that is not set, empty or holds a control
+character leaves the daemon's as it is; one that cannot be read or written is one sentence without the value, and the
+daemon starts. The plugin's own question for the two values (`BoxCommand.gitGlobal`) passes the git wrapper its
+variables in box mode, also one the plugin refuses, and outside box mode none of them.
+
+**Test:**
+
+- "checks.sh B164: hand_git_identity gives the daemon's user the host user's Git name and e-mail, written as that user,
+  and nothing else of either file changes", "checks.sh B164: a host value that is not set, empty or holds a control
+  character leaves the daemon's as it is", "checks.sh B164: a Git identity that cannot be read or written is one
+  sentence a key, without the value, and the start goes on" in `test/box-mode-checks.test.ts`
+- "B164: in box mode the plugin reads the daemon user's Git identity through the real wrapper, also in box mode it
+  refuses", "B164: outside box mode the Git the plugin asks gets none of the wrapper's variables" in
+  `test/box-mode-git-wrapper.test.ts`
+- "B164 box mode: a commit from the app has the host user's Git name and e-mail, and no other setting of theirs reaches
+  the daemon", "B164 box mode: an identity in the project's own Git configuration wins", "B164 box mode: a value
+  changed on the host holds after the daemon's restart, one no longer set there stays, and the daemon's other settings
+  stay", "B164 box mode: a .gitconfig in PASEO_HOME that links to a file of the host user's leaves that file as it is,
+  and the daemon starts" in `test/box-mode/git-identity.test.ts`
+- "B164 built-in mode in box mode: a commit in a new box has the host user's Git name and e-mail; one changed on the
+  host comes into the box with the daemon's restart and Set Up Again" in `test/box-mode/own-starter.test.ts`

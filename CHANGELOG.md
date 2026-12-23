@@ -61,6 +61,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   project folder and which the plugin creates at its start, and the own starter takes the guard off in the project's
   box. The draft lists and model lists come from `none`, without the account's login. A host set up before: run
   `setup.sh off`, then `on` again (invariants BM12 and BM22).
+- Box mode: commits have your Git name and e-mail again. The daemon runs as the boxes' user and had none, so a commit
+  from the app failed with "Author identity unknown", and boxes got none either. Box mode's starter now sets your
+  `user.name` and `user.email` for the daemon at each start, and nothing else of your Git configuration. A host set up
+  before: run `setup.sh off`, then `setup.sh on`, then *Set Up Again* for each box (invariant BM38).
 - Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
   `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
   had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first

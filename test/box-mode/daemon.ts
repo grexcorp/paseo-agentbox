@@ -91,6 +91,8 @@ export interface BoxDaemon {
   client: Client;
   /** Connects again (after the daemon restarted its worker), replacing `client`. */
   reconnect(): Promise<Client>;
+  /** Ends the daemon, starts it again with the same starter and arguments, and connects, replacing `client`. */
+  restart(): Promise<Client>;
   /** What the daemon wrote so far on stdout and stderr. */
   output(): string;
   /** Runs `script` with sh inside the box, as the box's user. */
@@ -170,6 +172,27 @@ function podmanWithoutPasswdEntry(base: string): string {
 shift
 exec '${podman}' unshare unshare --mount --propagation private /bin/sh -c \
   'mount --bind "$1" /etc/passwd && shift && exec "$@"' sh '${passwd}' "$@"
+`,
+    { mode: 0o755 },
+  );
+  return folder;
+}
+
+/**
+ * A folder with a `podman` whose `unshare` runs its program with `hostHome` as the host user's HOME, so a test gives
+ * that user a Git identity and never touches the real one's; Podman itself keeps the real HOME, below which it has its
+ * storage.
+ */
+function podmanWithHostHome(base: string, hostHome: string): string {
+  const folder = join(base, "podman-host-home");
+  mkdirSync(folder, { mode: 0o755 });
+  const podman = sh("/bin/sh", ["-c", "command -v podman"]).trim();
+  writeFileSync(
+    join(folder, "podman"),
+    `#!/bin/sh
+[ "$1" = unshare ] || exec '${podman}' "$@"
+shift
+exec '${podman}' unshare /usr/bin/env -u XDG_CONFIG_HOME HOME='${hostHome}' "$@"
 `,
     { mode: 0o755 },
   );
@@ -344,6 +367,8 @@ export interface Setup {
   listenHost?: string;
   /** The daemon and `hostPaseo` run where the box's uid has no entry in /etc/passwd (`podmanWithoutPasswdEntry`). */
   noPasswdEntry?: boolean;
+  /** The HOME the starter reads the host user's Git identity from, not with `noPasswdEntry` (`podmanWithHostHome`). */
+  hostHome?: string;
   /**
    * The daemon listens on a Unix socket in PASEO_HOME instead of TCP, so Paseo's CLI connects over a socket, as it
    * does to a local daemon in Paseo 0.22.3 and 0.22.4 nightly. The test's own client gets there through `socketRelay`.
@@ -488,7 +513,9 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
 
   const podmanFolder = setup.noPasswdEntry ? podmanWithoutPasswdEntry(base) : undefined;
   const starterEnv: NodeJS.ProcessEnv = { ...process.env, ...setup.env };
-  if (podmanFolder !== undefined) starterEnv.PATH = `${podmanFolder}:${starterEnv.PATH ?? ""}`;
+  const starterPodman =
+    podmanFolder ?? (setup.hostHome === undefined ? undefined : podmanWithHostHome(base, setup.hostHome));
+  if (starterPodman !== undefined) starterEnv.PATH = `${starterPodman}:${starterEnv.PATH ?? ""}`;
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
@@ -501,18 +528,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
     spawnSync("podman", ["unshare", "rm", "-rf", base, home]);
   };
-  try {
-    setup.box?.(inBox, layout);
-    await until(
-      () => {
-        if (service !== undefined && service.exitCode !== null)
-          throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
-        return existsSync(socket);
-      },
-      "the Podman service's socket",
-      { timeoutMs: SOCKET_MS, everyMs: 100 },
-    );
-    daemon = spawn(
+  const launch = (): ChildProcess => {
+    const started = spawn(
       STARTER,
       [
         "--home",
@@ -535,8 +552,22 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       ],
       { stdio: ["ignore", "pipe", "pipe"], env: starterEnv },
     );
-    daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    started.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    started.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    return started;
+  };
+  try {
+    setup.box?.(inBox, layout);
+    await until(
+      () => {
+        if (service !== undefined && service.exitCode !== null)
+          throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
+        return existsSync(socket);
+      },
+      "the Podman service's socket",
+      { timeoutMs: SOCKET_MS, everyMs: 100 },
+    );
+    daemon = launch();
     if (daemonSocket !== undefined) relay = socketRelay(port, daemonSocket);
     client = await connect(port, daemon, () => output);
   } catch (error) {
@@ -559,6 +590,21 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     reconnect: async () => {
       await started.client.close().catch(() => {});
       assert.ok(daemon);
+      started.client = client = await connect(port, daemon, () => output);
+      return started.client;
+    },
+    restart: async () => {
+      await started.client.close().catch(() => {});
+      const before = daemon;
+      assert.ok(before);
+      // The daemon's own processes: podman between the starter and them hands no signal on.
+      sh("podman", ["unshare", "kill", "-TERM", ...daemonPids(home)]);
+      await until(
+        () => (before.exitCode !== null || before.signalCode !== null) && daemonPids(home).length === 0,
+        "the daemon ends",
+        { timeoutMs: 60_000, everyMs: 200 },
+      );
+      daemon = launch();
       started.client = client = await connect(port, daemon, () => output);
       return started.client;
     },

@@ -44,6 +44,18 @@ const CONTAINER_HOST = "CONTAINER_HOST";
  */
 export const BOX_MODE_PODMAN_ENV = Object.freeze([CONTAINER_HOST, "HOME"] as const);
 
+/**
+ * What the git wrapper (`box-mode/bin/git`, `git` on box mode's PATH) runs Git by, as its starter sets it: without
+ * them it runs nothing.
+ */
+const BOX_MODE_GIT_ENV = Object.freeze([
+  "BOX_MODE_SETPRIV",
+  "BOX_MODE_GIT",
+  "BOX_MODE_GIT_SELF",
+  "BOX_MODE_GIT_LOADER",
+  DATA_ROOTS_VAR,
+] as const);
+
 /** A path the daemon names in `variable`, or null when it names none; the name only for the log and the app. */
 export interface NamedPath {
   readonly variable: string;
@@ -206,4 +218,12 @@ export function dataRootsOf(profile: HostProfile): readonly string[] {
  */
 export function podmanVariablesOf(profile: HostProfile): readonly string[] {
   return profile.kind === "host" ? [] : profile.podmanVariables;
+}
+
+/**
+ * What Git gets of the daemon's environment beside what it gets on any host: only in box mode, also one the plugin
+ * refuses, the git wrapper's variables. Pure.
+ */
+export function gitVariablesOf(profile: HostProfile): readonly string[] {
+  return profile.kind === "host" ? [] : BOX_MODE_GIT_ENV;
 }

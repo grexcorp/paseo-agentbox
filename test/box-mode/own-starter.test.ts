@@ -42,7 +42,15 @@ const TREE_CONTAINER = containerName(TREE);
 /** The neutral box, which the plugin creates at its start in box mode for the starts without a hook. */
 const NEUTRAL_CONTAINER = containerName(NO_BOX);
 
+/**
+ * The box image of this test. As the plugin's Containerfile: Git, bash, which Paseo runs a worktree's commands with, the
+ * box user, and a first process that runs on (node's own would end at once).
+ */
+const IMAGE_TEXT = `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash git\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`;
+
 let daemon: BoxDaemon | undefined;
+/** The host user's HOME as the starter reads the Git identity from it. */
+let hostHome = "";
 let project = "";
 let tree = "";
 let wsId = "";
@@ -99,6 +107,17 @@ function inBuiltInBox(script: string): string {
   }
 }
 
+/** The host user's Git identity: `name`, and an e-mail that stays. */
+function hostGit(name: string): void {
+  writeFileSync(join(hostHome, ".gitconfig"), `[user]\n\tname = ${name}\n\temail = ada@example.com\n`);
+}
+
+/** The author of a commit made in the project's built-in box, in a new repository in the box's home. */
+const authorInBox = (): string =>
+  inBuiltInBox(
+    `cd ~ && rm -rf b164 && git init -q b164 && cd b164 && git commit -q --allow-empty -m one && git log -1 --format='%an <%ae>'`,
+  ).trim();
+
 /** A file the box's user wrote, as the host user reads it (through the namespace: the box's uid owns it). */
 function readAsBox(path: string): string {
   return sh("podman", ["unshare", "cat", path]);
@@ -110,20 +129,28 @@ before(async () => {
   // gets its name back afterwards.
   if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
     builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
-  // As the plugin's Containerfile: bash, which Paseo runs a worktree's commands with, the box user, and a first process that runs on (node's own would end at once).
   const build = tempDir("pnown-image-");
-  writeFileSync(
-    join(build, "Containerfile"),
-    `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
-  );
+  writeFileSync(join(build, "Containerfile"), IMAGE_TEXT);
   sh("podman", ["build", "--quiet", "--pull=never", `--tag=${BOX_IMAGE}`, build]);
   // A neutral box another test file's plugin left would carry no record in this daemon's data folder.
   spawnSync("podman", ["rm", "--force", "--time=0", NEUTRAL_CONTAINER]);
   sh("rm", ["-rf", build]);
   tagged = true;
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
+  // Set Up Again builds the plugin's image anew: from this test's Containerfile in place of the plugin's own.
+  const imageFile = join(plugin, "server", "box-image.ts");
+  const code = readFileSync(imageFile, "utf8");
+  const swapped = code.replace(
+    /^export const CONTAINERFILE = `[^`]*`;$/m,
+    () => `export const CONTAINERFILE = ${JSON.stringify(IMAGE_TEXT)};`,
+  );
+  assert.notEqual(swapped, code, "no CONTAINERFILE in server/box-image.ts");
+  writeFileSync(imageFile, swapped);
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
+  hostHome = tempDir("pnown-home-");
+  hostGit("Ada Example");
   daemon = await startBoxDaemon("pnown", {
+    hostHome,
     config: { pluginsEnabled: true, plugins: { agentbox: { source: "directory", path: plugin } } },
     files: (layout) => {
       project = join(layout.projects, NAME);
@@ -409,4 +436,44 @@ test("built-in mode in box mode: a portScript of an interpreter with a project f
   const hit =
     existsSync(join(daemon!.outside, marker)) || sh("podman", ["unshare", "ls", daemon!.outside]).includes(marker);
   assert.equal(hit, false, "the port script ran in the daemon");
+});
+
+test("B164 built-in mode in box mode: a commit in a new box has the host user's Git name and e-mail; one changed on the host comes into the box with the daemon's restart and Set Up Again", async () => {
+  assert.equal(authorInBox(), "Ada Example <ada@example.com>", pluginLog());
+  hostGit("Ada Changed");
+  await daemon!.restart();
+  // A box that is there keeps its identity until it is set up again.
+  assert.equal(authorInBox(), "Ada Example <ada@example.com>", pluginLog());
+  const boxes = async () =>
+    (await c().invokePluginRpc("agentbox", "agentbox.boxes", {})) as { jobs: { name: string; state: string }[] };
+  await until(
+    async () =>
+      (
+        (await c().invokePluginRpc("agentbox", "agentbox.boxes.action", { action: "renew", name: NAME })) as {
+          ok: boolean;
+        }
+      ).ok,
+    "Set Up Again starts",
+    { timeoutMs: 60_000, everyMs: 1000 },
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)} || ${await diagnosis()}`);
+  });
+  let state: string | undefined;
+  await until(
+    async () => {
+      state = (await boxes()).jobs.find((job) => job.name === NAME)?.state;
+      return state !== undefined && state !== "running";
+    },
+    "Set Up Again ends",
+    { timeoutMs: 10 * 60_000, everyMs: 1000 },
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)} || ${await diagnosis()}`);
+  });
+  assert.equal(state, "done", await diagnosis());
+  assert.equal(authorInBox(), "Ada Changed <ada@example.com>", pluginLog());
+  // The checklist says so: green.
+  const { lines } = (await c().invokePluginRpc("agentbox", "agentbox.setup", {})) as {
+    lines: { check: string; light: string }[];
+  };
+  assert.equal(lines.find((line) => line.check === "gitIdentity")?.light, "green", JSON.stringify(lines));
 });

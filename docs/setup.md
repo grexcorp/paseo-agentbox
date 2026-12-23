@@ -267,7 +267,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     goes with *Delete Box* with the chats.
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
-    log line.
+    log line. In box mode they are your values as the daemon's last start found them
+    ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
   it also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and
   the worktrees') and its record, which frees the preview port.
@@ -711,6 +712,22 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   tab says files attached in the app don't reach it, choose *Set Up Again*: the box was set up before it mounted the
   folders, or a folder was made anew since. The daemon log says when a folder is not mounted and why. Limits:
   [Limits](limits.md#boxes-what-paseo-runs-on-the-host).
+
+## Box mode: the Git identity
+
+In box mode the daemon runs as the boxes' user, with `PASEO_HOME` as its `HOME`, so it does not read your
+`~/.gitconfig`. At each start box mode's starter reads your `user.name` and `user.email` with
+`git config --global --get` and sets them in the daemon's own `PASEO_HOME/.gitconfig`; nothing else of your Git
+configuration goes there, and the other entries of that file stay. Commits from the app carry them, and *Create Box* and
+*Set Up Again* give them to a [built-in box](#built-in-boxes) as outside box mode. An identity in a project's own
+`.git/config` still wins.
+
+- **After a change on the host**, restart the daemon (`systemctl --user restart paseo-box-daemon`), then use *Set Up
+  Again* for each box that is there: a box keeps its values until then.
+- **A value that is not set on the host**, is empty or holds a control character changes nothing: the daemon keeps the
+  one it has.
+- **A value that cannot be read or written** (`PASEO_HOME/.gitconfig` is a link to a file of yours, for example) does
+  not hold up the start: the journal of the daemon's unit has one sentence that names the key, not the value.
 
 ## Box mode: set up from the app
 
