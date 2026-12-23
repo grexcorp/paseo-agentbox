@@ -403,7 +403,8 @@ the request's or the host's value; without it, and outside a built-in box, it se
 
 - "OS10 B165: what the Agent SDK and Paseo set for Claude after the hook reaches the box, and no other kind of start",
   "OS10 B165: a value of another form does not reach the box, whoever set it", "OS10 B165: a path or an id reaches its
-  kind of start, and never the daemon's own", "OS10 B165: no token, key or omitted name reaches the box at any kind of
+  kind of start, and never the daemon's own", "OS10 B165: an empty TZ of the daemon, UTC to its programs, reaches
+  the box as it is", "OS10 B165: no token, key or omitted name reaches the box at any kind of
   start; the starter takes no name outside the table", "OS10 B165: a start without a hook names only the time zone",
   "OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for"
   (`test/own-starter.test.ts`)

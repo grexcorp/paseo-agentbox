@@ -1255,6 +1255,8 @@ export class World {
             },
             {},
             {},
+            // Each launch of the model runs in a built-in box.
+            true,
           ).env;
         } catch {
           continue;
@@ -1303,6 +1305,8 @@ export class World {
         },
         {},
         {},
+        // Each launch of the model runs in a built-in box.
+        true,
       ).env;
       if (!sameEnv(expected, l.env!)) {
         out.push({

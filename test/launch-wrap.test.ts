@@ -785,12 +785,18 @@ test("OS10 B165: each kind of start names Paseo's variables for it: Claude's for
   }
   const without = named((await run("agent.open.before", openRequest({ provider: "claude", workspaceId: null }))).wrap);
   assert.ok(without.includes(claudes) && !without.includes("PASEO_WORKSPACE_ID"));
-  // A config that cannot be read keeps Claude's variables from a provider only it could name, and says so.
-  writeFileSync(join(paseo, "config.json"), "");
-  rmSync(join(paseo, "config.json"));
-  mkdirSync(join(paseo, "config.json"));
+  // A config that is no JSON, or cannot be read, keeps Claude's variables from a provider only it could name, and the
+  // log says so each time.
+  const unread = () => logs.filter((line) => line.includes("config could not be read")).length;
+  assert.equal(unread(), 0);
+  const file = join(paseo, "config.json");
+  writeFileSync(file, "{,");
   assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
-  assert.ok(logs.some((line) => line.includes("config could not be read")));
+  assert.equal(unread(), 1, "no JSON");
+  rmSync(file);
+  mkdirSync(file);
+  assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
+  assert.equal(unread(), 2, "no file to read");
 });
 
 test("OS10 B165: with the general proxy a built-in box gets the fixed NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes", async (t) => {

@@ -831,6 +831,10 @@ test("OS10 B165: a value of another form does not reach the box, whoever set it"
   for (const name of ["TERM", "TERM_PROGRAM", "COLORFGBG"]) assert.equal(terminal[name], undefined, name);
 });
 
+test("OS10 B165: an empty TZ of the daemon, UTC to its programs, reaches the box as it is", () => {
+  assert.equal(reaching(TERMINAL, {}, { daemon: { TZ: "" } }).TZ, "");
+});
+
 test("OS10 B165: a path or an id reaches its kind of start, and never the daemon's own", () => {
   const worktree = {
     PASEO_SOURCE_CHECKOUT_PATH: "/projects/shop",

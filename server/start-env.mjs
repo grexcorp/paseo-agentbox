@@ -53,7 +53,7 @@ export const START_ENV = Object.freeze([
   plugin("ANTHROPIC_BASE_URL", "the gateway's route, only with the placeholder as the token (invariant OS8)"),
   plugin("ANTHROPIC_AUTH_TOKEN", "the placeholder, never a token (invariant OS8)"),
   // The one value of the host that is meant: its time zone.
-  paseo("TZ", EVERY, "the host's time zone", { form: /^[A-Za-z0-9_+\-:/.,<>]{1,64}$/ }),
+  paseo("TZ", EVERY, "the host's time zone", { form: /^[A-Za-z0-9_+\-:/.,<>]{0,64}$/ }),
   paseo("SWITCHBOARD_BADGE", HOOKED, "the Switchboard part sets it after the vault's hook"),
 
   paseo(

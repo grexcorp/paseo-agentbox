@@ -110,11 +110,11 @@ before(async () => {
   // gets its name back afterwards.
   if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
     builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
-  // As the plugin's Containerfile: the box user, and a first process that runs on (node's own would end at once).
+  // As the plugin's Containerfile: bash, which Paseo runs a worktree's commands with, the box user, and a first process that runs on (node's own would end at once).
   const build = tempDir("pnown-image-");
   writeFileSync(
     join(build, "Containerfile"),
-    `FROM ${NODE_IMAGE}\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
+    `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
   );
   sh("podman", ["build", "--quiet", "--pull=never", `--tag=${BOX_IMAGE}`, build]);
   // A neutral box another test file's plugin left would carry no record in this daemon's data folder.

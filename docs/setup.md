@@ -140,7 +140,8 @@ with the limits above.
 Every agent, terminal and worktree command of a project
 starts in the project's box, behind the plugin's own starter: a small program the plugin writes into its
 [data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's Node. It starts a stopped box, runs
-the command there as the box's user in the start's folder, passes the session's variables, the host's time zone
+the command there as the box's user in the start's folder, passes the session's variables, what Paseo sets for the
+start ([Security](security.md#the-own-starter)), the host's time zone
 (`TZ`, the daemon's or else `/etc/localtime`'s) and the Switchboard badge (none while the daemon's own environment
 holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
 does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
