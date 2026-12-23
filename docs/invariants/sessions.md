@@ -38,7 +38,8 @@ running when it began).
 
 - model
 - `test/plugin.test.ts`: "a panel revoke waits for the project's revocation under way instead of asking again", "a stop
-  does not wait for an earlier revocation that hangs and still revokes everything"
+  does not wait for an earlier revocation that hangs and still revokes everything", "a connection change asks for itself
+  instead of taking over an earlier revocation that hangs"
 
 ### S1-strict
 

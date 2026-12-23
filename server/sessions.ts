@@ -518,7 +518,14 @@ export class SessionManager {
     return (await Promise.all(work)).filter((r): r is { projectId: string; revoked: number } => r !== null);
   }
 
-  async revokeAll(reason: string, signal?: AbortSignal): Promise<{ revoked: number; failed: number }> {
+  /**
+   * Revokes every session, each with a request of its own within `signal` (`revokeOnce`): this is
+   * the last good chance before its client is replaced or the plugin ends.
+   */
+  async revokeAll(
+    reason: string,
+    signal: AbortSignal = this.lifetime.timeoutSignal(MINT_TIMEOUT_MS),
+  ): Promise<{ revoked: number; failed: number }> {
     for (const state of this.projects.values()) this.retire(state, reason, () => true);
     return this.flushRevokeQueue(undefined, { signal });
   }
@@ -589,8 +596,8 @@ export class SessionManager {
 
   /**
    * The revocation of a queued session: the one under way, if any (`joined`), else a new request.
-   * With a `signal` always a new request: a caller with a time limit of its own (the stop, a
-   * credential change) must not depend on an earlier request that hangs. A revoked session leaves
+   * With a `signal` always a new request: a caller with a time limit of its own (`revokeAll`)
+   * must not depend on an earlier request that hangs. A revoked session leaves
    * the queue at once, before the others of its flush are done. An expired one needs no request.
    */
   private revokeOnce(session: LiveSession, signal?: AbortSignal): { result: Promise<RevokeResult>; joined: boolean } {

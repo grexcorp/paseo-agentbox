@@ -813,8 +813,9 @@ test("a change for 10 projects asks Infisical to revoke each session once", asyn
   await until(() => new Set(asked).size === 10, "every session's revocation was asked for");
   open();
   await until(() => mock.activeSessions().length === 0, "every session was revoked");
-  await stop();
+  // Before the stop, which asks for itself where an answer has not been read yet.
   assert.deepEqual([...asked].sort(), [...ids].sort(), "one request per session");
+  await stop();
 });
 
 test("a panel revoke waits for the project's revocation under way instead of asking again", async () => {
@@ -828,7 +829,6 @@ test("a panel revoke waits for the project's revocation under way instead of ask
   const revoke = h.rpc("agentbox.revoke", { projectId: "prj-a" }).finally(() => (answered = true));
   // A round trip through the plugin: a revoke that did not wait would have answered by then.
   await h.rpc("agentbox.status", { projectId: "prj-a" });
-  await settle();
   assert.equal(answered, false, "the revoke waits for the revocation under way");
   open();
   assert.deepEqual(await revoke, { revoked: 0, failed: 0 }, "only what this revoke ended is counted");
@@ -857,6 +857,19 @@ test("a failed revocation is tried again by the regular run, which asks nothing 
   assert.equal(count(sessionIdOf("prj-b")), 1, "no second request for the one under way");
   open();
   assert.deepEqual(await held, { revoked: 1, failed: 0 });
+  await stop();
+});
+
+test("a connection change asks for itself instead of taking over an earlier revocation that hangs", async () => {
+  const { h, stop, count } = startRevoking(
+    (_id, real, nthAsk) => (nthAsk === 1 ? new Promise<void>(() => undefined) : real()),
+    { assignments: { "prj-a": ["test-b"] } },
+  );
+  await h.runHook("agent.open.before", { request: openIn() });
+  h.setSettings({ assignments: { "prj-a": ["test-a"] } });
+  await until(() => count(sessionIdOf("prj-a")) === 1, "the assignment change's revocation hangs");
+  h.setSettings({ projectId: "11111111-2222-3333-4444-555555555555" });
+  await until(() => mock.activeSessions().length === 0, "the connection change revoked the session");
   await stop();
 });
 
