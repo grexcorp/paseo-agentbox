@@ -656,9 +656,8 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
   mode's setup puts there) or the folders of the host user's that
   hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). Of these last
-  it gets only single files, read-only: the copies of the proxy's CA and of the agents' rules in `proxy-ca` beside the
-  Podman socket. What a
-  box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
+  it gets only the copies in `proxy-ca` beside the Podman socket, each mounted read-only: the proxy's CA, the agents'
+  rules and the box's own part of the rules per box. What a box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
   (`noexec`, the [git wrapper](#box-mode-paseos-own-git) and the [patched allocator](#box-mode-what-a-project-names));
   setup refuses data roots a box could rename and swap for a link, also below a folder it may write.
 - **Attachments:** Paseo hands an agent a file attached in the app, or an image for Codex, only as a path in
@@ -676,9 +675,10 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   provider it puts behind its guard, and the starter refuses to start while a provider behind the guard (its command
   starts with `no-host-start`, also through `extends`, read by the plugin's one reader of Paseo's config) has them on
   (invariant BM26). Paseo turns them off only per
-  provider, not per agent. Turned on again while the daemon runs, they close every start of an agent, a terminal or a
-  command until they are off again: the plugin reads Paseo's config anew at each one, also outside box mode
-  ([Setup](setup.md#setup-checklist)).
+  provider, not per agent. Turned on again while the daemon and the plugin run, they close every start of an agent, a
+  terminal or a command until they are off again: the plugin reads Paseo's config anew at each one, also outside box
+  mode ([Setup](setup.md#setup-checklist)). Without the plugin (turned off, reloading, crashed) nothing checks them
+  until the starter's next start: an agent opened then starts in the neutral box `none` and has them.
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
   only the host user or root can change, and setup and the starter check that. `setup.sh update` takes new files only
   from npm, never from `PASEO_HOME`, which the boxes' user writes. For a plugin from Paseo's plugin directory the daemon

@@ -22,8 +22,10 @@ Member and the wanted access bundles granted to it. Enter its client ID and secr
 tests login, project, services and proxy, and saves only when all of them work. The proxy CA is fetched from the proxy
 unless you set a path.
 
-Per-project separation is a security boundary only when agents run isolated, as in the plugin's boxes. What still runs
-on the host, and what box mode closes, is in the documentation's security page. Requires Paseo 0.21.0 or later.
+Per-project separation is a security boundary only when agents run isolated, as in the plugin's boxes. Otherwise agents
+can read each other's environment. What still runs on the host, and what box mode closes:
+[Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md#boxes-what-paseo-runs-on-the-host).
+Requires Paseo 0.21.0 or later.
 
 Optionally it also chooses the Claude account each agent uses, when agents reach Claude through a gateway
 that holds several accounts: it sets `CLAUDE_GATEWAY_ACCOUNT` at every open, shows each account's 5-hour and

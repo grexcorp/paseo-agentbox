@@ -280,7 +280,7 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
 
 A project's `paseo.json` can name services. Before Paseo 0.22.4 their `servicePorts.portScript` runs on the host as the
 daemon user, outside the box, and no plugin hook reaches it; from 0.22.4 on it runs in the project's box, but still on
-the host while the plugin is off ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
+the host while the plugin is off or right after Podman disappeared ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
 write that file, and can start the service itself through Paseo's tool `start_workspace_script`. Do not start such
 services from Paseo. Box mode closes this: its Paseo is patched to run a port script only behind the plugin's wrap
 and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names)).
@@ -325,7 +325,7 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 
 In box mode, its network guard does this with an nftables rule ([what it drops and
 why](setup.md#box-mode-the-network-guard)). Without box mode, write such a rule for the daemon user yourself, for the same
-addresses, Tailscale's service addresses included: a rule on `169.254.1.2` alone is not enough, since the packets the host
+addresses (except DNS on port 53), Tailscale's service addresses included: a rule on `169.254.1.2` alone is not enough, since the packets the host
 sees come from pasta in the host's own network and name the host's real address. Then try from inside a box that a service
 of the host no longer answers.
 

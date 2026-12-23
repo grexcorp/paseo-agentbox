@@ -22,7 +22,7 @@ use services without ever holding a token.
   session can be revoked per project. This matters most for tokens that can write.
 - **Rootless Podman, not a microVM.** No KVM needed, a fast start, and nothing extra to maintain. The shared kernel is
   accepted on purpose, because no token lies in a box.
-- **No root, few commands.** The plugin needs no root; only box mode asks once for a command with `sudo`, for its network
+- **No root, few commands.** The plugin needs no root; only box mode asks for a command with `sudo`, for its network
   guard. Boxes, services, accounts and routes are set up by clicking
   through Paseo's settings rather than on a command line, also by people without infrastructure of their own.
 - **Messages between agents are off by default.** They travel only along routes you allow, each message carries the

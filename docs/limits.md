@@ -141,7 +141,8 @@ provider behind the wrap, so no agent of those providers has them, also one outs
 turns nothing off itself and writes nothing into Paseo's `config.json`. In either mode, while a provider behind the wrap
 (with a starter or in built-in mode) has them on, also when turned on while the daemon runs, the setup's check "Paseo's
 agent tools off" is red and every start is refused
-([Recommended hardening](hardening.md#simple-agent-tools-off)). The global switch counts for every provider: in Paseo
+([Recommended hardening](hardening.md#simple-agent-tools-off)). Only the running plugin checks this: while it is turned
+off, reloading or crashed, an agent opened with the tools on has them, in box mode until the starter's next start refuses. The global switch counts for every provider: in Paseo
 0.21.6 (`dist/server/server/` of `@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled &&
 initialTools.enabled` and hands it to `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the
 latter drops the tool catalog of plugin providers), and `syncAgentToolsState` does the same on a change at run time;
