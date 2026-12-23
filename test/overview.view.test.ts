@@ -3,10 +3,35 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS_TABS, tabTitle } from "../client/nav";
-import type { ConnectionState } from "../client/connection-state";
-import { connectionsPart, overviewRows, vaultPart, type OverviewPart, type OverviewTab } from "../client/overview-view";
+import { connectionState, type ConnectionState } from "../client/connection-state";
+import type { Known } from "../client/known";
+import {
+  boxesPart,
+  connectionsPart,
+  OVERVIEW_TEXTS,
+  overviewRows,
+  vaultPart,
+  type OverviewPart,
+  type OverviewTab,
+} from "../client/overview-view";
+import { setupView } from "../client/setup-view";
+import type { CatalogResult, SetupResult } from "../shared/rpc";
+import type { SetupLine, SetupReason } from "../shared/setup-checklist";
+import { DEFAULT_SETTINGS, type Settings } from "../shared/settings";
+import { answer, box } from "./connections.fixtures";
+import { functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
+import ts from "typescript";
 
-const part = (line: string): OverviewPart => ({ line, tone: "muted", pill: "OK" });
+/** What the one call of `name` under `node` is given. */
+function called(node: ts.Node, name: string): ts.Expression[] {
+  const calls = nodesIn(node).filter(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && n.expression.getText() === name,
+  );
+  assert.equal(calls.length, 1, name);
+  return [...calls[0]!.arguments];
+}
+
+const part = (line: string): OverviewPart => ({ line, tone: "muted", pill: "Off" });
 const PARTS: Record<OverviewTab, OverviewPart> = {
   connections: connectionsPart(2),
   vault: part("vault"),
@@ -25,10 +50,261 @@ test("F23: the overview has one row per tab, in the tabs' order, each named by t
   );
   assert.equal(rows.find((row) => row.tab === "vault")!.line, "vault");
   assert.deepEqual(connectionsPart(2), {
-    line: "2 projects, each with its box, Claude account, services and routes.",
+    line: "2 projects, each with its box, Claude account, services and routes",
     tone: "muted",
     pill: null,
   });
+});
+
+const setupLine = (patch: Partial<SetupLine>): SetupLine => ({
+  check: "wrap",
+  light: "green",
+  reason: "wrapReady",
+  closes: false,
+  ...patch,
+});
+const READY = [setupLine({}), setupLine({ check: "podman", reason: "podmanReady" })];
+const CLOSED = [setupLine({}), setupLine({ check: "podman", light: "red", reason: "podmanMissing", closes: true })];
+const checks = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", value: { lines } });
+const BOXES = answer([box("web-shop")]);
+const NOT_SET_UP: Settings = { ...DEFAULT_SETTINGS, proxyUrl: "" };
+const CONNECTED: Settings = {
+  ...DEFAULT_SETTINGS,
+  projectId: "vault-project",
+  clientIdFile: "/run/secrets/client-id",
+  clientSecretFile: "/run/secrets/secret",
+  proxyUrl: "https://192.0.2.10:17323",
+};
+const catalog = (patch: Partial<CatalogResult> = {}): CatalogResult => ({
+  services: [],
+  fetchedAt: "2026-12-21T09:59:00.000Z",
+  error: null,
+  failure: null,
+  configProblems: [],
+  hostId: "host-a",
+  ...patch,
+});
+
+/** The step the overview names, and the tab its button opens; null for none. `vault`: null while its settings can't be read; `vaultNewer`: the service list was read after the setup. */
+function next(vault: ConnectionState | null, setup: Known<SetupResult>, { list = BOXES, vaultNewer = false } = {}) {
+  const from = { vault, vaultNewer, setup: setupView(setup, list) };
+  const rows = overviewRows(PARTS, from).filter((row) => row.next !== null);
+  assert.ok(rows.length <= 1, "one step at most");
+  return rows[0] === undefined ? null : { title: rows[0].next!.title, tab: rows[0].tab };
+}
+
+test("F23: with nothing set up the overview says Next: connect Agent Vault, before what else is missing", () => {
+  const vault = connectionState(
+    catalog({ fetchedAt: null, configProblems: ["Set the proxy URL"] }),
+    null,
+    null,
+    NOT_SET_UP,
+  );
+  for (const setup of [checks(READY), checks(CLOSED)])
+    assert.deepEqual(next(vault, setup), { title: "Next: connect Agent Vault", tab: "vault" });
+});
+
+test("F23: connected, but with starts closed, the overview names the step of the setup that closes them", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
+  assert.deepEqual(next(vault, checks(CLOSED)), { title: "Next: install Podman", tab: "boxes" });
+  // What is only worth doing, or does not close starts, is no next step.
+  const open = [...READY, setupLine({ check: "gitIdentity", light: "yellow", reason: "gitIdentityMissing" })];
+  assert.equal(next(vault, checks(open)), null);
+  // Without a provider no agent starts, though this closes nothing (terminals go on): named after what closes.
+  const none = setupLine({ light: "red", reason: "wrapNoProvider" });
+  assert.deepEqual(next(vault, checks([none])), { title: "Next: install Claude Code or Codex", tab: "boxes" });
+  assert.equal(next(vault, checks([none, ...CLOSED.slice(1)]))?.title, "Next: install Podman");
+  // A name keeps its capital letter where the title begins with one.
+  const silent = setupLine({ check: "podman", light: "red", reason: "podmanUnreadable", closes: true });
+  assert.equal(next(vault, checks([silent]))?.title, "Next: Podman doesn't answer");
+});
+
+const NO_ANSWER = setupLine({ check: "infisical", light: "red", reason: "infisicalFailed", closes: true });
+
+test("F23: the next step's button leads to the tab where the step is done: Agent Vault where Infisical doesn't answer", () => {
+  const vault = connectionState(
+    catalog({ error: "503", failure: { kind: "unavailable", status: 503 } }),
+    null,
+    null,
+    CONNECTED,
+  );
+  for (const vaultNewer of [false, true])
+    assert.deepEqual(next(vault, checks([...READY, NO_ANSWER]), { vaultNewer }), {
+      title: "Next: Infisical doesn't answer",
+      tab: "vault",
+    });
+});
+
+test("F23: the overview names no step that is done already or passes by itself, but what is open beside it", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
+  const podman = { title: "Next: install Podman", tab: "boxes" };
+  // Just connected: the saved settings say so before the setup is read again.
+  const unset = setupLine({ check: "proxy", light: "red", reason: "proxyNotSetUp", closes: true });
+  // Paseo still looks for its providers, as right after the daemon starts: a start waits for it.
+  const looking = setupLine({ check: "agentTools", light: "red", reason: "agentToolsLoading", closes: true });
+  for (const line of [unset, looking])
+    for (const vaultNewer of [false, true]) {
+      assert.equal(next(vault, checks([...READY, line]), { vaultNewer }), null, line.reason);
+      assert.deepEqual(next(vault, checks([...CLOSED, line]), { vaultNewer }), podman, line.reason);
+    }
+  // Infisical answers again: told by whichever was read last, the service list or the setup.
+  assert.equal(next(vault, checks([...READY, NO_ANSWER]), { vaultNewer: true }), null);
+  assert.equal(next(vault, checks([...READY, NO_ANSWER]))?.tab, "vault");
+});
+
+test("F23: with everything there the overview names no next step, also with Claude accounts and Messages off, and no pill for what is fine", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
+  assert.equal(next(vault, checks(READY)), null);
+  const off = { line: "Off", tone: "muted", pill: "Off" } as const;
+  const setup = setupView(checks(READY), BOXES);
+  const rows = overviewRows(
+    {
+      ...PARTS,
+      vault: vaultPart(vault),
+      boxes: boxesPart(setup, "read", BOXES),
+      claude: { ...off, pill: "Not set up" },
+      messages: off,
+    },
+    { vault, vaultNewer: false, setup },
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.tab, row.pill, row.next]),
+    [
+      ["connections", null, null],
+      ["vault", null, null],
+      ["claude", "Not set up", null],
+      ["boxes", null, null],
+      ["runs", "Off", null],
+      ["messages", "Off", null],
+    ],
+  );
+});
+
+test("F23: while it is read, or a read fails, the overview names no false next step", () => {
+  const reading = connectionState(undefined, null, null, null);
+  const failed = connectionState(undefined, "The daemon does not answer", null, null);
+  for (const vault of [reading, failed])
+    for (const setup of [{ state: "reading" }, { state: "failed" }] as const)
+      for (const list of [BOXES, { state: "reading" }, { state: "failed" }] as const)
+        assert.equal(next(vault, setup, { list }), null);
+  // A failed read takes no step back that the saved settings still ask for.
+  const lacking = connectionState(undefined, "The daemon does not answer", null, NOT_SET_UP);
+  assert.equal(next(lacking, { state: "failed" })?.title, "Next: connect Agent Vault");
+  // Without the saved settings nothing says that Agent Vault is not connected, only what the setup says is left.
+  const unset = setupLine({ check: "proxy", light: "red", reason: "proxyNotSetUp", closes: true });
+  assert.equal(next(null, checks([...READY, unset])), null);
+  assert.equal(next(null, checks([...CLOSED, unset]))?.title, "Next: install Podman");
+});
+
+test("F23: the overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in one section", () => {
+  const screen = functionIn("client/overview.tsx", "Overview");
+  // The step, from the first answer that says so, then the welcome, then the tabs.
+  const [page] = jsxIn(screen, "View");
+  assert.deepEqual(page!.children, [
+    "{step === undefined ? null : <NextStep row={step} theme={theme}/>}",
+    "{intro.ready && !intro.value && !without ? <Intro onDone={() => intro.change(() => true)} theme={theme}/> : null}",
+    "<Section>",
+  ]);
+  assert.deepEqual(initializers(screen, "step").map(printed), ["rows.find((row) => row.next !== null)"]);
+  // The step is the row the list names, so its button is the main one; the whole line leads there too, with a chevron.
+  const step = functionIn("client/overview.tsx", "NextStep");
+  assert.deepEqual(
+    jsxIn(step, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]),
+    [["[line]", "row.tab"]],
+  );
+  const line = objectOf(initializers(step, "line")[0]);
+  assert.deepEqual(
+    ["key", "title", "line", "action", "go"].map((name) => line.get(name)),
+    [
+      "row.tab",
+      "row.next.title",
+      "{ text: row.next.why }",
+      "{ label: CONNECTION_TEXTS.openIn(row.tab), onPress: open }",
+      "open",
+    ],
+  );
+  assert.deepEqual(initializers(step, "open").map(printed), ["() => nav.openTab(row.tab)"]);
+  // Each tab's row opens its tab as a whole; no other button is the main one.
+  const [section] = page!.elements.filter((e) => e.tag === "Section");
+  assert.equal(section!.attributes.get("action"), "readAgainHead(again)");
+  assert.deepEqual(
+    jsxIn(screen, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]),
+    [["rows.map(rowOf)", undefined]],
+  );
+  const [rowOf] = initializers(screen, "rowOf");
+  assert.ok(rowOf !== undefined && ts.isArrowFunction(rowOf));
+  assert.equal(objectOf(rowOf.body).get("go"), "() => nav.openTab(row.tab)");
+  // Told once this app has read the saved settings, by them alone whether Agent Vault is connected, never by a service
+  // list read before them; the rest by the last answers that could be read and the newer one.
+  assert.deepEqual(initializers(screen, "saved").map(printed), ["loaded(useVaultSettings())"]);
+  const [, from] = called(screen, "overviewRows");
+  assert.ok(from !== undefined && ts.isConditionalExpression(from));
+  assert.deepEqual([from.condition, from.whenTrue].map(printed), ['saved.state === "reading"', "null"]);
+  assert.deepEqual(Object.fromEntries(objectOf(from.whenFalse)), {
+    vault: 'saved.state === "read" ? vault : null',
+    vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
+    setup: "setupView(setup.last, boxes.last)",
+  });
+});
+
+test("L28: the overview's rows are grey until each read they go by has answered or failed once, then never again, and the welcome never comes in above rows that stand", () => {
+  const screen = functionIn("client/overview.tsx", "Overview");
+  const [section] = jsxIn(screen, "Section");
+  assert.equal(section!.attributes.get("reading"), 'reading ? { rows: rows.length, lines: "paseo" } : null');
+  // By the reads, not by what a row says: one that answered that it has nothing yet holds nothing back.
+  assert.deepEqual(initializers(screen, "reading").map(printed), [
+    '!readOnce.has(host.id) && (saved.state === "reading" || sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched))',
+  ]);
+  assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
+    'claude.status !== "loading" && status.isFetched',
+  ]);
+  const reads = nodesIn(functionIn("client/overview.tsx", "useSbTiles"))
+    .filter(ts.isReturnStatement)
+    .map((r) => objectOf(r.expression).get("reading"));
+  assert.deepEqual(reads, [
+    'messagesDocument.state === "reading"',
+    '!list.isFetched || [status, listener, token, notes, threads].some((read) => read.state === "reading")',
+  ]);
+  // Kept for the host beyond the tab, so opening it anew shows the rows at once.
+  assert.deepEqual(called(screen, "useEffect").map(printed), [
+    "() => { if (!reading) readOnce.add(host.id); }",
+    "[reading, host.id]",
+  ]);
+  assert.deepEqual(
+    nodesIn(screen)
+      .filter(ts.isIfStatement)
+      .map(printed)
+      .filter((said) => said.includes("setWithout")),
+    ["if (!reading && !intro.ready && !without) setWithout(true);"],
+  );
+});
+
+test("L27: the overview's own texts are short: a quiet line of at most 80 characters, a next step of at most 40; one thought stands without its full stop, two sentences each with it", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
+  const lines = [
+    connectionsPart(0).line,
+    connectionsPart(12).line,
+    OVERVIEW_TEXTS.vaultNotSetUp,
+    OVERVIEW_TEXTS.vaultWhy,
+    vaultPart(vault).line,
+    vaultPart(connectionState(catalog(), "The daemon does not answer", null, CONNECTED)).line,
+  ];
+  for (const text of lines) {
+    assert.ok(text.length <= 80, `${text.length}: ${text}`);
+    assert.equal(text.endsWith("."), text.includes(". "), text);
+  }
+  assert.ok(OVERVIEW_TEXTS.next(OVERVIEW_TEXTS.connectVault).length <= 40);
+  // Whatever can close every start (`setupLines` in server/setup-checklist.ts).
+  const closing: SetupReason[] = [
+    ...(["wrapMissing", "wrapUnknown", "wrapOtherProvider", "podmanMissing", "podmanUnreadable"] as const),
+    ...(["podmanNotRootless", "podmanOld", "programRefused", "imageNotBuildable", "infisicalFailed"] as const),
+    ...(["agentToolsOn", "agentToolsUnknown", "agentToolsLoading", "boxModeNoNetGuard"] as const),
+    "boxModeNetGuardUnknown",
+  ];
+  for (const reason of closing) {
+    const title = next(vault, checks([setupLine({ light: "red", reason, closes: true })]))?.title ?? "";
+    assert.ok(title.length <= 40, `${title.length}: ${title}`);
+  }
 });
 
 test("L25: the Agent Vault row names no control of its tab: it gives the state's own words while it works, else the state and the tab that says what to do", () => {
@@ -36,7 +312,7 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
   const cases: [Partial<ConnectionState>, string][] = [
     [
       { tone: "success", label: "Connected", hint: "3 services in 1 bundle granted to this host, read at 12:05" },
-      "Connected. 3 services in 1 bundle granted to this host, read at 12:05",
+      "Connected. 3 services in 1 bundle granted to this host, read at 12:05.",
     ],
     [
       {

@@ -553,7 +553,7 @@ for (const base of ["https://box.example:8080", "http://Box.example", "https://a
     (_m, args) => [...args, "--preview-base", base],
   );
 }
-const PROFILE_LINE = String.raw`so paseo runs the CLI wrapper \(in your shell's profile: export PATH="\1:\$PATH"; for the setup from the app, in the PATH of the daemon's unit\); nothing was changed\.$`;
+const PROFILE_LINE = String.raw`so paseo runs the CLI wrapper \(in your shell's profile: export PATH="\1:\$PATH"; for the setup from the app while it can't read your login shell's PATH, in the PATH of the daemon's unit\); nothing was changed\.$`;
 const PUT_FIRST = new RegExp(
   String.raw`^Box mode setup: put (\S+/\.local/lib/paseo-box/cli) before \S+ in your PATH, ${PROFILE_LINE}`,
   "m",
@@ -1229,7 +1229,8 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   const plugin = join(aside, "plugins", "x", "paseo-agentbox");
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
+  for (const file of ["program-check.ts", "cli-path.mjs"])
+    cpSync(join(ROOT, "server", file), join(plugin, "server", file));
   mkdirSync(join(plugin, "shared"), { recursive: true });
   cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
   cpSync(join(ROOT, "shared", "box-record.ts"), join(plugin, "shared", "box-record.ts"));

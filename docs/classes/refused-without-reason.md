@@ -3,7 +3,9 @@
 (*Create Box* on a host without the box image ended `refused` with no reason: the app said only that it could not
 create the box, the log only `refused` (B150). Every step of Podman a built-in box action runs could end so.
 A program the program check (B26) refused was read as one that gave no answer, so *Box mode* said that `paseo` is not on
-the `PATH`, and the log of *Create Box* that the Git identity is not set (B149, B153).)
+the `PATH`, and the log of *Create Box* that the Git identity is not set (B149, B153).
+A setup of box mode started from the app that setup.sh refused said only that it did not finish: its sentence stood in
+the journal alone (B175).)
 
 **How it is handled:**
 
@@ -19,6 +21,10 @@ Its content is private, and its one way out, `read`, takes `refused`, `failed` a
 A Podman run gives a `RunResult`, whose failures carry their reason to the log; a reader that makes a fact of it for the
 setup checklist goes through `ProgramAnswer.ofRun` (`server/setup-facts.ts`, `server/box-image.ts`).
 
+For box mode's setup, `box-mode/setup-from-app.sh` runs setup.sh and takes the reason from setup.sh itself: the last
+line it printed when it exits 78, or the step it names when one failed. No refusal is listed by hand, so a new one in
+setup.sh, `checks.sh` or a program they run comes through as it is. An end without either is said as not known.
+
 **Covered by:**
 
 - The typecheck: a `refused` outcome without its step and code does not compile.
@@ -28,3 +34,5 @@ setup checklist goes through `ProgramAnswer.ofRun` (`server/setup-facts.ts`, `se
   `test/setup-checklist.test.ts`).
 - B26 (`test/setup-checklist.test.ts`, `test/box-mode-from-app.test.ts`, `test/built-in-boxes.test.ts`): each program of
   box mode's line refused alone, and Git refused at *Create Box* and *Set Up Again*.
+- B175 (`test/box-mode-setup-from-app.test.ts`): a refusal of each script the setup runs, a step put back and one that
+  could not be; with a real systemd in `test/box-mode/setup.test.ts`.

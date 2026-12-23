@@ -11,7 +11,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import * as KEYS from "../client/keys";
-import { mutedTextColor, pillColors } from "../client/colors";
+import { pillColors } from "../client/colors";
 import { SETTINGS_TABS } from "../client/nav";
 import {
   advancedView,
@@ -769,8 +769,9 @@ test("the checklist's pills: Done in the success colour, To do in the warning co
   // A done item reads in the success colour, one to do in the warning colour, the others muted: the word carries it too.
   assert.equal(pillColors(CHECK_PILLS.done.tone, colors).text, colors.statusSuccess);
   assert.equal(pillColors(CHECK_PILLS.todo.tone, colors).text, colors.statusWarning);
+  // Muted is the quiet text a step darker (#4d4d4d beside it), so it reads at 7:1 on the pill's own tint (T2).
   for (const state of ["waiting", "checking", "unknown"] as const)
-    assert.equal(pillColors(CHECK_PILLS[state].tone, colors).text, mutedTextColor(colors));
+    assert.equal(pillColors(CHECK_PILLS[state].tone, colors).text, "#434343");
 });
 
 // ---- the Overview tiles (Switchboard's `overview`) ---------------------------------------------------------------

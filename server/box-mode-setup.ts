@@ -1,4 +1,4 @@
-import { readFile, readlink, stat } from "node:fs/promises";
+import { open, readFile, readlink, rm, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
@@ -8,16 +8,26 @@ import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profil
 import { paseoHomeOf } from "./paseo-worktrees";
 import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
+import { cliFolderFirst } from "./cli-path.mjs";
+import { hostUser, readLoginPath, type HostUser } from "./login-path";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT } from "../shared/setup-checklist";
-import type { BoxModeFacts, BoxModeMissing, KernelFacts, Refused, SetupUnitState } from "./setup-checklist";
+import { BOX_MODE_LIB, BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SETUP_SAID } from "../shared/setup-checklist";
+import type {
+  BoxModeFacts,
+  BoxModeMissing,
+  CliPathFact,
+  KernelFacts,
+  Refused,
+  SetupEnd,
+  SetupUnitState,
+} from "./setup-checklist";
 import type { PaseoCalls } from "./stop";
 
 /*
  * Box mode set up from the app (docs/setup.md, "Box mode: set up from the app"): the setup checklist's line *Box mode*
- * reads its facts here, and its button starts `box-mode/setup.sh on` here. The arguments come only from the daemon's
- * environment, which the admin writes into the daemon's unit, and from facts of the daemon's own process: the plugin's
+ * reads its facts here, and its button starts `box-mode/setup.sh on` here, through `box-mode/setup-from-app.sh`, which
+ * leaves why a setup did not finish for the line. The arguments come only from the daemon's environment, which the admin writes into the daemon's unit, and from facts of the daemon's own process: the plugin's
  * folder as Paseo loaded it, `PASEO_HOME`, `paseo` on the PATH and the daemon's unit from its cgroup. Never from the
  * plugin's settings or a request: the button's request carries nothing. The setup runs in a systemd user unit of its
  * own (`BOX_MODE_SETUP_UNIT`, through `systemd-run --user`), apart from the daemon's, so stopping the daemon's unit
@@ -27,17 +37,39 @@ import type { PaseoCalls } from "./stop";
 /** The plugin's ID in Paseo's config (`paseo-plugin.json`). */
 export const PLUGIN_ID = "agentbox";
 
-/** The program the setup is: `box-mode/setup.sh` in the plugin's folder, run by `/bin/sh`. */
+/** The program the setup is: `box-mode/setup-from-app.sh` in the plugin's folder, which runs setup.sh, by `/bin/sh`. */
 export const SETUP_SHELL = "/bin/sh";
-const SETUP_SCRIPT = join("box-mode", "setup.sh");
+const SETUP_SCRIPT = join("box-mode", "setup-from-app.sh");
+
+/** The setup unit's folder in `XDG_RUNTIME_DIR`, where setup-from-app.sh leaves `result`; it outlives the unit. */
+const SETUP_RUNTIME_FOLDER = BOX_MODE_SETUP_UNIT.replace(/\.service$/, "");
+
+/** The folder of box mode's files in the host user's home, as box-mode/setup.sh makes it (its LIB). */
+const setupLib = (home: string) => join(home, BOX_MODE_LIB);
+
+const isThere = (path: string) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
+/** What setup.sh's notes in LIB say; it begins anew itself while it had changed nothing but them (box-mode/setup.sh). */
+async function setUpBefore(lib: string): Promise<"done" | "halfway" | null> {
+  const [noted, halfway, files] = await Promise.all(
+    ["state/setup.env", "state/halfway", "box-mode/setup.sh"].map((path) => isThere(join(lib, path))),
+  );
+  if (!noted) return null;
+  if (!halfway) return "done";
+  return files ? "halfway" : null;
+}
 
 /** What `systemd-run` and `systemctl` get of the daemon's environment: Podman's list (PATH and the user bus). */
 const SYSTEMD_ENV = BOX_COMMAND_ENV;
 
 /**
- * Each run's limit. The button's request runs at most three in a row (the reads, `reset-failed`, `systemd-run`), which
- * stays below its bound in `server/plugin.ts` (`SETUP_READ_MS`), so the setup never starts after the app was told it
- * did not.
+ * Each run's limit. The button's request runs at most four in a row (the reads, the login shell with a limit of its
+ * own, `LOGIN_RUN_MS`, `reset-failed`, `systemd-run`), which stays below its bound in `server/plugin.ts`
+ * (`SETUP_READ_MS`), so the setup never starts after the app was told it did not.
  */
 export const BOX_MODE_RUN_MS = 5_000;
 const SHORT_RUN: RunLimits = Object.freeze({
@@ -53,7 +85,7 @@ export interface PlanFacts {
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile, with what the admin wrote for box mode and the boxes' settings. */
   profile: HostProfile;
-  /** The plugin's folder as Paseo loaded it, with `box-mode/setup.sh` in it; null when not. */
+  /** The plugin's folder as Paseo loaded it, with `box-mode/setup-from-app.sh` in it; null when not. */
   pluginFolder: string | null;
   /** `paseo` as found on the daemon's PATH; null when not, `refused` when the program check refused it. */
   paseo: string | Refused | null;
@@ -61,6 +93,8 @@ export interface PlanFacts {
   unit: string | Refused | null;
   /** Whether `systemd-run` is on the daemon's PATH; `refused` when the program check refused it. */
   systemdRun: boolean | Refused;
+  /** The PATH of the host user's login shell, for setup.sh's check of it alone; none when it could not be read. */
+  cliPath?: string | null;
 }
 
 /** `value` when it is an absolute path, else null. */
@@ -124,8 +158,13 @@ export function setupPlan(
   // Box mode runs only Claude and Codex (BM33): the setup puts the guard before theirs and turns every other provider
   // off, which the setup checklist says before (`boxModeOff`).
   for (const id of BOX_MODE_PROVIDERS) args.push("--provider", id);
+  // systemd puts variables into a command line: `$$` is one dollar sign.
+  if (facts.cliPath) args.push("--cli-path", facts.cliPath.replaceAll("$", "$$$$"));
   // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
   const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
+  // Where setup-from-app.sh leaves why the setup did not finish: it stays once the unit ended, until the next one.
+  argv.push(`--property=RuntimeDirectory=${SETUP_RUNTIME_FOLDER}`, "--property=RuntimeDirectoryMode=0700");
+  argv.push("--property=RuntimeDirectoryPreserve=yes");
   // setup.sh looks for podman, node, systemctl and paseo on its PATH: the daemon's, not the user manager's.
   if (env.PATH) argv.push(`--setenv=PATH=${env.PATH}`);
   argv.push("--", SETUP_SHELL, join(facts.pluginFolder, SETUP_SCRIPT), ...args);
@@ -137,6 +176,33 @@ export function setupUnitState(activeState: string): SetupUnitState {
   const state = activeState.trim();
   if (state === "failed") return "failed";
   return ["active", "activating", "deactivating", "reloading", "refreshing"].includes(state) ? "running" : null;
+}
+
+/** What setup-from-app.sh left (`result`): its first line the kind, its second what the setup said. Pure. */
+export function setupEnd(result: string): SetupEnd | null {
+  const [kind, text = ""] = result.split("\n");
+  if (kind !== "refused" && kind !== "back" && kind !== "left") return null;
+  // Text from outside: one line of plain characters, cut between two characters.
+  const said = text.replace(/[\p{C}\p{Z}]+/gu, " ").trim();
+  const cut = [...said.slice(0, SETUP_SAID)].filter((char) => !/^\p{Cs}$/u.test(char)).join("");
+  return { kind, said: cut === "" ? null : cut };
+}
+
+/** The most bytes of `result` read: a sentence of `SETUP_SAID` characters fits. */
+const RESULT_BYTES = 4 * 1024;
+
+async function readSetupEnd(file: string): Promise<SetupEnd | null> {
+  try {
+    const handle = await open(file, "r");
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(RESULT_BYTES), 0, RESULT_BYTES, 0);
+      return setupEnd(buffer.subarray(0, bytesRead).toString("utf8"));
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
 }
 
 /** `setpriv --version`'s version number, or null. Pure. */
@@ -157,6 +223,8 @@ export interface BoxModeSetupOptions {
   cgroup?: () => Promise<string>;
   /** Where the network guard's folder, its rules and the uid map lie; `NET_GUARD_PATHS` by default. */
   netGuardPaths?: NetGuardPaths;
+  /** The host user's login shell and home folder; from the system's user list by default. */
+  hostUser?: () => HostUser;
 }
 
 /** Notes in the daemon log that the program check refused `program`, with its path and why; gives the fact for it. */
@@ -172,11 +240,11 @@ export class BoxModeSetup {
   }
 
   /**
-   * The line's facts: in box mode whether its network guard runs; else the kernel, what the setup would miss, and its
-   * unit's state.
+   * The line's facts: in box mode whether its network guard runs; else the kernel, what the setup would miss, its
+   * unit's state, and, only where the line would offer the setup then (`offered`), whether the PATH is right for it.
    */
-  async facts(paseo: PaseoCalls): Promise<BoxModeFacts> {
-    return (await this.read(paseo)).facts;
+  async facts(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeFacts> {
+    return (await this.read(paseo, offered)).facts;
   }
 
   /** Box mode's facts while it is on (refused or not, with its network guard), null off; for each start too. */
@@ -186,19 +254,62 @@ export class BoxModeSetup {
   }
 
   /** The line's facts with the setup's plan, both from one read. */
-  private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
+  private async read(
+    paseo: PaseoCalls,
+    offered: (facts: BoxModeFacts) => boolean,
+  ): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
     const on = await this.onFacts();
     if (on !== null) return { facts: on, plan: null };
     const refuse = this.refusals();
-    const [kernel, plan, unit] = await Promise.all([
+    const user = (this.options.hostUser ?? (() => hostUser(this.options.daemonEnv)))();
+    const [kernel, planFacts, unit, setUp] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel(refuse)))().catch(() => NO_KERNEL),
-      this.plan(paseo, refuse),
+      this.planFacts(paseo, refuse),
       this.unitState(refuse),
+      setUpBefore(setupLib(user.home)),
     ]);
+    const plan = setupPlan(planFacts);
+    const end = unit === "failed" ? await readSetupEnd(this.resultFile()) : null;
     const missing = plan.ok ? null : plan.missing;
     const variable = plan.ok ? null : (plan.variable ?? null);
     const daemonUnit = plan.ok ? plan.unit : null;
-    return { facts: { on: false, kernel, missing, variable, unit, daemonUnit }, plan };
+    const facts = {
+      on: false,
+      kernel,
+      missing,
+      variable,
+      unit,
+      end,
+      setUp,
+      cliPath: null,
+      daemonUnit,
+    } satisfies BoxModeFacts;
+    if (!offered(facts)) return { facts, plan };
+    const { fact, path } = await this.cliPath(user);
+    return { facts: { ...facts, cliPath: fact }, plan: setupPlan({ ...planFacts, cliPath: path }) };
+  }
+
+  /**
+   * Whether the CLI wrapper's folder comes first in the PATH of the host user's login shell, by the rule setup.sh
+   * refuses by, and that PATH for it; the daemon's own, which setup.sh takes without one, while that can't be read.
+   */
+  private async cliPath(user: HostUser): Promise<{ fact: CliPathFact; path: string | null }> {
+    const { daemonEnv, profile, command, log } = this.options;
+    const { roots, boxHomes } = profile.settings.setup;
+    const closed = [...(roots ?? "").split(":"), boxHomes ?? ""].filter((folder) => folder !== "");
+    const login = await readLoginPath(user, closed, command);
+    if (!login.ok) log(logLine`box mode setup: the login shell's PATH could not be read: ${login.reason}`);
+    // The setup's unit runs in the home folder, as every user unit: a relative entry is looked up from there.
+    const first = cliFolderFirst(login.ok ? login.path : (daemonEnv.PATH ?? ""), setupLib(user.home), user.home);
+    return {
+      fact: first.ok ? first : { ok: false, profile: login.ok ? login.profile : null },
+      path: login.ok ? login.path : null,
+    };
+  }
+
+  /** Where setup-from-app.sh leaves why the setup did not finish. */
+  private resultFile(): string {
+    return join(this.options.daemonEnv.XDG_RUNTIME_DIR ?? "/", SETUP_RUNTIME_FOLDER, "result");
   }
 
   /** The refusals of one read: a program it asks more than once gets one log line. */
@@ -217,12 +328,14 @@ export class BoxModeSetup {
    * refuses. A failed setup's unit is reset first, so its name is free again.
    */
   async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeSetupRefusal | null> {
-    const { facts, plan } = await this.read(paseo);
+    const { facts, plan } = await this.read(paseo, offered);
     if (!offered(facts) || plan === null || !plan.ok) return "unavailable";
     const { command, log } = this.options;
     if (!facts.on && facts.unit === "failed") {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);
     }
+    // What an earlier setup left never stands for this one, also when this one cannot even begin.
+    await rm(this.resultFile(), { force: true }).catch(() => undefined);
     const run = await command.runHost("systemd-run", plan.argv, SYSTEMD_ENV, SHORT_RUN);
     const failure = run.read({
       refused: (reason) => reason,
@@ -237,7 +350,7 @@ export class BoxModeSetup {
     return null;
   }
 
-  private async plan(paseo: PaseoCalls, refuse: Refuse) {
+  private async planFacts(paseo: PaseoCalls, refuse: Refuse): Promise<PlanFacts> {
     const { daemonEnv, profile } = this.options;
     const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
       this.pluginFolder(paseo),
@@ -249,7 +362,7 @@ export class BoxModeSetup {
         systemdRun.read({ refused: refuse("systemd-run"), failed: () => false, answer: () => true }),
       ),
     ]);
-    return setupPlan({ daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun });
+    return { daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun };
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */

@@ -336,6 +336,30 @@ RPCs, which its server part already offers (the catalog is the one the *Agent Va
 request to Paseo or Infisical of its own.
 
 
+## Box mode: the login shell the setup check starts
+
+<a id="login-shell"></a>
+
+Before box mode is set up, the setup checklist asks your login shell for its `PATH`
+([Setup](setup.md#box-mode-which-path-counts)). That runs your own profile as you, outside any box, as each of your
+logins does. So that no box and nobody else can have code of theirs run this way (invariants B26 and BM29):
+
+- The daemon first checks every file the shell reads at its start, link by link: each folder, link and file belongs to
+  root or you, nobody else may write it, and none lies in a data root or the box homes' folder, compared by device and
+  inode. One that fails, or a link to nothing, starts no shell; a zsh whose zshenv
+  names another folder for the rest (`ZDOTDIR`) ends before it reads that folder. Where a file sets it only in a login
+  shell or after the zshenv, the files there have run by then, and the `PATH` does not count. What those files read in turn is not checked: it is
+  yours to keep, as at each login.
+- The shell runs in a systemd user unit of its own, which systemd kills after 3 seconds with everything the profile
+  started, and without `BASH_ENV`, `ENV` and `ZDOTDIR`, which name further files to run.
+- Its output counts only as one `PATH` without control characters between two marks made anew each time, of at most
+  64 KiB in all. No program is looked up on that `PATH`, and no unit or file keeps it.
+- It never runs in box mode, never at an agent's start, and never while anything else the setup needs is missing.
+
+What the setup says when it fails is text from outside too: the app shows it as plain text of at most 400 characters in
+the opened step, never in the report to copy. The commands the app copies are made from fixed words, and the daemon only
+says which of four profile names to use.
+
 ## Box mode: Paseo's own Git
 
 In box mode (`box-mode/paseo-daemon.sh`) the plugin's git wrapper `box-mode/bin/git` stands first in the daemon's
