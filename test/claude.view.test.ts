@@ -1,25 +1,44 @@
 // What the Claude accounts tab and the overview show (client/claude-view.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import { clock, clockFormat, dayClock, utcDay } from "../client/clock";
 import {
+  accountEdit,
   accountOptions,
+  accountRows,
   accountViews,
+  ACCOUNTS_INFO,
+  ADD_ROW,
+  AT_THE_LIMIT_INFO,
+  checkedLine,
   claudeTile,
+  FIELDS,
+  FIRST_ACCOUNT,
+  gatewayEdit,
+  gatewayView,
+  panelRows,
+  projectRows,
   recommendationView,
   removeAccountDialog,
   switchLine,
   usageSwitch,
+  usedNote,
   waitingLine,
 } from "../client/claude-view";
 import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
-import { MAX_PROJECTS } from "../shared/settings";
+import type { ProjectStatus } from "../shared/rpc";
+import { connectionProblems, DEFAULT_SETTINGS, MAX_PROJECTS } from "../shared/settings";
 import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
+import { functionIn, jsxIn, nodesIn, parseSource, propertyName } from "./source-code";
+import { ROOT } from "./sources";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 const GATEWAY = "http://gateway.example.com/account/{account}";
@@ -67,9 +86,9 @@ test("L4: each account's mark is the one the Connections tab draws: its title's 
   assert.deepEqual(priv!.mark, { initial: "P", slot: 1 });
 });
 
-test("an account above 70 percent is running low; above 90 its meter turns to danger", () => {
+test("an account above 70 percent needs a look; above 90 its meter turns to danger", () => {
   const [work] = accountViews(settings(), status({ work: [ok(0.95, 0.2)] }), NOW);
-  assert.deepEqual(work!.pill, { tone: "warning", word: "Running low" });
+  assert.deepEqual(work!.pill, { tone: "warning", word: "Needs a look" });
   assert.equal(work!.meters[0]!.tone, "danger");
 });
 
@@ -87,7 +106,7 @@ test("an account not checked yet says when it will be", () => {
 test("a failed check shows the problem and the next step, never numbers", () => {
   const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "route-broken", status: 502, retryAt: null };
   const [work] = accountViews(settings(), status({ work: [failed] }), NOW);
-  assert.deepEqual(work!.pill, { tone: "danger", word: "Problem" });
+  assert.deepEqual(work!.pill, { tone: "danger", word: "Not working" });
   assert.match(work!.notice!.text, /session is no longer valid, or the Agent Vault proxy behind the gateway is off/);
   assert.deepEqual(work!.meters, []);
 });
@@ -95,7 +114,7 @@ test("a failed check shows the problem and the next step, never numbers", () => 
 test("an account at its limit says when it is free again", () => {
   const full: Reading = { ...ok(1, 0.5), rejected: true } as Reading;
   const [work] = accountViews(settings(), status({ work: [full] }), NOW);
-  assert.deepEqual(work!.pill, { tone: "danger", word: "At limit" });
+  assert.deepEqual(work!.pill, { tone: "warning", word: "At limit" });
   assert.match(work!.notice!.text, /^Limit reached, free again at /);
   assert.equal(work!.meters[0]!.tone, "danger");
 });
@@ -105,7 +124,7 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
   const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "token-rejected", status: 401, retryAt: null };
   const current = status({ work: [full, failed], private: [ok(0.1, 0.1)] });
   const [work] = accountViews(settings(), current, NOW);
-  assert.deepEqual(work!.pill, { tone: "danger", word: "Problem" });
+  assert.deepEqual(work!.pill, { tone: "danger", word: "Not working" });
   assert.equal(work!.notice!.tone, "danger");
   assert.match(
     work!.notice!.text,
@@ -113,7 +132,7 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
   );
   assert.deepEqual(work!.meters, [], "no numbers from before the failed check");
   const tile = claudeTile(settings(), current, NOW);
-  assert.deepEqual([tile.pill, tile.tone], ["Problem", "danger"]);
+  assert.deepEqual([tile.pill, tile.tone], ["Not working", "danger"]);
   assert.match(tile.line, /^Work: token no longer works\./);
 });
 
@@ -121,7 +140,7 @@ test("C8: an account at its limit whose newest check failed long ago shows the l
   const full: Reading = { ...ok(0.4, 1, NOW - 6 * HOUR), rejected: true } as Reading;
   const failed: Reading = { at: NOW - 5 * HOUR, kind: "error", error: "token-rejected", status: 401, retryAt: null };
   const [work] = accountViews(settings(), status({ work: [full, failed], private: [ok(0.1, 0.1)] }), NOW);
-  assert.deepEqual(work!.pill, { tone: "danger", word: "At limit" });
+  assert.deepEqual(work!.pill, { tone: "warning", word: "At limit" });
   assert.match(work!.notice!.text, /^Limit reached, free again at /);
   assert.doesNotMatch(work!.notice!.text, /token/, "nothing of the five-hour-old check");
 });
@@ -151,12 +170,413 @@ test("agents that still run with an account they would no longer get are counted
   assert.equal(priv!.behind, 0);
 });
 
-test("the recommendation: the account with the most room, with one click when it is not the active one", () => {
-  const view = recommendationView(settings(), status({ work: [ok(0.9, 0.8)], private: [ok(0.1, 0.1)] }), NOW);
-  assert.equal(view.kind, "use");
-  assert.equal(view.kind === "use" && view.name, "private");
-  const fine = recommendationView(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.5, 0.5)] }), NOW);
-  assert.equal(fine.kind, "fine");
+const LASTS = "It lasts until its limits reset";
+
+/** Work, the active account, and Studio, which can be chosen too. */
+const two = (patch: Partial<ClaudeSettings> = {}) =>
+  settings({
+    accounts: [
+      { name: "work", label: "Work", tokenCreated: "", autoSelect: true },
+      { name: "studio", label: "Studio", tokenCreated: "", autoSelect: true },
+    ],
+    ...patch,
+  });
+
+/** An account at its limit, free again at `until`. */
+const full = (until: number): Reading => ({
+  at: NOW - MINUTE,
+  kind: "error",
+  error: "limited",
+  status: 429,
+  retryAt: until,
+});
+
+/** An account whose newest check failed. */
+const broken: Reading = { at: NOW - MINUTE, kind: "error", error: "token-rejected", status: 401, retryAt: null };
+
+test("the recommendation stands there only for an account better than the active one, with one click to use it", () => {
+  const low = ok(0.2, 0.8);
+  const room = ok(0.1, 0.1);
+  const use = (title: string, text: string) => ({ kind: "use", name: "studio", title, text });
+  const none = { kind: "none" };
+  const manual = two({
+    accounts: two().accounts.map((a) => (a.name === "work" ? { ...a, autoSelect: false } : a)),
+  });
+  const cases: [string, ClaudeSettings, ClaudeStatus["histories"], object][] = [
+    ["the active one is running low", two(), { work: [low], studio: [room] }, use("Studio has more room", LASTS)],
+    [
+      "the active one is at its limit",
+      two(),
+      { work: [full(NOW + HOUR)], studio: [low] },
+      use("Studio has more room", LASTS),
+    ],
+    ["the active one does not work", two(), { work: [broken], studio: [room] }, use("Studio has more room", LASTS)],
+    [
+      "the other one ends before its reset too, but later",
+      two(),
+      {
+        work: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.8, 0.1)],
+        studio: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.5, 0.1)],
+      },
+      // 40 percent in the 39 minutes between its checks: the 50 percent left last 48.75 minutes from the last one on.
+      use("Studio has more room", `It lasts until ${clock(NOW - MINUTE + 48.75 * MINUTE, NOW)} at this pace`),
+    ],
+    ["the active one has room", two(), { work: [ok(0.4, 0.5)], studio: [room] }, none],
+    ["the active one is the better one", two(), { work: [low], studio: [ok(0.2, 0.9)] }, none],
+    ["the same, never chosen automatically", manual, { work: [low], studio: [ok(0.2, 0.9)] }, none],
+    ["the active one is not checked yet", two(), { studio: [room] }, none],
+    ["the other one is not checked yet", two(), { work: [low] }, none],
+    ["no gateway to check through", two({ gatewayUrl: "" }), { work: [low], studio: [room] }, none],
+    [
+      "none is active",
+      two({ activeAccount: "" }),
+      { work: [low], studio: [room] },
+      use("Studio has the most room", "No account is active, so new agents get none"),
+    ],
+  ];
+  for (const [what, values, histories, expected] of cases)
+    assert.deepEqual(recommendationView(values, status(histories), NOW), expected, what);
+  assert.deepEqual(recommendationView(two(), null, NOW), none, "before the status is read");
+  assert.deepEqual(recommendationView(settings({ accounts: [], activeAccount: "" }), status({}), NOW), none);
+});
+
+test("with one account that can be chosen nothing is recommended, but an account none has made active is said", () => {
+  const alone = two({ accounts: two().accounts.slice(0, 1) });
+  assert.deepEqual(recommendationView(alone, status({ work: [ok(0.2, 0.8)] }), NOW), { kind: "none" });
+  const unset = {
+    kind: "unset",
+    title: "No account is active",
+    text: "New agents get none until you press Use on one",
+  };
+  assert.deepEqual(recommendationView({ ...alone, activeAccount: "" }, status({}), NOW), unset);
+  assert.deepEqual(recommendationView(two({ activeAccount: "" }), null, NOW), unset);
+});
+
+test("no account to recommend: which one is free first, and that every one is at its limit only where it is", () => {
+  const at = (hours: number) => clock(NOW + hours * HOUR, NOW);
+  const shown = (histories: ClaudeStatus["histories"]) => recommendationView(two(), status(histories), NOW);
+  assert.deepEqual(shown({ work: [full(NOW + 3 * HOUR)], studio: [full(NOW + HOUR)] }), {
+    kind: "full",
+    title: "Every account is at its limit",
+    text: `Studio is free first, at ${at(1)}`,
+  });
+  assert.deepEqual(shown({ work: [broken], studio: [full(NOW + 2 * HOUR)] }), {
+    kind: "full",
+    title: "No account can be recommended now",
+    text: `Studio is free first, at ${at(2)}`,
+  });
+  assert.deepEqual(shown({ work: [broken], studio: [broken] }), { kind: "none" }, "the rows say what is wrong");
+});
+
+test("an account's row says who uses it, has a pill only where there is something to say, and names its limits short", () => {
+  const values = two({ projectAccounts: { p1: "work", p2: "work", p3: "studio" } });
+  const [work, studio] = accountRows(values, status({ work: [ok(0.42, 0.61)], studio: [ok(0.1, 0.1)] }), NOW);
+  assert.deepEqual([work!.look, work!.uses], [null, "New agents and 2 projects use it"]);
+  assert.deepEqual(work!.shown, { tone: "success", word: "Active" });
+  assert.deepEqual([studio!.look, studio!.uses, studio!.shown], [null, "1 project uses it", null], "room says nothing");
+  assert.deepEqual(
+    work!.meters.map((m) => [m.label, m.percent, m.line]),
+    [
+      ["5 hours", 42, `Resets ${clock(NOW + 2 * HOUR, NOW)}`],
+      ["Week", 61, `Resets ${clock(NOW + 3 * DAY, NOW)}`],
+    ],
+  );
+  assert.deepEqual(work!.notes, []);
+  assert.equal(work!.kept, null);
+  const uses = (patch: Partial<ClaudeSettings>) => accountRows(two(patch), null, NOW).map((row) => row.uses);
+  assert.deepEqual(uses({}), ["New agents use it", null], "nobody uses the other one");
+  assert.deepEqual(uses({ projectAccounts: { p1: "work", p2: "studio", p3: "studio" } }), [
+    "New agents and 1 project use it",
+    "2 projects use it",
+  ]);
+  assert.deepEqual(uses({ activeAccount: "" }), [null, null]);
+  assert.equal(usedNote("Studio"), "New agents use Studio. Running ones keep theirs.");
+});
+
+test("an account's row at a pace that ends before the reset says when it runs out; Boxes keeps the long names", () => {
+  const histories = { work: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.6, 0.1)] };
+  const [row] = accountRows(settings(), status(histories), NOW);
+  const [card] = accountViews(settings(), status(histories), NOW);
+  const ends = card!.meters[0]!.line.replace(/^.+ runs out at /, "");
+  assert.deepEqual(row!.meters[0], {
+    ...card!.meters[0]!,
+    label: "5 hours",
+    line: `Runs out ${ends} at this pace, resets ${clock(NOW + 2 * HOUR, NOW)}`,
+  });
+  assert.equal(card!.meters[0]!.label, "5-hour limit");
+  assert.match(card!.meters[0]!.line, /^Resets at .+\. At this pace it runs out at /);
+  assert.deepEqual(row!.shown, { tone: "warning", word: "Needs a look" }, "the active one too: what to look at wins");
+});
+
+test("C10: an account's row shows further windows by their short names, a model at its own limit and what went wrong", () => {
+  const others = [
+    { key: "7d_oi", used: 0.8, resetsAt: NOW + 4 * DAY },
+    { key: "30d", used: 0.2, resetsAt: NOW + 9 * DAY },
+  ];
+  const refused = { ...ok(1, 0.5), others: [] } as Reading;
+  const [row] = accountRows(
+    settings(),
+    status(
+      { work: [{ ...ok(0.15, 0.54), others } as Reading] },
+      { models: { work: { "claude-fable-5-2": [refused] } } },
+    ),
+    NOW,
+  );
+  assert.deepEqual(
+    row!.meters.map((m) => m.label),
+    ["5 hours", "Week", "Week (oi)", "30 days"],
+  );
+  assert.equal(row!.notes.length, 1);
+  assert.deepEqual([row!.notes[0]!.tone, row!.notes[0]!.text], ["warning", row!.models[0]]);
+  const [failing, resting] = accountRows(settings(), status({ work: [broken], private: [full(NOW + HOUR)] }), NOW);
+  assert.deepEqual(failing!.notes, [failing!.notice]);
+  assert.deepEqual([failing!.shown, failing!.notes[0]!.tone], [{ tone: "danger", word: "Not working" }, "danger"]);
+  assert.deepEqual([resting!.shown, resting!.notes[0]!.tone], [{ tone: "warning", word: "At limit" }, "warning"]);
+  // Without a gateway its own section, first on the tab then, says so once.
+  assert.deepEqual(
+    accountRows(settings({ gatewayUrl: "" }), null, NOW).map((r) => r.notes),
+    [[], []],
+  );
+});
+
+test("a token's end stands in its account's line from 29 days on; at 30 days only the opened row says it", () => {
+  const dated = (tokenCreated: string) =>
+    accountRows(settings({ accounts: [{ name: "work", label: "", tokenCreated, autoSelect: true }] }), null, NOW)[0]!;
+  // NOW is noon on 11 December 2026; a token ends a year after its day began.
+  const in30 = dated("2026-01-11");
+  assert.equal(in30.look, null);
+  assert.match(in30.token.text, /^Token valid until .+ \(30 days\)$/);
+  assert.equal(dated("2026-01-10").look, "Token ends in 29 days");
+  assert.equal(dated("2025-12-24").look, "Token ends in 12 days");
+  assert.equal(dated("2025-12-13").look, "Token ends in 1 day");
+  assert.equal(dated("2025-12-12").look, "Token ends in less than a day");
+  assert.equal(dated("2025-12-11").look, "Token ended: run claude setup-token");
+  assert.equal(dated("").look, null, "no date, no end to warn of");
+});
+
+test("agents that keep an account they would no longer get are said on its row", () => {
+  const agent = (id: string) => ({ id, account: "work", expected: "studio", projectName: null });
+  const kept = (agents: ClaudeStatus["agents"]) => accountRows(two(), status({}, { agents }), NOW).map((r) => r.kept);
+  assert.deepEqual(kept([]), [null, null]);
+  assert.deepEqual(kept([agent("a")]), ["1 agent still uses Work", null]);
+  assert.deepEqual(kept([agent("a"), agent("b")]), ["2 agents still use Work", null]);
+});
+
+test("the accounts' head says how old the oldest of their latest checks is, and when not everything could be read", () => {
+  const line = (histories: ClaudeStatus["histories"] | null, failed = false) =>
+    checkedLine(settings(), histories === null ? null : status(histories), failed, NOW);
+  const at = (minutes: number) => clock(NOW - minutes * MINUTE, NOW);
+  assert.equal(
+    line({
+      work: [ok(0.1, 0.1, NOW - 20 * MINUTE), ok(0.1, 0.1, NOW - 5 * MINUTE)],
+      private: [ok(0, 0, NOW - 9 * MINUTE)],
+    }),
+    `Checked ${at(9)}`,
+  );
+  assert.equal(line({}), "Not checked yet");
+  assert.equal(line(null), null, "still being read");
+  assert.equal(line(null, true), "Not everything could be read");
+  assert.equal(line({ work: [broken] }, true), `Checked ${at(1)}. Not everything could be read`);
+});
+
+test("what is typed for an account or the gateway changes only the values that differ, and says which", () => {
+  const account = { name: "work", label: "Work", tokenCreated: "2026-01-11", autoSelect: true };
+  assert.deepEqual(accountEdit(account, {}), { change: {}, unsaved: null, problems: { tokenCreated: null } });
+  assert.deepEqual(accountEdit(account, { label: " Work ", tokenCreated: "2026-01-11" }).change, {}, "typed back");
+  assert.deepEqual(accountEdit(account, { label: " Home " }), {
+    change: { label: "Home" },
+    unsaved: "Display name",
+    problems: { tokenCreated: null },
+  });
+  const wrong = accountEdit(account, { label: "", tokenCreated: "2026-13-01" });
+  assert.equal(wrong.unsaved, "Display name, Token made on");
+  assert.equal(wrong.problems.tokenCreated, "Not a date");
+  assert.deepEqual(accountEdit(account, { tokenCreated: "" }).change, { tokenCreated: "" }, "the date can go");
+
+  assert.deepEqual(gatewayEdit(settings(), {}), {
+    change: {},
+    unsaved: null,
+    problems: { gatewayUrl: null, providers: null },
+  });
+  const typed = gatewayEdit(settings(), { gatewayUrl: "http://gateway.example.com", providers: "claude, acme ,," });
+  assert.deepEqual(typed.change, { gatewayUrl: "http://gateway.example.com", providers: ["claude", "acme"] });
+  assert.equal(typed.unsaved, "Gateway address, Agent providers");
+  assert.equal(typed.problems.gatewayUrl, "Put {account} once where the account's name goes");
+  assert.equal(gatewayEdit(settings(), { providers: " , " }).problems.providers, "At least one provider");
+});
+
+test("the gateway stands first while its address is missing or not usable, else last, in one line", () => {
+  for (const gatewayUrl of ["", "http://gateway.example.com/no-placeholder"])
+    assert.equal(gatewayView(settings({ gatewayUrl })).first, true, gatewayUrl);
+  assert.deepEqual(gatewayView(settings()), {
+    first: false,
+    title: GATEWAY,
+    line: "Usage is checked every 10 minutes",
+  });
+  assert.equal(gatewayView(settings({ probe: false })).line, "Usage is checked only when you ask for it");
+  assert.equal(
+    gatewayView(settings({ accounts: [], activeAccount: "" })).line,
+    "Nothing to check before you add an account",
+  );
+});
+
+test("16 projects, one with an account of its own, are two rows, and opened every one can be set", () => {
+  const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: `Project ${i}` }));
+  const values = two({ projectAccounts: { p3: "studio" } });
+  const { own, rest } = projectRows(values, projects);
+  assert.deepEqual(own, [{ project: projects[3], line: "Always Studio" }]);
+  assert.deepEqual([rest!.title, rest!.line], ["15 other projects", "Follow the active account"]);
+  const shown = [...own.map((row) => row.project), ...rest!.projects].map((p) => p.id);
+  assert.deepEqual(shown.sort(), projects.map((p) => p.id).sort(), "each of them once");
+  // Each opens the choice of its account, also those behind the one row of the rest.
+  const screen = functionIn("client/claude-screen.tsx", "Projects");
+  assert.equal(jsxIn(screen, "ProjectAccount").length, 2);
+  assert.equal(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect").length, 1);
+
+  const rows = (count: number, projectAccounts: Record<string, string>) =>
+    projectRows(two({ projectAccounts }), projects.slice(0, count));
+  assert.deepEqual([rows(3, {}).own, rows(3, {}).rest!.title], [[], "3 projects"], "no other ones beside them");
+  assert.deepEqual(
+    [rows(2, { p0: "work" }).rest!.title, rows(2, { p0: "work" }).rest!.line],
+    ["1 other project", "Follows the active account"],
+  );
+  assert.equal(rows(1, { p0: "work" }).rest, null);
+  assert.deepEqual(rows(0, {}), { own: [], rest: null });
+});
+
+/**
+ * What a screen writes itself as a `title`, `label`, `hint` or `text`, each with its key; what a template puts in is
+ * left out. A `text` beside a `tone` is a note's (`RowNote`).
+ */
+function written(file: string): [string, string][] {
+  const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+  return nodesIn(source).flatMap((n): [string, string][] => {
+    if (!(ts.isJsxAttribute(n) || ts.isPropertyAssignment(n)) || n.initializer === undefined) return [];
+    const name = propertyName(n.name) ?? "";
+    if (!/^(title|label|hint|text)$/.test(name)) return [];
+    const beside = ts.isPropertyAssignment(n) ? n.parent.properties.map((p) => p.name?.getText()) : [];
+    const key = beside.includes("tone") ? "note" : name;
+    return textsOf(n.initializer).map((text): [string, string] => [key, text]);
+  });
+}
+
+/** The texts an expression can stand for as it is written: on both sides of a choice, in parentheses or braces. */
+function textsOf(node: ts.Node): string[] {
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isTemplateExpression(node))
+    return [[node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join("")];
+  if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse].flatMap(textsOf);
+  if (ts.isBinaryExpression(node)) return [node.left, node.right].flatMap(textsOf);
+  if (ts.isParenthesizedExpression(node) || ts.isJsxExpression(node))
+    return node.expression === undefined ? [] : textsOf(node.expression);
+  return [];
+}
+
+test("L27: a row of the Claude accounts tab and of the workspace panel is short: its title has at most 40 characters, its quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
+  const drawn = ({ look, text }: { look?: string | null; text?: string | null }) =>
+    [look, text].filter((part) => part).join(" · ");
+  const titles: string[] = [ADD_ROW, ...Object.values(FIELDS)];
+  const lines: string[] = [FIRST_ACCOUNT];
+  const notes: string[] = [usedNote("a")];
+  // Names someone gave are left out: an account is called by one letter here.
+  const accounts = (tokenCreated: string) =>
+    ["a", "b"].map((name) => ({ name, label: "", tokenCreated, autoSelect: true }));
+  const histories: ClaudeStatus["histories"][] = [
+    {},
+    { a: [ok(0.2, 0.2)], b: [ok(0.1, 0.1)] },
+    { a: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.9, 0.1)], b: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.4, 0.1)] },
+    { a: [full(NOW + 30 * HOUR)], b: [ok(0.1, 0.1)] },
+    { a: [full(NOW + 30 * HOUR)], b: [full(NOW + 30 * HOUR)] },
+    { a: [broken], b: [full(NOW + 30 * HOUR)] },
+  ];
+  const agents = Array.from({ length: 1000 }, (_, i) => ({
+    id: `${i}`,
+    account: "a",
+    expected: "b",
+    projectName: null,
+  }));
+  for (const tokenCreated of ["", "2025-12-01", "2025-12-12", "2025-12-24", "2026-06-01"])
+    for (const activeAccount of ["a", ""])
+      for (const of of [0, 1, MAX_PROJECTS]) {
+        const projectAccounts = Object.fromEntries(Array.from({ length: of }, (_, i) => [`p${i}`, "a"]));
+        const values = settings({ accounts: accounts(tokenCreated), activeAccount, projectAccounts });
+        for (const history of histories) {
+          const now = status(history, { agents });
+          for (const row of accountRows(values, now, NOW)) {
+            lines.push(drawn({ look: row.look, text: row.uses }), row.token.text, ...row.meters.map((m) => m.line));
+            if (row.kept !== null) titles.push(row.kept);
+          }
+          const advice = recommendationView(values, now, NOW);
+          if (advice.kind !== "none") {
+            titles.push(advice.title);
+            lines.push(advice.text);
+          }
+          lines.push(checkedLine(values, now, false, NOW)!, checkedLine(values, null, true, NOW)!);
+        }
+        const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: "" }));
+        const { own, rest } = projectRows(values, projects.slice(0, of === 1 ? 2 : 16));
+        lines.push(...own.map((row) => row.line), ...(rest === null ? [] : [rest.line]));
+        if (rest !== null) titles.push(rest.title);
+      }
+  for (const patch of [{}, { probe: false }, { accounts: [], activeAccount: "" }])
+    lines.push(gatewayView(settings(patch)).line);
+
+  const at = "2026-12-11T09:00:00.000Z";
+  const project: ProjectStatus = {
+    projectId: "p",
+    assigned: ["x"],
+    usable: ["x"],
+    dropped: [],
+    conflicts: [],
+    session: { createdAt: at, expiresAt: at, services: Array.from({ length: 100 }, () => "x") },
+    liveSessions: 1,
+    lastError: null,
+    restartNeeded: null,
+    untrusted: false,
+  };
+  const states: (ProjectStatus | undefined)[] = [
+    undefined,
+    project,
+    { ...project, assigned: [], session: null },
+    { ...project, session: null, lastError: { message: "", at } },
+    { ...project, liveSessions: 2, dropped: ["x"], conflicts: [""] },
+    { ...project, liveSessions: 100, session: { ...project.session!, expiresAt: null } },
+    { ...project, restartNeeded: { agents: 1, terminals: 1, reason: "" } },
+    { ...project, restartNeeded: { agents: 100, terminals: 0, reason: "" } },
+    { ...project, restartNeeded: { agents: 0, terminals: 100, reason: "" } },
+  ];
+  const problems = connectionProblems(DEFAULT_SETTINGS);
+  assert.ok(problems.length > 1);
+  for (const answer of states)
+    for (const untrusted of [false, true])
+      for (const { title, line } of panelRows(answer, untrusted, problems)) {
+        titles.push(title);
+        lines.push(drawn(line));
+      }
+
+  for (const file of ["client/claude-screen.tsx", "client/panel.tsx"]) {
+    const own = written(file);
+    assert.ok(own.length > 9, `${file}: ${own.length}`);
+    for (const [key, text] of own) (key === "note" ? notes : /^(title|label)$/.test(key) ? titles : lines).push(text);
+  }
+  assert.deepEqual(
+    [...new Set(titles)].filter((title) => title.length > 40),
+    [],
+  );
+  assert.deepEqual(
+    [...new Set(lines)].filter((line) => line.length > 80),
+    [],
+  );
+  assert.deepEqual(
+    [...new Set(lines)].filter((line) => /\.$/.test(line) !== /[.!?] /.test(line)),
+    [],
+  );
+  // What became of a press is said in whole sentences.
+  assert.ok(notes.length > 5, String(notes.length));
+  assert.deepEqual(
+    notes.filter((note) => !note.endsWith(".")),
+    [],
+  );
 });
 
 test("Remove asks first and says who loses the account: its projects go back to the active one, and without an active one new agents get none", () => {
@@ -169,7 +589,7 @@ test("Remove asks first and says who loses the account: its projects go back to 
   });
   const KEEP = "Running agents keep it until they are opened again.";
   assert.deepEqual(removeAccountDialog(list, "studio"), {
-    open: "Remove…",
+    open: "Remove Account…",
     title: "Remove “Studio”?",
     text: ["1 project goes back to the active account, Work.", KEEP],
     confirm: "Remove Account",
@@ -204,41 +624,6 @@ test("Remove asks first and says who loses the account: its projects go back to 
   ]);
 });
 
-test("no push to switch while the active account has room, even when another has more", () => {
-  const view = recommendationView(settings(), status({ work: [ok(0.4, 0.5)], private: [ok(0.1, 0.1)] }), NOW);
-  assert.equal(view.kind, "fine");
-  assert.match(view.kind === "fine" ? view.text : "", /^The active account Work lasts until its limits reset\.$/);
-});
-
-test("no recommendation with fewer than two accounts that can be chosen, or before the status is read", () => {
-  assert.equal(
-    recommendationView(
-      settings({ accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }] }),
-      status({}),
-      NOW,
-    ).kind,
-    "none",
-  );
-  assert.equal(recommendationView(settings(), null, NOW).kind, "none");
-});
-
-test("every account at its limit: the recommendation says which is free first", () => {
-  const full = (until: number): Reading => ({
-    at: NOW - MINUTE,
-    kind: "error",
-    error: "limited",
-    status: 429,
-    retryAt: until,
-  });
-  const view = recommendationView(
-    settings(),
-    status({ work: [full(NOW + 3 * HOUR)], private: [full(NOW + HOUR)] }),
-    NOW,
-  );
-  assert.equal(view.kind, "full");
-  assert.match(view.kind === "full" ? view.text : "", /private is free first/);
-});
-
 test("a switch line names the agent's project and the accounts, and says when the agent could not be told to go on", () => {
   const event = {
     at: NOW,
@@ -267,10 +652,19 @@ test("F23: the overview's one Claude row: no accounts is muted; a problem shows 
     status({ work: [ok(0.1, 0.1)], private: [failed] }, { waiting }),
     NOW,
   );
-  assert.deepEqual([problem.tone, problem.pill], ["danger", "Problem"]);
+  assert.deepEqual([problem.tone, problem.pill], ["danger", "Not working"]);
   assert.match(problem.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
   const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
   assert.equal(calm.pill, "Working");
+});
+
+test("accounts with none active: the overview's Claude row asks for a look, never says Working", () => {
+  const room = { work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] };
+  for (const histories of [room, {}]) {
+    const tile = claudeTile(settings({ activeAccount: "" }), status(histories), NOW);
+    assert.deepEqual([tile.tone, tile.pill], ["warning", "Needs a look"]);
+    assert.match(tile.line, /^New agents get no account from the plugin\. /);
+  }
 });
 
 test("waiting agents: each one's line, and the overview's Claude row says how many wait", () => {
@@ -345,6 +739,7 @@ test("C10: a model at its own limit says other models have room only while the g
 
 test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {
   assert.equal(MOVED_AT_MOST, `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`);
+  assert.ok(AT_THE_LIMIT_INFO.some((text) => text.includes(MOVED_AT_MOST)));
 });
 
 /**
@@ -429,18 +824,21 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
   });
 }
 
-test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
+test("C13: the Claude tab's rows, recommendation, account choices and overview tiles at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
+  const projects = Array.from({ length: 2 * MAX_PROJECTS }, (_, i) => ({ id: `project-${i}`, title: `Project ${i}` }));
   linearOnLongList(
     "the Claude tab",
     `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
     { at: TAB_SIZES, ceilingMs: 3000 },
     (n) => longStatus(names, n),
     (s) => {
-      // claudeTile makes the tab's cards (accountViews) too.
+      accountRows(values, s, NOW);
+      checkedLine(values, s, false, NOW);
       recommendationView(values, s, NOW);
       accountOptions(values.accounts);
+      projectRows(values, projects);
       claudeTile(values, s, NOW);
     },
   );

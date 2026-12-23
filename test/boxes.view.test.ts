@@ -1024,7 +1024,7 @@ test("a project's Claude account: its own or the active one, with the latest 5-h
   const own = claudeProjectView(claude({ projectAccounts: { "p-shop": "private" } }), status, "p-shop", NOW);
   assert.equal(
     own?.kind === "account" && [own.title, own.how, own.pill.word].join(" | "),
-    "private | Chosen for this project | Running low",
+    "private | Chosen for this project | Needs a look",
   );
 });
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { accountJudge, type Standing } from "../client/claude-account";
 import { claudeProjectView } from "../client/boxes-view";
-import { accountViews, claudeTile, recommendationView } from "../client/claude-view";
+import { accountRows, claudeTile, recommendationView } from "../client/claude-view";
 import { CHECK_ERRORS, HOUR, MINUTE, recommend, type CheckError, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
@@ -50,21 +50,21 @@ const standingOf = (histories: ClaudeStatus["histories"] | null, s = settings())
 test("the account module judges an account by its checks: room, running low, at its limit, a problem, not checked", () => {
   const cases: [string, ClaudeStatus["histories"] | null, Standing, string, string][] = [
     ["below 70 percent", { work: [ok(0.42, 0.61)] }, "room", "Has room", "success"],
-    ["above 70 percent", { work: [ok(0.75, 0.2)] }, "low", "Running low", "warning"],
+    ["above 70 percent", { work: [ok(0.75, 0.2)] }, "low", "Needs a look", "warning"],
     [
       "running out before the reset",
       { work: [ok(0.1, 0.1, NOW - 40 * MINUTE), ok(0.6, 0.1)] },
       "low",
-      "Running low",
+      "Needs a look",
       "warning",
     ],
-    ["at its limit", { work: [ok(1, 0.5)] }, "limited", "At limit", "danger"],
-    ["a failed check", { work: [failed("token-rejected")] }, "problem", "Problem", "danger"],
+    ["at its limit", { work: [ok(1, 0.5)] }, "limited", "At limit", "warning"],
+    ["a failed check", { work: [failed("token-rejected")] }, "problem", "Not working", "danger"],
     [
       "a failed check after the limit",
       { work: [ok(1, 0.5, NOW - 5 * MINUTE), failed("timeout")] },
       "problem",
-      "Problem",
+      "Not working",
       "danger",
     ],
     ["a stale check", { work: [ok(0.1, 0.1, NOW - 2 * HOUR)] }, "unchecked", "Not checked", "muted"],
@@ -85,9 +85,11 @@ test("the account module gives the reason beside the pill: what went wrong, when
     text: NO_GATEWAY,
     tone: "warning",
   });
+  // In the pill's colour: a limit asks for a look, and a failed check after it is what does not work.
   const limited = standingOf({ work: [ok(1, 0.5)] }).reason!;
-  assert.equal(limited.tone, "danger");
+  assert.equal(limited.tone, "warning");
   assert.match(limited.text, /^Limit reached, free again at /);
+  assert.equal(standingOf({ work: [ok(1, 0.5, NOW - 5 * MINUTE), failed("timeout")] }).reason!.tone, "danger");
   const problem = standingOf({ work: [failed("token-rejected")] }).reason!;
   assert.equal(problem.tone, "danger");
   assert.equal(problem.text, checkErrorText("token-rejected", null));
@@ -107,8 +109,8 @@ test("the account module judges without a model, as the recommendation does: a m
   assert.equal(judged.standing, "room");
 });
 
-// A share in whole percent, evenly: `fc.double` draws mostly small numbers, so "Running low" (from 70 percent) hardly
-// came up, nor one account with room beside one running low.
+// A share in whole percent, evenly: `fc.double` draws mostly small numbers, so "Needs a look" (from 70 percent) hardly
+// came up, nor one account with room beside one that needs a look.
 const share = fc.integer({ min: 0, max: 99 }).map((percent) => percent / 100);
 
 const check = fc.record({
@@ -132,7 +134,7 @@ function readings(checks: readonly Check[]): Reading[] {
 
 const NAMES = ["work", "private", "spare"] as const;
 
-test("one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks and checks with a model", () => {
+test("one standing per Claude account on every tab: the accounts tab's row, the overview's tile, Boxes; and no account is recommended whose pill says At limit or Not working, nor one that needs a look while another has room, nor one worse than the active one, over random checks and checks with a model", () => {
   const account = fc.record({
     checks: fc.array(check, { maxLength: 5 }),
     modelChecks: fc.array(check, { maxLength: 3 }),
@@ -159,24 +161,28 @@ test("one standing per Claude account on every tab: the accounts tab's card, the
         );
         const st = status(histories, models);
         const judge = accountJudge(s, st, NOW);
-        const cards = accountViews(s, st, NOW);
-        for (const card of cards) {
-          const judged = judge(card.name);
-          assert.deepEqual(card.pill, judged.pill, `the card of ${card.name}`);
-          assert.equal(card.standing, judged.standing, `the card of ${card.name}`);
-          assert.deepEqual(card.notice, judged.reason, `the card of ${card.name}`);
-          const box = claudeProjectView(s, st, `/p/${card.name}`, NOW);
+        for (const row of accountRows(s, st, NOW)) {
+          const judged = judge(row.name);
+          // Room needs no word of its own: the row says then that it is the active one, or nothing.
+          const quiet = row.name === active ? { tone: "success", word: "Active" } : null;
+          assert.deepEqual(row.shown, judged.standing === "room" ? quiet : judged.pill, `the row of ${row.name}`);
+          assert.equal(row.standing, judged.standing, `the row of ${row.name}`);
+          // Without a gateway its section says so once for all of them.
+          const said = gatewayUrl === "" || judged.reason === null ? [] : [judged.reason];
+          assert.deepEqual(row.notes.slice(row.models.length), said, `the row of ${row.name}`);
+          const box = claudeProjectView(s, st, `/p/${row.name}`, NOW);
           assert.equal(box?.kind, "account");
           if (box?.kind === "account") {
-            assert.deepEqual(box.pill, judged.pill, `Boxes, the project of ${card.name}`);
-            assert.deepEqual(box.notice, judged.reason, `Boxes, the project of ${card.name}`);
+            assert.deepEqual(box.pill, judged.pill, `Boxes, the project of ${row.name}`);
+            assert.deepEqual(box.notice, judged.reason, `Boxes, the project of ${row.name}`);
           }
         }
         const tile = claudeTile(s, st, NOW);
         const standings = NAMES.map((name) => judge(name).standing);
         const room = standings.filter((x) => x === "room" || x === "low").length;
         assert.match(tile.line, new RegExp(`${room} of ${NAMES.length} accounts have room`), "the overview's count");
-        if (standings.includes("problem")) assert.equal(tile.pill, "Problem", "the overview's pill");
+        if (standings.includes("problem")) assert.equal(tile.pill, "Not working", "the overview's pill");
+        else if (active === "") assert.equal(tile.pill, "Needs a look", "the overview's pill");
         else if (judge(active).standing === "limited") assert.equal(tile.pill, "At limit", "the overview's pill");
         else if (standings.every((x) => x === "unchecked")) assert.equal(tile.pill, "Not checked");
         else assert.equal(tile.pill, "Working");
@@ -185,11 +191,26 @@ test("one standing per Claude account on every tab: the accounts tab's card, the
         for (const name of [shown.kind === "use" ? shown.name : null, pick.kind === "pick" ? pick.name : null]) {
           if (name === null) continue;
           const pill = judge(name).pill.word;
-          assert.ok(pill !== "At limit" && pill !== "Problem", `${name} is recommended while its pill says ${pill}`);
+          assert.ok(
+            pill !== "At limit" && pill !== "Not working",
+            `${name} is recommended while its pill says ${pill}`,
+          );
           const roomy = s.accounts.find((a) => a.autoSelect && judge(a.name).pill.word === "Has room");
           if (roomy) {
             assert.equal(pill, "Has room", `${name} is recommended (${pill}) over ${roomy.name}, which has room`);
           }
+        }
+        if (shown.kind === "use" && active !== "") {
+          const { standing } = judge(active);
+          assert.ok(standing !== "room" && standing !== "unchecked", `${shown.name} is recommended over ${standing}`);
+          // Between the two alone, also where the active one is never chosen automatically.
+          const two = s.accounts.filter((a) => a.name === active || a.name === shown.name);
+          const best = recommend(
+            two.map((a) => ({ ...a, autoSelect: true })),
+            histories,
+            NOW,
+          );
+          assert.equal(best.kind === "pick" ? best.name : null, shown.name, `${shown.name} is better than ${active}`);
         }
       },
     ),
