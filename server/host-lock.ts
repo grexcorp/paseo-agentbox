@@ -142,7 +142,11 @@ export class SerialQueue {
 
   run<T>(work: () => Promise<T> | T): Promise<T> {
     const next = this.tail.then(work);
-    this.tail = next.catch(() => undefined);
+    // Without the result, which only the caller gets: the queue outlives it.
+    this.tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
     return next;
   }
 

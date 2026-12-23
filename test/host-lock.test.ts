@@ -89,6 +89,12 @@ test("serial queue: one item at a time, in order, failures do not stop it", asyn
   assert.deepEqual(order, [1, 2]);
 });
 
+test("serial queue: what the last item gave stays with its caller, the queue keeps nothing of it", async () => {
+  const queue = new SerialQueue();
+  assert.equal(await queue.run(() => "a long output"), "a long output");
+  assert.equal(await (queue as unknown as { tail: Promise<unknown> }).tail, undefined);
+});
+
 test("shared read: latest() never joins a read that began before it; reads never overlap", async () => {
   let started = 0;
   let running = 0;
