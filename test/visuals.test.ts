@@ -636,8 +636,10 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
   const section = functionIn("client/list.tsx", "Section");
   const line = jsxIn(section, "View")[0]!.elements[0]!;
   assert.equal(objectOf(line.values.get("style")).get("zIndex"), "1");
-  assert.equal(jsxIn(line.node, "Pressable").length, 3, "what folds it, its info sign and what it does stand in it");
+  // What folds it (`name`), its info sign and what it does stand in it.
   assert.equal(jsxIn(section, "Pressable").length, 3);
+  assert.equal(jsxIn(line.node, "Pressable").length, 2);
+  assert.match(printed(line.node), /\{name\}/);
   const [target] = initializers(section, "target");
   assert.ok(target !== undefined && ts.isAsExpression(target));
   const room = objectOf(target.expression);

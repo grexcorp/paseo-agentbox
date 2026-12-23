@@ -791,7 +791,9 @@ Infisical doesn't answer), and what is only worth doing or turned off.
 - "L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one
   word instead of them"
 - In `test/overview.view.test.ts`: "L28: the overview's rows are grey until each read they go by has answered or failed
-  once, then never again, and the welcome never comes in above rows that stand", "F23: with nothing set up the overview
+  once, never again while those answers are kept, and the welcome never comes in above rows that stand", "L28: a read
+  that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as
+  failed until they answer", "F23: with nothing set up the overview
   says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
   names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
   Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,
