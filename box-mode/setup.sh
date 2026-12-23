@@ -828,8 +828,10 @@ STAT
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
+  # The new name holds a dot, which no box name does: under a box's name the home would be that box's. mv -T moves it into
+  # no folder that is there.
   [ -z "$no_owner" ] ||
-    printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Where Create Box refuses such a name, rename the home (podman unshare mv -- $box_homes/<name> $box_homes/<name>-old), then choose Create Box."
+    printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Where Create Box refuses such a name, rename the home (podman unshare mv -T -- $box_homes/<name> $box_homes/<name>.old-$(date +%Y-%m-%d-%H%M%S)), then choose Create Box."
   # The one step that needs root, which setup leaves to the owner: box mode's network guard (net-guard.sh).
   if ! sh "$lib/box-mode/net-guard.sh" check > /dev/null 2>&1; then
     printf '%s\n' "Its network guard is off, so a box can reach the daemon over an address of the host: run sudo $lib/box-mode/net-guard.sh on --user $(id -un) (docs/setup.md, \"Box mode: the network guard\")."

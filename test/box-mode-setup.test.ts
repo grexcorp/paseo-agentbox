@@ -26,6 +26,7 @@ import { dirname, join } from "node:path";
 import { CREATE_MISSING, CREATING_FILE } from "../server/box-lock";
 import { defaultDataDir } from "../server/data-dir";
 import { BOX_LABEL } from "../server/podman-boxes";
+import { BOX_NAME_PATTERN } from "../shared/box-record";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
 import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
 import { installDir } from "./install-dir";
@@ -90,7 +91,6 @@ esac
 case "$1" in
   chown) [ ! -e '${join(dir, "on-chown")}' ] || sh '${join(dir, "on-chown")}'; exit 0 ;;
 esac
-[ "$1 $3" != 'find -mindepth' ] || [ ! -e '${join(dir, "find-fails")}' ] || exit 1
 # A file of a user the namespace does not know: the test user's own count as such while the test says so.
 [ "$*" != 'cat /proc/sys/kernel/overflowuid' ] || [ ! -e '${join(dir, "owner-unknown")}' ] || { id -u; exit 0; }
 # The homes of boxes (closedBoxHome) are open to the namespace's root only: open while its program runs.
@@ -1614,12 +1614,14 @@ test("setup B168: on after the off of an older version, which left the boxes, re
   const on = run(m, onArgs(m));
   assert.deepEqual(namesThere(m), []);
   assert.equal(projectIn(m, "shop"), undefined);
-  assert.ok(
-    on.stdout.includes(
-      `These box homes stay in ${m.boxHomes}, but setup does not know their project, so no box gets them: shop. Where Create Box refuses such a name, rename the home (podman unshare mv -- ${m.boxHomes}/<name> ${m.boxHomes}/<name>-old), then choose Create Box.\n`,
-    ),
-    on.stdout,
-  );
+  const named =
+    /^These box homes stay in (\S+), but setup does not know their project, so no box gets them: shop\. Where Create Box refuses such a name, rename the home \(podman unshare mv -T -- (\S+)\/<name> (\S+)\/<name>(\S+)\), then choose Create Box\.$/m.exec(
+      on.stdout,
+    );
+  assert.ok(named, on.stdout);
+  assert.deepEqual(named.slice(1, 4), [m.boxHomes, m.boxHomes, m.boxHomes]);
+  // Under a name a box can have, the home would be that box's.
+  assert.doesNotMatch(`shop${named[4]}`, BOX_NAME_PATTERN);
   assert.ok(existsSync(join(m.boxHomes, "shop")));
 });
 

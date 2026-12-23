@@ -193,7 +193,7 @@ export const BOX_TEXTS = {
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
   /** In box mode, *Create Box* found files of a box of this name that no record gives to a project (B29). */
   keptWithoutRecord: (name: string) =>
-    `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder ${quoted(name)} among the box homes, then choose Create Box. The old chats stay in the renamed folder.`,
+    `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder ${quoted(name)} among the box homes to ${quoted(`${name}.old`)}, then choose Create Box. The old chats stay in the renamed folder.`,
   /** Podman has a container of the box's name already; the shared box can't be deleted, but set up again. */
   boxThere: (name: string, shared: boolean) =>
     shared

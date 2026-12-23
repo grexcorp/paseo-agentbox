@@ -499,15 +499,15 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       assert.equal(neutral.kind, "done", neutral.said);
       const refused = makeBox("p1", p1);
       assert.equal(refused.failure, "keptWithoutRecord", refused.said);
-      sh("podman", ["unshare", "mv", "--", join(host.boxHomes, "p1"), join(host.boxHomes, renamed)]);
+      sh("podman", ["unshare", "mv", "-T", "--", join(host.boxHomes, "p1"), join(host.boxHomes, renamed)]);
       const made = makeBox("p1", p1);
       assert.equal(made.kind, "done", made.said);
       for (const name of [NO_BOX, "p1"]) assert.ok(running(name), name);
       const login = (name: string) => sh("podman", ["unshare", "cat", join(host.boxHomes, name, "login")]);
-      assert.deepEqual([login(NO_BOX), login("p1-old")], ["login of none\n", "login of p1\n"]);
+      assert.deepEqual([login(NO_BOX), login("p1.old-1")], ["login of none\n", "login of p1\n"]);
       return said;
     };
-    again("p1-old");
+    again("p1.old-1");
 
     // An off of an older version: it kept no list and removed no box. The next on makes up for it.
     const script = libSetup(host);
@@ -518,7 +518,7 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     rmSync(join(stateDir(host), "boxes"));
     off();
     assert.deepEqual(boxesThere(), [old, none, box].sort(), "the older off left every box");
-    assert.match(again("p1-older"), /these boxes stay, as setup cannot tell that box mode made them: before\. /);
+    assert.match(again("p1.old-2"), /these boxes stay, as setup cannot tell that box mode made them: before\. /);
 
     // B27 through the plugin: a taken preview port leaves no container, and the next try works.
     const p3 = join(host.projects, "p3");

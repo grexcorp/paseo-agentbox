@@ -934,7 +934,7 @@ from that install. Paseo's usage of OpenCode Go and omp still calls `opencode` a
 What it keeps for `off` lies in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run
 `on` from that install to take its new files (the update was written by the boxes' user, so its folder is refused).
-The boxes of box mode do not keep their chats and logins then ("Boxes made in box mode" below).
+The boxes of box mode, but for the shared one, do not keep their chats and logins then ("Boxes made in box mode" below).
 **A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
@@ -942,7 +942,8 @@ boxes' user may have changed by then.
 **Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Delete each such
 box once on the *Boxes* tab after the move, before you start anything in it, and the next *Create Box* makes it anew
 with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
-and `off` puts what is written there aside. *Set Up Again*, which the tab may name for such a box, does not work for
+and `off` puts what is written there aside; while the `--box-homes` folder holds a home of its name from an earlier box
+mode, it does not start (see below). *Set Up Again*, which the tab may name for such a box, does not work for
 it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next
 start in its project, with the old home.
@@ -951,7 +952,8 @@ start in its project, with the old home.
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` makes the shared box `none` anew on its
 home. It gives no other home back, as setup does not know for certain which project it belongs to: it names them, and
 *Create Box* refuses in a project of such a name. Rename the old home with
-`podman unshare mv -- <box homes>/<name> <box homes>/<name>-old`, then press *Create Box*; the old chats and logins stay
+`podman unshare mv -T -- <box homes>/<name> <box homes>/<name>.old-<date>` (with the dot, which no box name holds: under
+the name of another box the home would be that box's), then press *Create Box*; the old chats and logins stay
 in the renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
 boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
 Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*; for the

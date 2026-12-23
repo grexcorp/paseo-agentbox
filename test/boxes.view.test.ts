@@ -572,7 +572,7 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
   assert.deepEqual(said({ action: "new", reason: KEPT_WITHOUT_RECORD }), [
     [
       "danger",
-      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder “research-notes” among the box homes, then choose Create Box. The old chats stay in the renamed folder.",
+      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder “research-notes” among the box homes to “research-notes.old”, then choose Create Box. The old chats stay in the renamed folder.",
       null,
     ],
   ]);
