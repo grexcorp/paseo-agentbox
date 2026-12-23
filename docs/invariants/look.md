@@ -601,7 +601,7 @@ something else is set does not try: *Store* tests the connection, and *Test* can
 is missing or wrong (`testProblems` in `shared/settings.ts`, which the test's own first step takes too); until then the
 row itself names what is. A new client ID and secret drop the last test's result, which was for the ones before, and
 that of a test still running (`credentialsReplaced`, `testBegins`). What says *Checking* is being checked: the service
-list is asked for again until Infisical has answered (`useCatalog`). The services of the list are known
+list is asked for again until Infisical has answered (`useCatalog` in `client/service-list.ts`). The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
 to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).

@@ -4,12 +4,12 @@ import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboar
 import type { Settings } from "../shared/switchboard/settings";
 import { listedServices } from "./connection-state";
 import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_JOB_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
-import { useCatalog } from "./read-again";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
 import { loaded, type Known } from "./known";
 import { threadsRead } from "./sb-threads-view";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
+import { useCatalog } from "./service-list";
 import { useVaultSettings } from "./settings-store";
 
 /*

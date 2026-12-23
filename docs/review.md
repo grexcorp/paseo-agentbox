@@ -58,8 +58,9 @@ client/connections-state.ts, client/connections-map.ts, client/connections-layou
 client/connections-screen.tsx, client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
 Messages tab, client/sb-job-reads.ts, the one read of where the job is, shared with every tab of the
-messages job, and client/box-list.ts, the one place the box list is requested, shared with the Boxes
-tab) reads what the client already has and shows names, as a list or a map, and changes which of the
+messages job, client/box-list.ts, the one place the box list is requested, shared with the Boxes
+tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
+reads what the client already has and shows names, as a list or a map, and changes which of the
 two this device shows (useViewChoice in client/settings-store.ts, device settings only). While the job
 of messages is here, a project's sheet (client/connections-sheet.tsx, its view
 client/connections-sheet-view.ts, its reads client/connections-sheet-reads.ts) changes the project's
@@ -119,8 +120,9 @@ Severity:
   of a route's state (`agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, through
   client/sb-route-reads.ts), where the job is (`agentbox.sb.job.status`, through
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
-  `agentbox.sb.instructions`, `agentbox.catalog` and `agentbox.sb.agent-schedules.delete`,
-  through client/connections-sheet-reads.ts), decides where the job of messages is other than by
+  `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
+  through client/connections-sheet-reads.ts, and `agentbox.catalog`, through
+  client/service-list.ts), decides where the job of messages is other than by
   `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's
   routes, messages within it, its rules for schedules set by agents and its service list through
   `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,

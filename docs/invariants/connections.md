@@ -154,9 +154,10 @@ Paseo's own cache, which is Paseo's read, not a plugin request), the two reads o
 the screen once each with the box list's pace), the part's status (`useRpc(jobStatusRpc)` and its query, only
 in `client/sb-job-reads.ts`, with the other tabs' key, read by the screen and the sheet only through `phaseView`,
 MT6) and the sheet's (`listsRpc`, read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
-`instructionsRpc`, `catalogRpc` and `deleteAgentScheduleRpc`, with their queries, only in
+`instructionsRpc` and `deleteAgentScheduleRpc`, with their queries, only in
 `client/connections-sheet-reads.ts`, which alone reloads, once and only the agent schedules' key, after a delete, read
-from its parsed code, and reads Paseo's lists again when the sheet opens), no other RPC hook, query, mutation, `fetch`,
+from its parsed code, and reads Paseo's lists again when the sheet opens; and `catalogRpc` with its query, only in
+`client/service-list.ts`, with the settings tabs' key), no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings and its device
 settings; no settings write anywhere in the graph (`useSettingsUpdater`, `updateDocument`, `resetDocument`,
 `resetAndSay`, also under another name, and `.save`, `.reset`, `.reload` however they are reached, read by `writesIn` in

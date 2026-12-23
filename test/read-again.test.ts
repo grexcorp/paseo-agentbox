@@ -4,15 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
-import {
-  askAgainMs,
-  oldestRead,
-  onReads,
-  readAgain,
-  readAgainView,
-  readCatalogAnew,
-  readFailed,
-} from "../client/read-again";
+import { oldestRead, onReads, readAgain, readAgainView, readCatalogAnew, readFailed } from "../client/read-again";
+import { askAgainMs } from "../client/service-list";
 import type { CatalogResult } from "../shared/rpc";
 import { until } from "./harness";
 

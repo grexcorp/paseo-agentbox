@@ -10,17 +10,17 @@ import {
 import { listedServices } from "./connection-state";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
-import { useCatalog } from "./read-again";
 import type { Known } from "./known";
 import { known, latest, settled } from "./sb-route-reads";
+import { useCatalog } from "./service-list";
 
 /*
  * The Connections tab's reads beyond the list's (client/sb-route-reads.ts and the box list), in one place, each one of
  * the plugin's own RPCs as it is: Paseo's lists (which projects Paseo lists and which have a root path, the providers
  * with their models and modes), read while the job is here so the tab knows its removed projects and the sheet its
  * choices, and by the Agent Vault tab for its own; and, only while a sheet is open, the agent schedules, the project's
- * instructions, Agent Vault's catalog for Add the Service, and the delete of one agent schedule. Names and fixed words
- * reach the screen; a root path only as whether there is one.
+ * instructions, Agent Vault's catalog for Add the Service (client/service-list.ts), and the delete of one agent
+ * schedule. Names and fixed words reach the screen; a root path only as whether there is one.
  */
 
 /**
