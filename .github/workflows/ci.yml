@@ -161,6 +161,17 @@ jobs:
           sudo nft 'flush chain inet paseo_box_net_guard output; add rule inet paseo_box_net_guard output meta skuid 4242 reject'
           sudo sh box-mode/net-guard.sh on --user "$USER"
           if sudo nft list table inet paseo_box_net_guard | grep 4242; then exit 1; fi
+          # For another user it replaces the first's rules, in the kernel and in the file.
+          sudo sh box-mode/net-guard.sh on --user nobody
+          for rules in "$(sudo nft --numeric list table inet paseo_box_net_guard)" "$(cat /etc/paseo-box/net-guard.nft)"; do
+            grep -q "skuid $(id -u nobody) " <<< "$rules"
+            if grep "skuid $(id -u) " <<< "$rules"; then exit 1; fi
+          done
+          sudo sh box-mode/net-guard.sh on --user "$USER"
+          # The unit's own stop and start, as at boot: the start alone loads the rules.
+          sudo systemctl stop paseo-box-net-guard.service
+          if sudo nft list table inet paseo_box_net_guard 2> /dev/null; then exit 1; fi
+          sudo systemctl start paseo-box-net-guard.service
           sudo sh box-mode/net-guard.sh check
           sh box-mode/net-guard.sh check
           test -d /run/paseo-box-net-guard

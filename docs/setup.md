@@ -1094,7 +1094,8 @@ before any user's services start; a drop-in for `nftables.service` loads it agai
 `nftables.service`, whose own ruleset may flush every table. The rule drops every new
 connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
 and IPv6), and to Tailscale's service addresses except DNS (TCP and UDP port 53), also on a host without Tailscale,
-which may come later. Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
+which may come later. Run again, it replaces the loaded rule in one step, so the host is never without it, also for
+another user; if that fails, it says so and the old rule stays. `check` says whether it is on
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the check *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user

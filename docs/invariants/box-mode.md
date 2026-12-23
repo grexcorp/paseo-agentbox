@@ -1013,7 +1013,9 @@ outside, and the host user's own `paseo` still reaches the daemon. At Tailscale'
 the guard leaves the host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor
 Taildrive, for the host user's own programs too. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
+where the setup checklist reads them, and refuses without root. Its `on`, run again while the guard is on, replaces the
+rules in one transaction, without the unit's stop and start, so the host is never without them; when the load fails, the
+old rules and their file stay and `on` ends with an error. While the guard is off, set up for another user than
 the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
 hooks by the setup checklist's line *Box mode*, and every start in box mode, those without the hooks (box mode's guard
 `no-host-start` and the neutral start file) among them, by the own starter, which asks the same one check
@@ -1032,6 +1034,10 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`
+- "BM36 box mode: net-guard.sh on, run again while the guard is on, replaces the table in one step and neither stops
+  nor starts the unit", "BM36 box mode: net-guard.sh on, run again with a load that fails, says so and leaves the old
+  rules in force" in `test/box-mode/net-guard-again.test.ts`; the job's step before the tests also turns the guard on
+  over an older table and for another user, and starts the unit as a boot does
 - "B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", "B105:
   net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
   `test/net-guard.test.ts`
