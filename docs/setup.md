@@ -1070,7 +1070,8 @@ data roots and the box homes stay as they are.
 `PASEO_HOME` back whole and names the folder aside. When `PASEO_HOME` lies on another file system than
 `~/.local/lib/paseo-box`, `off` first copies it whole into a folder beside it (`<PASEO_HOME>-box-mode-back-<random>`)
 and then puts it in place by a rename. That takes as much free space there as `PASEO_HOME` had before box mode; without
-it `off` refuses with both sizes, before it changes anything, and box mode runs on.
+it `off` refuses with both sizes, before it changes anything, and box mode runs on. When the disk with `PASEO_HOME` is
+not connected on the second run, `off` refuses and names the whole copy in `~/.local/lib/paseo-box/state`.
 
 ## Box mode: update
 

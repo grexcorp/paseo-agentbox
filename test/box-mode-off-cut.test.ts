@@ -1,20 +1,10 @@
 // `setup.sh off` cut off hard (kill -9) before, during and after each step that copies, moves or removes, then run
 // again: PASEO_HOME comes back whole, with PASEO_HOME on LIB's file system and on another. Run on the stand-in host of
 // test/box-mode-machine.ts.
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   executable,
@@ -28,6 +18,7 @@ import {
   setup,
   SETUP,
 } from "./box-mode-machine";
+import { tempDir } from "./temp-dir";
 
 /** The files below `folder` with their contents, by path. */
 function contents(folder: string): Record<string, string> {
@@ -41,11 +32,10 @@ function contents(folder: string): Record<string, string> {
 }
 
 /** A host with PASEO_HOME in a folder of its own, on another file system than LIB with `other`. */
-function host(t: TestContext, other: boolean): Machine {
+function host(other: boolean): Machine {
   const m = machine();
-  const parent = other ? mkdtempSync("/dev/shm/paseo-off-cut-") : join(m.user, "data");
-  if (other) t.after(() => rmSync(parent, { recursive: true, force: true }));
-  else mkdirSync(parent);
+  const parent = other ? tempDir("paseo-off-cut-", "/dev/shm") : join(m.user, "data");
+  if (!other) mkdirSync(parent);
   const home = join(parent, "paseo");
   cpSync(m.paseoHome, home, { recursive: true });
   m.paseoHome = home;
@@ -56,12 +46,12 @@ function host(t: TestContext, other: boolean): Machine {
 }
 
 /**
- * Stand-ins for cp, mv and rm that count their calls and, at the call and moment the file `cut` names (`<call> before`,
+ * Stand-ins for cp, mv, rm and sync that count their calls and, at the call and moment the file `cut` names (`<call> before`,
  * `during` or `after`), kill setup.sh with all it started. During a copy or a removal half of the files are done.
  */
 function cutAt(m: Machine): (point: string | null) => void {
   const [cut, count] = ["cut", "count"].map((name) => join(m.dir, name));
-  for (const program of ["cp", "mv", "rm"])
+  for (const program of ["cp", "mv", "rm", "sync"])
     executable(
       join(m.dir, "stand-ins", program),
       `#!/bin/sh
@@ -95,16 +85,55 @@ kill -9 0
   };
 }
 
+/**
+ * What a power cut leaves cannot be made here, so the order is held: a copy is on the disk before the only whole one
+ * gives up its name, a note before the step it names, and what was put in place before what it came from is removed.
+ */
+function assertOnDiskFirst(m: Machine, calls: string[], other: boolean) {
+  const [state, parent] = [join(libDir(m), "state"), dirname(m.paseoHome)];
+  const at = (what: string, matches: (call: string) => boolean, from = 0) => {
+    const found = calls.findIndex((call, i) => i >= from && matches(call));
+    assert.ok(found >= 0, `${what}, from call ${from} of:\n${calls.join("\n")}`);
+    return found;
+  };
+  const synced = (folder: string) => (call: string) => call.startsWith("sync -f ") && call.split(" ").includes(folder);
+  const between = (folder: string, from: number, to: number) => {
+    const found = at(`sync of ${folder}`, synced(folder), from);
+    assert.ok(found < to, `sync of ${folder} between call ${from} and ${to} of:\n${calls.join("\n")}`);
+  };
+  const aside = at("PASEO_HOME goes aside", (call) => call.startsWith(`mv -T -- ${m.paseoHome} `));
+  between(state, 0, aside);
+  const placed = at("PASEO_HOME comes back", (call) => call.startsWith("mv ") && call.endsWith(` ${m.paseoHome}`));
+  if (other) {
+    const copied = at("the copy beside", (call) => call.startsWith(`cp -a -- ${state}/home `));
+    between(state, 0, copied);
+    const went = at("the whole one gives up its name", (call) => call.endsWith(` ${state}/home.went`));
+    between(parent, copied, went);
+    between(
+      parent,
+      placed,
+      at("home.went removed", (call) => call.startsWith("rm ") && call.includes("home.went"), went),
+    );
+  }
+  const patched = join(m.server, "dist", "server");
+  const last = calls.findLastIndex((call) => call.startsWith("mv ") && call.includes(".box-mode-new"));
+  assert.ok(last >= 0);
+  between(
+    patched,
+    last,
+    at("patch-backup removed", (call) => call.startsWith("rm ") && call.includes("patch-backup")),
+  );
+}
+
 for (const other of [false, true])
-  test(`setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on ${other ? "another" : "the same"} file system`, (t) => {
-    const m = host(t, other);
+  test(`setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on ${other ? "another" : "the same"} file system`, () => {
+    const m = host(other);
     const parent = dirname(m.paseoHome);
     const before = { home: contents(m.paseoHome), paseo: patchedTexts(m) };
     assert.equal(setup(m, onArgs(m)).status, 0);
     writeFileSync(join(m.paseoHome, "agents", "in-box-mode.json"), "a chat of box mode\n");
     // Box mode as `on` left it, put back before each cut.
-    const kept = `${parent}-kept`;
-    if (other) t.after(() => rmSync(kept, { recursive: true, force: true }));
+    const kept = other ? join(tempDir("paseo-off-cut-kept-", "/dev/shm"), "kept") : "";
     const [user, keptUser] = [m.user, join(m.dir, "user-kept")];
     const copy = (from: string, to: string) => {
       rmSync(to, { recursive: true, force: true });
@@ -122,7 +151,9 @@ for (const other of [false, true])
     assert.equal(setup(m, ["off"]).status, 0);
     const calls = readFileSync(join(m.dir, "count.met"), "utf8").trim().split("\n");
     assert.ok(calls.length > 10, calls.join("\n"));
+    assertOnDiskFirst(m, calls, other);
     for (const [i, call] of calls.entries()) {
+      if (call.startsWith("sync ")) continue;
       // A rename has no middle.
       for (const moment of call.startsWith("mv ") ? ["before", "after"] : ["before", "during", "after"]) {
         const at = `${moment} ${call}`;
@@ -156,8 +187,8 @@ for (const other of [false, true])
     }
   });
 
-test("setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes nothing", (t) => {
-  const m = host(t, true);
+test("setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes nothing", () => {
+  const m = host(true);
   assert.equal(setup(m, onArgs(m)).status, 0);
   const calls = m.calls().length;
   const before = contents(m.paseoHome);
@@ -177,6 +208,81 @@ test("setup B189: off without the room for the copy beside PASEO_HOME refuses, n
       .calls()
       .slice(calls)
       .filter((call) => call.startsWith("systemctl")),
+    [],
+  );
+});
+
+/** Kills `off` at its first call of `program` with arguments matching the shell pattern, after the command `first`. */
+function cutOff(m: Machine, program: string, pattern: string, first = ":") {
+  const standIn = join(m.dir, "stand-ins", program);
+  const met = join(m.dir, "cut-met");
+  executable(
+    standIn,
+    `#!/bin/sh\ncase "$*" in ${pattern}) : >'${met}'; ${first}; kill -9 0 ;; esac\nexec /bin/${program} "$@"\n`,
+  );
+  const off = spawnSync("setsid", ["-w", SETUP, "off"], { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.notEqual(off.status, 0);
+  assert.ok(existsSync(met), `${program} ${pattern} was met`);
+  rmSync(standIn);
+}
+
+const [OLD_BOX, NEW_BOX] = ["a".repeat(64), "b".repeat(64)];
+
+/** A host with box mode on and one box from before it. */
+function withBox(): Machine {
+  const m = host(true);
+  writeFileSync(join(m.dir, "boxes-there"), `${OLD_BOX} paseo-old\n`);
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  return m;
+}
+
+test("setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it fails", () => {
+  for (const gone of ["boxes-went", "setup.env"]) {
+    const m = withBox();
+    const lib = libDir(m);
+    // The removal of LIB/state, wherever it lies by then, cut off once it took one of its files.
+    const took = `for d in '${lib}'/state*; do /bin/rm -f "$d/${gone}"; done`;
+    cutOff(m, "rm", `*'${join(lib, "server")}'*`, took);
+    writeFileSync(join(m.dir, "boxes-there"), `${OLD_BOX} paseo-old\n${NEW_BOX} paseo-new\n`);
+    assert.equal(setup(m, ["off"]).status, 0);
+    writeFileSync(join(m.dir, "boxes-running"), `${NEW_BOX}\n`);
+    writeFileSync(join(m.dir, "stop-fails"), "");
+    assert.notEqual(setup(m, onArgs(m)).status, 0);
+    assert.match(readFileSync(join(m.dir, "boxes-there"), "utf8"), new RegExp(NEW_BOX), gone);
+  }
+});
+
+test("setup B189: off whose copy beside PASEO_HOME is gone refuses, names the whole one and removes nothing", () => {
+  for (const note of ["kept", "empty"]) {
+    const m = withBox();
+    const [state, parent] = [join(libDir(m), "state"), dirname(m.paseoHome)];
+    const before = contents(join(state, "home"));
+    cutOff(m, "mv", `*-box-mode-back-*' ${m.paseoHome}'`);
+    const copy = readdirSync(parent).find((name) => name.includes("-box-mode-back-"));
+    rmSync(join(parent, copy!), { recursive: true });
+    if (note === "empty") writeFileSync(join(state, "beside"), "");
+    const off = setup(m, ["off"]);
+    assert.equal(off.status, REFUSED, off.stderr);
+    assert.ok(off.stderr.includes(join(state, "home.went")), off.stderr);
+    assert.deepEqual(contents(join(state, "home.went")), before);
+    // The way it names.
+    assert.equal(spawnSync("/bin/mv", ["-T", join(state, "home.went"), join(state, "home")]).status, 0);
+    assert.equal(setup(m, ["off"]).status, 0);
+    assert.deepEqual(contents(m.paseoHome), before);
+  }
+});
+
+test("setup B189: off run again once the old daemon runs stops none of its boxes", () => {
+  const m = withBox();
+  cutOff(m, "rm", "*home.went*");
+  writeFileSync(join(m.dir, "boxes-running"), `${OLD_BOX}\n`);
+  const calls = m.calls().length;
+  assert.equal(setup(m, ["off"]).status, 0);
+  assert.deepEqual(
+    m
+      .calls()
+      .slice(calls)
+      .filter((call) => call.startsWith("podman stop")),
     [],
   );
 });

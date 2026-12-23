@@ -1220,12 +1220,17 @@ red; box mode's stage and its way back stay.
 every file `on` copied, `PASEO_HOME` as box mode left it lies whole in one folder aside, which is noted as handed, closed
 to others and named, Paseo's files are as before the patch, and nothing else lies beside `PASEO_HOME`. The copy goes to
 its place, and out of `LIB/state`, by a rename alone. Where that cannot be (another mount), it is copied whole beside
-`PASEO_HOME` first, and `off` refuses before it changes anything when there is no room for that.
-*Rest window:* the last step removes `LIB` itself; cut off there, everything is back, and files of box mode may stay in
-`LIB`.
+`PASEO_HOME` first, and `off` refuses before it changes anything when there is no room for that. For a power cut each
+note is on the disk before the step it names, and what was put in place before what it came from is removed. When
+neither `PASEO_HOME` nor its copy beside it is there, `off` refuses, names the whole one in `LIB/state` and removes
+nothing. A box made, or started, after the old daemon runs again is never removed or stopped by a run after the cut.
+*Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
+is back, and files of box mode may stay in `LIB`. A real power cut is not tested, only the order of the calls.
 
 **Test:**
 
 - "setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on …
   file system", "setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes
-  nothing" in `test/box-mode-off-cut.test.ts`
+  nothing", "setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it
+  fails", "setup B189: off whose copy beside PASEO_HOME is gone refuses, names the whole one and removes nothing",
+  "setup B189: off run again once the old daemon runs stops none of its boxes" in `test/box-mode-off-cut.test.ts`
