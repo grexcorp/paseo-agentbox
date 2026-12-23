@@ -3,7 +3,7 @@ import type { BoxesResult } from "../shared/rpc";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
-import { CREATE_IMAGE_FAILED, creationMark, markMissing } from "./box-lock";
+import { CREATE_IMAGE_FAILED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxSource } from "./box-source";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
@@ -12,6 +12,7 @@ import type { Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { OwnFiles } from "./own-files";
 import { PODMAN, podmanOnPath } from "./podman-boxes";
+import { podmanScope } from "./podman-scope";
 import { checkProgram } from "./program-check";
 
 /*
@@ -32,6 +33,7 @@ export {
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
   JOB_FILE,
+  NO_NETWORK_FILE,
   SESSIONS_FOLDER,
 } from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
@@ -49,18 +51,25 @@ export interface BoxesOptions {
   caFile: () => Promise<string>;
   log: (line: LogText) => void;
   now?: () => number;
+  /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
+  cgroup?: (() => Promise<string>) | undefined;
 }
 
 /**
- * A start the boxes let go on, with the Podman the program check took and whether its working folder lies in the
+ * A start the boxes let go on, with the Podman the program check took, what its `podman start` runs through
+ * (`podmanScope`) and whether its working folder lies in the
  * project's worktrees folder; or why not (`why` is the log's reason).
  */
 export type StartPrepared =
-  { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
+  | { ok: true; podman: string; startThrough: readonly string[]; inWorktree: boolean }
+  | { ok: false; refusal: StartRefusal; why: LogText };
 
-/** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
+/**
+ * Why a start in a box cannot go on: the program check refused Podman (`programRefused`), the scope its network needs
+ * can't be had (`systemdRun`, `podmanScope`), or as the own starter says.
+ */
 export type StartRefusal =
-  "outside" | "programRefused" | "otherBox" | "sharedHistory" | "busy" | "notCreated" | "imageFailed";
+  "outside" | "programRefused" | "systemdRun" | "otherBox" | "sharedHistory" | "busy" | "notCreated" | "imageFailed";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -96,7 +105,7 @@ export class Boxes {
   constructor(private readonly options: BoxesOptions) {
     const { data, daemonEnv, profile, lifetime, caFile, log, now } = options;
     const timing = now === undefined ? {} : { now };
-    this.command = new BoxCommand({ daemonEnv, profile, lifetime });
+    this.command = new BoxCommand({ daemonEnv, profile, lifetime, cgroup: options.cgroup });
     const command = this.command;
     // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
     const own = new OwnFiles({ command, daemonEnv, profile, dataDir: data.dir, ...timing });
@@ -129,7 +138,15 @@ export class Boxes {
     const starter = builtIn && list.available;
     // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
     const attachmentsOld = starter ? await this.builtIn.attachmentsOld(list.boxes.map((b) => b.name)) : [];
-    return { ...list, jobs: this.actions.list(), starter, image, attachmentsOld };
+    // A box the own starter found without a network (server/box-lock.ts), while it runs.
+    const boxes = await Promise.all(
+      list.boxes.map(async (box) =>
+        box.state === "running" && (await networkLost(boxStateFolder(this.options.data, box.name)))
+          ? { ...box, noNetwork: true as const }
+          : box,
+      ),
+    );
+    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld };
   }
 
   /**
@@ -222,6 +239,8 @@ export class Boxes {
             ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
             : logLine`podman cannot start (${outside(podman.code)})`,
       };
+    const scope = await podmanScope(this.options);
+    if (!scope.ok) return { ok: false, refusal: "systemdRun", why: scope.reason };
     const held = missing && box === NO_BOX && mark !== "running" && (await this.neutralHeld());
     if (held && !start.forFile)
       return {
@@ -243,6 +262,6 @@ export class Boxes {
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
-    return { ok: true, podman: podman.path, inWorktree };
+    return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
   }
 }

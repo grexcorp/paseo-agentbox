@@ -158,6 +158,10 @@ export const SHARED_HISTORY_NAME = "chat history name of another box's project";
 export const PASTA_TOO_OLD =
   "pasta too old: built-in boxes need pasta (the package passt) of a release after 9 April 2025";
 
+/** The daemon runs in a systemd user unit without `systemd-run`: the box would lose its network at its restart (B154). */
+export const NO_SYSTEMD_RUN =
+  "systemd-run is not on the daemon's PATH: without it the box would lose its network when Paseo restarts";
+
 /**
  * Built-in way: a step of Podman ended with an exit code other than 0 (B150), so the job ended refused: the step as a
  * fixed text, the job's reason. The log line adds the exit code; nothing Podman printed.
@@ -194,6 +198,7 @@ export const BOX_JOB_FAILURES = [
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
+  NO_SYSTEMD_RUN,
   OTHER_PROJECTS_DATA,
   SHARED_HISTORY_NAME,
   ...Object.values(PODMAN_STEP_REFUSED),

@@ -22,7 +22,16 @@ import {
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
-import { boxRuns, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
+import {
+  boxRuns,
+  CREATE_PASTA_TOO_OLD,
+  CREATING_FILE,
+  JOB_FILE,
+  markMissing,
+  networkRenewed,
+  NO_NETWORK_FILE,
+  SESSIONS_FOLDER,
+} from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -968,7 +977,12 @@ export class BuiltInBoxes {
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
-      await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE), join(state, ATTACHMENTS_FILE));
+      await data.remove(
+        join(state, CREATING_FILE),
+        join(state, NO_NETWORK_FILE),
+        join(state, RIGHTS_FILE),
+        join(state, ATTACHMENTS_FILE),
+      );
       // In box mode the home the box had outside it may lie here still, which the move left (docs/setup.md, "Box mode:
       // set up and back"): it stays, and its folder with it.
       if (!this.boxMode || !(await exists(join(state, "home")))) await data.removeFolder(state);
@@ -1078,7 +1092,10 @@ export class BuiltInBoxes {
   async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      return (await this.step(action, podmanStateArgv(action, name), left)) ?? done();
+      const ended = await this.step(action, podmanStateArgv(action, name), left);
+      if (ended !== null) return ended;
+      networkRenewed(boxStateFolder(this.options.data, name));
+      return done();
     } finally {
       left.release();
     }

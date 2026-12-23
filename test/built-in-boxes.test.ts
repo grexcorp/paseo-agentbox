@@ -27,6 +27,7 @@ import {
   CREATE_IMAGE_FAILED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  NO_NETWORK_FILE,
   CREATING_FILE,
   JOB_FILE,
   SESSIONS_FOLDER,
@@ -51,13 +52,22 @@ import { worktreesHash } from "../server/paseo-worktrees";
 import {
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  NO_SYSTEMD_RUN,
   PASTA_TOO_OLD,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import {
+  IN_UNIT,
+  NO_UNIT,
+  nodeFolder,
+  podmanFolder,
+  SCOPE_OPTIONS,
+  systemdRunFolder,
+  systemdRuns,
+} from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
@@ -88,9 +98,9 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
-  more: { buildMs?: number; clock?: Clock } = {},
+  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean } = {},
 ) {
-  const { buildMs, clock } = more;
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -114,7 +124,7 @@ function world(
     return folder;
   };
   const daemonEnv: NodeJS.ProcessEnv = {
-    PATH,
+    PATH: systemdRun ? `${systemdRunFolder()}:${PATH}` : PATH,
     XDG_RUNTIME_DIR: run,
     LANG: "C.UTF-8",
     HOME: home,
@@ -133,6 +143,7 @@ function world(
     daemonEnv,
     profile: profileOf(daemonEnv),
     lifetime: new Lifetime(clock === undefined ? {} : { clock }),
+    cgroup: async () => cgroup,
   });
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({
@@ -940,6 +951,69 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
   assert.deepEqual([again.state, again.reason], ["failed", PASTA_TOO_OLD]);
   // B129: the old box went before the run: its next start says pasta too, not that the box could not start.
   assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
+});
+
+test("B154: with the daemon in a systemd user unit, podman run and podman start of a box run in a scope of their own, no other step does", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT, systemdRun: true });
+  w.project("web");
+  const podman = join(podmanFolder(), "podman");
+  for (const request of [
+    { action: "new", name: "web", project: "prj_web" },
+    { action: "stop", name: "web" },
+    { action: "start", name: "web" },
+    { action: "renew", name: "web" },
+  ])
+    assert.equal((await w.act(request)).state, "done", request.action);
+  const scoped = systemdRuns(w.run);
+  const starts = `${SCOPE_OPTIONS.join(" ")} ${podman} `;
+  assert.deepEqual(
+    scoped.map((line) => (line.startsWith(starts) ? line.slice(starts.length).split(" ")[0] : line)),
+    ["run", "start", "run"],
+  );
+  // Podman gets the same arguments as without a scope.
+  const boxRuns = w.podmanRuns().filter((argv) => argv[0] === "start" || argv.includes("--detach"));
+  assert.deepEqual(
+    boxRuns.map((argv) => starts + argv.join(" ")),
+    scoped,
+  );
+});
+
+test("B154: no scope outside a unit, systemd-run there or not, nor in box mode, where the network is the Podman service's", async () => {
+  for (const [boxMode, cgroup, systemdRun] of [
+    [false, NO_UNIT, false],
+    [false, NO_UNIT, true],
+    [true, IN_UNIT, true],
+    [true, IN_UNIT, false],
+  ] as const) {
+    const w = world(undefined, undefined, boxMode, { cgroup, systemdRun });
+    w.project("web");
+    assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    assert.deepEqual(systemdRuns(w.run), []);
+  }
+});
+
+test("B154: in a unit without systemd-run a box is neither made nor started, with the fixed reason; Stop still works", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT });
+  w.project("web");
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["failed", NO_SYSTEMD_RUN]);
+  const started = await w.act({ action: "start", name: "web" });
+  assert.deepEqual([started.state, started.reason], ["failed", NO_SYSTEMD_RUN]);
+  assert.equal((await w.act({ action: "stop", name: "web" })).state, "done");
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "start" || argv.includes("--detach")));
+});
+
+test("B154: Stop, Start and Set Up Again each take the mark of a box without a network away", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const mark = join(w.dataDir, "boxes", "web", NO_NETWORK_FILE);
+  for (const action of ["stop", "start", "renew"]) {
+    writeFileSync(mark, "");
+    assert.equal((await w.act({ action, name: "web" })).state, "done", action);
+    assert.equal(existsSync(mark), false, action);
+  }
 });
 
 test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {

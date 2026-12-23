@@ -324,6 +324,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   ownRules: "could not start",
   // A build starts no box: pasta never runs in it.
   pastaTooOld: "could not start",
+  noSystemdRun: "could not start",
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

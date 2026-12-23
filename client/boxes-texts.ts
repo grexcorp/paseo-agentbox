@@ -112,6 +112,7 @@ export const BOX_TEXTS = {
   running: "Running",
   stopped: "Stopped",
   broken: "Not working",
+  noNetwork: "No network",
   noBox: "No box yet",
   noName: "Its folder name can't be a box name",
   ambiguous: "Two projects have this folder name, so no box is shown",
@@ -196,6 +197,7 @@ export const BOX_TEXTS = {
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
+  noNetworkNotice: (name: string) => `${name} has no network, so no new chat starts in it. Stop it and start it again.`,
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
   details: DISCLOSURE_TEXTS.details,

@@ -75,6 +75,14 @@ export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
 /** `args`, frozen, as a Podman argv. */
 const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args]) as unknown as PodmanArgv;
 
+/**
+ * Whether Podman may start pasta for `argv`, a network that has to outlive the daemon (server/podman-scope.ts): `start`,
+ * `restart`, and a `run` with a network. An image build's network ends with the build, which ends with the daemon. Pure.
+ */
+export function startsNetwork(argv: PodmanArgv): boolean {
+  return argv[0] === "start" || argv[0] === "restart" || (argv[0] === "run" && !argv.includes("--network=none"));
+}
+
 /** Podman's argv for the box list: every container with the label, also stopped ones, as JSON. */
 export const PODMAN_LIST_ARGV: PodmanArgv = podman([
   "ps",

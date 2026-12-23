@@ -6,6 +6,7 @@
 // `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
 // session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
 // prefix in the box (`/tmp/agentbox-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
+// The starter's look at the box's routes is not noted: it answers $XDG_RUNTIME_DIR/podman-routes, else ends 125.
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
 // yet noted its pid.
 import { spawn } from "node:child_process";
@@ -14,6 +15,11 @@ import { join } from "node:path";
 
 const args = process.argv.slice(2);
 const dir = process.env.XDG_RUNTIME_DIR;
+if (args[0] === "exec" && args.some((a) => a.includes("/proc/net/route"))) {
+  const routes = join(dir, "podman-routes");
+  if (existsSync(routes)) process.stdout.write(readFileSync(routes, "utf8"));
+  process.exit(existsSync(routes) ? 0 : 125);
+}
 const PID_PREFIX = "/tmp/agentbox-session-";
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, env: process.env }) + "\n");
 const failing = existsSync(join(dir, "podman-fail")) ? readFileSync(join(dir, "podman-fail"), "utf8").split("\n") : [];

@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BoxOutcome } from "./built-in-boxes";
@@ -41,6 +42,33 @@ export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
 export const CREATE_IMAGE_FAILED = "missing: image build failed";
 /** The marks of a box that is missing, each with its own sentence of the own starter. */
 export type MissingMark = typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED;
+
+/**
+ * The mark of a box that runs without a network (B154), in its state folder: the own starter writes it as it refuses
+ * such a box, and removes it once it finds a network; a box stopped, started or made again has a new one
+ * (`networkRenewed`). The box list shows it (`networkLost`).
+ */
+export const NO_NETWORK_FILE = "no-network";
+
+/** Whether the own starter found the box whose state folder is `state` without a network. Never throws. */
+export async function networkLost(state: string): Promise<boolean> {
+  return readFile(join(state, NO_NETWORK_FILE)).then(
+    () => true,
+    () => false,
+  );
+}
+
+/**
+ * The box whose state folder is `state` was stopped or started, so what was said of its network is old. At
+ * once, so the job still ends with its Podman step. Never throws.
+ */
+export function networkRenewed(state: string): void {
+  try {
+    rmSync(join(state, NO_NETWORK_FILE), { force: true });
+  } catch {
+    // The mark stays; the next start looks at the network again.
+  }
+}
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */
 function ownHolder(): string {
@@ -142,9 +170,10 @@ export async function endCreating(state: string, made: boolean, missing: Missing
   await writeFile(file, missing, { mode: 0o600 }).catch(() => undefined);
 }
 
-/** The box whose state folder is `state` runs (made or set up again): its creation mark goes. Never throws. */
+/** The box whose state folder is `state` runs (made or set up again): its marks go. Never throws. */
 export async function boxRuns(state: string): Promise<void> {
   await rm(join(state, CREATING_FILE), { force: true }).catch(() => undefined);
+  networkRenewed(state);
 }
 
 /**

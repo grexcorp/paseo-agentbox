@@ -152,7 +152,7 @@ refused with a sentence that says so. Press *Build Image…* in the setup list o
 build failed; creating a project's box or a restart of the plugin builds again too. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
 Without Podman on the daemon's `PATH`, with a Podman that runs as root or one older than 4.2.0, the
-[setup checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, B33). With it, the *Boxes* tab
+[setup checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, OS9, B33). With it, the *Boxes* tab
 shows the Stage 1 boundary along with the box list: the own starter, the plugin and Paseo belong to the same user
 (invariant LW4). Other plugins with a wrapper of their own: [below](#other-plugins-with-a-wrapper-of-their-own).
 
@@ -165,6 +165,15 @@ It needs pasta (the package `passt`) of a release after 9 April 2025: a built-in
 `--map-guest-addr none` (invariant BM36), which older releases refuse. Then *Create Box* and *Set Up Again* fail
 with the reason "pasta too old" and the release it needs, and a start that waits for its box says the same in one
 sentence; the setup checklist does not check pasta.
+
+**The network over a restart of Paseo.** The boxes keep their network when Paseo restarts. Where the daemon runs in a
+systemd user unit, the plugin starts them through `systemd-run --user --scope`, so a restart of the unit does not end
+pasta; without `systemd-run` on the daemon's `PATH` no box is made or started there, with a sentence that says so. A
+daemon in no user unit, or on a host without systemd, needs none. For a daemon in a system unit (`User=`), run
+`loginctl enable-linger <user>` once: Podman then keeps pasta in a scope of its own. A box that lost its network all the
+same (its pasta ended) starts no new agent or terminal: the start says so, and the *Boxes* tab shows *No network* from
+then on. Stop the box and start it again there; the plugin never restarts it itself, as other agents may run in it
+(invariant OS9).
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
@@ -574,6 +583,8 @@ no other user of your namespace can open it. From then on your own `podman --rem
 your local `podman` works as before. It sets `CONTAINER_HOST=unix://<socket>` in the daemon's environment, so every
 `podman` the daemon starts talks to the service (Podman runs remote when the variable is set). Restart the daemon
 after you restart the service: a new socket is your own again until the starter hands it over.
+A service unit of your own needs `KillMode=process`, as `box-mode/paseo-box-podman.service` has it: with systemd's
+default a restart of the service ends pasta too, and every running box loses its network until you stop and start it.
 
 It prints one sentence, exits 78 and starts nothing, and leaves the socket as it is, when the socket is no absolute
 path, no socket, a link, in a data root, in a folder others may write or below one that is neither root's nor yours

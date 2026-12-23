@@ -19,6 +19,7 @@ import {
   CREATE_IMAGE_FAILED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  NO_NETWORK_FILE,
   CREATING_FILE,
   creationMark,
 } from "../server/box-lock";
@@ -40,7 +41,7 @@ import {
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
-import { nodeFolder } from "./box-fixtures";
+import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
 import { netGuardFixture, until } from "./harness";
 import { tempDir } from "./temp-dir";
 
@@ -114,12 +115,14 @@ function argv(
     transcripts?: string | null;
     containerHost?: boolean;
     netGuard?: { running: string; rules: string; uidMap: string };
+    startThrough?: string[];
   } = {},
 ): string[] {
   const wrap = ownStarterWrap({
     node: process.execPath,
     script: b.script,
     podman: b.podman,
+    startThrough: over.startThrough ?? [],
     box: "shop",
     state: b.state,
     workdir: b.work,
@@ -292,6 +295,57 @@ test("OS3: a box that does not start (or whose image is missing) starts nothing:
   assert.deepEqual(sessions(b), []);
 });
 
+test("B154: podman start runs through the words of the wrap, the session itself does not", () => {
+  const b = box();
+  const systemdRun = join(systemdRunFolder(), "systemd-run");
+  const out = run(b, argv(b, ["true"], { startThrough: [systemdRun, ...SCOPE_OPTIONS] }));
+  assert.deepEqual([out.status, out.stderr], [0, ""]);
+  assert.deepEqual(systemdRuns(b.dir), [`${SCOPE_OPTIONS.join(" ")} ${b.podman} start ${containerName("shop")}`]);
+  assert.deepEqual(
+    b.runs().map((r) => r.argv[0]),
+    ["start", "exec"],
+  );
+});
+
+/** The kernel's tables of a box, as `cat` prints them: IPv4's head, and what the loopback alone has of IPv6. */
+const ROUTE_HEAD = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n";
+const ROUTE_V4 = "eth0\t00000000\t0102A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n";
+const ZEROS = "0".repeat(32);
+const routeV6 = (iface: string) =>
+  `${ZEROS} 00 ${ZEROS} 00 ${ZEROS} ffffffff 00000001 00000000 00200200 ${iface.padStart(8)}\n`;
+
+test("B154: a running box without a route starts no session: the one sentence, the mark, and nothing done to the box", () => {
+  for (const routes of [ROUTE_HEAD, "", ROUTE_HEAD + routeV6("lo")]) {
+    const b = box();
+    writeFileSync(join(b.dir, "podman-routes"), routes);
+    const out = run(b, argv(b, ["true"]));
+    assert.equal(out.status, 1);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.noNetwork}\n`);
+    assert.deepEqual(
+      b.runs().map((r) => r.argv[0]),
+      ["start"],
+    );
+    assert.deepEqual(sessions(b), []);
+    assert.equal(existsSync(join(b.state, NO_NETWORK_FILE)), true);
+  }
+});
+
+test("B154: a box with an IPv4 or only an IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark", () => {
+  for (const [routes, marked] of [
+    [ROUTE_HEAD + ROUTE_V4, false],
+    [ROUTE_HEAD + routeV6("lo") + routeV6("eth0"), false],
+    [null, true],
+  ] as const) {
+    const b = box();
+    mkdirSync(b.state, { recursive: true });
+    writeFileSync(join(b.state, NO_NETWORK_FILE), "");
+    if (routes !== null) writeFileSync(join(b.dir, "podman-routes"), routes);
+    const out = run(b, argv(b, ["true"]));
+    assert.deepEqual([out.status, out.stderr], [0, ""]);
+    assert.equal(existsSync(join(b.state, NO_NETWORK_FILE)), marked, String(routes));
+  }
+});
+
 test("OS3: arguments it does not take start nothing", () => {
   const b = box();
   for (const args of [
@@ -395,6 +449,7 @@ test("OS3: a start without the hook goes through box mode's guard and the neutra
     node: process.execPath,
     script: b.script,
     podman: b.podman,
+    startThrough: [],
     box: "none",
     state: join(b.dir, "data", "boxes", "none"),
     workdir: b.work,
@@ -428,6 +483,7 @@ test("B129: a start without the hook in box mode runs only while the network gua
       node: process.execPath,
       script: b.script,
       podman: b.podman,
+      startThrough: [],
       box: "none",
       state: join(b.dir, "data", "boxes", "none"),
       workdir: b.work,

@@ -36,6 +36,7 @@ export const BOX_WORDS: readonly string[] = [
   BOX_TEXTS.running,
   BOX_TEXTS.stopped,
   BOX_TEXTS.broken,
+  BOX_TEXTS.noNetwork,
   BOX_TEXTS.noBox,
   BOX_TEXTS.checking,
   ...Object.values(BOX_TEXTS.underWay),
