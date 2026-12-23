@@ -3,7 +3,7 @@ import type { Tone } from "./colors";
 import { FIRST, focusView, type Thing } from "./connections-focus";
 import type { ConnectionsModel } from "./connections-model";
 import type { TabState } from "./connections-state";
-import { CONNECTION_TEXTS } from "./connections-texts";
+import { CONNECTION_TEXTS, leading } from "./connections-texts";
 import type { TabId } from "./nav";
 import { uncheckedBy } from "./sb-routes";
 import type { PillWord } from "./ui-texts";
@@ -23,6 +23,7 @@ export interface RoutePill {
 export interface Notice {
   key: "boxes" | "claude" | "vault" | "messages";
   text: string;
+  /** Where to look; it names the tab (`leading`). */
   hint: string;
   /** The tab a press on it opens. */
   tab: TabId;
@@ -32,7 +33,7 @@ export interface Notice {
 export function noticesOf(model: ConnectionsModel): Notice[] {
   const notices: Notice[] = [];
   if (model.boxes === "failed" || model.boxes === "none")
-    notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, tab: "boxes" });
+    notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: CONNECTION_TEXTS.saysWhy("boxes"), tab: "boxes" });
   if (model.claude === "failed") {
     notices.push({
       key: "claude",
@@ -50,16 +51,18 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
     });
   }
   const messages = messagesNotice(model);
-  if (messages !== null) notices.push({ key: "messages", ...messages, tab: "messages" });
+  if (messages !== null)
+    notices.push({ key: "messages", text: messages.text, hint: leading(messages.hint, "messages"), tab: "messages" });
   return notices;
 }
 
 /**
  * The one sentence about the routes, said once above them, where every route would say it: the messages document cannot
  * be read; the job is not here, in the one table's words (`phaseView`, said with routes or none, messages on or off:
- * the page is inactive-safe); messages are off (every route then waits for it; without a route nothing does); or a read
- * of the Messages tab keeps the routes from being checked. A route that only the Agent Vault settings keep from being
- * checked is said by their notice, one sentence per source.
+ * the page is inactive-safe); messages are off (every route then waits for it; without a route nothing does); a read of
+ * the Messages tab keeps the routes from being checked; or the part still applies a change (`applying`). A route that
+ * only the Agent Vault settings keep from being checked is said by their notice, one sentence per source; while a read
+ * is only out, the page's head says so.
  */
 function messagesNotice(model: ConnectionsModel): { text: string; hint: string } | null {
   if (model.messages === "failed")
@@ -70,6 +73,7 @@ function messagesNotice(model: ConnectionsModel): { text: string; hint: string }
   const unchecked = uncheckedBy(states);
   if (unchecked !== null && unchecked !== "services")
     return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };
+  if (model.applying) return { text: CONNECTION_TEXTS.applying, hint: CONNECTION_TEXTS.applyingHint };
   return null;
 }
 
@@ -86,6 +90,6 @@ export function connectionsView(model: ConnectionsModel, _state: TabState) {
   ];
   return {
     notices: noticesOf(model),
-    views: things.map((chosen) => focusView(model, null, { ...FIRST, kind: chosen.kind, chosen })),
+    views: things.map((chosen) => focusView(model, { state: "reading" }, { ...FIRST, kind: chosen.kind, chosen })),
   };
 }

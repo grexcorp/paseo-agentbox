@@ -9,7 +9,7 @@ import { connectionsModel } from "../client/connections-model";
 import { FIRST, focusView } from "../client/connections-focus";
 import type { Known } from "../client/known";
 import type { BoxJob } from "../shared/box-actions";
-import { answer, anyHost, box, CHECKED, iso, params } from "./connections.fixtures";
+import { answer, anyHost, box, CHECKED, iso, params, UNLISTED } from "./connections.fixtures";
 
 const projects: TabProject[] = [
   { id: "p-shop", rootPath: "/home/user/projects/web-shop", title: "web-shop" },
@@ -129,7 +129,7 @@ test("N3: one state per box in both places: a project's Boxes row and its card o
       given.projects.forEach((p, i) => {
         const row = rows[i]!;
         const part = model.projects.find((m) => m.id === p.id)!.box;
-        const { middle } = focusView(model, null, { ...FIRST, chosen: { kind: "project", key: p.id } });
+        const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key: p.id } });
         assert.ok(middle !== null && "box" in middle);
         assert.equal(row.projectId, p.id);
         if (states.state === "reading") {

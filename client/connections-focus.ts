@@ -11,8 +11,10 @@ import {
 import { CONNECTION_TEXTS, thought } from "./connections-texts";
 import type { Tone } from "./colors";
 import { bundleOf, isBundleEntry } from "../shared/assignment";
+import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
 import type { Mark } from "./claude-view";
+import type { Known } from "./known";
 
 /*
  * What the Connections page shows (`client/connections-page.tsx`), worked out without React from the model
@@ -30,11 +32,16 @@ export type ThingKind = Thing["kind"];
 /** The lists to choose from, in their order. */
 export const KINDS: readonly ThingKind[] = ["project", "service", "account"];
 
-/** What Agent Vault offers now, as the page needs it; null while that is not known, so nothing is said to be gone. */
-export interface Offered {
-  services: ReadonlySet<string>;
-  bundles: ReadonlySet<string>;
-}
+/** The names Agent Vault offers now; null while its list is not known, so nothing is said to be gone. */
+type Offered = { services: ReadonlySet<string>; bundles: ReadonlySet<string> } | null;
+
+const offeredBy = (granted: Known<readonly CatalogService[]>): Offered =>
+  granted.state !== "read"
+    ? null
+    : {
+        services: new Set(granted.value.map((s) => s.name)),
+        bundles: new Set(granted.value.flatMap((s) => s.bundles)),
+      };
 
 /** What the page keeps between drawings: the list chosen, the search as typed, and what is in the middle. */
 export interface FocusState {
@@ -47,13 +54,10 @@ export const FIRST: FocusState = { kind: "project", search: "", chosen: null };
 
 /**
  * A press puts a thing in the middle. One pressed beside the list (in the picture, or among what needs a look) turns the
- * list to its kind too, so its line is there, marked.
+ * list to its kind too and ends a search, which may not find it, so its line is there, marked.
  */
-export const chose = (state: FocusState, thing: Thing, beside: boolean): FocusState => ({
-  ...state,
-  kind: beside ? thing.kind : state.kind,
-  chosen: thing,
-});
+export const chose = (state: FocusState, thing: Thing, beside: boolean): FocusState =>
+  beside ? { kind: thing.kind, search: "", chosen: thing } : { ...state, chosen: thing };
 
 /** How the page was left: what was chosen, and on a phone whether that was shown in place of the list. */
 export interface Left {
@@ -120,6 +124,8 @@ export interface Link {
   /** It is the project's own agents: a route within it. */
   within: boolean;
   title: string;
+  /** Whose colour its curve has, where nothing else in the picture says so: its project's account. */
+  about: string | null;
   /** Why it does not work, in a row's few words. */
   reason: string | null;
   needsLook: boolean;
@@ -154,6 +160,8 @@ export type Middle = MiddleParts &
         box: ModelProject["box"];
         /** Its account's name, that it has none, or, while that is not known, what stands there. */
         accountTitle: string;
+        /** What a press on that puts in the middle; null without an account. */
+        accountThing: Thing | null;
         /** How it gets its account ("The active account"), or why it has none. */
         how: string;
         /** Whether there is an account to choose. */
@@ -180,7 +188,7 @@ export interface FocusView {
 }
 
 /** Whether Agent Vault no longer has what an entry names; never said while that is not known. */
-function isGone(entry: string, offered: Offered | null): boolean {
+function isGone(entry: string, offered: Offered): boolean {
   if (offered === null) return false;
   return isBundleEntry(entry) ? !offered.bundles.has(bundleOf(entry)) : !offered.services.has(entry);
 }
@@ -200,7 +208,7 @@ function reasonOf({ from, to, state }: ModelRoute, named: string | null): string
  * work, a service Agent Vault no longer has, a route that does not work (at the project that sends; at the one that
  * receives where Paseo no longer lists the sender).
  */
-export function troubles(model: ConnectionsModel, offered: Offered | null): Trouble[] {
+function troubles(model: ConnectionsModel, offered: Offered): Trouble[] {
   const routesAt = new Map<string, ModelRoute[]>();
   for (const route of model.routes ?? []) {
     if (!failing(route)) continue;
@@ -241,6 +249,7 @@ function routeLink(route: ModelRoute, end: ModelRoute["to"]): Link {
     thing: end.listed && !route.within ? { kind: "project", key: end.id } : null,
     within: route.within,
     title: route.within ? CONNECTION_TEXTS.within : end.title === "" ? CONNECTION_TEXTS.sheet.emptyId : end.title,
+    about: null,
     reason: failing(route) ? reasonOf(route, route.within ? null : end.id) : null,
     needsLook: failing(route),
     line: { message: route.state.tone },
@@ -265,7 +274,7 @@ function group(
   };
 }
 
-function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offered | null): Middle {
+function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offered): Middle {
   const slot = p.account?.slot ?? null;
   const use = (e: ModelEntry): Link => {
     const gone = isGone(e.entry, offered);
@@ -274,6 +283,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
       thing: { kind: "service", key: e.entry },
       within: false,
       title: e.label,
+      about: null,
       reason: gone ? T.gone : null,
       needsLook: gone,
       line: { use: slot },
@@ -286,7 +296,8 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
     title: p.title,
     account: p.account === null ? null : markOf(p.account),
     box: p.box,
-    accountTitle: p.account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : T.middle.account),
+    accountTitle: accountOf(p, model) ?? T.middle.account,
+    accountThing: p.account === null ? null : { kind: "account", key: p.account.name },
     how: thought(p.how),
     choosable: model.accounts.length > 0,
     incoming: [
@@ -306,19 +317,24 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
   };
 }
 
+/** The project's account by its name, or that it has none; null while that is not known. */
+const accountOf = (p: ModelProject, model: ConnectionsModel): string | null =>
+  p.account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : null);
+
 /** A project that uses the thing in the middle. */
-const user = (p: ModelProject): Link => ({
+const user = (p: ModelProject, about: string | null): Link => ({
   key: p.id,
   thing: { kind: "project", key: p.id },
   within: false,
   title: p.title,
+  about,
   reason: null,
   needsLook: false,
   line: { use: p.account?.slot ?? null },
 });
 
 function serviceMiddle(e: ModelEntry, model: ConnectionsModel, projectsOf: ProjectsOf, gone: boolean): Middle {
-  const users = projectsOf({ kind: "service", key: e.entry }).map(user);
+  const users = projectsOf({ kind: "service", key: e.entry }).map((p) => user(p, accountOf(p, model)));
   return {
     thing: { kind: "service", key: e.entry },
     title: e.label,
@@ -331,7 +347,7 @@ function serviceMiddle(e: ModelEntry, model: ConnectionsModel, projectsOf: Proje
 }
 
 function accountMiddle(a: ModelAccount, model: ConnectionsModel, projectsOf: ProjectsOf): Middle {
-  const users = projectsOf({ kind: "account", key: a.name }).map(user);
+  const users = projectsOf({ kind: "account", key: a.name }).map((p) => user(p, null));
   return {
     thing: { kind: "account", key: a.name },
     title: a.label,
@@ -369,7 +385,13 @@ function byAccount(
   return (model.accounts.length === 0 ? [all] : sections).filter((section) => section.projects.length > 0);
 }
 
-export function focusView(model: ConnectionsModel, offered: Offered | null, state: FocusState): FocusView {
+/** The view of `model` for what is chosen; `granted` are the services Infisical gave (`listedServices`). */
+export function focusView(
+  model: ConnectionsModel,
+  granted: Known<readonly CatalogService[]>,
+  state: FocusState,
+): FocusView {
+  const offered = offeredBy(granted);
   const projectsOf = projectIndex(model.projects);
   const bad = troubles(model, offered);
   const badProjects = new Set(bad.map((t) => t.project));

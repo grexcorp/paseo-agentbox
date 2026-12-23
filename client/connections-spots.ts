@@ -78,7 +78,8 @@ export function useFromTop(chosen: string): RefObject<ScrollView | null> {
 /**
  * Keeps the chosen line of a list in sight: whenever `chosen` changes the list scrolls to it, as little as it can, since
  * what is chosen beside the list may stand far down in it. A list that was away (`shown`) stands where it stood, and its
- * chosen line has the focus: whoever comes back goes on from there.
+ * chosen line has the focus: whoever comes back goes on from there. A list drawn anew, since the page is divided another
+ * way, begins at its top and scrolls to the line too.
  */
 export function useKeptInSight(
   chosen: string,
@@ -93,13 +94,13 @@ export function useKeptInSight(
   const list = useRef<ScrollView>(null);
   const content = useRef<View>(null);
   const line = useRef<View>(null);
-  const seen = useRef({ y: 0, height: 0 });
+  const seen = useRef<{ of: ScrollView | null; y: number; height: number }>({ of: null, y: 0, height: 0 });
   const away = useRef(false);
-  // Before its height is known nothing can be said to be in sight.
-  const [laid, setLaid] = useState(false);
+  // Before a list's height is known nothing can be said to be in sight: none of the lists drawn so far, counted.
+  const [laid, setLaid] = useState(0);
   useEffect(() => {
     if (!shown) away.current = true;
-    if (!shown || !laid || content.current === null) return;
+    if (!shown || laid === 0 || content.current === null) return;
     const back = away.current;
     away.current = false;
     line.current?.measureLayout(
@@ -120,8 +121,9 @@ export function useKeptInSight(
         const { height } = event.nativeEvent.layout;
         // One that is away has none; it stands as high as before when it is back.
         if (height === 0) return;
-        seen.current.height = height;
-        setLaid(true);
+        const drawnAnew = seen.current.of !== list.current;
+        seen.current = { of: list.current, y: drawnAnew ? 0 : seen.current.y, height };
+        if (drawnAnew) setLaid((n) => n + 1);
       },
       scrollEventThrottle: 100,
     },

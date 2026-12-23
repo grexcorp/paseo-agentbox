@@ -130,6 +130,8 @@ export interface ConnectionsModel {
    * the picture (`connections`); null while the messages document is not known.
    */
   job: Pick<PhaseView, "settingsWritable" | "connections"> | null;
+  /** Whether a route waits for the part, which applies a change of the messages document a moment later. */
+  applying: boolean;
   /** Null while not known. */
   counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
 }
@@ -210,6 +212,10 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     entries,
     routes,
     job: phase === null ? null : { settingsWritable: phase.settingsWritable, connections: phase.connections },
+    // The listener was read, so what the route still waits for is not that read.
+    applying:
+      inputs.listener.state === "read" &&
+      (routes ?? []).some(({ state }) => state.key === "checking" && state.unread === "listener"),
     counts: {
       projects: list.length,
       accounts: claudeKnown === "read" ? accounts.length : null,

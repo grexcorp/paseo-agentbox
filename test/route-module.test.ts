@@ -16,7 +16,7 @@ import { routes, type ListenerStatus, type RouteInputs, type RouteState } from "
 import { settingsSchema as vaultSchema, type Settings as VaultSettings } from "../shared/settings";
 import type { JobStatus, PairNotes } from "../shared/switchboard/rpc";
 import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
-import { inputs } from "./connections.fixtures";
+import { inputs, UNLISTED } from "./connections.fixtures";
 import { propertyOptions } from "./property";
 
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
@@ -288,7 +288,7 @@ test("one state per route on every surface: for any document, job status, listen
       );
       assert.deepEqual(new Map(model.routes!.map((r) => [r.key, pill(r.state)])), byKey, "the model");
       for (const p of model.projects) {
-        const { middle } = focusView(model, null, { ...FIRST, chosen: { kind: "project", key: p.id } });
+        const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key: p.id } });
         const shown = [...middle!.incoming, ...middle!.outgoing].flatMap((group) =>
           group.key === "from" || group.key === "to" ? group.links : [],
         );

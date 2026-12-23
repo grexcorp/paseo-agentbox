@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings, type PluginScreenProps, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
@@ -7,8 +7,9 @@ import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
+import { listedServices } from "./connection-state";
 import { AccountDialog, ServicesDialog } from "./connections-dialogs";
-import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Offered, type Thing } from "./connections-focus";
+import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";
 import { connectionsModel } from "./connections-model";
 import { BackLine, Picks } from "./connections-picks";
@@ -27,7 +28,7 @@ import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useCatalog } from "./service-list";
-import { useVaultSettings } from "./settings-store";
+import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SPACE } from "./shapes";
 import { SoftPart } from "./soft";
 import { useTabProjects } from "./tab-projects";
@@ -39,7 +40,8 @@ import { grow, SearchField, Words } from "./words";
  * it uses and whom it may message, and beside it the list to choose from. A screen of Paseo's main window, opened from
  * the sidebar's footer, the command center and every line that leads to Connections. What it shows comes from the view
  * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It changes a project's
- * services, account and routes in dialogs.
+ * services, account and routes in dialogs, and holds the updaters they save with, so a save under way goes on after its
+ * dialog is closed.
  */
 
 const T = CONNECTION_TEXTS.page;
@@ -73,6 +75,9 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const messagesDocument = useSettings(messagesDefinition);
+  const updateVault = useSettingsUpdater(vaultSettings);
+  const updateClaude = useSettingsUpdater(claudeSettings);
+  const updateMessages = useSettingsUpdater(messagesDocument);
   const messages = loaded(messagesDocument);
   const jobStatus = useJobStatus(
     messages,
@@ -80,7 +85,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   );
   const notes = usePairNotes(messages, pace);
   const listener = useListenerStatus(messages, jobStatus, pace);
-  const catalog = useCatalog().data;
+  const listed = listedServices(known(useCatalog()));
   const again = useReadAgain(READS);
   const { projects, refs } = useTabProjects(host.id);
   const before = asLeft(host.id);
@@ -100,29 +105,20 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   }, [toCard]);
 
   const vault = loaded(vaultSettings);
+  const claude = loaded(claudeSettings);
   const model = connectionsModel({
     projects,
     boxes: answer,
     boxesSent: pending,
     vault,
-    claude: loaded(claudeSettings),
+    claude,
     messages,
     notes: notesRead(notes),
     listener: known(listener),
     jobStatus,
     now: Date.now(),
   });
-  const offered = useMemo<Offered | null>(
-    () =>
-      catalog === undefined || catalog.error !== null || catalog.fetchedAt === null
-        ? null
-        : {
-            services: new Set(catalog.services.map((s) => s.name)),
-            bundles: new Set(catalog.services.flatMap((s) => s.bundles)),
-          },
-    [catalog],
-  );
-  const view = focusView(model, offered, state);
+  const view = focusView(model, listed, state);
   const editable = messages.state === "read" && model.job?.settingsWritable === true;
   const { latest } = useSbLists(editable);
   const removed = editable && messages.state === "read" ? removedLines(messages.value, latest, projects) : [];
@@ -260,8 +256,12 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
     open === null
       ? null
       : { id: open.project, title: model.projects.find((p) => p.id === open.project)?.title ?? open.project };
+  // Hidden behind another screen the page has no width; it stands as it was when it is shown again.
+  const measured = (now: number) => {
+    if (now > 0) setWidth(now);
+  };
   return (
-    <View style={{ flex: 1 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View style={{ flex: 1 }} onLayout={(event) => measured(event.nativeEvent.layout.width)}>
       {place === null ? null : phone ? (
         <>
           <ScrollView {...kept.list} style={{ flex: 1, display: alone ? "none" : "flex" }}>
@@ -325,8 +325,19 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
       {/* `Page` tells what a dialog holds whether the page is a phone's; it takes no room and no press here. */}
       <View style={{ position: "absolute", top: 0, right: 0, left: 0, pointerEvents: "none" }}>
         <Page compact={phone}>
-          {open?.what === "services" ? <ServicesDialog project={project!} theme={theme} close={close} /> : null}
-          {open?.what === "account" ? <AccountDialog project={project!} theme={theme} close={close} /> : null}
+          {open?.what === "services" ? (
+            <ServicesDialog
+              project={project!}
+              values={vault}
+              update={updateVault}
+              listed={listed}
+              theme={theme}
+              close={close}
+            />
+          ) : null}
+          {open?.what === "account" ? (
+            <AccountDialog project={project!} values={claude} update={updateClaude} theme={theme} close={close} />
+          ) : null}
           {open?.what === "routes" && messages.state === "read" ? (
             <ConnectionsSheet
               key={open.project}
@@ -334,6 +345,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
               projects={projects}
               messages={messages.value}
               vault={vault}
+              updates={{ messages: updateMessages, vault: updateVault }}
               routes={model.routes ?? []}
               theme={theme}
               close={close}

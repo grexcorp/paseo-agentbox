@@ -10,7 +10,6 @@ import {
   leave,
   type FocusState,
   type FocusView,
-  type Offered,
   type Thing,
 } from "../client/connections-focus";
 import { noticesOf } from "../client/connections-list";
@@ -27,7 +26,9 @@ import {
   params,
   read,
   ROUTES,
+  service,
   stringsIn,
+  UNLISTED,
   valueOf,
   withRoutes,
 } from "./connections.fixtures";
@@ -50,14 +51,14 @@ const things = (m: ConnectionsModel): Thing[] => [
 ];
 const sorted = (keys: Iterable<string>) => [...keys].sort();
 /** An Agent Vault that has the service github and nothing else. */
-const GITHUB: Offered = { services: new Set(["github"]), bundles: new Set() };
+const GITHUB = read([service("github")]);
 
 test("N1 for the page: for each project the middle has exactly the model's connections, each once", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
       for (const p of model.projects) {
-        const { middle } = focusView(model, null, at({ kind: "project", key: p.id }));
+        const { middle } = focusView(model, UNLISTED, at({ kind: "project", key: p.id }));
         assert.ok(middle !== null && "box" in middle);
         assert.equal(middle.thing.key, p.id);
         assert.equal(middle.account?.name ?? null, p.account?.label ?? null);
@@ -65,6 +66,7 @@ test("N1 for the page: for each project the middle has exactly the model's conne
         // Its account's name, or why none stands there: "No account" only where that is known.
         assert.equal(middle.accountTitle, p.account?.label ?? middle.accountTitle);
         assert.equal(middle.accountTitle === CONNECTION_TEXTS.noAccount, p.account === null && model.claude === "read");
+        assert.deepEqual(middle.accountThing, p.account === null ? null : { kind: "account", key: p.account.name });
         const [uses, to] = middle.outgoing;
         assert.deepEqual(sorted(uses!.links.map((l) => l.key)), sorted((p.entries ?? []).map((e) => e.entry)));
         const routes = (model.routes ?? []).filter((r) => r.from.id === p.id);
@@ -91,7 +93,8 @@ test("N1 for the page: for each service and each account the middle has exactly 
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
-      const usersOf = (thing: Thing) => focusView(model, null, at(thing)).middle!.outgoing[0]!.links.map((l) => l.key);
+      const usersOf = (thing: Thing) =>
+        focusView(model, UNLISTED, at(thing)).middle!.outgoing[0]!.links.map((l) => l.key);
       for (const e of model.entries ?? [])
         assert.deepEqual(
           sorted(usersOf({ kind: "service", key: e.entry })),
@@ -107,6 +110,28 @@ test("N1 for the page: for each service and each account the middle has exactly 
   );
 });
 
+test("N11: every curve's colour is explained: with a service in the middle the row of each project names its account, whose colour its curve has; elsewhere the card or the row's own state does", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: i }) => {
+      const model = connectionsModel(i);
+      const accounts = new Map(model.projects.map((p) => [p.id, p.account]));
+      for (const thing of things(model)) {
+        const { incoming, outgoing } = focusView(model, UNLISTED, at(thing)).middle!;
+        for (const { key, line, about } of [...incoming, ...outgoing].flatMap((g) => g.links)) {
+          if (thing.kind !== "service") {
+            assert.equal(about, null);
+            continue;
+          }
+          const account = accounts.get(key) ?? null;
+          assert.deepEqual(line, { use: account?.slot ?? null });
+          assert.equal(about, account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : null));
+        }
+      }
+    }),
+    params,
+  );
+});
+
 test("N4 for the page: each list has every thing of its kind once, one is in the middle, and a tick is on exactly what is connected to it", () => {
   fc.assert(
     fc.property(anyHost, fc.nat(), ({ inputs: i }, pick) => {
@@ -115,7 +140,7 @@ test("N4 for the page: each list has every thing of its kind once, one is in the
       if (all.length === 0) return;
       const chosen = all[pick % all.length]!;
       for (const kind of KINDS) {
-        const view = focusView(model, null, at(chosen, { kind }));
+        const view = focusView(model, UNLISTED, at(chosen, { kind }));
         const picks = view.sections.flatMap((s) => s.picks);
         assert.deepEqual(
           sorted(picks.map((p) => p.thing.key)),
@@ -168,7 +193,7 @@ test("N4 for the page: the projects stand under the account they get, the accoun
               under(CONNECTION_TEXTS.noAccount, (p) => p.account === null),
             ];
       assert.deepEqual(
-        focusView(model, null, FIRST).sections.map((s) => ({
+        focusView(model, UNLISTED, FIRST).sections.map((s) => ({
           title: s.title,
           projects: s.picks.map((p) => p.thing.key),
         })),
@@ -190,7 +215,7 @@ test("N4 for the page: a search shows exactly the projects, services and account
         ...model.accounts.map((a) => ({ kind: "account", key: a.name, name: a.label })),
       ].filter(({ name }) => name.toLowerCase().includes(needle));
       for (const kind of KINDS) {
-        const view = focusView(model, null, { ...FIRST, kind, search });
+        const view = focusView(model, UNLISTED, { ...FIRST, kind, search });
         const picks = view.sections.flatMap((s) => s.picks.map((p) => ({ ...p.thing, name: p.title })));
         assert.deepEqual(picks, hits);
         assert.equal(view.found, `${hits.length} ${hits.length === 1 ? "result" : "results"}`);
@@ -218,7 +243,7 @@ test("N6 for the page: an account's mark is placed by its position in the settin
       const accounts = i.claude.state === "read" ? i.claude.value.accounts : [];
       for (const kind of KINDS)
         for (const chosen of things(model))
-          for (const { mark, name, beside } of accountsIn(focusView(model, null, at(chosen, { kind })))) {
+          for (const { mark, name, beside } of accountsIn(focusView(model, UNLISTED, at(chosen, { kind })))) {
             const account = accounts[mark.slot]!;
             assert.equal(name, account.label || account.name);
             assert.equal(mark.initial, [...name][0]!.toUpperCase());
@@ -236,7 +261,7 @@ test("N9 for the page: an unknown state never reads as none: while a document lo
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
       const views = KINDS.flatMap((kind) =>
-        [null, ...things(model)].map((chosen) => focusView(model, null, at(chosen, { kind }))),
+        [null, ...things(model)].map((chosen) => focusView(model, UNLISTED, at(chosen, { kind }))),
       );
       const said = new Set(stringsIn(views));
       if (i.claude.state !== "read")
@@ -255,7 +280,7 @@ test("N9 for the page: an unknown state never reads as none: while a document lo
 test("what the middle shows of the example host: who may message it and whom it may message, each with why it doesn't work, that first, and messages within it last", () => {
   const model = example();
   const rows = (key: string) => {
-    const middle = focusView(model, null, at({ kind: "project", key })).middle!;
+    const middle = focusView(model, UNLISTED, at({ kind: "project", key })).middle!;
     return [...middle.incoming, ...middle.outgoing].map((g) => [
       T.groupTitle(g.title, g.links.length),
       ...(g.empty === null ? g.links.map((l) => (l.reason === null ? l.title : [l.title, l.reason])) : [g.empty]),
@@ -308,14 +333,14 @@ test("the head's number is that of the entries it opens, and the list has a sign
   );
   assert.ok(some > 0);
   // While Agent Vault's list is not known, no service is said to be gone.
-  assert.ok(focusView(example(), null, FIRST).troubles.every((t) => t.entry === null));
+  assert.ok(focusView(example(), UNLISTED, FIRST).troubles.every((t) => t.entry === null));
 });
 
 test("what needs a look: a box that does not work, a service Agent Vault no longer has and a route that does not work, each with its reason", () => {
   const model = connectionsModel(
     inputs({ ...ROUTES, boxes: answer([box("web-shop"), box("research-notes", "dead")]) }),
   );
-  const offered: Offered = { services: new Set(["stripe"]), bundles: new Set(["observability"]) };
+  const offered = read([service("stripe"), service("logs", ["observability"])]);
   const { troubles } = focusView(model, offered, FIRST);
   assert.ok(troubles.some((t) => t.project === "p-notes" && t.reason === T.boxFails));
   assert.ok(troubles.some((t) => t.project === "p-shop" && t.reason === T.goneFrom("github") && t.entry === "github"));
@@ -327,7 +352,7 @@ test("what needs a look: a box that does not work, a service Agent Vault no long
 
 test("the search finds projects, services and accounts at once, says how many, and says so where it finds none", () => {
   const model = example();
-  const found = focusView(model, null, { ...FIRST, search: "  ST " });
+  const found = focusView(model, UNLISTED, { ...FIRST, search: "  ST " });
   assert.deepEqual(
     found.sections.map((s) => [s.title, s.picks.map((p) => p.title)]),
     [
@@ -336,26 +361,51 @@ test("the search finds projects, services and accounts at once, says how many, a
     ],
   );
   assert.equal(found.found, "2 results");
-  const none = focusView(model, null, { ...FIRST, search: "zzz" });
+  const none = focusView(model, UNLISTED, { ...FIRST, search: "zzz" });
   assert.deepEqual([none.sections, none.found, none.empty], [[], "0 results", { label: T.noMatch, hint: null }]);
   // The search moves nothing in the middle.
-  assert.deepEqual(none.middle, focusView(model, null, FIRST).middle);
+  assert.deepEqual(none.middle, focusView(model, UNLISTED, FIRST).middle);
 });
 
 test("where what was in the middle is gone, a project stands there again; without projects the page says so", () => {
   const model = example();
   for (const kind of KINDS) {
-    const { middle } = focusView(model, null, at({ kind, key: "gone since" }));
+    const { middle } = focusView(model, UNLISTED, at({ kind, key: "gone since" }));
     assert.equal(middle?.thing.kind, "project");
   }
-  const empty = focusView(connectionsModel(inputs({ projects: [] })), null, FIRST);
+  const empty = focusView(connectionsModel(inputs({ projects: [] })), UNLISTED, FIRST);
   assert.deepEqual([empty.middle, empty.empty?.label], [null, CONNECTION_TEXTS.noProjects]);
 });
 
-test("a press beside the list turns it to the kind of what was pressed; one in the list leaves it as it is", () => {
-  const service: Thing = { kind: "service", key: "github" };
-  assert.deepEqual(chose(FIRST, service, true), { ...FIRST, kind: "service", chosen: service });
-  assert.deepEqual(chose(FIRST, service, false), { ...FIRST, chosen: service });
+test("a press beside the list turns it to the kind of what was pressed and ends a search; one in the list leaves both as they are", () => {
+  const github: Thing = { kind: "service", key: "github" };
+  const searched = { ...FIRST, search: "web" };
+  assert.deepEqual(chose(searched, github, true), { kind: "service", search: "", chosen: github });
+  assert.deepEqual(chose(searched, github, false), { ...searched, chosen: github });
+});
+
+test("N4 for the page: after a press beside the list the line of what was pressed is in the list, marked, whatever was searched for", () => {
+  let some = 0;
+  fc.assert(
+    fc.property(anyHost, fc.constantFrom("", "web", "zz", "o"), fc.nat(), ({ inputs: i }, search, n) => {
+      const model = connectionsModel(i);
+      const state = { ...FIRST, search };
+      const { middle, troubles } = focusView(model, GITHUB, state);
+      const beside = [
+        ...[...(middle?.incoming ?? []), ...(middle?.outgoing ?? [])].flatMap((g) => g.links.map((l) => l.thing)),
+        middle !== null && "box" in middle ? middle.accountThing : null,
+        ...troubles.map((t): Thing => ({ kind: "project", key: t.project })),
+      ].filter((thing) => thing !== null);
+      if (beside.length === 0) return;
+      const pressed = beside[n % beside.length]!;
+      const after = focusView(model, GITHUB, chose(state, pressed, true));
+      const marked = after.sections.flatMap((s) => s.picks).filter((p) => p.chosen);
+      assert.deepEqual([after.middle!.thing, marked.map((p) => p.thing)], [pressed, [pressed]]);
+      some += 1;
+    }),
+    params,
+  );
+  assert.ok(some > 0);
 });
 
 test("N4 for the page: opened again it stands as it was left on that host, the search aside; another host's begins anew", () => {
@@ -371,12 +421,12 @@ test("N4 for the page: opened again it stands as it was left on that host, the s
 
 test("projects stand under their account, those without one last; while the accounts are not known, in one list", () => {
   const model = example();
-  const titles = focusView(model, null, FIRST).sections.map((s) => s.title);
+  const titles = focusView(model, UNLISTED, FIRST).sections.map((s) => s.title);
   assert.deepEqual(
     titles,
     ["Work", model.accounts[1]!.label, CONNECTION_TEXTS.noAccount].filter((t) => titles.includes(t)),
   );
-  const reading = focusView(connectionsModel(inputs({ claude: { state: "reading" } })), null, FIRST);
+  const reading = focusView(connectionsModel(inputs({ claude: { state: "reading" } })), UNLISTED, FIRST);
   assert.deepEqual(
     reading.sections.map((s) => s.title),
     [T.kinds.project],
@@ -388,7 +438,7 @@ test("a route to a project Paseo no longer lists is a row that leads nowhere; on
   const model = connectionsModel(
     inputs({ messages: read({ ...messages, pairs: [pair("p-shop", "p-gone"), pair("p-shop", "p-shop")] }) }),
   );
-  const links = focusView(model, null, at({ kind: "project", key: "p-shop" })).middle!.outgoing[1]!.links;
+  const links = focusView(model, UNLISTED, at({ kind: "project", key: "p-shop" })).middle!.outgoing[1]!.links;
   assert.deepEqual(sorted(links.map((l) => l.title)), sorted(["p-gone", CONNECTION_TEXTS.within]));
   assert.ok(links.every((l) => l.thing === null));
 });
@@ -399,7 +449,7 @@ test("N2 for the page: no address, token-like value or path of the settings or t
       const model = connectionsModel(i);
       const all = [
         ...stringsIn(noticesOf(model)),
-        ...KINDS.flatMap((kind) => stringsIn(focusView(model, null, at(null, { kind })))),
+        ...KINDS.flatMap((kind) => stringsIn(focusView(model, UNLISTED, at(null, { kind })))),
         ...things(model).flatMap((thing) => stringsIn(focusView(model, GITHUB, at(thing)))),
       ];
       for (const secret of [

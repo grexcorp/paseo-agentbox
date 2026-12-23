@@ -1,5 +1,5 @@
 import type { JobRead } from "./sb-job-reads";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
@@ -32,6 +32,7 @@ import { useSbLists, useSheetReads } from "./connections-sheet-reads";
 import {
   addServiceWorded,
   agentOptions,
+  askedAbout,
   defaultAgent,
   limitValue,
   sheetView,
@@ -48,8 +49,7 @@ import { phaseWorded } from "./sb-phase";
 import { loaded, type Known } from "./known";
 import { known } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
-import { useSettingsUpdater, useVaultSettings } from "./settings-store";
-import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
+import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { DIALOG_TEXTS } from "./ui-texts";
 import { CORNERS } from "./edges";
 import { Field, grow, Words } from "./words";
@@ -82,13 +82,11 @@ interface SheetWrites {
 
 /** The one place the sheet writes: its two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
 function useSheetWrites(
-  document: Updatable<MessagesSettings>,
+  updates: SheetProps["updates"],
   jobStatus: Known<JobRead>,
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
 ): SheetWrites {
-  const updateMessages = useSettingsUpdater<MessagesSettings>(document);
-  const updateVault = useSettingsUpdater<VaultSettings>(useVaultSettings());
   const dialog = useDialogWrite(close);
   const toast = useToast();
   const said = (sentence: string | null) => {
@@ -99,18 +97,19 @@ function useSheetWrites(
     busy: dialog.busy,
     messages: (change, then) =>
       dialog.send(
-        async () => said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
+        async () =>
+          said(await updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
         { stay: true, then },
       ),
     vault: (change) =>
       dialog.send(
-        async () => said(await updateChanged(updateVault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)),
+        async () => said(await updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)),
         { stay: true },
       ),
     remove: (scheduleId, then) => dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
     forget: (change) =>
       dialog.send(async () =>
-        said(await updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
+        said(await updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),
       ),
   };
 }
@@ -118,9 +117,14 @@ function useSheetWrites(
 export interface SheetProps {
   projectId: string;
   projects: readonly TabProject[];
-  /** The messages document, ready, as the tab read it. */
+  /** The messages document, ready, as the page read it. */
   messages: MessagesSettings;
   vault: Known<VaultSettings>;
+  /** The updaters of the two documents the sheet writes, which the page holds: a save goes on after the sheet is closed. */
+  updates: {
+    messages(change: (doc: MessagesSettings) => MessagesSettings): Promise<boolean>;
+    vault(change: (doc: VaultSettings) => VaultSettings): Promise<boolean>;
+  };
   routes: readonly ModelRoute[];
   theme: PluginTheme;
   close(): void;
@@ -129,7 +133,7 @@ export interface SheetProps {
 
 export function ConnectionsSheet(props: SheetProps) {
   const { projectId: id, theme, close } = props;
-  // The messages document as Paseo has it, which the sheet writes; its revision reads what agents are told again after a change.
+  // The messages document as Paseo has it; its revision reads what agents are told again after a change.
   const document = useSettings(messagesDefinition);
   const revision = document.status === "ready" ? (document.revision ?? null) : null;
   const reads = useSheetReads(id, revision);
@@ -137,9 +141,9 @@ export function ConnectionsSheet(props: SheetProps) {
   const jobStatus = useJobStatus(loaded(document), revision);
   // Paseo's lists, read again each time the sheet opens: its choices, what is gone, and when Remove may go.
   const listsRead = useSbLists(true, true);
-  const writes = useSheetWrites(document, jobStatus, close, reads.remove);
+  const writes = useSheetWrites(props.updates, jobStatus, close, reads.remove);
   const [details, setDetails] = useState(false);
-  // The route whose unticking is asked about, in the sheet's own dialog.
+  // The route whose end is asked about, in the sheet's own dialog, by the project it goes to: `id` is the one within it.
   const [asked, setAsked] = useState<string | null>(null);
   const services = reads.services.state === "read" ? reads.services.value : null;
   const view = sheetView({
@@ -160,11 +164,17 @@ export function ConnectionsSheet(props: SheetProps) {
   const locked = writes.busy || !view.editable;
   const lists = listsRead.lists.state === "read" ? listsRead.lists.value : null;
   const service = props.messages.messagesService;
-  const asking = view.ticks.find((tick) => tick.id === asked && tick.on);
-  if (asking !== undefined)
+  const asking = askedAbout(view, id, asked);
+  const answered = () => setAsked(null);
+  // A route that went meanwhile is asked about no more, also once it is set again.
+  const gone = asked !== null && asking === null;
+  useEffect(() => {
+    if (gone) setAsked(null);
+  }, [gone]);
+  if (asking !== null)
     return (
-      <Dialog title={T.askTitle(asking.title)} close={() => setAsked(null)}>
-        <DialogText text={T.askText} theme={theme} />
+      <Dialog title={asking.title} close={answered}>
+        <DialogText text={asking.text} theme={theme} />
         <DialogFacts facts={asking.lost} theme={theme} />
         <DialogButtons
           kind="delete"
@@ -172,12 +182,11 @@ export function ConnectionsSheet(props: SheetProps) {
           disabled={locked}
           work={{ word: T.removing, now: writes.busy }}
           onConfirm={() =>
-            writes.messages(
-              (doc) => removeRoute(doc, id, asking.id),
-              () => setAsked(null),
-            )
+            asking.to === id
+              ? writes.messages((doc) => setSameProject(doc, id, false, null), answered)
+              : writes.messages((doc) => removeRoute(doc, id, asking.to), answered)
           }
-          close={() => setAsked(null)}
+          close={answered}
           theme={theme}
         />
       </Dialog>
@@ -187,6 +196,10 @@ export function ConnectionsSheet(props: SheetProps) {
     if (does?.act === "ask") setAsked(tick.id);
     if (does?.act === "remove") writes.messages((doc) => removeRoute(doc, id, tick.id));
     if (does?.act === "set") writes.messages((doc) => setRoute(doc, id, tick.id, does.agent));
+  };
+  const switchWithin = (on: boolean) => {
+    if (!on && view.within.lost.length > 0) setAsked(id);
+    else writes.messages((doc) => setSameProject(doc, id, on, view.newAgent));
   };
   return (
     // Always to be closed: a write under way goes on and says a refusal or a failure in its toast.
@@ -267,7 +280,15 @@ export function ConnectionsSheet(props: SheetProps) {
             theme={theme}
           />
           {details ? (
-            <Details view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} />
+            <Details
+              view={view}
+              projectId={id}
+              lists={lists}
+              locked={locked}
+              writes={writes}
+              onWithin={switchWithin}
+              theme={theme}
+            />
           ) : null}
         </>
       )}
@@ -286,6 +307,7 @@ function Details({
   lists,
   locked,
   writes,
+  onWithin,
   theme,
 }: {
   view: SheetView;
@@ -293,6 +315,8 @@ function Details({
   lists: Lists | null;
   locked: boolean;
   writes: SheetWrites;
+  /** The switch for messages within the project; off, it asks first where something goes with its route. */
+  onWithin(on: boolean): void;
   theme: PluginTheme;
 }) {
   const [shown, setShown] = useState(false);
@@ -308,7 +332,7 @@ function Details({
           hint={view.within.problem ?? view.within.hint}
           value={view.within.on}
           disabled={locked || (!view.within.on && view.within.problem !== null)}
-          onValueChange={(on) => writes.messages((doc) => setSameProject(doc, id, on, view.newAgent))}
+          onValueChange={onWithin}
         />
       </SettingsCard>
       <Heading text={T.limits} theme={theme} />

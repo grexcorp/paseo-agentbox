@@ -1,14 +1,13 @@
 import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { accountLabel, claudeSettingsDefinition, setProjectAccount } from "../shared/claude-settings";
+import { accountLabel, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
+import type { CatalogService } from "../shared/rpc";
+import type { Settings as VaultSettings } from "../shared/settings";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
-import { loaded } from "./known";
+import type { Known } from "./known";
 import { ProjectServicesEditor } from "./project-services";
-import { useCatalog } from "./service-list";
-import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { Choice, Dialog, DialogButtons, DialogText } from "./visuals";
 
@@ -19,51 +18,56 @@ import { Choice, Dialog, DialogButtons, DialogText } from "./visuals";
 
 const T = CONNECTION_TEXTS.page;
 
-export interface ProjectDialog {
+/**
+ * A dialog about one project, with the settings document it changes: what it says, and its one updater. The page holds
+ * both: a save that meets a newer document is made again once that is drawn, which a dialog closed meanwhile never sees.
+ */
+export interface ProjectDialog<Values> {
   project: { id: string; title: string };
+  values: Known<Values>;
+  update(change: (values: Values) => Values): Promise<boolean>;
   theme: PluginTheme;
   close(): void;
 }
 
-/** The project's services, in the editor of the Agent Vault tab. */
-export function ServicesDialog({ project, theme, close }: ProjectDialog) {
-  const settings = useVaultSettings();
-  const update = useSettingsUpdater(settings);
-  const catalog = useCatalog();
-  const values = loaded(settings);
+/** The project's services, in the editor of the Agent Vault tab; `listed` are those Infisical gave (`listedServices`). */
+export function ServicesDialog({
+  project,
+  values,
+  update,
+  listed,
+  theme,
+  close,
+}: ProjectDialog<VaultSettings> & { listed: Known<readonly CatalogService[]> }) {
+  const reading = values.state === "reading" || listed.state === "reading";
   return (
     <Dialog title={T.servicesTitle(project.title)} close={close}>
-      {values.state === "read" ? (
+      {values.state === "read" && !reading ? (
         <ProjectServicesEditor
           projectId={project.id}
           values={values.value}
           update={update}
-          services={catalog.data?.services ?? []}
-          catalogError={catalog.isError ? T.notRead : (catalog.data?.error ?? null)}
+          services={listed.state === "read" ? listed.value : []}
+          catalogError={listed.state === "read" ? null : T.notRead}
           theme={theme}
         />
       ) : (
-        <DialogText
-          text={values.state === "reading" ? CONNECTION_TEXTS.checking : T.notRead}
-          tone="quiet"
-          theme={theme}
-        />
+        <DialogText text={reading ? CONNECTION_TEXTS.checking : T.notRead} tone="quiet" theme={theme} />
       )}
     </Dialog>
   );
 }
 
 /** The project's Claude account: one of its own, or the active one. */
-export function AccountDialog({ project, theme, close }: ProjectDialog) {
-  const document = useSettings(claudeSettingsDefinition);
-  const update = useSettingsUpdater(document);
+export function AccountDialog({ project, values, update, theme, close }: ProjectDialog<ClaudeSettings>) {
   const toast = useToast();
   const { busy, send } = useDialogWrite(close);
-  const values = loaded(document);
   const now = values.state === "read" ? (values.value.projectAccounts[project.id] ?? null) : null;
-  // Undefined until something is chosen, so a change made elsewhere meanwhile still shows.
+  const choices = values.state === "read" ? [null, ...values.value.accounts.map(({ name }) => name)] : [];
+  // Undefined until something is chosen, so a change made elsewhere meanwhile still shows; so does one that took away
+  // the account chosen here.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
-  const chosen = picked === undefined ? now : picked;
+  const chosen = picked !== undefined && choices.includes(picked) ? picked : now;
   const save = async () => {
     const said = await updateChanged(update, (v) => setProjectAccount(v, project.id, chosen), SETTINGS_TEXTS.notSaved);
     if (said !== null) toast.error(said);
@@ -73,7 +77,7 @@ export function AccountDialog({ project, theme, close }: ProjectDialog) {
     <Dialog title={T.accountTitle(project.title)} close={close}>
       <DialogText text={T.accountHint} theme={theme} />
       {values.state === "read" ? (
-        [null, ...values.value.accounts.map(({ name }) => name)].map((account) => (
+        choices.map((account) => (
           <Choice
             key={account ?? ""}
             label={account === null ? T.accountActive : accountLabel(values.value, account)}

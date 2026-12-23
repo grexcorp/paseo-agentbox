@@ -6,7 +6,7 @@ import type { Group, Link, Middle, Thing } from "./connections-focus";
 import { CurvesFrame } from "./connections-frame";
 import { curves, up, type Curve, type Division, type End } from "./connections-place";
 import { useSpots, type Mark } from "./connections-spots";
-import { CONNECTION_TEXTS } from "./connections-texts";
+import { CONNECTION_TEXTS, leading } from "./connections-texts";
 import { openEdge } from "./edges";
 import { List, Section, type HeadAction, type ListRow } from "./list";
 import type { TabId } from "./nav";
@@ -56,7 +56,7 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
         key: link.key,
         lead: leadOf(link, refs),
         title: link.title,
-        line: link.reason === null ? null : { look: link.reason },
+        line: { look: link.reason, text: link.about },
         below: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
         ...(thing === null ? {} : { go: () => onPick(thing) }),
       };
@@ -101,7 +101,7 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
   const centre = (
     <Section title={T.middle[middle.thing.kind]} action={action} theme={theme}>
       <View ref={card} tabIndex={-1} role="group" accessibilityLabel={middle.title}>
-        <List rows={cardRows({ middle, refs, onChange, onJump })} lines="strong" theme={theme} />
+        <List rows={cardRows({ middle, refs, onPick, onChange, onJump })} lines="strong" theme={theme} />
         <Spot mark={mark(CARD)} edge={edge} />
       </View>
     </Section>
@@ -172,22 +172,33 @@ function leadOf({ thing, within }: Link, refs: ProjectRefs): ListRow["lead"] {
   return within ? { icon: "MessagesSquare" } : { project: thing?.key ?? "", refs };
 }
 
-/** The rows of the card in the middle: a project with its box and its account, a service or an account with what it is. */
-function cardRows({ middle, refs, onChange, onJump }: Pick<PictureProps, "middle" | "refs" | "onChange" | "onJump">) {
+/**
+ * The rows of the card in the middle: a project with its box and its account, a service or an account with what it is. A
+ * press on the account puts it in the middle; one that leads to a tab says to which.
+ */
+function cardRows({
+  middle,
+  refs,
+  onPick,
+  onChange,
+  onJump,
+}: Pick<PictureProps, "middle" | "refs" | "onPick" | "onChange" | "onJump">) {
   const { account, thing, title } = middle;
   const mark = account === null ? undefined : { account: account.mark };
   if (!("box" in middle)) {
     const { about, gone } = middle;
+    const tab = thing.kind === "service" ? "vault" : "claude";
+    const said = leading(about, tab);
     const row: ListRow = {
       key: "name",
       lead: thing.kind === "service" ? { icon: "KeyRound" } : mark,
       title,
-      line: about === null ? null : gone ? { look: about } : { text: about },
-      go: () => onJump(thing.kind === "service" ? "vault" : "claude"),
+      line: gone ? { look: said } : { text: said },
+      go: () => onJump(tab),
     };
     return [row];
   }
-  const { box, accountTitle, how, choosable } = middle;
+  const { box, accountTitle, accountThing, how, choosable } = middle;
   const word = box?.word ?? T.noBox;
   const rows: ListRow[] = [
     { key: "name", lead: { project: thing.key, refs }, title },
@@ -195,17 +206,18 @@ function cardRows({ middle, refs, onChange, onJump }: Pick<PictureProps, "middle
       key: "box",
       lead: { icon: "Box" },
       title: T.box,
-      line: box?.dot ? { state: { word, dot: box.dot } } : { text: word },
+      line: box?.dot
+        ? { state: { word, dot: box.dot }, text: leading(null, "boxes") }
+        : { text: leading(word, "boxes") },
       go: () => onJump("boxes"),
     },
     {
       key: "account",
       lead: mark ?? { icon: "User" },
       title: accountTitle,
-      line: { text: how },
-      ...(choosable
-        ? { action: { label: T.change, onPress: () => onChange("account") } }
-        : { go: () => onJump("claude") }),
+      line: { text: choosable ? how : leading(how, "claude") },
+      ...(choosable ? { action: { label: T.change, onPress: () => onChange("account") } } : {}),
+      ...(accountThing !== null ? { go: () => onPick(accountThing) } : choosable ? {} : { go: () => onJump("claude") }),
     },
   ];
   return rows;

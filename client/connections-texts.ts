@@ -14,6 +14,13 @@ export const sentence = (text: string) => `${text}.`;
 /** A sentence as the quiet line of a row says it (L27): without its full stop, but for more than one of them. */
 export const thought = (text: string) => (/[.!?]\s/.test(text) ? text : text.replace(/\.$/, ""));
 
+/** The quiet line of a row that leads to a tab, which it names: in its own words, or after them (L25). */
+export const leading = (text: string | null, tab: TabId): string => {
+  const open = CONNECTION_TEXTS.openIn(tab);
+  if (text === null) return open;
+  return text.includes(tabTitle(tab)) ? thought(text) : `${thought(text)} · ${open}`;
+};
+
 const SERVICES = "Services";
 const NEEDS_LOOK = "Needs a look";
 const WITHIN = "Within this project";
@@ -51,6 +58,9 @@ export const CONNECTION_TEXTS = {
   messagesOff: "Messages between projects are off",
   turnOn: "Turn them on in the Messages tab",
   unchecked: "Messages can't be checked right now",
+  /** While the part applies a change of the Messages settings, so no route can be said to work yet. */
+  applying: "The Messages settings are being applied",
+  applyingHint: "This takes a few seconds",
 
   /** What the sheet folds away, and its word while it is open. */
   more: "More",
@@ -133,7 +143,11 @@ export const CONNECTION_TEXTS = {
     archiveHint: "Archives the started agent once it marks its answer done.",
     archiveOn: "On",
     askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
-    askText: "Agents here can't message it any more. Ticking it again does not bring these settings back.",
+    askText: "Agents here can't message it any more. Ticking it again doesn't bring these settings back.",
+    /** The same for the route within the project, which a switch removes. */
+    askWithin: titleCase("Remove the route within this project?"),
+    askWithinText:
+      "Agents here can't message each other any more. Switching it on again doesn't bring these settings back.",
     askRemove: titleCase("Remove Route"),
     removing: "Removing…",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),
