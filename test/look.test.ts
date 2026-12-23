@@ -2313,7 +2313,7 @@ test("L24: no screen sets a text's weight, font or look of its own: only the bui
 // the line between two rows reach no screen (the import allowlist, L12), so what is left to check here is the block
 // itself and the distances a screen writes.
 
-test("L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its button and its chevron, no pill, and one main button at most, that of the row the list names", () => {
+test("L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its pill, its button and its chevron, and one main button at most, that of the row the list names", () => {
   // `createCardRowGeometry` of Paseo 0.21.6: 16 inside, 52 high pointer-sized and 58 touch-sized, the control 24 or 16 away.
   assert.deepEqual(SPACE, { xs: 4, s: 8, m: 12, l: 16, xl: 24 });
   assert.equal(ROW_PADDING, SPACE.l);
@@ -2345,10 +2345,25 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
       name,
     );
   const file = parseSource("client/list.tsx", readFileSync(join(CLIENT, "list.tsx"), "utf8"));
+  // One pill, the row's own, drawn by the shared piece in the colours of its tone; no count pill in a head (L8).
   assert.deepEqual(
-    ["StatusPill", "CountPill"].flatMap((pill) => jsxIn(file, pill)),
-    [],
+    ["StatusPill", "CountPill"].flatMap((pill) => jsxIn(file, pill).map((p) => Object.fromEntries(p.attributes))),
+    [{ tone: "pill.tone", label: "pill.word", theme: "theme" }],
   );
+  // At the right in this order: the pill, the button, the chevron; under the row what it always shows (`below`), then
+  // its notes, and last what it opens.
+  const row = functionIn("client/list.tsx", "Row").getText();
+  const places = ["<StatusPill", "<WordSlot", "<Chevron", "{row.below}", "<Note", "{row.more}"].map((part) =>
+    row.indexOf(part),
+  );
+  assert.ok(!places.includes(-1), String(places));
+  assert.deepEqual(
+    places,
+    [...places].sort((a, b) => a - b),
+  );
+  // Rows without a chevron keep its room beside a pill as beside a button, so all of them end at one edge.
+  assert.match(functionIn("client/list.tsx", "List").getText(), /\(row\.action \|\| row\.pill\) && opens\(row\)/);
+  assert.match(row, /\(action \|\| pill\) && chevrons/);
   // The chevron points right while closed and where a press leads elsewhere, down while open.
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "Chevron"), "Icon").map((i) => i.attributes.get("name")),
