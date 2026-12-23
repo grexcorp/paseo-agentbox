@@ -190,7 +190,12 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
      wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
      (red).
-   - **Pills** only where there is something to say: what is fine has none.
+   - **Pills** only where there is something to say: what is fine has none. Each is a tint of its colour without an edge,
+     22 high (L17).
+   - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a
+     `hitSlop`, which the web ignores; that room takes none in the layout (L13).
+   - **Saving:** the save line stands only while something typed is not saved, as the last row of the card with its
+     fields; that it goes says that it was saved (L20).
    - **Colour** always means something: green runs, yellow asks for a look, red does not work, an account's colour is
      that account.
    - **Opening:** the whole row is pressed, and its chevron stands at the right end: pointing right while closed and
@@ -199,6 +204,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Dialogs:** the title is a verb and a name; at most two sentences say what happens, and what more there is (what
      stays, what goes, how to go back) stands as facts under them (`DialogFacts`); at the end *Cancel*, always there to press,
      and then the verb (`DialogButtons`), which says itself that it works (`ButtonWork`).
+   - **Loading:** what is read for the first time shows its section's title and grey rows as high as the rows to come
+     (`Section`'s `reading`, L28); what was read once stays shown while it is read again.
    - **Empty, loading, failed and ready** stand in the same place. A press shows at once that it works and then what
      became of it, both in the row it was made in; a toast says only what leads out of Paseo or was copied.
 
@@ -216,8 +223,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 - The quiet line of a row (a list's, and the hint of one of Paseo's settings rows) is one short thought without a full
   stop; two sentences both end with one. A sentence in a dialog, a notice or a toast always does.
 - Texts take the short forms of speech: *can't*, *isn't*, *doesn't*, never *cannot*.
-- A pill says a state with one word of `PILL_WORDS` in `client/ui-texts.ts` (sentence case, one word per state, such
-  as *Not set up* and *Not ready*); a new state word is added there, never written in a view (L17).
+- A pill says a state with one of eleven words, in sentence case: *Active*, *Needs a look*, *Not set up*, *At limit*, *Not
+  working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not checked*; what is fine has no pill. `PILL_WORDS` in
+  `client/ui-texts.ts` also holds the older words of tabs not yet moved to these, and takes no new one (L17).
 - Every text writes "…", never three dots, and its plurals out (*3 services*, *1 service*), never "(s)".
 - A button that opens a dialog ends with "…"; a jump to another tab names that tab (*Open in Boxes*) and shows a
   chevron, or ends with "›" in a Paseo settings row (*Open Settings ›*). A line of a More panel that leads to another
@@ -228,8 +236,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   opens (*Advanced*, *Choose*, *Details*) also says *Less* while open.
 - *Details* opens more text in place (a toggle with a chevron); *Learn More ↗* only opens a page outside Paseo. Both
   come from `LearnMore` in `client/visuals.tsx`, their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
-- Typed values say *Saved* or *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of
-  the fields it saves (L20).
+- Typed values say *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of the fields it
+  saves; once saved the line is gone (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
 - A dialog's title is in Title Case, like a label (*Edit Groups*); a name in it stays as written (`quoted`). It ends
   with a question mark only where something is deleted (*Delete Box “shop”?*, L27).

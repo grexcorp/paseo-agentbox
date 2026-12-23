@@ -56,29 +56,33 @@ test("L13: a settings row that takes something away for good asks first: no Sett
 });
 
 test("MT2, F23: every Check Again says what it does: Overview and Messages take its label, its lock, its press and the time from useReadAgain, and no other file writes its words", () => {
-  /** Every button of `screen` whose press reads again: its label, its lock and its press. */
-  const buttons = (screen: ts.Node) =>
-    [...jsxIn(screen, "SettingsAction"), ...jsxIn(screen, "Button")]
-      .filter((b) => /again/i.test(b.attributes.get("onPress") ?? ""))
-      .map((b) => [
-        b.attributes.get("actionLabel") ?? b.attributes.get("label"),
-        b.attributes.get("disabled"),
-        b.attributes.get("onPress"),
-      ]);
+  // Overview: in its section's head, which says all four (`readAgainHead`), and nowhere else.
   const overview = functionIn("client/overview.tsx", "Overview");
-  assert.deepEqual(buttons(overview), [["again.label", "again.disabled", "again.press"]]);
-  assert.ok(
-    nodesIn(overview).some((n) => ts.isPropertyAccessExpression(n) && printed(n) === "again.hint"),
-    "the time stands beside it",
+  assert.equal(
+    nodesIn(overview)
+      .filter(ts.isIdentifier)
+      .filter((n) => n.text === "again").length,
+    2,
+    "declared, handed to the head",
   );
-  // Where a section is read again, its head says all of it (`readAgainHead`), and no button beside it does.
+  assert.deepEqual(
+    jsxIn(overview, "Section").map((s) => s.attributes.get("action")),
+    ["readAgainHead(again)"],
+  );
+  // The three tabs and screens of the messages job: in the head of a section too, and no button beside it does.
   for (const [file, component] of [
     ["client/sb-messages-screen.tsx", "Messages"],
     ["client/sb-runs-screen.tsx", "ScheduledRuns"],
     ["client/sb-threads-screen.tsx", "Threads"],
   ] as const) {
     const screen = functionIn(file, component);
-    assert.deepEqual(buttons(screen), [], file);
+    assert.deepEqual(
+      [...jsxIn(screen, "SettingsAction"), ...jsxIn(screen, "Button")]
+        .filter((b) => /again/i.test(b.attributes.get("onPress") ?? ""))
+        .map((b) => printed(b.node)),
+      [],
+      file,
+    );
     assert.deepEqual(
       jsxIn(screen, "Section").flatMap((e) => (e.attributes.has("action") ? [e.attributes.get("action")] : [])),
       ["readAgainHead(again)"],

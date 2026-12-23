@@ -408,6 +408,14 @@ the map (a sub-UID of some container) is another user. Only an owner the map giv
 root's. Without a namespace (the identity map, or no uid map on the system) the rule above holds unchanged; a map
 that cannot be read or makes no sense refuses every program with the reason for a missing user ID.
 
+The same module judges the files a login shell reads and runs at its start (`checkStartFile`), before the setup
+checklist starts that shell (BM29), by the same owners and modes, but link by link on the whole way: every folder and
+link belongs to root or the daemon's user ID, no folder is writable by group or others (root's sticky one passes, but not
+as the folder the file lies in), and none is a folder boxes write (the data roots and the box homes' folder, compared by
+device and inode).
+A file that is not there passes when nobody else can make it; a link that leads to nothing is refused.
+A dead link and a folder boxes write have reasons of their own (`START_FILE_REFUSAL`), which refuse no program.
+
 **Test:**
 
 - "B26: a program owned by the daemon's user or root, in folders of root or that user nobody else may write, is
@@ -446,6 +454,10 @@ that cannot be read or makes no sense refuses every program with the reason for 
   never as not set or not readable" (`test/built-in-boxes.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
   PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
+- "B26: a login shell's start file passes when nobody else may change it on the whole way, or make it where it is
+  missing", "B26: a login shell's start file others may change or make, one in a folder boxes write, or a dead link is
+  refused, naming the part", "B26: a start file a box wrote in a folder not named closed (PASEO_HOME, a project) is
+  refused by its owner alone, as no box has the host user's uid" in `test/program-check.test.ts`
 
 The tests start the Podman stand-in and the stand-in for Paseo's CLI from copies in a fresh temp folder
 (`test/box-fixtures.ts`), since a checkout can lie in a folder group or others may write.
@@ -1037,7 +1049,8 @@ translation `server/podman-boxes.ts`, and the seams of the list, the jobs, the s
 host's own files, the agent rules, the attachment folders and the seccomp profile) import the runner and the seams;
 every other shipped file imports only the interface. Fixed exceptions, each with its reason in the test, keep the
 runner for the host's own programs: `server/setup-facts.ts` (`podman info`, with its argv and reader from Podman's
-translation) and `server/box-mode-setup.ts` (the setup's host programs); `server/host-profile.ts` takes the pure path
+translation), `server/box-mode-setup.ts` (the setup's host programs) and `server/login-path.ts` (the host user's login
+shell for it); `server/host-profile.ts` takes the pure path
 check `mountable` from the translation, as the boxes read the host profile and an import of the interface would close a
 circle. Outside the translation no shipped code names
 the program `podman` (a type's or the setup line's `"podman"` is no program), makes an argv that begins with `ps`,
