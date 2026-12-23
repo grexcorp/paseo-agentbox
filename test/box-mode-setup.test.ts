@@ -1705,16 +1705,19 @@ test("setup B168: on makes up for an older off also after a start outside box mo
   assert.deepEqual([markOf(m, "none"), markOf(m, "shop")], [CREATE_MISSING, CREATE_MISSING]);
 });
 
-test("setup B168: the newest folder aside alone says whose a home is: not one of an on that failed before it settled them, and none once that folder is gone", () => {
+/** One round of box mode with `args`, `change` made in it: the project `shop`'s record named after `on`, and the folder aside. */
+function round(m: Machine, change: () => void = () => undefined, args = onArgs(m)) {
+  run(m, args);
+  const project = projectIn(m, "shop");
+  change();
+  return { project, aside: asideOf(m, run(m, ["off"])) };
+}
+const twoShops = (m: Machine) => ["a", "b"].map((folder) => join(m.projects, folder, "shop")) as [string, string];
+
+test("setup B168: the records of an on that failed before it settled them say nothing of a box home, and once the newest settled folder aside is gone no one gets it", () => {
   const m = machine();
-  const [a, b] = ["a", "b"].map((folder) => join(m.projects, folder, "shop")) as [string, string];
-  const round = (change: () => void) => {
-    run(m, onArgs(m));
-    const project = projectIn(m, "shop");
-    change();
-    return { project, aside: asideOf(m, run(m, ["off"])) };
-  };
-  round(() => {
+  const [a, b] = twoShops(m);
+  round(m, () => {
     recordOf(m.paseoHome, "shop", a);
     mkdirSync(join(m.boxHomes, "shop"));
   });
@@ -1724,12 +1727,59 @@ test("setup B168: the newest folder aside alone says whose a home is: not one of
   const failed = setup(m, onArgs(m));
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /^Box mode setup failed at: find the project of each box home\./m);
+  assert.doesNotMatch(failed.stderr, /^Keep the rest/m);
   rmSync(join(m.dir, "find-fails"));
-  // The home is still a's; in this round it is deleted with its box and made anew for b.
-  const second = round(() => recordOf(m.paseoHome, "shop", b));
+  const second = round(m);
   assert.equal(second.project, a);
-  const third = round(() => undefined);
-  assert.equal(third.project, b);
-  rmSync(third.aside, { recursive: true });
-  assert.equal(round(() => undefined).project, undefined);
+  rmSync(second.aside, { recursive: true });
+  assert.equal(round(m).project, undefined);
+});
+
+test("setup B168: an on ended as it notes the records as unsettled leaves no folder aside that names an owner", () => {
+  const m = machine();
+  const [a, b] = twoShops(m);
+  rmSync(
+    round(m, () => {
+      recordOf(m.paseoHome, "shop", a);
+      mkdirSync(join(m.boxHomes, "shop"));
+    }).aside,
+    { recursive: true },
+  );
+  recordOf(m.paseoHome, "shop", b);
+  const bin = join(m.dir, "ends-at-note");
+  mkdirSync(bin);
+  executable(
+    join(bin, "rm"),
+    '#!/bin/sh\ncase "$*" in *box-mode-homes*) kill -TERM $PPID ;; esac\nPATH=/usr/bin:/bin exec rm "$@"\n',
+  );
+  assert.notEqual(setup(m, onArgs(m), { PATH: `${bin}:${m.env.PATH}` }).status, 0);
+  assert.equal(round(m).project, undefined);
+});
+
+test("setup B168: records settled for another box homes' folder say nothing of the homes in this one", () => {
+  const m = machine();
+  const [a, b] = twoShops(m);
+  const other = join(dirname(m.boxHomes), "box-homes-2");
+  mkdirSync(other);
+  chmodSync(other, statSync(m.boxHomes).mode & 0o777);
+  const otherArgs = onArgs(m).map((arg) => (arg === m.boxHomes ? other : arg));
+  const first = round(m, () => {
+    recordOf(m.paseoHome, "shop", a);
+    mkdirSync(join(m.boxHomes, "shop"));
+  });
+  const second = round(
+    m,
+    () => {
+      recordOf(m.paseoHome, "shop", b);
+      mkdirSync(join(other, "shop"));
+    },
+    otherArgs,
+  );
+  assert.equal(second.project, undefined);
+  assert.equal(round(m).project, a);
+  assert.equal(round(m, undefined, otherArgs).project, b);
+  // Also with the folder that knows gone.
+  rmSync(first.aside, { recursive: true });
+  const n = round(m);
+  assert.equal(n.project, a);
 });

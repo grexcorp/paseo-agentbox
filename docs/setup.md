@@ -950,8 +950,8 @@ start in its project, with the old home.
 **Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` gives each home back to its project, and
 the first start there makes the box anew on it. It knows the project only from the records in the `PASEO_HOME` that
-`off` moved aside last, so keep that folder until then. Where they do not name the project's very folder, or the folder
-is gone, *Create Box* refuses and hands the home to no one: rename it with
+`off` moved aside, so keep those folders until then. Where they do not name the project's very folder, two of them name
+different ones, or the last one is gone, *Create Box* refuses and hands the home to no one: rename it with
 `podman unshare mv -- <box homes>/<name> <box homes>/<name>-old`, then press *Create Box*; the old chats stay in the
 renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
 boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.

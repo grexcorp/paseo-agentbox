@@ -151,14 +151,16 @@ STAT
     [ -z "$running" ] || podman stop $running >/dev/null
   }
 
-  # box-records.mjs with the arguments after it, over PASEO_HOME and the folders `off` moved aside. From a copy laid out
+  # box-records.mjs $1 with the arguments after it, over PASEO_HOME and the folders `off` moved aside. From a copy laid out
   # as in the plugin, as node strips no types below a node_modules folder; the plugin's files were checked above.
   box_records() {
+    records_how=$1
+    shift
     records=$(mktemp -d) || return 1
     if mkdir -- "$records/box-mode" "$records/shared" &&
       cp -- "$here/box-records.mjs" "$records/box-mode/" && cp -- "$plugin/shared/box-record.ts" "$records/shared/" &&
       "${node:-node}" --experimental-strip-types --disable-warning=ExperimentalWarning \
-        "$records/box-mode/box-records.mjs" "$1" --home "$home" --handed "$handed"; then
+        "$records/box-mode/box-records.mjs" "$records_how" --home "$home" --handed "$handed" "$@"; then
       records_code=0
     else
       records_code=1
@@ -274,7 +276,8 @@ STAT
     # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside/box-mode-credentials holds clear-text copies of the credentials; delete that folder once nothing in it is needed."
-    [ -z "$aside" ] ||
+    # Not one of an `on` that failed before it settled the records: the next `on` reads the one before.
+    [ -z "$aside" ] || grep -qx pending "$aside/box-mode-homes" 2>/dev/null ||
       printf '%s\n' "Keep the rest of $aside until setup.sh on ran again: only its records say which project each box home belongs to."
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
     [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
@@ -793,11 +796,12 @@ STAT
   # reads the homes of boxes made outside box mode and keeps each file's owner.
   podman unshare rm -rf -- "$state/home.new"
   podman unshare cp -a -- "$home" "$state/home.new"
-  mv -T -- "$state/home.new" "$state/home"
   # Until the records below are settled, PASEO_HOME's are those from outside box mode: a folder aside of an `on` that
-  # failed before says nothing of the box homes (HOMES_FILE in box-records.mjs).
+  # failed before says nothing of the box homes (HOMES_FILE in box-records.mjs). Noted before the copy is in place, from
+  # when on `off` moves PASEO_HOME aside.
   rm -rf -- "$home/box-mode-homes"
   printf 'pending\n' >"$home/box-mode-homes"
+  mv -T -- "$state/home.new" "$state/home"
 
   step="change Paseo's config and the plugin's settings"
   # The guard's path as the starter names it (its own folder, links resolved): it refuses a provider whose command does
@@ -816,7 +820,7 @@ STAT
   step="find the project of each box home"
   # After the copy for `off`: PASEO_HOME outside box mode never names these homes.
   kept_homes=$(podman unshare find "$box_homes" -mindepth 1 -maxdepth 1 -printf '%f\n')
-  printf '%s\n' "$kept_homes" | box_records take
+  printf '%s\n' "$kept_homes" | box_records take --box-homes "$box_homes"
   box_records mark <"$listed"
 
   step="hand PASEO_HOME to the boxes' user"
