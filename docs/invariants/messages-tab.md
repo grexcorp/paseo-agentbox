@@ -14,8 +14,13 @@ table in `client/sb-phase.ts`, read through `phaseView`.
 
 The card of where the job is (`jobCardView`) follows the status RPC and the document alone: Turn On where the job is
 turned off (`fresh`); Turn Off while the part starts (the listen port not free yet, with a spinner) or its keys are
-refused (the card says that a restart does not help until the keys are made anew); once done its pill says whether
-messages are on and Turn Off stands under More; no button while the status is read or can't be read, with one sentence.
+refused (the card says that a restart does not help until the keys are made anew); once done its pill and its sentence
+are the verdict on messages (below) and Turn Off stands under More; no button while the status is read or can't be read,
+with one sentence.
+Whether messages work has one verdict (`messagesVerdict` in `client/sb-messages-view.ts`), which the card and the
+Overview's tile both word: off; set up but not received; steps of the checklist left, counted; still checked; not to be
+checked; routes that do not work; and Working only once every item of the checklist is done, so the card never says
+Working above a step to do.
 The status's own `unread` (the server's boundary, TK5) counts as can't be read: `phaseOf` maps it to `failed`, the
 status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and nothing
 claims where the job is; a document that does not turn the job off still takes its writes then (MT6).
@@ -54,7 +59,9 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   each of them not read"
 - "the job card while the status is read or can't be read: no button, one sentence"
 - "the card's words in each phase: Title Case buttons and the starting spinner"
-- "while messages are off, the job pill is the muted Off; while on, Working"
+- "while messages are off, the job pill is the muted Off; while on and nothing is left to do, Working"
+- "MS1: the job card says Working only once the checklist under it is done: for everything that can lack, its pill is the
+  Overview's, and a step left is counted"
 - "the phase note in other tabs: Open in Messages wherever the job is not done"
 - "nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and
   the locked sentence"
@@ -121,9 +128,14 @@ once nothing reads them), so an answer from before a change does not end it; the
 from the one table (`settingsWritable`), as the query key does, so on a new host whose document leaves it to the part
 (MT6) it ends like anywhere else; the item says what to do, and Advanced shows the answer's line with its reason and
 code.
-Everything is read again on Check Again: every query the tab and its tile read, the catalog of the messages service too,
-and those of the read hooks it calls from their one home (`usePairNotes` and `useListenerStatus` in
-`client/sb-route-reads.ts`, shared with the Connections tab), which the check follows through the import.
+Everything is read again on Check Again (`MESSAGES_KEYS` in `client/sb-messages-reads.ts`): every query the tab and its
+tile read, the catalog of the messages service too, and those of the read hooks it calls from their one home
+(`usePairNotes` and `useListenerStatus` in `client/sb-route-reads.ts`, shared with the Connections tab), which the check
+follows through the import.
+Check Again says what it does, here and on the Overview (`useReadAgain` in `client/read-again.ts`): *Checking…*, and it
+cannot be pressed, until every answer is there, also one that failed; beside it stands when the oldest answer shown was
+read. The service list is read anew from Infisical then, not answered from the daemon's copy of the last minute, and
+only the latest such read is shown.
 
 **Test:**
 
@@ -157,8 +169,15 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
   same comparison: listening as saved ends it"
 - "MT2: the listener's answers are counted for the settings as now read, so an answer from before a change back to
   settings read earlier does not end the reading again"
-- "MT2: Check Again reads everything again: refresh invalidates the key of every query the Messages tab and its tile
+- "MT2: Check Again reads everything again: MESSAGES_KEYS holds the key of every query the Messages tab and its tile
   read, also those of the read hooks it calls in another file"
+- In `test/read-again.test.ts`: "Check Again says it reads while it does and cannot be pressed meanwhile; then it says
+  how old the oldest answer shown is", "Check Again is done once every answer is there, also one that failed, and the
+  time said is the oldest answer's", "Check Again reads the service list anew from Infisical, not the daemon's answer of
+  the last minute; when that fails its row says so", "only the latest read of the service list is shown: one asked for
+  before and answered after it is dropped, with its error"
+- "MT2, F23: every Check Again says what it does: Overview and Messages take its label, its lock, its press and the time
+  from useReadAgain, and no other file writes its words" (`test/honest-actions.tree.test.ts`)
 - "one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections
   shows it Working, a project without the messages service included"
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and

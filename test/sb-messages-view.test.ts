@@ -125,6 +125,8 @@ const LISTENING = {
   port: 8787,
   text: "Listening on 127.0.0.1:8787",
 };
+/** The listener's answer while it has no address and port. */
+const OFF_LISTENER = { state: "not-listening" as const, reason: "missing" as const, code: null, text: "" };
 const READS: MessagesReads = {
   status: read(STATUS),
   listener: read(LISTENING),
@@ -135,6 +137,9 @@ const READS: MessagesReads = {
   vault: read(vaultSchema.parse({ defaultServices: ["messages"] })),
 };
 const reads = (patch: Partial<MessagesReads> = {}): MessagesReads => ({ ...READS, ...patch });
+/** The job card with where the job is as `status`, and everything else read as READS but for `patch`. */
+const jobCard = (values: Settings, status: Known<JobRead>, patch: Partial<MessagesReads> = {}) =>
+  jobCardView(values, reads({ ...patch, status }));
 const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
   Object.fromEntries(checklist(values, reads(patch)).map((item) => [item.step, [item.state, item.hint]]));
 
@@ -148,7 +153,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
   const turnedOff: Settings = { ...paseos, activeIn: "not-here" };
   const at = (state: JobStatus["state"]) => jobKnown({ state }, false);
   const card = (values: Settings, state: JobStatus["state"]) => {
-    const view = jobCardView(values, at(state));
+    const view = jobCard(values, at(state));
     return [view.phase, view.title, view.hint, view.actions, view.more?.action.action ?? null];
   };
   assert.deepEqual(card(paseos, "active"), [
@@ -158,7 +163,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
     [],
     "turn-off",
   ]);
-  assert.deepEqual(jobCardView(paseos, at("active")).pill, { tone: "muted", word: "Off" });
+  assert.deepEqual(jobCard(paseos, at("active")).pill, { tone: "muted", word: "Off" });
   const done = phaseView(paseos, at("active"));
   assert.deepEqual(
     [done.settingsWritable, done.locked, done.note, done.tiles, done.routes],
@@ -178,7 +183,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
     for (const state of JOB_STATES) {
       const status = at(state);
       const shown = [
-        jobCardView(values, status),
+        jobCard(values, status),
         phaseView(values, status),
         checklist(values, reads({ status })),
         runsTile(values, listOf([ROW]), status, new Date(0)),
@@ -194,7 +199,7 @@ test("the buttons of the card of where the job is follow the status RPC: a table
   const rows: string[] = [];
   for (const activeIn of ["not-here", "agentbox", null] as const) {
     for (const state of JOB_STATES) {
-      const view = jobCardView({ ...ON, activeIn }, jobKnown({ state }, false));
+      const view = jobCard({ ...ON, activeIn }, jobKnown({ state }, false));
       const shown = [...view.actions, ...(view.more === null ? [] : [`more:${view.more.action.action}`])];
       rows.push(`${activeIn} ${state} => ${view.phase}: ${shown.join(",")}`);
     }
@@ -229,14 +234,14 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
     [here.key, here.settingsWritable, here.locked, here.note, here.tiles],
     ["done", true, null, null, null],
   );
-  assert.equal(jobCardView(FRESH, ALONE).more?.action?.action, "turn-off");
+  assert.equal(jobCard(FRESH, ALONE).more?.action?.action, "turn-off");
   // The document alone says where the job is, so its controls do not wait for the status.
   for (const status of [{ state: "reading" }, { state: "failed" }] as const)
     assert.equal(phaseView(FRESH, status).settingsWritable, true);
   const off: Settings = { ...FRESH, activeIn: "not-here" };
   const there = phaseView(off, read(statusOf({ state: "inactive" })));
   assert.deepEqual([there.key, there.settingsWritable, there.locked], ["fresh", false, PHASE_TEXTS.lockedOff]);
-  assert.deepEqual(jobCardView(off, read(statusOf({ state: "inactive" }))).actions, ["turn-on"]);
+  assert.deepEqual(jobCard(off, read(statusOf({ state: "inactive" }))).actions, ["turn-on"]);
   // Connections: the routes can be changed, not where the job is turned off.
   assert.equal(
     connectionsModel(connectionInputs({ messages: read(FRESH), jobStatus: ALONE })).job?.settingsWritable,
@@ -260,7 +265,7 @@ test("C-4: a status that says the part could not read the document is failed, no
   assert.deepEqual(unread, { state: "failed" });
   const view = phaseView(FRESH, unread);
   assert.deepEqual([view.key, view.note, view.tokenWritable], ["failed", PHASE_TEXTS.unread, false]);
-  assert.deepEqual(jobCardView(FRESH, unread).actions, []);
+  assert.deepEqual(jobCard(FRESH, unread).actions, []);
   assert.equal(statusPollMs(read(FRESH), unread, 2000), 2000);
   // A-N7: the same with the job set here: not starting, but failed, and read again.
   const here = { ...FRESH, activeIn: "agentbox" as const };
@@ -327,35 +332,35 @@ test("MT6: on a new host a change is written as asked and where the job is stays
 });
 
 test("the job card while the status is read or can't be read: no button, one sentence", () => {
-  const reading = jobCardView(ON, { state: "reading" });
+  const reading = jobCard(ON, { state: "reading" });
   assert.deepEqual(
     [reading.phase, reading.title, reading.actions, reading.more],
     [null, MESSAGES_TEXTS.job.reading, [], null],
   );
-  const failed = jobCardView(ON, { state: "failed" });
+  const failed = jobCard(ON, { state: "failed" });
   assert.deepEqual([failed.phase, failed.title, failed.actions], [null, MESSAGES_TEXTS.job.unread, []]);
 });
 
 test("the card's words in each phase: Title Case buttons and the starting spinner", () => {
-  const fresh = jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
+  const fresh = jobCard({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
   assert.deepEqual(
     [fresh.title, fresh.hint, fresh.actions],
     ["Agentbox can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]],
   );
   assert.deepEqual(Object.values(MESSAGES_TEXTS.job.actions), ["Turn On", "Turn Off"]);
-  const starting = jobCardView(ON, read(statusOf({ state: "starting" })));
+  const starting = jobCard(ON, read(statusOf({ state: "starting" })));
   assert.deepEqual(
     [starting.title, starting.busy, starting.actions],
     ["Agentbox is starting this job", true, ["turn-off"]],
   );
   // Another program holds the port: the hint says what to do then.
   assert.match(starting.hint, /another program uses the port: choose another under Advanced/);
-  const refused = jobCardView(ON, read(statusOf({ state: "keys-refused" })));
+  const refused = jobCard(ON, read(statusOf({ state: "keys-refused" })));
   assert.deepEqual(
     [refused.phase, refused.hint, refused.actions],
     ["keys-refused", MESSAGES_TEXTS.job.keysRefused.hint, ["turn-off"]],
   );
-  const done = jobCardView(ON, read(STATUS));
+  const done = jobCard(ON, read(STATUS));
   assert.deepEqual(
     [done.busy, done.title, done.hint, done.more?.action.action],
     [false, "Agentbox does this job", MESSAGES_TEXTS.job.done.on, "turn-off"],
@@ -364,17 +369,17 @@ test("the card's words in each phase: Title Case buttons and the starting spinne
   assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.job, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
 });
 
-test("while messages are off, the job pill is the muted Off; while on, Working", () => {
-  assert.deepEqual(jobCardView(ON, read(STATUS)).pill, { tone: "success", word: "Working" });
-  assert.deepEqual(jobCardView({ ...ON, stage2Enabled: false }, read(STATUS)).pill, { tone: "muted", word: "Off" });
-  assert.equal(jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))).pill, null);
+test("while messages are off, the job pill is the muted Off; while on and nothing is left to do, Working", () => {
+  assert.deepEqual(jobCard(ON, read(STATUS)).pill, { tone: "success", word: "Working" });
+  assert.deepEqual(jobCard({ ...ON, stage2Enabled: false }, read(STATUS)).pill, { tone: "muted", word: "Off" });
+  assert.equal(jobCard({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))).pill, null);
 });
 
 test("with Messages between projects off, the job card says Off as its pill does and never Turned on; on, it says on as the switch does", () => {
-  const off = jobCardView({ ...ON, stage2Enabled: false }, read(STATUS));
+  const off = jobCard({ ...ON, stage2Enabled: false }, read(STATUS));
   assert.deepEqual([off.pill?.word, off.hint], ["Off", MESSAGES_TEXTS.job.done.off]);
   assert.doesNotMatch(off.hint, /turned on/i);
-  const on = jobCardView(ON, read(STATUS));
+  const on = jobCard(ON, read(STATUS));
   assert.deepEqual([on.pill?.word, on.hint], ["Working", MESSAGES_TEXTS.job.done.on]);
 });
 
@@ -387,7 +392,7 @@ test("one state of Messages between projects on the tab: the job card's pill and
         ...JOB_STATES.map((state) => jobKnown({ state }, false)),
       ]) {
         const values = { ...ON, stage2Enabled, activeIn };
-        const card = jobCardView(values, status);
+        const card = jobCard(values, status);
         const toggle = messagesSwitchView(values, status);
         const at = `${stage2Enabled} ${activeIn} ${status.state === "read" ? status.value.state : status.state}`;
         assert.equal(toggle.on, stage2Enabled, at);
@@ -400,6 +405,58 @@ test("one state of Messages between projects on the tab: the job card's pill and
         if (locked === null)
           assert.equal(toggle.hint, toggle.on ? MESSAGES_TEXTS.switch.on : MESSAGES_TEXTS.switch.off, at);
       }
+});
+
+/** Reads of the tab with one thing left to do, broken, still read or not readable, each beside ON or a document of its own. */
+const LACKING: [label: string, values: Settings, patch: Partial<MessagesReads>][] = [
+  ["nothing lacking", ON, {}],
+  [
+    "a new host, switched on",
+    { ...settingsSchema.parse({}), stage2Enabled: true },
+    { listener: read(OFF_LISTENER), token: read({ set: false, usable: true }), notes: read([]) },
+  ],
+  ["no address and port", { ...ON, listenAddress: null, listenPort: null }, { listener: read(OFF_LISTENER) }],
+  ["the listener being read", ON, { listener: { state: "reading" } }],
+  ["the listener not readable", ON, { listener: { state: "failed" } }],
+  ["the port taken", ON, { listener: read({ ...OFF_LISTENER, reason: "bind-failed", code: "EADDRINUSE" }) }],
+  ["no token", ON, { token: read({ set: false, usable: true }) }],
+  ["the token being read", ON, { token: { state: "reading" } }],
+  ["the token not readable", ON, { token: { state: "failed" } }],
+  ["the token's folder not usable", ON, { token: read({ set: false, usable: false }) }],
+  ["no route", { ...ON, pairs: [] }, { notes: read([]) }],
+  ["a route that does not work", ON, { notes: read([{ rule: RULE, notes: [{ kind: "to-unlisted", text: "x" }] }]) }],
+  ["the notes being read", ON, { notes: { state: "reading" } }],
+  ["the notes not readable", ON, { notes: { state: "failed" } }],
+  ["no messages service", { ...ON, messagesService: null }, {}],
+  ["the messages service gone", ON, { services: read(["github"]) }],
+  ["the services being read", ON, { services: { state: "reading" } }],
+  ["the services not readable", ON, { services: { state: "failed" } }],
+  ["the Agent Vault document not readable", ON, { vault: { state: "failed" } }],
+];
+
+test("MS1: the job card says Working only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is counted", () => {
+  for (const [label, values, patch] of LACKING) {
+    const all = reads(patch);
+    const card = jobCard(values, all.status, patch);
+    const tile = messagesTile(values, { ...all, threads: read([]) });
+    assert.deepEqual(card.pill, { tone: tile.tone, word: tile.pill }, label);
+    const done = checklist(values, all).every((item) => item.state === "done");
+    assert.equal(card.pill?.word === "Working", done, label);
+    // The card's sentence says messages are on, and more exactly while its pill is not Working.
+    assert.ok(card.hint.startsWith(MESSAGES_TEXTS.job.done.on), `${label}: ${card.hint}`);
+    assert.equal(card.hint === MESSAGES_TEXTS.job.done.on, done, `${label}: ${card.hint}`);
+  }
+  const hint = (label: string) => {
+    const [, values, patch] = LACKING.find(([l]) => l === label)!;
+    return jobCard(values, read(STATUS), patch).hint.slice(MESSAGES_TEXTS.job.done.on.length + 1);
+  };
+  // As the audit met it: switched on on a new host, five steps to do, and the pill said Working.
+  assert.equal(hint("a new host, switched on"), "5 steps left, see below.");
+  assert.equal(hint("no token"), "1 step left, see below.");
+  assert.equal(hint("the port taken"), "They aren't received, see below.");
+  assert.equal(hint("the notes being read"), "Checking the steps below…");
+  assert.equal(hint("the notes not readable"), "Not everything below could be checked.");
+  assert.equal(hint("a route that does not work"), "0 of 1 routes work.");
 });
 
 test("the phase note in other tabs: Open in Messages wherever the job is not done", () => {
@@ -1143,7 +1200,7 @@ test("the switch, the push language and the messages service: each a change of t
 
 test("nothing speaks of Switchboard: the start while the port is not free, refused keys, the phase note, the checklist and the locked sentence", () => {
   for (const state of ["starting", "inactive", "keys-refused"] as const) {
-    const view = jobCardView(ON, read(statusOf({ state })));
+    const view = jobCard(ON, read(statusOf({ state })));
     const said = JSON.stringify([
       view.title,
       view.hint,
@@ -1161,7 +1218,7 @@ test("nothing speaks of Switchboard: the start while the port is not free, refus
       `${state}: ${JSON.stringify(tile)}`,
     );
   }
-  const starting = jobCardView(ON, read(statusOf({ state: "starting" })));
+  const starting = jobCard(ON, read(statusOf({ state: "starting" })));
   assert.deepEqual([starting.phase, starting.busy, starting.actions], ["starting", true, ["turn-off"]]);
   // The controls this plugin does not let be used: one sentence, naming no Switchboard.
   const off: Settings = { ...ON, activeIn: "not-here" };
@@ -1378,12 +1435,13 @@ test("the listener's state is read again every 2 s while it differs from what th
     assert.equal(listenerPollMs(values, read(STATUS), LISTENING, 2), 2000);
   }
   assert.equal(listenerPollMs(ON, read(STATUS), undefined, 0), false);
-  // And the tab reads everything again on Check Again.
+  // And the tab reads everything again on Check Again: every key below (`checkAgainCheck`).
   const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
-  const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "MESSAGES_TEXTS.checkAgain");
+  assert.deepEqual(initializers(screen, "again").map(printed), ["useReadAgain(MESSAGES_KEYS)"]);
+  const again = jsxIn(screen, "Button").filter((b) => b.attributes.get("label") === "again.label");
   assert.deepEqual(
     again.map((b) => b.attributes.get("onPress")),
-    ["refresh"],
+    ["again.press"],
   );
 });
 
@@ -1532,7 +1590,7 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       ["map", mapView(model, null)],
       ["pills", model.routes],
       ["sheet", sheet],
-      ["jobStatus", jobCardView(values, status)],
+      ["jobStatus", jobCard(values, status)],
       ["listener", listenerLines],
       ["refusals", refusalsOn(values, status)],
     ];
@@ -1988,12 +2046,10 @@ function checkAgainCheck(code: ReadonlyMap<string, string> = new Map()): void {
   const read = keysRead(name, file, code);
   // The status, the listener, the token, the notes, the threads and the catalog.
   assert.equal(read.length, 6, JSON.stringify(read));
-  const refresh = nodesIn(file).find(
-    (n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "refresh",
-  );
-  assert.ok(refresh !== undefined);
+  const [again] = initializers(file, "MESSAGES_KEYS");
+  assert.ok(again !== undefined);
   const keys = KEYS as unknown as Record<string, unknown>;
-  const refreshed = nodesIn(refresh.initializer)
+  const refreshed = nodesIn(again)
     .filter((n): n is ts.Identifier => ts.isIdentifier(n) && Array.isArray(keys[n.text]))
     .map((n) => keys[n.text] as unknown[]);
   // React Query invalidates by prefix: each key read starts with a key refreshed.
@@ -2004,15 +2060,16 @@ function checkAgainCheck(code: ReadonlyMap<string, string> = new Map()): void {
     );
 }
 
-test("MT2: Check Again reads everything again: refresh invalidates the key of every query the Messages tab and its tile read, also those of the read hooks it calls in another file", () => {
+test("MT2: Check Again reads everything again: MESSAGES_KEYS holds the key of every query the Messages tab and its tile read, also those of the read hooks it calls in another file", () => {
   checkAgainCheck();
   // The reads of a route's state live in client/sb-route-reads.ts and are followed there: without their keys in
-  // refresh, or with a query of their hooks that refresh misses, the check fails.
+  // MESSAGES_KEYS, or with a query of their hooks that it misses, the check fails.
   const reads = "client/sb-messages-reads.ts";
   const code = readFileSync(join(ROOT, reads), "utf8");
-  const all = "[SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY]";
-  assert.ok(code.includes(all));
-  for (const key of ["SB_LISTENER_KEY, ", "SB_PAIR_NOTES_KEY, "]) {
+  const start = code.indexOf("export const MESSAGES_KEYS = [");
+  const all = code.slice(start, code.indexOf("];", start));
+  for (const key of ["  SB_LISTENER_KEY,\n", "  SB_PAIR_NOTES_KEY,\n"]) {
+    assert.ok(all.includes(key), key);
     assert.throws(
       () => checkAgainCheck(new Map([[reads, code.replace(all, all.replace(key, ""))]])),
       assert.AssertionError,
@@ -2044,7 +2101,7 @@ test("MT2: Check Again reads everything again: refresh invalidates the key of ev
   assert.notEqual(renamed, code);
   checkAgainCheck(new Map([[reads, renamed]]));
   assert.throws(
-    () => checkAgainCheck(new Map([[reads, renamed.replace(all, all.replace("SB_LISTENER_KEY, ", ""))]])),
+    () => checkAgainCheck(new Map([[reads, renamed.replace(all, all.replace("  SB_LISTENER_KEY,\n", ""))]])),
     assert.AssertionError,
   );
 });

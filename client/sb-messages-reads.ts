@@ -18,7 +18,17 @@ import { useVaultSettings } from "./settings-store";
  * is not readable.
  */
 
-/** Every read of the Messages tab and of the Overview's Messages tile, and how to read them all again. */
+/** Every query below, by its key: what Check Again reads again, the catalog of the messages service included. */
+export const MESSAGES_KEYS = [
+  SB_JOB_KEY,
+  SB_LISTENER_KEY,
+  SB_TOKEN_KEY,
+  SB_PAIR_NOTES_KEY,
+  SB_THREADS_KEY,
+  CATALOG_KEY,
+];
+
+/** Every read of the Messages tab and of the Overview's Messages tile (`MESSAGES_KEYS`). */
 export function useMessagesReads(document: Known<Settings>, revision: string | null) {
   const queryClient = useQueryClient();
   const getToken = useRpc(tokenStatusRpc);
@@ -54,10 +64,5 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
     refreshStatus: () => void queryClient.invalidateQueries({ queryKey: SB_JOB_KEY }),
     /** The token's status alone, after a token was stored (every key of it). */
     refreshToken: () => void queryClient.invalidateQueries({ queryKey: SB_TOKEN_KEY }),
-    /** Every read above again (Check Again), the catalog of the messages service included. */
-    refresh: () => {
-      for (const key of [SB_JOB_KEY, SB_LISTENER_KEY, SB_TOKEN_KEY, SB_PAIR_NOTES_KEY, SB_THREADS_KEY, CATALOG_KEY])
-        void queryClient.invalidateQueries({ queryKey: key });
-    },
   };
 }

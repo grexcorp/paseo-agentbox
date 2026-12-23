@@ -140,8 +140,10 @@ On the *Messages* tab:
 Then in the *Connections* tab, *Change…* below a project's *More* opens its sheet: tick the projects it may message
 under *Routes*. A project without the messages service gets *Add the Service*.
 
-The checklist *What it needs* says what is still missing, with *Check Again*: *Switched on*, *Receives messages*,
-*Agents know where to send*, *Secret shared with Agent Vault*, *Every route works*, *Messages service chosen*.
+The checklist *What it needs* says what is still missing: *Switched on*, *Receives messages*,
+*Agents know where to send*, *Secret shared with Agent Vault*, *Every route works*, *Messages service chosen*. The card
+above it says *Working* only once all of it is done, else how many steps are left. *Check Again* reads it all again and
+says when that was.
 *Receives messages* is done only while the listener listens on the saved address and port: right after a change it
 says *Checking* until the plugin has applied it, and when the address or port can't be used, *Advanced* shows why.
 
@@ -203,7 +205,7 @@ agent stays readable; opened again, it may still reply within the thread's limit
 
 ### Threads
 
-*Messages* at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) and in the command center opens
+*Threads* at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) and in the command center opens
 the threads screen, as does *Open Threads* on the *Messages* tab. It lists the threads of the last 7 days, open ones
 first (failed ones first among them, then newest first), finished ones folded under *Finished*. A row shows the
 thread's title, the two projects, how long ago it started, the replies left and the state of the agent the message

@@ -35,7 +35,6 @@ export const OVERVIEW_TEXTS = {
   shownOnce: "Shown once on this device",
   gotIt: "Got It",
   readAgain: "Read the state again",
-  checkAgain: "Check Again",
   opens: (title: string) => `Opens the ${title} tab`,
   connections: (projects: number) =>
     projects === 0

@@ -83,9 +83,14 @@ export const MESSAGES_TEXTS = {
     },
     done: {
       title: "Agentbox does this job",
-      /** The card's sentence by the switch, as its pill says it (Working or Off). */
+      /** The card's sentence by the switch, and what follows it while its pill is not Working (`MessagesVerdict`). */
       on: "Messages between projects are on here.",
       off: "Messages between projects are off here: turn them on below.",
+      left: (n: number) => `${count(n, "step")} left, see below.`,
+      notReceived: "They aren't received, see below.",
+      checking: "Checking the steps below…",
+      unknown: "Not everything below could be checked.",
+      routes: (working: number, all: number) => `${working} of ${all} routes work.`,
     },
     actions: {
       "turn-on": "Turn On",
@@ -186,7 +191,6 @@ export const MESSAGES_TEXTS = {
   less: "Less",
   advancedLocked: "Save or discard your changes before you hide them.",
   readAgain: "Read the state again",
-  checkAgain: "Check Again",
   listenerTitle: "Listener",
   listenerStatus: "State",
   listenerUnread: "The listener's state can't be read right now.",
@@ -255,7 +259,7 @@ export interface JobCardView {
   busy: boolean;
   /** The card's buttons, in their order; the last is the main one. */
   actions: JobAction[];
-  /** Once the job is here: whether messages are on (the muted Off while they are off). */
+  /** Once the job is here: Off while messages are off, else the verdict on what they need (`messagesVerdict`). */
   pill: { tone: Tone; word: PillWord } | null;
   /** Behind More once the job is here: Turn Off. */
   more: { action: { label: string; value: string; action: JobAction } } | null;
@@ -266,10 +270,10 @@ const agentScheduleProjects = (values: Settings) =>
   Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The card of where the job is, as the status RPC answers, under the document as saved now. */
-export function jobCardView(values: Settings, status: Known<JobRead>): JobCardView {
+export function jobCardView(values: Settings, reads: MessagesReads): JobCardView {
   const T = MESSAGES_TEXTS.job;
   const empty = { busy: false, actions: [], pill: null, more: null };
-  const { key: phase, messagesOn } = phaseView(values, status);
+  const { key: phase } = phaseView(values, reads.status);
   if (phase === "reading" || phase === "failed")
     return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
   const view = { ...empty, phase };
@@ -281,17 +285,36 @@ export function jobCardView(values: Settings, status: Known<JobRead>): JobCardVi
     case "keys-refused":
       return { ...view, ...T.keysRefused, actions: ["turn-off"] };
     case "done": {
-      const pill = messagesOn
-        ? ({ tone: "success", word: "Working" } as const)
-        : ({ tone: "muted", word: "Off" } as const);
+      const verdict = messagesVerdict(values, reads);
+      const rest = verdictSentence(verdict);
       return {
         ...view,
         title: T.done.title,
-        hint: messagesOn ? T.done.on : T.done.off,
-        pill,
+        hint: verdict.kind === "off" ? T.done.off : rest === null ? T.done.on : `${T.done.on} ${rest}`,
+        pill: VERDICT_PILLS[verdict.kind],
         more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } },
       };
     }
+  }
+}
+
+/** What the job card says after "on" while messages do not work: what is left or wrong; null once they do. */
+function verdictSentence(verdict: MessagesVerdict): string | null {
+  const T = MESSAGES_TEXTS.job.done;
+  switch (verdict.kind) {
+    case "off":
+    case "working":
+      return null;
+    case "steps":
+      return T.left(verdict.todo.length);
+    case "not-received":
+      return T.notReceived;
+    case "checking":
+      return T.checking;
+    case "unknown":
+      return T.unknown;
+    case "routes":
+      return T.routes(verdict.working, verdict.all);
   }
 }
 
@@ -304,9 +327,6 @@ export function messagesSwitchView(
   const S = MESSAGES_TEXTS.switch;
   return { on: messagesOn, hint: locked ?? (messagesOn ? S.on : S.off) };
 }
-
-/** The words of the job card's pill, so its slot is as wide as the widest. */
-export const JOB_PILL_WORDS: readonly PillWord[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
@@ -490,6 +510,56 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   ];
 }
 
+// ---- whether messages work: one verdict for the tab's card and the Overview's tile -------------------------------
+
+/**
+ * Whether messages between projects work, once the job is here: off; set up but not received; steps left; still
+ * checked; not to be checked; routes that do not work; or working, which needs every item of the checklist done. The
+ * one judgment of it, so the job card never says Working above a step to do while the Overview says Not finished
+ * (docs/classes/state-per-surface.md).
+ */
+export type MessagesVerdict =
+  | { kind: "off" | "not-received" | "checking" | "unknown" }
+  /** The items to do, in the checklist's order; `last` when everything else is done. */
+  | { kind: "steps"; todo: readonly CheckItem[]; last: boolean }
+  | { kind: "routes" | "working"; working: number; all: number };
+
+/** The verdict's pill: the word says it, the colour only repeats it. */
+const VERDICT_PILLS: Record<MessagesVerdict["kind"], { tone: Tone; word: PillWord }> = {
+  off: { tone: "muted", word: "Off" },
+  "not-received": { tone: "danger", word: "Problem" },
+  steps: { tone: "pending", word: "Not finished" },
+  checking: { tone: "muted", word: "Checking" },
+  unknown: { tone: "danger", word: "Problem" },
+  routes: { tone: "warning", word: "Needs a look" },
+  working: { tone: "success", word: "Working" },
+};
+
+/** The words of the job card's pill, so its slot is as wide as the widest. */
+export const JOB_PILL_WORDS: readonly PillWord[] = [...new Set(Object.values(VERDICT_PILLS).map((pill) => pill.word))];
+
+function messagesVerdict(values: Settings, reads: MessagesReads): MessagesVerdict {
+  if (!phaseView(values, reads.status).messagesOn) return { kind: "off" };
+  const items = checklist(values, reads);
+  // A listener with its address and port saved that does not receive was set up and stopped: broken, not unfinished.
+  const stopped =
+    values.listenAddress !== null &&
+    values.listenPort !== null &&
+    reads.listener.state === "read" &&
+    (listenerTrouble(reads.listener.value) ?? "missing") !== "missing";
+  if (stopped) return { kind: "not-received" };
+  // Routes that exist and do not work are no step left: they need a look.
+  const todo = items.filter(
+    (item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0),
+  );
+  if (todo.length > 0) return { kind: "steps", todo, last: items.filter((item) => item.state !== "done").length === 1 };
+  if (items.some((item) => item.state === "checking")) return { kind: "checking" };
+  if (items.some((item) => item.state === "unknown")) return { kind: "unknown" };
+  const states = routeStates(values, reads);
+  const working = states.filter((s) => s.key === "working").length;
+  return { kind: working === states.length ? "working" : "routes", working, all: states.length };
+}
+
 // ---- the Overview tiles -----------------------------------------------------------------------------------------
 
 /** One tile of the Overview for a part of the job: its tab, title, one short line and a pill. */
@@ -565,58 +635,54 @@ export function unreadTiles(document: Exclude<KnownState, "read">): SbTile[] {
 }
 
 /**
- * The Messages tile (Switchboard's `overviewTiles`, its messages, agent schedules and threads parts, in one tile): off,
- * the phase's sentence while this plugin does not do the job, the next step of an unfinished setup, a listener set up
- * that does not receive, what could not be checked, routes that do not work, or working; with the open threads and the
- * projects that allow schedules set by agents.
+ * The Messages tile (Switchboard's `overviewTiles`, its messages, agent schedules and threads parts, in one tile): the
+ * phase's sentence while this plugin does not do the job, else the verdict the tab's job card gives (`messagesVerdict`),
+ * with the next step of an unfinished setup, and once the routes are checked the open threads and the projects that
+ * allow schedules set by agents.
  */
 export function messagesTile(
   values: Settings,
   reads: MessagesReads & { threads: Known<readonly ThreadRow[]> },
 ): SbTile {
-  const T = MESSAGES_TEXTS.tile;
-  const tile = (tone: Tone, pill: PillWord, line: string): SbTile => ({
-    id: "messages",
-    title: tabTitle("messages"),
-    line,
-    tone,
-    pill,
-  });
   const phased = phaseTile("messages", values, reads.status);
   if (phased !== null) return phased;
-  if (!phaseView(values, reads.status).messagesOn) return tile("muted", "Off", T.off);
-  const items = checklist(values, reads);
-  // A listener with its address and port saved that does not receive was set up and stopped: broken, not unfinished.
-  const stopped =
-    values.listenAddress !== null &&
-    values.listenPort !== null &&
-    reads.listener.state === "read" &&
-    (listenerTrouble(reads.listener.value) ?? "missing") !== "missing";
-  if (stopped) return tile("danger", "Problem", T.notReceived);
-  // Routes that exist and do not work are no step left: they need a look.
-  const todo = items.filter(
-    (item) => item.state === "todo" && !(item.step === "routes" && routeRules(values).size > 0),
-  );
-  if (todo.length > 0) {
-    const step = T.step[todo[0]!.step];
-    const notDone = items.filter((item) => item.state !== "done").length;
-    return tile(
-      "pending",
-      "Not finished",
-      todo.length > 1 ? T.nextStep(step, todo.length - 1) : notDone === 1 ? T.lastStep(step) : T.nextOnly(step),
-    );
+  const verdict = messagesVerdict(values, reads);
+  const { tone, word } = VERDICT_PILLS[verdict.kind];
+  return {
+    id: "messages",
+    title: tabTitle("messages"),
+    line: verdictLine(verdict, values, reads.threads),
+    tone,
+    pill: word,
+  };
+}
+
+/** The tile's one line for the verdict. */
+function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<readonly ThreadRow[]>): string {
+  const T = MESSAGES_TEXTS.tile;
+  switch (verdict.kind) {
+    case "off":
+      return T.off;
+    case "not-received":
+      return T.notReceived;
+    case "steps": {
+      const step = T.step[verdict.todo[0]!.step];
+      const more = verdict.todo.length - 1;
+      return more > 0 ? T.nextStep(step, more) : verdict.last ? T.lastStep(step) : T.nextOnly(step);
+    }
+    case "checking":
+      return T.checking;
+    case "unknown":
+      return T.unknown;
+    case "routes":
+    case "working": {
+      const parts = [T.routes(verdict.working, verdict.all)];
+      if (threads.state === "read") parts.push(T.threads(threads.value.filter(openThread).length));
+      const allowing = agentScheduleProjects(values);
+      if (allowing > 0) parts.push(T.agentSchedules(allowing));
+      return parts.join(" · ");
+    }
   }
-  if (items.some((item) => item.state === "checking")) return tile("muted", "Checking", T.checking);
-  if (items.some((item) => item.state === "unknown")) return tile("danger", "Problem", T.unknown);
-  const states = routeStates(values, reads);
-  const working = states.filter((s) => s.key === "working").length;
-  const parts = [T.routes(working, states.length)];
-  if (reads.threads.state === "read") parts.push(T.threads(reads.threads.value.filter(openThread).length));
-  const allowing = agentScheduleProjects(values);
-  if (allowing > 0) parts.push(T.agentSchedules(allowing));
-  return working === states.length
-    ? tile("success", "Working", parts.join(" · "))
-    : tile("warning", "Needs a look", parts.join(" · "));
 }
 
 // ---- the service token ------------------------------------------------------------------------------------------

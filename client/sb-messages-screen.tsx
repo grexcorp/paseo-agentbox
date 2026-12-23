@@ -27,7 +27,8 @@ import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { useNav } from "./nav";
-import { useMessagesReads } from "./sb-messages-reads";
+import { useReadAgain } from "./read-again";
+import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
 import { loaded, type Known } from "./known";
 import { listenerLine } from "./sb-routes";
@@ -101,7 +102,8 @@ function Messages({ theme }: PluginSurfaceProps) {
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
   const document = loaded(settings);
-  const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(
+  const again = useReadAgain(MESSAGES_KEYS);
+  const { reads, refreshStatus, refreshToken } = useMessagesReads(
     document,
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
@@ -162,7 +164,7 @@ function Messages({ theme }: PluginSurfaceProps) {
     });
 
   const phase = phaseView(values, reads.status);
-  const card = jobCardView(values, reads.status);
+  const card = jobCardView(values, reads);
   const toggle = messagesSwitchView(values, reads.status);
   const items = checklist(values, reads);
   const locked = writing || !phase.settingsWritable;
@@ -187,9 +189,9 @@ function Messages({ theme }: PluginSurfaceProps) {
           <LineRow
             key="again"
             label={MESSAGES_TEXTS.readAgain}
-            hint={null}
+            hint={again.hint}
             theme={theme}
-            end={<Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />}
+            end={<Button label={again.label} disabled={again.disabled} onPress={again.press} theme={theme} />}
           />
         </AttentionCard>
       </SettingsSection>
