@@ -675,6 +675,9 @@ with a spinner in the dot's place, so nothing jumps. What became of it stands un
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
 again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
 chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
+What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first.
+A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
+(`over`), and a screen reader reads each with its full name.
 A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
@@ -684,7 +687,8 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 **Test:**
 
 - In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
-  button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: the distance check
+  button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: a list's switch stands at the row's end with its full name read aloud, its word once over the
+  column and never read; an explanation stands behind the info sign after a section's title", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"

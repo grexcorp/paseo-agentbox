@@ -1837,7 +1837,8 @@ test("L11: what a list's row opens, and a section that folds away, open and clos
   assert.deepEqual(softParts(row), ["open"]);
   assert.deepEqual(shownOnlyWhen(row, "open"), []);
   const section = functionIn("client/list.tsx", "Section");
-  assert.deepEqual(softParts(section), ["fold.open"]);
+  assert.deepEqual(softParts(section), ["info.open", "fold.open"]);
+  assert.deepEqual(shownOnlyWhen(section, "info.open"), []);
   assert.deepEqual(shownOnlyWhen(section, "fold.open"), []);
 });
 
@@ -2353,6 +2354,27 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "Chevron"), "Icon").map((i) => i.attributes.get("name")),
     ['down ? "ChevronDown" : "ChevronRight"'],
+  );
+});
+
+test("L26: a list's switch stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation stands behind the info sign after a section's title", () => {
+  const row = functionIn("client/list.tsx", "Row");
+  assert.deepEqual(
+    jsxIn(row, "Toggle").map((t) => [t.attributes.get("label"), t.attributes.get("disabled")]),
+    [["toggle.label", "toggle.disabled"]],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn("client/list.tsx", "List"), "Over").map((o) => o.attributes.get("word")),
+    ["over"],
+  );
+  const [over] = jsxIn(functionIn("client/list.tsx", "Over"), "View");
+  assert.ok(over!.attributes.has("aria-hidden") && over!.attributes.has("accessibilityElementsHidden"));
+  const info = jsxIn(functionIn("client/list.tsx", "Section"), "Pressable").filter(
+    (p) => p.attributes.get("accessibilityLabel") === "info.label",
+  );
+  assert.deepEqual(
+    info.map((p) => [p.attributes.get("aria-expanded"), p.attributes.get("onPress")]),
+    [["info.open", "info.onToggle"]],
   );
 });
 
