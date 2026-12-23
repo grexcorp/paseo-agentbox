@@ -6,10 +6,10 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
 import { buttonRoom, type ButtonWords } from "./list-room";
-import { ROW, ROW_PADDING, SPACE, TARGET } from "./shapes";
+import { ROW, ROW_PADDING, SMALL_RADIUS, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
-import { LIST_TEXTS } from "./ui-texts";
+import { LIST_TEXTS, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import {
   AccountMark,
   AttentionCard,
@@ -17,6 +17,7 @@ import {
   LearnMore,
   ProjectMark,
   StateDot,
+  StatusPill,
   ToneIcon,
   useControlSizing,
   WordSlot,
@@ -25,8 +26,8 @@ import {
 /*
  * The one list of the plugin (L26): sections, each a head and a card, and in the card one row per thing. A row is drawn
  * from its data alone, so no screen gives one a padding, a height or a place for its button of its own, and every list
- * reads the same: a mark, the thing's name, one quiet line under it, at most one button, and a chevron where a press on
- * the row opens more. Its measures are Paseo's own settings row's (`ROW` in client/shapes.ts).
+ * reads the same: a mark, the thing's name, one quiet line under it, a pill where its state asks for one, at most one
+ * button, and a chevron where a press on the row opens more. Its measures are Paseo's own settings row's (`ROW` in client/shapes.ts).
  */
 
 /**
@@ -77,7 +78,11 @@ export type ListRow = {
   lead?: RowLead;
   title: string;
   line?: RowLine | null;
+  /** Its state in a pill at the right, before its button and its chevron: only where there is something to say. */
+  pill?: { word: PillWord; tone: Tone } | null;
   action?: RowAction | null;
+  /** Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. */
+  below?: ReactNode;
   notes?: readonly RowNote[];
 } & ({ more?: ReactNode; go?: undefined } | { more?: undefined; go(): void });
 
@@ -96,18 +101,23 @@ export interface HeadAction {
 /**
  * A section of a page: its head, as quiet as Paseo's own, then its card. Where the section folds away (`fold`), a
  * chevron follows its title, as in Paseo's sidebar, and all of the head left of `action` is pressed. At the right end
- * stands what a press does for the whole section (`action`), where the rows of the card end.
+ * stands what a press does for the whole section (`action`), where the rows of the card end. While nothing it shows was
+ * read yet (`reading`) grey rows stand in its card's place, as many and as high as the rows to come, so nothing moves
+ * once they are there; what was read once stays shown while it is read again.
  */
 export function Section({
   title,
   action = null,
   fold = null,
+  reading = null,
   theme,
   children,
 }: {
   title: string;
   action?: HeadAction | null;
   fold?: { open: boolean; onToggle(): void } | null;
+  /** While it is read for the first time: how many rows will most likely stand here, and the line of their card. */
+  reading?: { rows: number; lines: CardLines } | null;
   theme: PluginTheme;
   children: ReactNode;
 }) {
@@ -123,6 +133,7 @@ export function Section({
     minHeight: TARGET[sizing],
     marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
   } as const;
+  const body = reading === null ? children : <GreyRows {...reading} theme={theme} />;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       <View
@@ -178,7 +189,70 @@ export function Section({
           </Pressable>
         )}
       </View>
-      {fold === null ? children : <SoftPart open={fold.open}>{children}</SoftPart>}
+      {fold === null ? body : <SoftPart open={fold.open}>{body}</SoftPart>}
+    </View>
+  );
+}
+
+/** The rows of a section while they are read (`Section`): one card of grey rows, read out as one word. */
+function GreyRows({ rows, lines, theme }: { rows: number; lines: CardLines; theme: PluginTheme }) {
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={SUMMARY_TEXTS.checking}
+      accessibilityState={{ busy: true }}
+    >
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <AttentionCard theme={theme} lines={lines}>
+          {Array.from({ length: rows }, (_, index) => (
+            <GreyRow key={index} theme={theme} />
+          ))}
+        </AttentionCard>
+      </View>
+    </View>
+  );
+}
+
+/** A row with nothing to read in it: a name and a quiet line of one space each, which are as high as words. */
+const BLANK: ListRow = { key: "blank", title: "\u00a0", line: { text: "\u00a0" } };
+
+/** One grey row: as high as a list's row because an empty one lies under it, with a bar for its mark, name and line. */
+function GreyRow({ theme }: { theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  const bar = (width: number, height: number) => (
+    <View
+      style={{
+        width: scale.px(width),
+        maxWidth: "100%",
+        height: scale.px(height),
+        borderRadius: SMALL_RADIUS.meter,
+        backgroundColor: theme.colors.surface2,
+      }}
+    />
+  );
+  return (
+    <View>
+      <Row row={BLANK} main={false} widths={[]} chevrons={false} theme={theme} />
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE.m,
+          paddingHorizontal: ROW_PADDING,
+        }}
+      >
+        {bar(ROW.lead, ROW.lead)}
+        <View style={{ flexShrink: 1, gap: SPACE.s }}>
+          {bar(120, 10)}
+          {bar(240, 8)}
+        </View>
+      </View>
     </View>
   );
 }
@@ -213,8 +287,8 @@ export function List({
   theme: PluginTheme;
 }) {
   const widths = buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]);
-  // Where a row of the list has both, the buttons of those without a chevron keep its room, so all end at one edge.
-  const chevrons = rows.some((row) => row.action && opens(row));
+  // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
+  const chevrons = rows.some((row) => (row.action || row.pill) && opens(row));
   return (
     <AttentionCard theme={theme} lines={lines}>
       {rows.map((row) => (
@@ -341,7 +415,7 @@ function Row({
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
   const pressed = opens(row);
-  const { action } = row;
+  const { action, pill } = row;
   return (
     <View>
       <View
@@ -395,9 +469,15 @@ function Row({
             {row.line ? <Line line={row.line} theme={theme} /> : null}
           </View>
         </View>
+        {pill ? (
+          // A press on it is one on the row, as on the text.
+          <View style={{ flexShrink: 0, marginLeft: ROW.apart[sizing], pointerEvents: "none" }}>
+            <StatusPill tone={pill.tone} label={pill.word} theme={theme} />
+          </View>
+        ) : null}
         {action ? (
           // The button's own room above and below makes no row higher.
-          <View style={{ marginVertical: -ROW_PADDING, marginLeft: ROW.apart[sizing] }}>
+          <View style={{ marginVertical: -ROW_PADDING, marginLeft: pill ? SPACE.s : ROW.apart[sizing] }}>
             <WordSlot
               sizers={sizersOf(widths, theme)}
               shown={
@@ -433,10 +513,11 @@ function Row({
           <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
             <Chevron down={open} theme={theme} />
           </View>
-        ) : action && chevrons ? (
+        ) : (action || pill) && chevrons ? (
           <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
         ) : null}
       </View>
+      {row.below}
       {(row.notes ?? []).map((note) => (
         <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />
       ))}

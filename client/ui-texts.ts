@@ -63,7 +63,7 @@ export const DISCLOSURE_TEXTS = {
 } as const;
 
 /**
- * The words of the save line (`SaveLine` in client/visuals.tsx, L20), the one place that says whether typed values are
+ * The words of the save line (`SaveLine` in client/visuals.tsx, L20), the one place that says that typed values are not
  * saved, the same in every tab.
  */
 export const SAVE_TEXTS = {
@@ -101,6 +101,7 @@ export const SUMMARY_TEXTS = {
 /**
  * Every word a state pill says (`StatusPill`, `RoutePill`, a row's pill in a view model), one list for the whole
  * client, so one state has one word in every tab ("UI texts" in CONTRIBUTING.md): a word outside it does not compile.
+ * Eleven of them are to stay (L17 names them); the others are those of tabs not yet moved, and no new one is added.
  * Sentence case, as states are.
  */
 export const PILL_WORDS = [

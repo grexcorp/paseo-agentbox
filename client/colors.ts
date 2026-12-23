@@ -6,9 +6,9 @@ import type { PluginTheme } from "@getpaseo/plugin";
  */
 
 /**
- * A pill's colour family: `success`, `warning` and `danger` in their status colour on a tint of it;
- * `muted` (off, waiting, unknown), `pending` (begun, not finished) and `active` (at work) on the
- * raised surface with a border.
+ * A pill's colour family, each on a tint of its colour without an edge: `success`, `warning` and `danger` in their
+ * status colour, `muted` (off, waiting, unknown) in the quiet text's, `pending` (begun, not finished) in the warning's,
+ * `active` (at work) in the text's.
  */
 export type Tone = "success" | "warning" | "danger" | "muted" | "pending" | "active";
 
@@ -122,33 +122,50 @@ export function darkTheme(colors: Colors): boolean {
   return surface !== null && luminanceOf(surface) < 0.2;
 }
 
-/** The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`). */
+/**
+ * The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`), a muted
+ * one's in a light theme as all quiet text there (`LIGHT_FLOORS.quietText`), also on the raised surface.
+ */
 export function pillColors(tone: Tone, colors: Colors): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
-  const shell = { fill: colors.surface2, border: themeLineColor(colors), icon };
-  const on = (text: string, fill: string) => legible(text, fill, colors);
-  if (tone === "muted") return { text: on(mutedTextColor(colors), shell.fill), ...shell };
-  // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
-  if (tone === "active") return { text: on(colors.foreground, shell.fill), ...shell };
-  if (tone === "pending") return { text: on(colors.statusWarning, shell.fill), ...shell };
-  const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
-  const shown = solid(text, ground(colors));
-  if (!shown) return { text, ...shell };
-  const fill = `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`;
-  return { text: on(text, fill), fill, border: "transparent", icon };
+  const border = "transparent";
+  const own = {
+    success: colors.statusSuccess,
+    warning: colors.statusWarning,
+    danger: colors.statusDanger,
+    muted: quietTextColor(colors),
+    pending: colors.statusWarning,
+    // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
+    active: colors.foreground,
+  }[tone];
+  const shown = solid(own, ground(colors));
+  if (!shown) return { text: own, fill: colors.surface2, border, icon };
+  const dark = darkTheme(colors);
+  const fill = `${hexOf(shown)}${dark ? "29" : "1f"}`;
+  const text =
+    tone === "muted" && !dark
+      ? legible(own, fill, colors, LIGHT_FLOORS.quietText, [colors.surface2])
+      : legible(own, fill, colors);
+  return { text, fill, border, icon };
 }
 
 /**
- * `text` as it reads on `fill` where a pill or a button stands, on a card (`surface1`) or the page (`surface0`): as it
- * is where it reads at `LABEL_FLOOR`:1 or more on both, else moved toward the theme's text colour, a hundredth at a
- * time, only as far as it takes, so a status word keeps its colour as far as it can. A colour that cannot be read
- * stays as it is.
+ * `text` as it reads on `fill` where a pill or a button stands, on a card (`surface1`) or the page (`surface0`), and on
+ * the surfaces `also`: as it is where it reads at `floor`:1 or more on each, else moved toward the theme's text colour, a
+ * hundredth at a time, only as far as it takes, so a status word keeps its colour as far as it can. A colour that cannot
+ * be read stays as it is.
  */
-function legible(text: string, fill: string, colors: Colors): string {
-  const grounds = [opaque(colors.surface1, ground(colors)), ground(colors)].map((under) => solid(fill, under));
+function legible(
+  text: string,
+  fill: string,
+  colors: Colors,
+  floor: number = LABEL_FLOOR,
+  also: readonly string[] = [],
+): string {
+  const grounds = [colors.surface1, colors.surface0, ...also].map((s) => solid(fill, opaque(s, ground(colors))));
   const [from, to] = [solid(text, ground(colors)), solid(colors.foreground, ground(colors))];
   if (!from || !to || grounds.some((g) => g === null)) return text;
-  const reads = (rgb: number[]) => grounds.every((g) => contrast(rgb, g!) >= LABEL_FLOOR);
+  const reads = (rgb: number[]) => grounds.every((g) => contrast(rgb, g!) >= floor);
   if (reads(from)) return text;
   return hexOf(moveUntil(from, to, 0, reads));
 }

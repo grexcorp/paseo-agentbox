@@ -53,6 +53,7 @@ of which draws one `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
+In the Overview that is the head of its one section.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
@@ -120,8 +121,8 @@ account's name without its mark.
 
 On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
 head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
-at the line's right end); no pill stands at a line's right end.
-The row of a list has no pill at any width: it says its state in the line under its name (L26).
+at the line's right end); no pill of these stands at a line's right end.
+The row of a list has its pill at the right at every width, before its button and its chevron (L26).
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
 lines stack, and its list by routes puts the pill at the left of its own line on a phone.
 Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
@@ -378,6 +379,8 @@ The raw status of a route, a Claude account, a box and its image, the Agent Vaul
 lines and the Messages switch (the fields of the RPC answers and documents its state comes from, `RAW_FIELDS`) is read
 only in that thing's state modules, however the field is read: a member, a literal key, a
 destructured name, and any field for a key that is no literal or a rest element. A home can be one function of a file.
+The one exception to drawing with plain views is the circle in Paseo's `HtmlFrame`: it stands with its reason in
+[connections.md](connections.md), not here.
 
 **Test:**
 
@@ -432,7 +435,9 @@ account and by service (`PickLine`), a project's chip on a map card (`MapCardVie
 controls (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
 pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
-(`hitSlop` does nothing there), and takes none in the layout.
+(`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`) and the head of a
+folding section (`FoldingSection`): padding of their own, which their margin takes back, never a `hitSlop`. Where the
+head's room reaches over the card under it, it lies above that card, so it is hit there too.
 
 **Test:**
 
@@ -446,7 +451,8 @@ pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's
   the list draw them, and only the named rows and chips take the button role"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
-- In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
+- In `test/visuals.test.ts`: "L13: what a press hits of the switch and of a folding section's head is padding of its
+  own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
   more on its fill, and it is drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
   stands out from the page, a card and a row under the mouse"
 
@@ -508,8 +514,13 @@ switch (its `Toggle` is for the composer only). React Native's `Switch` is liste
 
 A pill says a state with one word of one list, `PILL_WORDS` (`client/ui-texts.ts`), in sentence case: `StatusPill`,
 `RoutePill` and every view's pill take its type, `PillWord`, never a `string`, so a word outside the list does not
-compile. A pill of every tone reads at 4.5:1 on its fill in every Paseo theme, light and dark (`pillColors`). Every
-text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
+compile. What is fine has no pill. A pill says one of eleven words: *Active*, *Needs a look*, *Not set up*, *At
+limit*, *Not working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not checked*. `PILL_WORDS` still holds the
+older words of the tabs not yet moved to these; no new one is added, and a tab that is moved takes none of them. The
+Overview repeats the word of each tab.
+A pill of every tone is a tint of its colour without an edge, 22 px high at scale 1, and reads at 4.5:1 on its fill in
+every Paseo theme, light and dark (`pillColors`); in a light theme the muted one reads at 7:1, as all quiet text (T2).
+Every text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
 
 **Test:**
 
@@ -518,8 +529,11 @@ text of the client writes "…", never three dots, and its plurals out ("3 servi
   it, or any string, does not compile in StatusPill, RoutePill or a view's pill", "F17: the text check finds three dots
   and a plural in brackets in a literal, a template and JSX text, never in code", "F17: no text of the client writes
   three dots or a plural in brackets: the ellipsis and the plural written out"
-- In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on
+- In `test/visuals.test.ts`: "L17: no tone gives a pill an edge: muted, pending and active pills are a tint of their own
+  colour too, each with its own icon", "F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on
   its own fill"
+- In `test/overview.view.test.ts`: "F23: with everything there the overview names no next step, also with Claude accounts
+  and Messages off, and no pill for what is fine"
 
 ### L18
 
@@ -550,13 +564,17 @@ opens them in place (*Details* closed, *Less* open). The words stand once, in `D
 
 ### L20
 
-Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`): Paseo's settings row saying *Saved* or
-*Not saved yet*, with *Discard* as a side button and *Save* as the main one, at the end of the fields it saves, never
-between other cards. Its words stand once, in `SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and
-Claude (Advanced) and the Messages listener card take it.
+Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`), which is there only while something typed is
+not saved: Paseo's settings row saying *Not saved yet* and which fields, with *Discard* as a side button and *Save* as
+the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, which
+says that it is done, and the plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in
+`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and Claude (Advanced) and the Messages listener card
+take it.
 
 **Test:**
 
+- In `test/visuals.test.ts`: "L20: the save line stands only while something is not saved, with Save and Discard, and
+  leaves no empty row in the plugin's card"
 - In `test/ui-texts.test.ts`: "L20: the save word check finds Saved, Not saved yet and the old words in a literal, a
   template and JSX text, and lets other texts pass", "L20: one save line says whether typed values are saved: its
   words stand only in SAVE_TEXTS, and Agent Vault, Claude and Messages take SaveLine"
@@ -661,7 +679,10 @@ for its button of its own. Boxes and its setup are drawn by it; a tab's rows dra
 tab is.
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
-at most one small button, for what comes next. It has no pill: a thing that is fine says so quietly or not at all.
+at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
+pill stands before the button and only where there is something to say: a thing that is fine says so quietly or not at
+all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
+notes and what it opens; it is no part of what a press on the row hits.
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
 while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
@@ -684,7 +705,7 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 **Test:**
 
 - In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
-  button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: the distance check
+  pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
@@ -706,7 +727,7 @@ A dialog says what happens in at most two sentences; what more there is to know 
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
 above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
-The two are checked for every text of the Boxes tab and its setup; a tab drawn before them is moved to them when it is
+The two are checked for every text of the Boxes tab and its setup and for the Overview's own; a tab drawn before them is moved to them when it is
 changed.
 
 **Test:**
@@ -714,5 +735,36 @@ changed.
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"
+- In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
+  step of at most 40; one thought stands without its full stop, two sentences each with it"
 - In `test/look.test.ts`: "L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above
   its value where the window is a phone's: no page around a dialog says so"
+
+### L28
+
+What is read for the first time shows where it will stand: a `Section` given `reading` (`client/list.tsx`) draws its head
+as always and, in its card's place, as many grey rows as will most likely come, each as high as a list's row with a name
+and a quiet line, since an empty one lies under it. A screen reader hears one word for them, *Checking…*. What was read
+once stays shown while it is read again or a read fails; it is never grey again.
+The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read of the tab, that of the saved
+settings too, has answered or failed once for this host, and not again when the tab is opened anew. What has to be done
+next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
+The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
+they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
+that keeps agents from starting: one that closes every start, or that Paseo has no provider, by the last answers that
+could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
+still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
+Infisical doesn't answer), and what is only worth doing or turned off.
+
+**Test:**
+
+- "L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one
+  word instead of them"
+- In `test/overview.view.test.ts`: "L28: the overview's rows are grey until each read they go by has answered or failed
+  once, then never again, and the welcome never comes in above rows that stand", "F23: with nothing set up the overview
+  says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
+  names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
+  Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,
+  but what is open beside it", "F23: while it is read, or a read fails, the overview names no false next step", "F23: the
+  overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in
+  one section"
