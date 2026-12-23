@@ -166,6 +166,7 @@ export class BoxActions {
       data: plan.data,
       state: "running",
       reason: null,
+      ...(plan.home === null ? {} : { asked: true as const }),
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
@@ -174,7 +175,7 @@ export class BoxActions {
       (plan.action === "renew" ? BUILT_IN_RENEW_TIMEOUT_MS : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const act = () =>
       plan.action === "new"
-        ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
+        ? builtIn.create(plan.name, plan.project, projects, timeoutMs, plan.home)
         : plan.action === "rm"
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
           : plan.action === "renew"

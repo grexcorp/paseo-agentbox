@@ -92,8 +92,8 @@ from that box's record, links resolved), and a worktrees folder that meets anoth
 or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
 (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
 set up again. The home and port a *Delete Box* without data keeps come back only to the project they were made for
-(its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
-for another project whose folder ends in the same
+(its folder from the kept record, links resolved; a kept home without a readable record goes to none, in box mode until
+the user says in *Create Box* that it is this project's): *Create Box* for another project whose folder ends in the same
 name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
 The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
 Claude names as another box's project folder (`/code/a-b` and `/code/a/b`), so Paseo never reads or rewinds one box's

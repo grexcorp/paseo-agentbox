@@ -11,12 +11,14 @@ import {
   OWN_CONTAINERFILE_INVALID,
   PREVIEW_PORT_TAKEN,
   STOPPED_WITH_PLUGIN,
+  type HomeChoice,
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { boxRecordText, BOXES_FOLDER, parseBoxRecord, RECORD_FILE, type BoxRecord } from "../shared/box-record";
-import { PREVIEW_PORTS } from "../shared/boxes";
+import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
+import type { HomeWithoutRecord } from "../shared/rpc";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
 import {
   attachmentIds,
@@ -68,6 +70,7 @@ import {
   type PodmanArgv,
   type ReadOnlyMount,
 } from "./podman-boxes";
+import { wallMs } from "./time";
 
 /*
  * Creating and deleting a box in built-in mode (spec S5, "What `agentbox` sets up when creating a box"; invariant B29),
@@ -112,7 +115,7 @@ export interface ProjectBox {
   readonly name: string;
   /** The project folder as the caller named it; null for the neutral box (`NO_BOX`). */
   readonly project: string | null;
-  /** The box's record, null when there is none (and then no home kept either). */
+  /** The box's record, null when there is none (and then no home kept either, but one the user chose for: `keptHome`). */
   readonly record: BoxRecord | null;
 }
 
@@ -250,6 +253,12 @@ const historyTaken: Failed = {
   failure: "sharedHistoryName",
   reason: outside("another box's project folder has the project folder's chat history name"),
 };
+/** A container of the box's name is there already, as an action's outcome. */
+const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
+/** What lies at the place of the box's home is a link or a file, as an action's outcome. */
+const homeNoFolder: Failed = { kind: "failed", failure: "cannotStart", reason: outside("the box home is no folder") };
+/** Why a home without a record is no project's (`BuiltInBoxes.ofProject`), for the log. */
+const KEPT_WHY = "the box's kept home has no record that names its project folder";
 /** A job past its time limit, as an action's outcome. */
 const timedOut = (left: Deadline): Failed => ({
   kind: "failed",
@@ -595,14 +604,20 @@ export class BuiltInBoxes {
   /**
    * The kept state of the box `name` for the project folder `project` (null: the neutral box), the one comparison of
    * a box's owner (B29): a record that names another folder (links resolved on both sides) or the neutral box's for a
-   * project, and a home kept without a readable record, are no project's. Never throws.
+   * project, and a home kept without a readable record, are no project's; the latter in box mode only until the user says
+   * in *Create Box* what becomes of it (`choice`, `keptHome`). Never throws.
    */
-  async ofProject(name: string, project: string | null): Promise<ProjectBox | NotThisProject> {
+  async ofProject(
+    name: string,
+    project: string | null,
+    choice: HomeChoice | null = null,
+  ): Promise<ProjectBox | NotThisProject> {
     const record = await this.record(name);
     if (record !== null && !(await sameFolder(record.project, project)))
       return { notThis: "otherProject", why: "the box's kept home and record belong to another project folder" };
-    if (record === null && project !== null && (await exists(this.homePath(name))))
-      return { notThis: "keptWithoutRecord", why: "the box's kept home has no record that names its project folder" };
+    const chosen = choice !== null && this.boxMode;
+    if (record === null && project !== null && !chosen && (await exists(this.homePath(name))))
+      return { notThis: "keptWithoutRecord", why: KEPT_WHY };
     return { name, project, record } as ProjectBox;
   }
 
@@ -645,7 +660,8 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Creates the box `name` for the Paseo project `projectId`, which `projects` lists; with `projectId` null the
+   * Creates the box `name` for the Paseo project `projectId`, which `projects` lists, with `choice` for a home no record
+   * gives to a project (`keptHome`); with `projectId` null the
    * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
    * 0 when the box runs set up, 1 when Podman refused a step, `noProjectFolder` when the project is not there or its
    * folder is not one a box takes. Never throws.
@@ -655,10 +671,11 @@ export class BuiltInBoxes {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     timeoutMs: number,
+    choice: HomeChoice | null = null,
   ): Promise<BoxOutcome> {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.make(name, projectId, projects, deadline);
+      return await this.make(name, projectId, projects, deadline, choice);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
@@ -671,6 +688,7 @@ export class BuiltInBoxes {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
+    choice: HomeChoice | null,
   ): Promise<BoxOutcome> {
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
@@ -693,13 +711,20 @@ export class BuiltInBoxes {
       ownedByDaemon = checked.ownedByDaemon;
     }
     // A home and record a deleted box kept come back only to their own project folder (B29): never to another's, and
-    // a kept home without a record that names this folder to none.
-    const own = await this.ofProject(name, project);
+    // a kept home without a record that names this folder to none, unless the user said here what becomes of it.
+    const own = await this.ofProject(name, project, choice);
     if ("notThis" in own) {
       // In box mode a home without a record is most likely the project's own, from before box mode was off and on.
-      const failure = own.notThis === "keptWithoutRecord" && this.boxMode ? "keptWithoutRecord" : "otherProjectData";
-      return { kind: "failed", failure, reason: outside(own.why) };
+      if (own.notThis === "keptWithoutRecord" && this.boxMode) return this.unasked(name);
+      return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
     }
+    // A dialog from before the home became this project's: its box would not begin empty.
+    if (this.boxMode && choice === "setAside" && own.record !== null && (await exists(this.homePath(name))))
+      return {
+        kind: "failed",
+        failure: "cannotStart",
+        reason: outside("the home to put aside is the project's by now"),
+      };
     // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
     if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
     // Without the scope the box's network needs nothing is run or handed over (B154).
@@ -714,10 +739,11 @@ export class BuiltInBoxes {
     // job's time when it began.
     const chosen = await this.newImage(name, left);
     if ("kind" in chosen) return chosen;
-    if (chosen.left === null) return this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, left);
+    if (chosen.left === null)
+      return this.makeBox(name, project, ownedByDaemon, own, choice, seccomp, chosen.image, left);
     const rest = this.options.command.deadline(chosen.left);
     try {
-      return await this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, rest);
+      return await this.makeBox(name, project, ownedByDaemon, own, choice, seccomp, chosen.image, rest);
     } finally {
       rest.release();
     }
@@ -754,11 +780,10 @@ export class BuiltInBoxes {
     if (copy === null) return null;
     const problem = await this.boxHomesProblem();
     if (problem !== null) return problem;
-    const there = await this.exit(podmanContainerExistsArgv(name), left);
-    if (typeof there !== "number") return there;
-    if (there !== 0 && there !== 1) return refused("stop", there);
-    if (there === 0) {
-      if (!stop) return { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
+    const there = await this.containerThere(name, left);
+    if (typeof there !== "boolean") return there;
+    if (there) {
+      if (!stop) return nameTaken;
       const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
       if (stopped !== null) return stopped;
       networkRenewed(boxStateFolder(data, name));
@@ -780,6 +805,76 @@ export class BuiltInBoxes {
         reason: logLine`the copy of the box's old home: ${outside(errorCode(error))}`,
       };
     }
+  }
+
+  /** Whether Podman has a container of the box `name`, running or not; else how a job ends that has to know. */
+  private async containerThere(name: string, left: Deadline): Promise<boolean | BoxOutcome> {
+    const code = await this.exit(podmanContainerExistsArgv(name), left);
+    if (typeof code !== "number") return code;
+    return code === 0 || code === 1 ? code === 0 : refused("stop", code);
+  }
+
+  /**
+   * In box mode, does with a home at the place of the box `name` that no record gives to a project what the user chose
+   * (B29): `takeOver` leaves it there, and the record the creation then writes makes it the project's; `setAside` renames
+   * it, so the box begins empty. Only a real folder, and only once Podman said that no container of the name is there.
+   * Without a choice no home may be there, also none that came since the job's first look. Gives the path a home was put
+   * aside to, null when none was, or how the creation ends, with the home as it was.
+   */
+  private async keptHome(
+    name: string,
+    choice: HomeChoice | null,
+    left: Deadline,
+  ): Promise<{ aside: string | null } | BoxOutcome> {
+    const home = this.homePath(name);
+    if (!this.boxMode || !(await exists(home))) return { aside: null };
+    if (choice === null) return this.unasked(name);
+    const problem = await this.boxHomesProblem();
+    if (problem !== null) return problem;
+    if (!(await lstat(home)).isDirectory()) return homeNoFolder;
+    const there = await this.containerThere(name, left);
+    if (typeof there !== "boolean") return there;
+    if (there) return nameTaken;
+    if (choice === "takeOver") {
+      this.options.log(logLine`box ${outside(name)}: takes over the home without a record, as Create Box was told`);
+      return { aside: null };
+    }
+    // With a dot, which no box name holds: under a box's name the home would be that box's.
+    const asideName = `${name}.old-${new Date(wallMs()).toISOString().slice(0, 19).replaceAll(":", "").replace("T", "-")}`;
+    const aside = join(dirname(home), asideName);
+    await this.options.data.moveFolder(home, aside);
+    this.options.log(
+      logLine`box ${outside(name)}: put the home without a record aside as ${outside(asideName)}, as Create Box was told`,
+    );
+    return { aside };
+  }
+
+  /** How *Create Box* ends at a home no record gives to a project, without a choice: asked about when it is a folder. */
+  private async unasked(name: string): Promise<Failed> {
+    const st = await lstat(this.homePath(name)).catch(() => null);
+    if (st !== null && !st.isDirectory()) return homeNoFolder;
+    return { kind: "failed", failure: "keptWithoutRecord", reason: outside(KEPT_WHY) };
+  }
+
+  /**
+   * In box mode, the homes in the box homes' folder that no record gives to a project: real folders named as a box, but
+   * for the neutral box's, which has no project. *Create Box* of such a name asks first (`keptHome`). Only the folder
+   * itself is looked at, nothing in it. Never throws.
+   */
+  async homesWithoutRecord(): Promise<HomeWithoutRecord[]> {
+    const homes = boxHomesOf(this.options.profile);
+    if (homes === null || !(await this.boxHomesUsable())) return [];
+    const found: HomeWithoutRecord[] = [];
+    for (const name of (await readdir(homes).catch(() => [] as string[])).sort()) {
+      if (found.length === MAX_BOXES) break;
+      if (!BOX_NAME_PATTERN.test(name) || name === NO_BOX || (await this.hasRecord(name))) continue;
+      const folder = join(homes, name);
+      const st = await lstat(folder).catch(() => null);
+      if (st === null || !st.isDirectory()) continue;
+      // The box could set any time, also one no date holds.
+      found.push({ name, folder, changedAt: Number.isNaN(st.mtime.getTime()) ? null : st.mtime.toISOString() });
+    }
+    return found;
   }
 
   /** Whether the last copy of the box `name`'s old home failed, since the plugin's start (`copyOldHome`). */
@@ -834,6 +929,7 @@ export class BuiltInBoxes {
     project: string | null,
     ownedByDaemon: boolean,
     own: ProjectBox,
+    choice: HomeChoice | null,
     seccomp: SeccompProfilePath,
     image: string,
     left: Deadline,
@@ -842,10 +938,17 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    // Before the record is written: from then on the home at its place is the project's.
+    const kept = own.record === null && project !== null ? await this.keptHome(name, choice, left) : { aside: null };
+    if ("kind" in kept) return kept;
 
     const found = project === null ? null : await this.worktreesFolder(name, project);
     const chosen = await this.port(own, found);
-    if ("kind" in chosen) return chosen;
+    if ("kind" in chosen) {
+      // No record was written: the home comes back, so the next *Create Box* asks again.
+      if (kept.aside !== null) await data.moveFolder(kept.aside, this.homePath(name)).catch(() => undefined);
+      return chosen;
+    }
     const { port, worktrees } = chosen;
 
     const home = this.homePath(name);
@@ -1290,7 +1393,7 @@ export class BuiltInBoxes {
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
     const why = runRefusal(result.stderr);
-    if (why === "nameTaken") return { kind: "failed", failure: why, reason: outside(BOX_NAME_TAKEN) };
+    if (why === "nameTaken") return nameTaken;
     await this.removeMade(run, left);
     if (why === "pastaTooOld")
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };

@@ -1,6 +1,6 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, B24, B25, G5-G7 and examples.
-import { clock } from "../client/clock";
+import { clock, yearClock } from "../client/clock";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,6 +10,7 @@ import {
   boxesView,
   dialogShown,
   claudeProjectView,
+  createDialog,
   deleteDialog,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
@@ -56,6 +57,7 @@ import {
   BOX_JOB_FAILURES,
   BOX_JOB_STATES,
   boxActionPlan,
+  HOME_CHOICES,
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
@@ -126,6 +128,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     starter: false,
     image: null,
     attachmentsOld: [],
+    homesWithoutRecord: [],
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -567,7 +570,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: KEPT_WITHOUT_RECORD }), [
     [
       "danger",
-      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder “research-notes” among the box homes to “research-notes.old”, then choose Create Box. The old chats stay in the renamed folder.",
+      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there. Choose Create Box… in its row to say whether they are this project's.",
     ],
   ]);
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
@@ -583,6 +586,55 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
     ],
   ]);
   for (const action of BOX_ACTIONS) assert.deepEqual(outcome({ action, state: "done" }), [], action);
+});
+
+/** A box home no record gives to a project, as the boxes answer lists it. */
+const keptHome = (name: string, changedAt: string | null = iso(CHECKED)) => ({
+  name,
+  folder: `/srv/box-homes/${name}`,
+  changedAt,
+});
+
+test("B169: where a home without a record is there, Create Box asks whose it is and sends nothing before a choice; other rows create at once", () => {
+  const list = answer([box("web-tools")], { homesWithoutRecord: [keptHome("web-shop"), keptHome("web-tools")] });
+  const view = boxesView(PROJECTS, list);
+  const home = keptHome("web-shop");
+  assert.deepEqual(row(view, "Web shop").button, {
+    label: "Create Box…",
+    act: { kind: "create", project: "p-shop", home },
+  });
+  const plain = row(view, "Research notes").button;
+  assert.deepEqual([plain?.label, plain?.act?.kind], ["Create Box", "send"]);
+  // A box of the name is there: its row has nothing to create, and no row is made for a home alone.
+  assert.ok(!offers(row(view, "web-tools")).some(([label]) => String(label).startsWith("Create")));
+  assert.deepEqual(boxesView([], answer([], { homesWithoutRecord: [home] })).others, []);
+  // While it is made, the button keeps its word.
+  const making = answer([], {
+    homesWithoutRecord: [home],
+    jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })],
+  });
+  assert.deepEqual(row(boxesView(PROJECTS, making), "Web shop").button, { label: "Create Box…", act: null });
+  // Also once the home is the project's, or put aside, so no longer listed.
+  const running = job("web-shop", { action: "new", state: "running", endedAt: null, asked: true });
+  const later = boxesView(PROJECTS, answer([], { jobs: [running] }));
+  assert.deepEqual(row(later, "Web shop").button, { label: "Create Box…", act: null });
+
+  const asked = createDialog("p-shop", home, null);
+  assert.deepEqual([asked.title, asked.confirm, asked.request], ["Create “web-shop”", "Create Box", null]);
+  assert.deepEqual(asked.facts, [
+    { label: "Folder", value: "/srv/box-homes/web-shop" },
+    { label: "Last changed", value: yearClock(CHECKED) },
+    { label: "Yes", value: "Every agent of this project can then read the login and the chats in it" },
+    { label: "No", value: "The old folder gets another name and stays; nothing is deleted" },
+  ]);
+  assert.deepEqual(
+    asked.choices.map(({ id }) => createDialog("p-shop", home, id).request),
+    [
+      { action: "new", name: "web-shop", project: "p-shop", home: "takeOver" },
+      { action: "new", name: "web-shop", project: "p-shop", home: "setAside" },
+    ],
+  );
+  assert.equal(createDialog("p-shop", keptHome("web-shop", null), null).facts[1]?.value, "Not known");
 });
 
 test("a box the answer names as mounting old attachment folders says on its row to set it up again; none while a job runs", () => {
@@ -788,6 +840,14 @@ function requestsOf(view: BoxesView) {
     for (const button of [r.button, ...r.buttons]) {
       const act = button?.act;
       if (act?.kind === "send") out.push({ request: act.request, from: act.request.action });
+      if (act?.kind === "create") {
+        assert.equal(createDialog(act.project, act.home, null).request, null);
+        for (const choice of HOME_CHOICES) {
+          const d = createDialog(act.project, act.home, choice);
+          assert.ok(d.request, `Create Box asks for ${act.home.name} without a request`);
+          out.push({ request: d.request, from: "create asked" });
+        }
+      }
       if (act?.kind === "setUp") {
         const d = setUpDialog(act.name);
         assert.ok(d, `Set Up Again offered for ${act.name} without a dialog`);
@@ -912,8 +972,10 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
       fc.array(anyBox, { maxLength: 8 }),
       fc.array(anyJob, { maxLength: 4 }),
       anyTab,
-      (projects, boxes, jobs, state) => {
-        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), state);
+      fc.uniqueArray(fc.constantFrom(...NAMES), { maxLength: 4 }),
+      (projects, boxes, jobs, state, kept) => {
+        const homesWithoutRecord = kept.map((name) => keptHome(name));
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[], homesWithoutRecord }), state);
         for (const { request, from } of requestsOf(view)) {
           const plan = boxActionPlan(request);
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
@@ -922,7 +984,9 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
           // Create Box also names the row's project, by its id (B29); a box is made for no other.
           const create = plan.action === "new";
           const expected = create
-            ? "action,name,project"
+            ? from === "create asked"
+              ? "action,home,name,project"
+              : "action,name,project"
             : from === "delete with data"
               ? "action,data,name"
               : "action,name";
@@ -2970,6 +3034,7 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
   const asks = [clearGroupsDialog(), deleteDialog("web-shop", false, "")!, deleteDialog("web-shop", true, "")!];
   const tells = [
     setUpDialog("web-shop")!,
+    createDialog("p-shop", keptHome("web-shop"), null),
     imageBuildDialog(false),
     imageBuildDialog(true),
     boxModeDialog("paseo.service"),

@@ -15,6 +15,13 @@ export type BoxAction = (typeof BOX_ACTIONS)[number];
 
 export { NO_BOX };
 
+/**
+ * What *Create Box* does in box mode with a home of the box's name that no record gives to a project (B29), as the user
+ * said in its dialog: hand it to this project's box, or put it aside, never deleted, and begin empty.
+ */
+export const HOME_CHOICES = ["takeOver", "setAside"] as const;
+export type HomeChoice = (typeof HOME_CHOICES)[number];
+
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 
 /**
@@ -36,7 +43,8 @@ export const boxActionInputSchema = z.discriminatedUnion("action", [
     .object({ action: z.enum(["renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
     .strict(),
   /**
-   * `project`: the Paseo project the box is for, by its id; without it the action is refused (`noProject`).
+   * `project`: the Paseo project the box is for, by its id; without it the action is refused (`noProject`). `home`:
+   * what becomes of a home without a record; without it such a home ends the job (`KEPT_WITHOUT_RECORD`).
    */
   z
     .object({
@@ -44,6 +52,7 @@ export const boxActionInputSchema = z.discriminatedUnion("action", [
       name: nameSchema,
       data: z.literal(false).optional(),
       project: projectIdSchema.optional(),
+      home: z.enum(HOME_CHOICES).optional(),
     })
     .strict(),
   /** `data`: also delete the box's files and chats. */
@@ -62,6 +71,8 @@ export type BoxActionPlan =
       data: boolean;
       /** The Paseo project id a `new` names, else null; never passed to a program. */
       project: string | null;
+      /** What a `new` does with a home without a record, null when it does not say. */
+      home: HomeChoice | null;
     }
   | { ok: false };
 
@@ -92,7 +103,8 @@ export function boxActionPlan(input: unknown): BoxActionPlan {
   if (name === NO_BOX && action === "rm") return { ok: false };
   const data = request.action === "rm" && request.data === true;
   const project = request.action === "new" ? (request.project ?? null) : null;
-  return { ok: true, action, name, data, project };
+  const home = request.action === "new" ? (request.home ?? null) : null;
+  return { ok: true, action, name, data, project, home };
 }
 
 /** Why an action was not started; the call answers at once either way. */
@@ -143,8 +155,8 @@ export const OWN_RULES_INVALID = "agent rules not usable";
 export const OTHER_PROJECTS_DATA = "another project's box data";
 
 /**
- * Box mode: *Create Box* found the home a box of this name kept, and no record says whose it is (B29), as after box
- * mode was off and on again (invariant BM39); nothing is removed.
+ * Box mode: *Create Box* found the home a box of this name kept, no record says whose it is (B29), as after box mode was
+ * off and on again (invariant BM39), and the request did not say what becomes of it (`HomeChoice`); nothing is removed.
  */
 export const KEPT_WITHOUT_RECORD = "kept box data without a record of its project";
 
@@ -230,6 +242,8 @@ export const boxJobSchema = z.object({
   /** Only with `PREVIEW_PORT_TAKEN`: the box's preview port, from the plugin's own record. */
   port: z.number().int().min(PREVIEW_PORTS.first).max(PREVIEW_PORTS.last).optional(),
   startedAt: z.string(),
+  /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
+  asked: z.literal(true).optional(),
   /** Null while it runs. */
   endedAt: z.string().nullable(),
 });
