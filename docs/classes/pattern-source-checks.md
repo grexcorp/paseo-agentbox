@@ -105,7 +105,7 @@ per text: Add an account, the Claude accounts title and Services are each writte
 names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
 and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
 B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's
-three named pieces, L5's checks of a More line, a tile and the Claude account head, and the map card's count pill of
+two named pieces, L5's checks of a More line and a tile, and the map card's count pill of
 L8 (`test/look.test.ts`); the
 one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
 `podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
@@ -152,8 +152,8 @@ all run by `npm run lint`.
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More, the
-  threads screen's routes and Agent Vault's projects name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and
+  the threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

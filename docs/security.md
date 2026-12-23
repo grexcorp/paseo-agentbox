@@ -16,6 +16,18 @@ to the host identity's trusted IPs: [Recommended hardening](hardening.md).
 Each line the plugin writes to the daemon log stays one line: a value from outside (a workspace ID, a name, an
 error's message) cannot add a line that looks like the plugin's.
 
+## Client ID and secret
+
+*Connect* and *Store* send what is typed to the daemon in plugin calls of their own, never in the settings document, which
+every connected app can read. The first call only tests: it writes no file and no setting, and neither its answer nor the
+daemon log repeats a value typed. Only when every step works does the second one put both into files only the daemon user
+can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the daemon never sends them back. Until then the
+app holds them in the fields and outside its own state, and empties both once the files hold them. In place of
+credential files you manage it empties them once the settings name the new ones; until then yours stay in use.
+
+A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
+one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
+
 ## Harden the host identity
 
 Moved to [Recommended hardening](hardening.md#simple-host-identity).

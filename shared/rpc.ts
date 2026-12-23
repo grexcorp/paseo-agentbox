@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
@@ -13,6 +13,16 @@ import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
  * or line break from outside reaches it unless a builder put it there), the app reads a string.
  */
 const errorText = z.custom<LogText>((value) => typeof value === "string").transform((text): string => text);
+
+/**
+ * Held open by every connected app (client/connected.ts), without events: it brings the plugin Paseo's calls, which
+ * come only with a call from outside, so the app's git commands run right after a restart of the plugin.
+ */
+export const connectedSubscription = defineSubscription({
+  name: "agentbox.connected",
+  input: z.object({}),
+  event: z.null(),
+});
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
@@ -35,7 +45,7 @@ export const MAX_CATALOG = 1000;
 
 /**
  * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
- * (`catalogTrouble` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
+ * (`unreadReason` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
  * (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
  * of Infisical (`refused`, 400 or more), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
  */
@@ -122,13 +132,29 @@ export type TestStep = z.output<typeof testStepSchema>;
 /** A step as the daemon answers it: its detail a `LogText`. */
 export type TestStepAnswer = z.input<typeof testStepSchema>;
 
+/** The five values the connection needs, by their fixed names: what the app's form asks for, in its order. */
+export const CONNECT_FIELDS = ["infisicalUrl", "projectId", "clientId", "clientSecret", "proxyUrl"] as const;
+export type ConnectField = (typeof CONNECT_FIELDS)[number];
+
+/**
+ * Why a step of the connection test failed where its field alone does not say it: the daemon host does not trust the
+ * certificate at that address (`certificate`), or the identity is granted more services than the plugin reads
+ * (`many-services`, `MAX_CATALOG`).
+ */
+export const TEST_CAUSES = ["certificate", "many-services"] as const;
+export type TestCause = (typeof TEST_CAUSES)[number];
+
 export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
+  /** The value the failed step points at; null when it passed, or when none of the five is to blame. */
+  field: z.enum(CONNECT_FIELDS).nullable().default(null),
+  /** What more there is to say of why it failed; null where the field says it all. */
+  cause: z.enum(TEST_CAUSES).nullable().default(null),
   steps: z.array(testStepSchema),
   ranAt: z.string(),
   /**
    * The settings the test read, by name (`testedSettings` in shared/settings.ts): its result holds only while they are
-   * the saved settings (`connectionState` in client/connection-state.ts).
+   * the saved settings (`connectionState` in client/connection-state.ts). Empty for a test of entered values.
    */
   ranWith: z.record(z.string(), z.unknown()),
 });
@@ -136,10 +162,28 @@ export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
 /** The result as the daemon answers it: each step's detail a `LogText`. */
 export type ConnectionTestAnswer = z.input<typeof connectionTestResultSchema>;
 
-/** Checks the saved setup step by step, with one login and a test session revoked right away. */
+/**
+ * Values typed but not saved. `identity` is the client ID and secret typed, which travel in this call only and are kept
+ * nowhere, or the files that hold them, which the test then reads: those stored in the app, or files of the user's own.
+ */
+const enteredConnectionSchema = z.object({
+  infisicalUrl: z.string().max(2048),
+  projectId: z.string().max(256),
+  proxyUrl: z.string().max(2048),
+  identity: z.union([
+    z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }),
+    z.object({ clientIdFile: z.string().max(1024), clientSecretFile: z.string().max(1024) }),
+  ]),
+});
+export type EnteredConnection = z.output<typeof enteredConnectionSchema>;
+
+/**
+ * Checks the setup step by step, with one login and a test session revoked right away: the saved one, or the values of
+ * `entered`, which are not saved and stand neither in the answer (no step has a detail) nor in the log.
+ */
 export const testConnectionRpc = defineRpc({
   name: "agentbox.test-connection",
-  input: z.object({}),
+  input: z.object({ entered: enteredConnectionSchema.optional() }),
   output: connectionTestResultSchema,
 });
 
@@ -174,9 +218,11 @@ export const credentialsStatusSchema = z.object({
   clientSecretFile: z.string(),
   /** The settings point at the stored files. */
   inUse: z.boolean(),
-  /** The settings name other files; the form then writes nothing. */
+  /** The settings name other files, the user's own: they stay in use until the settings name the stored ones. */
   setByHand: z.boolean(),
 });
+
+export type CredentialsStatus = z.output<typeof credentialsStatusSchema>;
 
 export const credentialsRpc = defineRpc({
   name: "agentbox.credentials",
@@ -190,7 +236,15 @@ export const credentialsRpc = defineRpc({
  */
 export const saveCredentialsRpc = defineRpc({
   name: "agentbox.credentials.save",
-  input: z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }),
+  input: z.object({
+    clientId: z.string().max(1024),
+    clientSecret: z.string().max(4096),
+    /**
+     * The settings name files of the user's own, and the app has them name the stored ones right after this: without
+     * it such a save is refused, with it those files stay in use until the settings are written.
+     */
+    besideOwnFiles: z.boolean().optional(),
+  }),
   output: z.object({
     clientIdFile: z.string(),
     clientSecretFile: z.string(),

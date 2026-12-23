@@ -333,7 +333,12 @@ function labelTexts(
       for (const member of node.members) {
         if (!ts.isPropertySignature(member) || !fields[node.name.text]!.includes(member.name.getText())) continue;
         if (untypedFor(member)) add(member, [null]);
-        for (const given of valuesOf(member)) add(given, ofProperty(given, new Set()));
+        for (const given of valuesOf(member)) {
+          // A choice between two disclosure words is a toggle here too (a list row's button).
+          if (ts.isPropertyAssignment(given) && disclosurePair(given.initializer))
+            addToggle(given, given.initializer, null);
+          else add(given, ofProperty(given, new Set()));
+        }
       }
     }
   }
@@ -554,10 +559,13 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one and 
     const c = <Button label={!collapsed ? "Less" : "More"} expanded={!collapsed} />;
     const d = <Button label={collapsed ? "Less" : "More"} expanded={open} />;
     const f = <Button label={open ? "Saving…" : "Save"} />;
+    interface RowAction { label: string }
+    const g: RowAction = { label: open ? "Hide" : "More" };
+    const h: RowAction = { label: open ? "Stop" : "Start" };
   `);
   const found = labelTexts(program, (name) => name === file);
   assert.deepEqual(openWords(found), {
-    "virtual/screen.tsx": ["5: Hide", "6: More", "7: Less", "8: null"],
+    "virtual/screen.tsx": ["5: Hide", "6: More", "7: Less", "8: null", "11: Hide"],
   });
   // One on another state is a label the check cannot follow.
   assert.deepEqual(
@@ -578,7 +586,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/connections-sheet.tsx": ["Less", "Less"],
     "client/sb-messages-screen.tsx": ["Less", "Less"],
     "client/sb-runs-screen.tsx": ["Less"],
-    "client/settings-screen.tsx": ["Less", "Less"],
+    "client/settings-screen.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
@@ -638,18 +646,23 @@ test("F17: no text of the client writes three dots or a plural in brackets: the 
   assert.deepEqual(found, []);
 });
 
-/** The props that carry a text field's placeholder (L21); the search field's says what it finds and is left out. */
+/**
+ * The props that carry a text field's placeholder (L21); the search field's says what it finds and is left out. A piece
+ * that draws a field and hands its caller's placeholder on (`WideField`) stands here too, so each caller's is checked.
+ */
 const PLACEHOLDER_PROPS: Record<string, readonly string[]> = {
   SettingsInput: ["placeholder"],
   Field: ["placeholder"],
+  FieldRow: ["placeholder"],
   TextInput: ["placeholder"],
+  WideField: ["placeholder"],
 };
 
 /** Each placeholder of `found` that does not read as an example ("e.g. …"), or that cannot be followed to its text. */
 const notExamples = (found: readonly Found[]) =>
   found.filter((f) => f.text === null || !/^e\.g\. \S/.test(f.text)).map((f) => `${f.where}: ${f.text}`);
 
-test("L21: the placeholder check follows a placeholder to its text through a texts module and a view model, and finds one without e.g.", () => {
+test("L21: the placeholder check follows a placeholder to its text through a texts module and a view model, and one a piece hands on to where the piece is drawn, and finds one without e.g.", () => {
   const { program, file } = programOf(`
     declare function SettingsInput(props: { label: string; placeholder?: string }): null;
     declare function SearchField(props: { placeholder?: string }): null;
@@ -659,11 +672,22 @@ test("L21: the placeholder check follows a placeholder to its text through a tex
     const b = <SettingsInput label="Name" placeholder={TEXTS[field].placeholder} />;
     const c = <SettingsInput label="ID" placeholder="00000000-0000" />;
     const d = <SearchField placeholder="Find a project" />;
+    function WideField({ placeholder }: { placeholder: string }) {
+      return <SettingsInput label="Address" placeholder={placeholder} />;
+    }
+    const e = <WideField placeholder="e.g. http://gw:8080" />;
+    const f = <WideField placeholder="http://gw:8080" />;
+    function OtherField({ placeholder }: { placeholder: string }) {
+      return <SettingsInput label="Address" placeholder={placeholder} />;
+    }
   `);
   const found = labelTexts(program, (name) => name === file, PLACEHOLDER_PROPS, {});
   assert.deepEqual(notExamples(found), [
     "virtual/screen.tsx:7: for example: web-shop",
     "virtual/screen.tsx:8: 00000000-0000",
+    "virtual/screen.tsx:14: http://gw:8080",
+    // A piece not listed that hands a placeholder on is one the check cannot follow.
+    "virtual/screen.tsx:16: null",
   ]);
 });
 

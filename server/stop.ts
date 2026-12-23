@@ -8,7 +8,7 @@ import type {
   PluginServerContext,
   UsageSourceRegistration,
 } from "@getpaseo/plugin/server";
-import type { PluginRpcContract } from "@getpaseo/plugin";
+import type { PluginRpcContract, PluginSubscriptionContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
 import { Deadline, DeadlineError, timeRanOut } from "./deadline";
@@ -277,6 +277,11 @@ export type AddHook = <Name extends keyof PluginHooks>(
 /** The plugin's way to Paseo: what its parts register and call, all of it behind the stop. */
 export interface PluginHost {
   handle: RpcHandle;
+  /**
+   * Serves `contract`, which every connected app holds open: it keeps Paseo's calls as the app brings them
+   * (`PluginStop.lastPaseo`), does nothing else and sends no event.
+   */
+  seeApps(contract: PluginSubscriptionContract): void;
   addHook: AddHook;
   registerSettings: PluginServerContext["registerSettings"];
   /** Registers a usage source; what its `discover` or `fetch` throws reaches Paseo as an RPC's error does (`RpcHandle`). */
@@ -348,8 +353,8 @@ export class PluginStop implements Landing {
   private readonly landings = new Set<Promise<unknown>>();
   private readonly removers: Array<() => void> = [];
   /**
-   * Paseo as the last hook or RPC got it, for work that no call of Paseo's brings (the app's git commands,
-   * server/app-git.ts); null until the first one after a start.
+   * Paseo as the last hook, RPC or connected app (`PluginHost.seeApps`) brought it, for work that no call of Paseo's
+   * brings (the app's git commands, server/app-git.ts); null until the first one after a start.
    */
   protected lastPaseo: PaseoCalls | null = null;
   /** The shares of the request budget given to each hook's handlers so far, together. */
@@ -396,6 +401,11 @@ export class PluginStop implements Landing {
             late,
           ),
         ),
+      // Answers nothing at once, which keeps the subscription open, so Paseo makes it anew after a reconnect.
+      seeApps: (contract) =>
+        server.handle(contract, (_input, context) => {
+          this.paseo(context.paseo);
+        }),
       addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
         // Checked here too: a caller the typecheck does not reach may leave it out.

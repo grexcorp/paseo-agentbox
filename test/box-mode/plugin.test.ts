@@ -138,15 +138,16 @@ test("B159 box mode: without a passwd entry for the box's uid, the starter reads
   );
 });
 
-test("B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the real daemon from the guard's folder and rules", async () => {
+test("B105 box mode with the plugin: the setup checklist's box mode line knows the network guard on, read by the real daemon from the guard's folder and rules, and says the host's files are old without setup.sh's note of their version (B171)", async () => {
   // CI's job box-mode-tests loads the guard for the runner's user before the tests (box-mode/net-guard.sh).
+  // The starter runs from the repo here, where no setup.sh noted a version; only with the guard on is that said.
   const { lines } = (await c().invokePluginRpc("agentbox", "agentbox.setup", {})) as {
     lines: { check: string; light: string; reason: string }[];
   };
   const line = lines.find((one) => one.check === "boxMode");
   assert.deepEqual(
     line && { light: line.light, reason: line.reason },
-    { light: "green", reason: "boxModeOn" },
+    { light: "yellow", reason: "boxModeHostFilesOld" },
     `${JSON.stringify(lines)}\n${pluginLog()}`,
   );
 });

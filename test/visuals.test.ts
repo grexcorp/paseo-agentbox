@@ -840,8 +840,16 @@ const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/panel.tsx": "paseo",
   "client/badge.tsx": "paseo",
 };
-/** What index.client.tsx imports that is no screen: the navigation, the shared pieces (`Page`) and the threads screen's texts (its entries' titles). */
-const NOT_SCREENS = new Set(["client/nav.tsx", "client/visuals.tsx", "client/sb-threads-view.ts"]);
+/**
+ * What index.client.tsx imports that is no screen: the app's word that it is connected, the navigation, the shared
+ * pieces (`Page`) and the threads screen's texts (its entries' titles).
+ */
+const NOT_SCREENS = new Set([
+  "client/connected.ts",
+  "client/nav.tsx",
+  "client/visuals.tsx",
+  "client/sb-threads-view.ts",
+]);
 
 /**
  * Each client file's line, from the screens' import graphs: a screen's own; a file only Boxes and Connections reach,

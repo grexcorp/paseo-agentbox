@@ -722,6 +722,23 @@ test("starter B91: the base is checked also where the plugin lies in a node_modu
   assert.equal(broken.podmanArgs, null);
 });
 
+test("starter B171: the version setup.sh noted beside box mode's files reaches the daemon's half; without the note none does, and the start goes on", () => {
+  const lib = tempDir("b171-lib-");
+  for (const folder of ["box-mode", "shared"]) cpSync(join(ROOT, folder), join(lib, folder), { recursive: true });
+  const start = () => startWithEnv({}, join(lib, "box-mode"));
+  const without = start();
+  assert.deepEqual([without.status, without.stderr], [0, ""]);
+  assert.equal(without.podmanArgs?.includes("--files-version"), false);
+  mkdirSync(join(lib, "state"), { mode: 0o700 });
+  writeFileSync(join(lib, "state", "version"), "1.2.3-rc.1\n");
+  const noted = start();
+  assert.deepEqual([noted.status, noted.stderr], [0, ""]);
+  assert.equal(after(noted.podmanArgs ?? [], "--files-version"), "1.2.3-rc.1");
+  // A caller cannot name it: only the note counts.
+  const named = startWithEnv({}, join(lib, "box-mode"), () => ["--files-version", "9.9.9"]);
+  assert.deepEqual([named.status, named.podmanArgs], [REFUSED, null]);
+});
+
 test("starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots, reaches the daemon's half", () => {
   const ok = startWithEnv({});
   assert.equal(ok.status, 0, ok.stderr);

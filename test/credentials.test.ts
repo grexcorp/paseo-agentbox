@@ -10,7 +10,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, boundChecked, mockClient, builtInEnv } from "./harness";
+import { createHarness, openRequest, settle, until, boundChecked, mockClient, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
 import { tempDir } from "./temp-dir";
@@ -111,6 +111,28 @@ test("hand-set credential paths: the form stores nothing", async () => {
   );
   assert.equal(existsSync(join(dataDir, "credentials")), false);
   assert.equal((await h.rpc("agentbox.credentials", {})).setByHand, true);
+  await stop();
+});
+
+test("a pair stored beside files set by hand: only when the app says so, and those files stay in use with their sessions until the settings name the stored ones", async () => {
+  const { h, stop, open } = start();
+  h.setSettings({ clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") });
+  await open();
+  assert.equal(mock.activeSessions().length, 1);
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  await assert.rejects(h.rpc("agentbox.credentials.save", pair), /set by hand/);
+  const logins = () => mock.calls.filter((c) => c.path.endsWith("/login")).length;
+  const had = logins();
+  const stored = await h.rpc("agentbox.credentials.save", { ...pair, besideOwnFiles: true });
+  // A store that connects anew has revoked by its answer, and the next launch has to log in again.
+  assert.equal(mock.activeSessions().length, 1, "nothing is revoked yet");
+  assert.ok((await open()).AGENT_VAULT_PROXY);
+  assert.deepEqual([mock.activeSessions().length, logins()], [1, had], "nor connected anew");
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, false);
+
+  h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
+  await until(() => mock.activeSessions().length === 0, "the settings revoke, as any change of the connection does");
+  assert.ok((await open()).AGENT_VAULT_PROXY, "the stored pair works");
   await stop();
 });
 

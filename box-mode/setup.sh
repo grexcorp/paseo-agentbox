@@ -51,7 +51,7 @@ main() {
   # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
   # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
   # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts server/cli-path.mjs"
+  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/exact-version.mjs shared/box-record.ts server/cli-path.mjs"
   open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
   [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
     printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2

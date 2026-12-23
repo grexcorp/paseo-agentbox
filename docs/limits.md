@@ -177,8 +177,15 @@ In box mode, pull, push and fetch from the app run in the project's box (docs/se
   again. A pull or push runs at once.
 - For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
   sentence.
-- After a start of the plugin it knows Paseo's projects only once the app has asked it for something or something has
-  started. Until then a pull or push fails with a sentence that says what to do, and nothing is fetched.
+- After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
+  gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
+  plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails
+  with a sentence that says what to do, and nothing is fetched.
+- A remote over SSH gets no access: the project's session works over HTTP and HTTPS only, and the built-in box image has
+  no `ssh`. A pull or push then says to give the remote its `https://` address.
+- What kept Git without access is said only for a failure Git itself puts down to the access: HTTP 401, 403 or 407, a
+  login it cannot ask for, or SSH's refusal. A repository the server calls "not found" (404) counts as Git's own error,
+  as a typing error in the address looks the same.
 - A pull or push ends after 110 seconds, the wait for another one of the same project included. A large one runs in
   a terminal of the project.
 

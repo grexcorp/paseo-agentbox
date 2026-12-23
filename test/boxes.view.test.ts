@@ -1089,7 +1089,7 @@ test("a project's Claude account: its own or the active one, with the latest 5-h
   const own = claudeProjectView(claude({ projectAccounts: { "p-shop": "private" } }), status, "p-shop", NOW);
   assert.equal(
     own?.kind === "account" && [own.title, own.how, own.pill.word].join(" | "),
-    "private | Chosen for this project | Running low",
+    "private | Chosen for this project | Needs a look",
   );
 });
 
@@ -2874,6 +2874,26 @@ test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be
   const { line, opens } = stepOf("boxModeNoCliPathUnit", "yellow");
   assert.match(line.text ?? "", /systemd unit/);
   assert.ok(opens !== null && "more" in opens && opens.more.includes("Put %h/.local/lib/paseo-box/cli first"));
+});
+
+test("B171: box mode with host files older than the plugin asks for the update command to copy, and still counts as box mode", () => {
+  const view = setupView(setupRead([setupLine("boxMode", "yellow", "boxModeHostFilesOld")]), LISTED);
+  const [step] = view.steps;
+  assert.equal(view.steps.length, 1);
+  assert.deepEqual(
+    [step?.tone, step?.button],
+    [
+      "warning",
+      {
+        label: "Copy Command",
+        does: { kind: "copy", text: "~/.local/lib/paseo-box/box-mode/setup.sh update" },
+        disabled: false,
+      },
+    ],
+  );
+  const on = setupView(setupRead([setupLine("boxMode", "green", "boxModeOn")]), LISTED).rest;
+  assert.deepEqual([view.rest?.stage, view.rest?.buttons], [on?.stage, on?.buttons]);
+  assert.ok(on?.buttons.some(({ label }) => label === "How to Go Back"));
 });
 
 test("B175: what the setup itself said stands in the opened step alone, never in the row, the summary or the report", () => {
