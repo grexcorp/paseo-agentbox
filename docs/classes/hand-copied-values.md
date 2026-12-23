@@ -15,7 +15,7 @@ test checks them: a change of such a constant searches docs/ for its old value.
 A test name the docs quote (in docs/invariants.md and docs/invariants/, and in the Covered by lists of docs/classes/) is
 the name of a test in `test/`, in the file the docs name with it.
 A fact about what a part may write, refuse or leave (the badge SL1 replaces, a reply after a stop SX7 allows, what the
-Connections tab writes N7 lists) stands at its invariant; docs/limits.md, docs/security.md and the CHANGELOG link
+Connections page writes N7 lists) stands at its invariant; docs/limits.md, docs/security.md and the CHANGELOG link
 there.
 The seed list is one sentence (docs/invariants.md, "Other seeds and replaying a failure").
 Which tests CI runs with a new seed and repeats is not listed by hand: its stress job runs the whole suite, with a

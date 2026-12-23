@@ -35,6 +35,7 @@ import {
 const ROOT = join(import.meta.dirname, "..");
 const PAGE = "client/connections-page.tsx";
 const PICKS = "client/connections-picks.tsx";
+const PICTURE = "client/connections-picture.tsx";
 const FRAME = "client/connections-frame.tsx";
 /** The dialogs that change a project's services and its account. */
 const DIALOGS = "client/connections-dialogs.tsx";
@@ -137,7 +138,7 @@ const OWN = [
   "client/connections-place.ts",
   "client/connections-spots.ts",
   PICKS,
-  "client/connections-picture.tsx",
+  PICTURE,
   FRAME,
   DIALOGS,
   SHEET,
@@ -591,6 +592,52 @@ test("inactive-safe: while the job is not here, one sentence of its phase says s
     }
 });
 
+// ---- How it is divided -----------------------------------------------------------------------------
+
+/** N8: `division` is asked once, with the page's measured width and Paseo's Interface size, and gives every column's width. */
+function dividedCheck(page: string, picture: string): void {
+  const calls = nodesIn(parseSource(PAGE, page)).filter(
+    (n) => ts.isCallExpression(n) && printed(n.expression) === "division",
+  );
+  assert.equal(calls.length, 1);
+  const connections = functionIn(PAGE, "Connections", page);
+  assert.deepEqual(initializers(connections, "place").map(printed), [
+    "width === null ? null : division(width, grow(theme).factor)",
+  ]);
+  assert.deepEqual(
+    returnedJsx(connections).map((root) => root.attributes.get("onLayout")),
+    ["(event) => setWidth(event.nativeEvent.layout.width)"],
+  );
+  const widths = (fn: ts.Node) =>
+    nodesIn(fn).flatMap((n) =>
+      ts.isPropertyAssignment(n) && /^(width|minWidth|maxWidth|flexBasis)$/.test(propertyName(n.name) ?? "")
+        ? [printed(n)]
+        : [],
+    );
+  assert.deepEqual(widths(connections), ["width: place.list!"]);
+  assert.deepEqual(widths(functionIn(PICTURE, "Picture", picture)), [
+    "width: place.incoming",
+    "width: place.middle!",
+    "maxWidth: place.right!",
+  ]);
+}
+
+test("N8: the page is divided by one call, from its measured width and Paseo's Interface size, and every column's width is what that says", () => {
+  const [page, picture] = [code(PAGE), code(PICTURE)];
+  dividedCheck(page, picture);
+  for (const [line, instead] of [
+    [
+      "const place = width === null ? null : division(width, grow(theme).factor);",
+      "const place = width === null ? null : division(width);",
+    ],
+    ["width: place.list!,", "width: 280,"],
+  ])
+    assert.throws(() => dividedCheck(commentedOut(page, line!, instead!), picture), assert.AssertionError, line);
+  const fixed = picture.replace("width: place.middle!", "width: 316");
+  assert.notEqual(fixed, picture);
+  assert.throws(() => dividedCheck(page, fixed), assert.AssertionError);
+});
+
 // ---- The list's lines, the sheet's pill, the ways to the page --------------------------------------
 
 test("a line of the list is a button that says its name with its signs, and that it is the one in the middle", () => {
@@ -618,7 +665,7 @@ test("N5: the number after a title is that of the lines under it, for a group of
     [["{T.groupTitle(section.title, section.picks.length)}"]],
   );
   assert.deepEqual(
-    jsxIn(functionIn("client/connections-picture.tsx", "Picture"), "Section").map((e) => e.attributes.get("title")),
+    jsxIn(functionIn(PICTURE, "Picture"), "Section").map((e) => e.attributes.get("title")),
     ["T.groupTitle(group.title, group.links.length)", "T.middle[middle.thing.kind]"],
   );
 });
@@ -746,7 +793,7 @@ test("N12: no name of a project or a service gets into the frame: its page is a 
       ["dot", "readonly number[] | null"],
     ],
   );
-  const picture = parseSource("client/connections-picture.tsx", code("client/connections-picture.tsx"));
+  const picture = parseSource(PICTURE, code(PICTURE));
   const [colorOf] = initializers(picture, "colorOf");
   const colors = nodesIn(colorOf!).flatMap((n) => (ts.isCallExpression(n) ? [printed(n.expression)] : []));
   assert.deepEqual([...new Set(colors)].sort(), ["accountLineColor", "quietTextColor", "routeLineColor"]);
@@ -770,7 +817,7 @@ test("N12: the frame is a picture and nothing else: behind the cards, never pres
   assert.match(FRAME_PAGE, /<svg id="s" aria-hidden="true" focusable="false">/);
   assert.doesNotMatch(FRAME_PAGE, /https?:(?!\/\/www\.w3\.org\/2000\/svg")|\bsrc=|\bhref=|url\(|\bimport\b|\bfetch\b/);
   // It is drawn before the cards, so they lie over it.
-  const picture = functionIn("client/connections-picture.tsx", "Picture");
+  const picture = functionIn(PICTURE, "Picture");
   const row = jsxIn(picture, "View").find((e) => e.attributes.get("ref") === "frame");
   assert.equal(row!.children[0], "<CurvesFrame>");
 });

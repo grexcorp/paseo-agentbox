@@ -9,16 +9,16 @@ that no message reaches, a button offered that its write refuses)
 One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`) plus `reading` and `failed`, read through `phaseView` in
 `client/sb-phase.ts`: other tabs' sentence and jump, the Overview's rows, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
-its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
+its picture, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
 A route's state has one module, the route module (`routes` in `client/sb-routes.ts`): it takes every input of a route
 itself (the messages document, where the job is, the listener, the notes on the rules, the Agent Vault document) and
 gives each route with its state, word and tone; the Messages tab and the Connections model hand it the inputs as they
 read them and show its answer, and the single-route rule behind it is not exported, so no tab calls it with inputs of
 its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
-Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
+Connections model both take; the Connections model does not build the Boxes tab's view model.
 The actions sent that the list does not show yet are the box list's too (`boxSent` and `useBoxList` in
-`client/box-list.ts`, one store for the app, by host), so a box one tab sent an action at is busy on both.
+`client/box-list.ts`, one store for the app, by host), so a box an action was sent at is busy in both places.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
@@ -93,14 +93,14 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", "the
   status names what the saved settings lack, not what the service list read before them says: with the client ID and
   secret stored only the proxy URL is left, and with that saved too it is set up" (`test/connection-state.test.ts`)
-- "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
-  word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
-  yet" (`test/box-state.test.ts`)
+- "N3: one state per box in both places: a project's Boxes row and its card on the Connections page show the same dot
+  and word, also while the list loads or can't be read, and busy for an action sent that the list does not show yet"
+  (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
-  Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
-  word and tone and count the same routes" (`test/route-module.test.ts`)
+  Messages checklist and tile, the Connections page and its sheet show each route with the route module's word and tone
+  and count the same routes" (`test/route-module.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
 - "MT1, A-N1: a delete refused while another program holds the listen port names no

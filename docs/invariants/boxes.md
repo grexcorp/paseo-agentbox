@@ -9,7 +9,7 @@ join in `test/boxes.test.ts`; the interface itself, the list, the plan builder, 
 `agentbox.boxes` and `agentbox.boxes.action` RPCs in `test/boxes-interface.test.ts`, against the Podman stand-in
 `test/fixtures/podman.mjs`, which behaves by the container name it gets (a test of a deadline, a cap or a held
 runner builds the internal seam whose knob it sets); what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
-`test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes and Connections tabs
+`test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes tab and the Connections page
 (`client/box-state.ts`), in `test/box-state.test.ts`.
 
 ### B1

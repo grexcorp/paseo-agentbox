@@ -26,7 +26,7 @@ do as well.
 The status's own `unread` (the server's boundary, TK5) counts as can't be read: `phaseOf` maps it to `failed`, the
 status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and nothing
 claims where the job is; a document that does not turn the job off still takes its writes then (MT6).
-Nothing speaks of Switchboard: no sentence of the table, of Connections (its list, map, pills and sheet), of the card
+Nothing speaks of Switchboard: no sentence of the table, of Connections (its page, pills and sheet), of the card
 or of a refused write names it, in any phase, nor while the status is read or can't be read.
 The part's texts guess no cause either: the listener's line names no next step (the phase says it), and a refusal of
 `token.set` or of an agent schedule's delete says only that Agent Vault does not do the job now, whether it is turned
@@ -39,10 +39,10 @@ No client file but `client/sb-phase.ts` reads the status's `state` or the docume
 `client/sb-job-reads.ts`, which turns the part's answer into a `Known` (the raw fields of the import allowlist, L12);
 the client's own write guard (`notHereRefusal`) and the checklist while the status is unread go by `client/sb-phase.ts`;
 in `client/sb-phase.ts` only `phaseOf` and `jobHere` read `activeIn` (`phaseView` goes by `jobHere`,
-which the module does not export), and the Connections tab, which reads no field of the status, goes by `phaseView`
+which the module does not export), and the Connections page, which reads no field of the status, goes by `phaseView`
 alone, as does the listener's query key (N13).
-The table also holds Connections' pieces (`routes`: every route's pill; `connections`: the one sentence above its list
-and map), and its sheet's notice and every refused write of the messages document take the sentence above locked
+The table also holds Connections' pieces (`routes`: every route's pill; `connections`: the one sentence above its
+picture), and its sheet's notice and every refused write of the messages document take the sentence above locked
 controls (`lockedText`; a write refuses with the code `NOT_HERE`, which `phaseWorded` words).
 A text names Switchboard only in the part's texts for agents (its instructions, the framing of messages and replies,
 the schedules line and the fallback project name), which speak to agents under Switchboard's name as the original did;
@@ -188,8 +188,8 @@ from the daemon's copy of the last minute, and only the latest such read is show
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none"
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
-  Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
-  word and tone and count the same routes" (`test/route-module.test.ts`)
+  Messages checklist and tile, the Connections page and its sheet show each route with the route module's word and tone
+  and count the same routes" (`test/route-module.test.ts`)
 - "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and no
   slot keeps room for a jump an item lacks (F11)"
 - "L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the

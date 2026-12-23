@@ -102,7 +102,7 @@ The summary mentions left-out services exactly when `leftOut` is non-empty, with
 
 Switching one service on has one rule, `switchServiceOn` (the list with it as a single entry, or the list as it is with
 the clash, said in the picker's words), which the Agent Vault tab's picker and Add the Service both take.
-Add the Service, which the Connections tab's sheet offers a project without the messages service (`addSingleService`),
+Add the Service, which the Connections page's sheet offers a project without the messages service (`addSingleService`),
 applies it to the project's list as saved: the same list the picker's switch makes, refused by a code
 (`AddServiceProblem`) on a clash (with the services it clashes with, never their host), when the catalog does not list
 the service or past a cap of the list (`OwnListProblem`, which `setAssignment` and `changeProjectList` give and the
