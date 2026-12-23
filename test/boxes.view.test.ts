@@ -318,7 +318,7 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
     view.others.map((r) => [r.key, r.title, r.line.text, r.line.state?.word, previewLink(r)]),
     [
       ["box:worker", "worker", "Not used by a project", "Stopped", null],
-      ["box:none", "Shared box", "Used by projects that have no box of their own", "Running", null],
+      ["box:none", "Shared box", "Used by starts without a project", "Running", null],
       [
         "box:docs",
         "docs",

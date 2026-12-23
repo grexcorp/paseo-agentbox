@@ -104,7 +104,7 @@ export const BOX_TEXTS = {
   noName: "Its folder name can't be a box name",
   ambiguous: "Two projects have this folder name, so no box is shown",
   shared: "Shared box",
-  sharedHint: "Used by projects that have no box of their own",
+  sharedHint: "Used by starts without a project",
   noProject: "Not used by a project",
   /**
    * The word a row's line shows while a job of this action is under way, also in the Connections tab's box column; the
