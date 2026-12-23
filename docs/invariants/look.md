@@ -679,7 +679,7 @@ A part that has to come first (the setup with a step no box starts without) stan
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
 no padding, margin, gap or least height as a number of its own. The inner shapes of the building blocks (a pill's, a field's) are left
-out. A screen not yet moved to `SPACE` is named in the test with how many it still writes: that number only falls.
+out. A screen not yet moved to `SPACE` is named in the test with how many it may still write, a number never raised.
 
 **Test:**
 

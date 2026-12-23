@@ -2446,8 +2446,9 @@ const OWN_SHAPES = new Set(
 );
 
 /**
- * The screens not yet moved to `SPACE`, each with how many distances it still writes itself. The numbers only fall: a
- * change that takes some away lowers its number, and with its last one a file leaves the list.
+ * The screens not yet moved to `SPACE`, each with how many distances it may still write itself: no number is raised, and
+ * no other file is added. A change that takes some away may leave its number, so tabs moved at the same time don't meet
+ * in this list.
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/claude-screen.tsx": 10,
@@ -2462,11 +2463,9 @@ const NOT_YET_MOVED: Readonly<Record<string, number>> = {
 };
 
 test("L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did", () => {
-  const own = Object.fromEntries(
-    sourcesIn(["client"])
-      .filter(([file]) => file.endsWith(".tsx") && !OWN_SHAPES.has(file))
-      .map(([file, code]) => [file, ownDistances(file, code).length] as const)
-      .filter(([, count]) => count > 0),
-  );
-  assert.deepEqual(own, NOT_YET_MOVED);
+  const more = sourcesIn(["client"])
+    .filter(([file]) => file.endsWith(".tsx") && !OWN_SHAPES.has(file))
+    .map(([file, code]) => [file, ownDistances(file, code).length] as const)
+    .filter(([file, count]) => count > (NOT_YET_MOVED[file] ?? 0));
+  assert.deepEqual(more, []);
 });
