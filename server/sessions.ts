@@ -372,7 +372,10 @@ export class SessionManager {
       // Infisical refused the request (4xx): no session exists. Otherwise one may, also after a
       // timeout a gateway answers itself (408, 499): the request may have gone through.
       const status = error instanceof InfisicalError ? error.status : null;
-      const refused = status !== null && status >= 400 && status < 500 && !GATEWAY_GAVE_UP.has(status);
+      const refused =
+        (status !== null && status >= 400 && status < 500 && !GATEWAY_GAVE_UP.has(status)) ||
+        // Not asked at all: the client was set aside.
+        (error instanceof InfisicalError && error.code === CONNECTION_REPLACED);
       if (!refused) this.onUncertainCreate(connection.vault);
       throw new VaultUnavailableError(errorText(error));
     }
