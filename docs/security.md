@@ -451,9 +451,9 @@ integrity check are trusted, as for every install of Paseo.
 
 ## Box mode: what a project names
 
-Paseo starts some programs a project names without any plugin hook: `worktree.servicePorts.portScript` from
-`paseo.json` each time a service starts (from the app, the CLI, or an agent through Paseo's tool
-`start_workspace_script`), Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
+Paseo starts some programs a project names on the host: when no plugin gives a wrap,
+`worktree.servicePorts.portScript` from `paseo.json` each time a service starts (from the app, the CLI, or an agent
+through Paseo's tool `start_workspace_script`); without any plugin hook, Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
 built-in plugin `worktree-include`, which copies the files `.worktreeinclude` names into each new worktree
 ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box can write `paseo.json` wherever it works: in the
 project, in every worktree, in a folder it makes and the app or an agent opens as a project. No lock on the file holds
@@ -461,8 +461,10 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
 
 - **`portScript` runs only behind a plugin's wrap.** Box mode runs only a Paseo patched with
   `box-mode/apply-patch.mjs` ([Setup](setup.md#box-mode-a-paseo-patched-for-it)): its port allocator, the one place
-  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it; with no
-  wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
+  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap (purpose `port`, Paseo's own since
+  getpaseo/paseo#14382) and runs the script behind it; with no wrap the patched step before it refuses, and the
+  service shows that error in the app. A Paseo that runs the port script without asking the hook does not fit the
+  patch, so box mode does not run it. So a `portScript` that names the shell, `perl`,
   `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
   wrap is its own starter in built-in mode, the way into the box ([Setup](setup.md#box-mode-built-in-boxes),
   invariant BM27); without it every port script is refused in box mode. The patch also refuses a Paseo where another
@@ -477,7 +479,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
   worktree's folder on archive. The patch also refuses a Paseo with a second terminal manager or a third run of a
   worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
-  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32).
+  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32). A start in a workspace without
+  a project (Paseo 0.22 has them) has no project's box, so the plugin refuses it in box mode instead of putting it in
+  the neutral box (invariant LW3).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change every file and folder of every package node loads for Paseo's CLI and server (the CLI, the server,
   `@getpaseo/plugin` and every package they name, such as `@getpaseo/protocol` and express, found as node finds them;

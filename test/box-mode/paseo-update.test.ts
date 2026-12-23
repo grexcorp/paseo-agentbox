@@ -28,12 +28,19 @@ import { dirname, join } from "node:path";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 import { until } from "../harness";
 import { installsFolder } from "../install-dir";
+import { FLOOR } from "../../box-mode/paseo-updater.mjs";
 import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-/** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
-const FROM = "0.21.6";
-const TO = "0.22.1";
+/** The Paseo the stand-in registry names as `latest`; it patches to a listed allocator. */
+const TO = "0.22.4";
+/**
+ * The number of the Paseo installed first: TO's own code under the number of the release before it (`renumber`), as no
+ * other Paseo serves. No release before TO has the port hook; from a nightly Paseo's button asks npm for `nightly`,
+ * which the updater never takes, and the nightlies with the hook keep their workspaces in a database TO cannot read.
+ * The update itself is real: the updater downloads TO from npm as it is, patches it and swaps it in.
+ */
+const FROM = "0.22.3";
 const NAME = "pnup";
 const REGISTRY = "https://registry.npmjs.org/";
 const npm = join(dirname(process.execPath), "npm");
@@ -156,6 +163,18 @@ function stopUnit(): void {
   systemctl("reset-failed", `${UNIT}.service`);
 }
 
+/** Gives the installed TO the number FROM, in each of Paseo's own packages and where they name each other. */
+function renumber(): void {
+  const own = join(cliDir(), "node_modules", "@getpaseo");
+  const packages = [cliDir(), ...readdirSync(own).map((name) => join(own, name))];
+  for (const folder of packages) {
+    const file = join(folder, "package.json");
+    const text = readFileSync(file, "utf8");
+    assert.ok(text.includes(`"version": "${TO}"`), `${file} is not of ${TO}`);
+    writeFileSync(file, text.replaceAll(`"${TO}"`, `"${FROM}"`));
+  }
+}
+
 async function startDaemon(): Promise<void> {
   daemon = await startBoxDaemon(NAME, {
     paseo: join(prefix, "bin", "paseo"),
@@ -164,7 +183,7 @@ async function startDaemon(): Promise<void> {
 }
 
 before(async () => {
-  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${FROM}`, "version", `--registry=${REGISTRY}`], {
+  const reach = spawnSync(npm, ["view", `@getpaseo/cli@${TO}`, "version", `--registry=${REGISTRY}`], {
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -190,8 +209,9 @@ before(async () => {
     "--no-audit",
     "--no-fund",
     `--registry=${REGISTRY}`,
-    `@getpaseo/cli@${FROM}`,
+    `@getpaseo/cli@${TO}`,
   ]);
+  renumber();
   sh(process.execPath, [join(ROOT, "box-mode", "apply-patch.mjs"), serverDir()]);
   sh("chmod", ["-R", "go-w", prefix]);
 
@@ -258,8 +278,10 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
       "install 0.22.2-nightly.20261219.1",
       "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
     ],
-    ["install 0.18.0", "Paseo 0.18.0 is older than 0.19.0, the oldest box mode fits"],
-    ["install 0.21.0", `Paseo 0.21.0 is older than the installed ${FROM}, no downgrade`],
+    ["install 0.18.0", `Paseo 0.18.0 is older than ${FLOOR}, the oldest box mode fits`],
+    // The newest release without the port hook. No release lies between FLOOR and TO, so none meets the refusal of a
+    // downgrade here: test/box-mode-updater.test.ts holds it.
+    ["install 0.22.3", `Paseo 0.22.3 is older than ${FLOOR}, the oldest box mode fits`],
     ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
     [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
     ["rm -rf /", notARequest],

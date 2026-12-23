@@ -1,8 +1,9 @@
 // box-mode/apply-patch.mjs, the patch of @getpaseo/server box mode runs: it fits the devDependency's Paseo and gives
-// the allocator a sha256 the starter allows, and it writes nothing when an anchor does not fit or a name it guards
-// (`portScript`, the worker terminal manager, the lifecycle commands) stands where it may not. Runs on a copy of the
-// files it changes and reads. Patched, Paseo's own terminal hook and its worktree setup and teardown start nothing
-// without a plugin's wrap: run here on a patched copy of the whole package. The patched daemon itself:
+// the allocator a sha256 the starter allows, and it writes nothing when an anchor does not fit, a name it guards
+// (`portScript`, the worker terminal manager, the lifecycle commands) stands where it may not, or Paseo runs the port
+// script itself instead of through `command.run.before` (Paseo before getpaseo/paseo#14382). Runs on a copy of the
+// files it changes and reads. Patched, Paseo's own terminal hook, its worktree setup and teardown and its port script
+// start nothing without a plugin's wrap: run here on a patched copy of the whole package. The patched daemon itself:
 // test/box-mode/portscript*.test.ts and test/box-mode/project-code.test.ts.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -78,23 +79,30 @@ test("apply-patch: it fits the devDependency's Paseo, and the patched allocator 
   assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
 });
 
-test("apply-patch: it fits a terminal hook that hands the hook a caller (Paseo 0.22.3-nightly.20261221.1)", () => {
-  const dir = server();
-  const hook = join(dir, "dist", "server", "terminal", "terminal-create-hook.js");
-  const text = readFileSync(hook, "utf8");
-  const from = "                env: options.env ?? {},\n            });";
-  assert.equal(text.split(from).length, 2, "the devDependency's hook call is not as 0.21.6 has it");
-  writeFileSync(hook, text.replace(from, "                env: options.env ?? {},\n            }, origin?.caller);"));
-  const r = patch(dir);
-  assert.equal(r.status, 0, r.out);
-  assert.match(readFileSync(hook, "utf8"), /BOX-MODE PATCH: no terminal starts in the daemon/);
-  const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
-  assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
-  assert.match(readFileSync(hook, "utf8"), /\}, origin\?\.caller\);/);
+test("apply-patch: it fits a terminal hook with or without the caller handed to the hook (0.21.6 had none)", () => {
+  const CALL = "                env: options.env ?? {},\n            }";
+  for (const appended of ["", ", origin?.caller"]) {
+    const dir = server();
+    const hook = join(dir, "dist", "server", "terminal", "terminal-create-hook.js");
+    const text = readFileSync(hook, "utf8");
+    // The devDependency's call with whatever names it appends, set to the form under test.
+    const at = text.indexOf(CALL);
+    assert.ok(at >= 0 && text.indexOf(CALL, at + 1) < 0, "the devDependency's hook call is not once");
+    const end = text.indexOf(");", at + CALL.length);
+    writeFileSync(hook, `${text.slice(0, at + CALL.length)}${appended}${text.slice(end)}`);
+    const r = patch(dir);
+    assert.equal(r.status, 0, `${JSON.stringify(appended)}: ${r.out}`);
+    const patched = readFileSync(hook, "utf8");
+    assert.match(patched, /BOX-MODE PATCH: no terminal starts in the daemon/);
+    assert.ok(patched.includes(`${CALL}${appended});`), `${JSON.stringify(appended)}: the names are not kept`);
+    const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
+    assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
+  }
 });
 
 test("apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing written", () => {
-  const CALL = "                env: options.env ?? {},\n            });";
+  // The hook's call up to the names Paseo appends (0.21.6 none, newer ones `origin?.caller`).
+  const CALL = "                env: options.env ?? {},\n            }";
   const cases: [string, string, [string, string][]][] = [
     [
       "a start in the hook's arguments through an alias of the manager",
@@ -104,14 +112,10 @@ test("apply-patch: the hook call takes only appended names, and the wrap itself 
           "export function withTerminalCreateHook(manager, lifecycle) {",
           "export function withTerminalCreateHook(manager, lifecycle) {\n    const start = arguments[0];",
         ],
-        [CALL, CALL.replace("});", "}, origin?.caller, options.trusted && await start.createTerminal(options));")],
+        [CALL, `${CALL}, origin?.caller, options.trusted && await start.createTerminal(options)`],
       ],
     ],
-    [
-      "a call among the hook's arguments",
-      "terminal/terminal-create-hook.js",
-      [[CALL, CALL.replace("});", "}, run());")]],
-    ],
+    ["a call among the hook's arguments", "terminal/terminal-create-hook.js", [[CALL, `${CALL}, run()`]]],
     [
       "a changed object handed to the hook",
       "terminal/terminal-create-hook.js",
@@ -152,6 +156,82 @@ test("apply-patch: the hook call takes only appended names, and the wrap itself 
       text = text.replace(from, to);
     }
     writeFileSync(path, text);
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`), what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
+});
+
+/** The allocator's run of the port script as Paseo 0.22.2 and older have it: itself, without asking any plugin. */
+const OLD_PORT_SCRIPT_RUN = `    let result;
+    try {
+        result = await execCommand(options.command, [options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd], {
+            cwd: options.cwd,
+            envOverlay: {
+                PASEO_SCRIPTNAME: options.scriptName,
+                PASEO_WORKSPACE_ID: options.workspaceId,
+                PASEO_BRANCH_NAME: options.branchName ?? "",
+                PASEO_WORKTREE_PATH: options.cwd,
+            },
+            timeout: PORT_SCRIPT_TIMEOUT_MS,
+            maxBuffer: PORT_SCRIPT_MAX_OUTPUT_BYTES,
+            shell: false,
+        });
+    }`;
+
+test("apply-patch: a Paseo that runs the port script itself, not through command.run.before with purpose port, is a misfit, nothing written", () => {
+  const ALLOCATOR = "server/workspace-service-port-allocator.js";
+  const SCRIPTS = "server/session/workspace-scripts/workspace-scripts-service.js";
+  /** The devDependency's allocator with its run through the hook put back to the run of 0.22.2. */
+  const older = (text: string) => {
+    const from = text.indexOf("    const prepared = await prepareLifecycleCommand({");
+    const to = text.indexOf("    }\n    catch (error) {", from);
+    assert.ok(from >= 0 && to > from, "the devDependency's allocator does not run the port script through the hook");
+    return `${text.slice(0, from)}${OLD_PORT_SCRIPT_RUN}${text.slice(to + "    }".length)}`
+      .replace('import { applyLaunchWrap } from "../utils/launch-wrap.js";\n', "")
+      .replace('import { prepareLifecycleCommand, } from "../utils/worktree.js";\n', "");
+  };
+  const cases: [string, string, (text: string) => string][] = [
+    ["the port script run by the allocator itself (Paseo 0.22.2 and older)", ALLOCATOR, older],
+    [
+      "a run of its own before the hook",
+      ALLOCATOR,
+      (text) =>
+        text.replace(
+          "    let result;\n    try {",
+          "    await execCommand(options.command, []);\n    let result;\n    try {",
+        ),
+    ],
+    [
+      "the wrap dropped from the run",
+      ALLOCATOR,
+      (text) => text.replace("execCommand(launch.command, launch.args,", "execCommand(options.command, launch.args,"),
+    ],
+    [
+      "a wrap of the allocator's own",
+      ALLOCATOR,
+      (text) =>
+        text.replace(
+          'import { applyLaunchWrap } from "../utils/launch-wrap.js";',
+          "const applyLaunchWrap = (launch) => launch;",
+        ),
+    ],
+    [
+      "the hook's step taken from another file",
+      ALLOCATOR,
+      (text) => text.replace('} from "../utils/worktree.js";', '} from "../utils/worktree-other.js";'),
+    ],
+    ["the hook asked with another purpose", SCRIPTS, (text) => text.replace('purpose: "port",', 'purpose: "setup",')],
+  ];
+  for (const [what, file, change] of cases) {
+    const dir = server();
+    const path = join(dir, "dist", "server", file);
+    const text = readFileSync(path, "utf8");
+    const changed = change(text);
+    assert.notEqual(changed, text, `${what}: nothing changed in ${file}`);
+    writeFileSync(path, changed);
     const before = texts(dir);
     const r = patch(dir);
     assert.equal(r.status, 1, `${what}: ${r.out}`);
@@ -226,7 +306,11 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   assert.deepEqual(texts(dir), patched);
 
   for (const [file, from, to] of [
-    ["server/session.js", "spawnWorkspaceScript,", "spawnScript,"],
+    [
+      "server/bootstrap.js",
+      "withTerminalCreateHook(await startWorkerTerminalManager(",
+      "await startWorkerTerminalManager(",
+    ],
     ["terminal/terminal-create-hook.js", "if (!request.wrap)", "if (request.wrap === undefined)"],
     // A start before the hook, or no hook at all: the terminal would run without a wrap.
     [
@@ -240,6 +324,33 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
       "const args = options.args ?? [];",
       "const start = manager.createTerminal.bind(manager);\n            if (options.trusted) return start(options);\n            const args = options.args ?? [];",
     ],
+    // A worktree command that asks for the wrap and then does not run behind it.
+    [
+      "utils/worktree.js",
+      "            wrap: prepared.wrap,\n            cwd: options.worktreePath,",
+      "            cwd: options.worktreePath,",
+    ],
+    [
+      "utils/worktree.js",
+      "            wrap: prepared.wrap,\n            cwd: teardownCwd,",
+      "            cwd: teardownCwd,",
+    ],
+    [
+      "utils/worktree.js",
+      'import { applyLaunchWrap } from "./launch-wrap.js";',
+      "const applyLaunchWrap = (launch) => launch;",
+    ],
+    ["utils/worktree.js", "return { shell: launch.command, args: launch.args };", "return invocation;"],
+    [
+      "utils/worktree.js",
+      "lifecycleCommandInvocation(options.command, options.wrap)",
+      "lifecycleCommandInvocation(options.command)",
+    ],
+    [
+      "utils/worktree.js",
+      "spawnProcess(shellInvocation.shell, shellInvocation.args, {",
+      'spawnProcess("/bin/sh", ["-c", options.command], {',
+    ],
     // The start behind the wrap that drops the wrap, or lets the request's own program win over it.
     ["terminal/terminal-create-hook.js", "env: request.env, ...launch }", "env: request.env }"],
     [
@@ -251,10 +362,12 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   ] as const) {
     const other = server();
     const path = join(other, "dist", "server", file);
-    writeFileSync(path, readFileSync(path, "utf8").replace(from, to));
+    const text = readFileSync(path, "utf8");
+    assert.ok(text.includes(from), `${file} does not hold ${from}`);
+    writeFileSync(path, text.replace(from, to));
     const before = texts(other);
     const r = patch(other);
-    assert.equal(r.status, 1, r.out);
+    assert.equal(r.status, 1, `${from}: ${r.out}`);
     assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`));
     assert.deepEqual(texts(other), before);
   }
@@ -343,22 +456,22 @@ test("apply-patch: patched, worktree setup and teardown run no paseo.json comman
   dirs.push(wt);
   // Paseo reads the worktree's metadata from its git folder.
   assert.equal(spawnSync("git", ["init", "-q", wt]).status, 0);
-  writeFileSync(
-    join(wt, "paseo.json"),
-    JSON.stringify({ worktree: { setup: ["touch ran-setup"], teardown: ["touch ran-teardown"] } }),
-  );
+  // The project's paseo.json as Paseo's config store reads it.
+  const config = { worktree: { setup: ["touch ran-setup"], teardown: ["touch ran-teardown"] } };
+  const projectConfigStore = { read: async () => ({ ok: true, config }) };
   const prepare = (wrap?: string[]) => async (command: { env: Record<string, string> }) => ({
     env: command.env,
     ...(wrap ? { wrap } : {}),
   });
   const setup = (prepareCommand?: ReturnType<typeof prepare>) =>
-    runWorktreeSetupCommands({ worktreePath: wt, runtimeEnv: {}, prepareCommand });
+    runWorktreeSetupCommands({ worktreePath: wt, runtimeEnv: {}, projectConfigStore, prepareCommand });
   const teardown = (prepareCommand?: ReturnType<typeof prepare>) =>
     runWorktreeTeardownCommands({
       worktreePath: wt,
       teardownCwd: wt,
       repoRootPath: wt,
       branchName: "b",
+      projectConfigStore,
       prepareCommand,
     });
   // No hook asked (as `prepareAndTryPluginWorktreeRemove` runs a teardown), a hook without a wrap, an empty wrap.
@@ -372,4 +485,38 @@ test("apply-patch: patched, worktree setup and teardown run no paseo.json comman
   await teardown(prepare(["/usr/bin/env"]));
   assert.equal(existsSync(join(wt, "ran-setup")), true);
   assert.equal(existsSync(join(wt, "ran-teardown")), true);
+});
+
+test("apply-patch: patched, the port script runs only behind a plugin's wrap, never without one, and its port comes back", async () => {
+  const { allocateWorkspaceServicePort } = await patchedModule("server/workspace-service-port-allocator.js");
+  const cwd = tempDir("apply-patch-port-");
+  dirs.push(cwd);
+  const script = join(cwd, "port.sh");
+  writeFileSync(script, "#!/bin/sh\ntouch ran-port\necho 4321\n");
+  chmodSync(script, 0o755);
+  const asked: { purpose?: string; command: string; env: Record<string, string> }[] = [];
+  const prepare = (wrap?: string[]) => async (command: { command: string; env: Record<string, string> }) => {
+    asked.push(command);
+    return { env: command.env, ...(wrap ? { wrap } : {}) };
+  };
+  const allocate = (prepareCommand?: ReturnType<typeof prepare>) =>
+    allocateWorkspaceServicePort({
+      allocation: { portScript: script },
+      cwd,
+      scriptName: "web",
+      workspaceId: "ws-1",
+      branchName: null,
+      prepareCommand,
+    });
+  // No hook asked (no plugin loaded), a hook without a wrap, an empty wrap.
+  for (const prepareCommand of [undefined, prepare(), prepare([])])
+    await assert.rejects(
+      allocate(prepareCommand),
+      /Service port script '.*' refused: box mode: this command runs only behind a plugin's launch wrap, and no plugin gave one/,
+    );
+  assert.equal(existsSync(join(cwd, "ran-port")), false, "the port script ran without a wrap");
+  assert.equal(await allocate(prepare(["/usr/bin/env"])), 4321);
+  assert.equal(existsSync(join(cwd, "ran-port")), true);
+  assert.equal(asked.at(-1)?.command, script);
+  assert.equal(asked.at(-1)?.env.PASEO_SCRIPTNAME, "web");
 });

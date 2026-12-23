@@ -13,7 +13,7 @@
   of that bundle as single services. Assignments are stored per Paseo project (also for projects without
   Git). Projects without their own list use the host defaults, which are empty out of the box.
 - **Session at launch:** before an agent opens, a terminal starts or a `paseo.json` setup/teardown command
-  runs, the plugin fetches a session for the project's services and passes it as environment variables.
+  or port script (from Paseo 0.22.4 on) runs, the plugin fetches a session for the project's services and passes it as environment variables.
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is reused, launches
   get exactly the same variables, so a plugin reload does not reopen agents for nothing.

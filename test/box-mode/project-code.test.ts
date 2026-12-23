@@ -38,11 +38,15 @@ import { tempDir } from "../temp-dir";
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 /** How long Paseo may take to start Claude Code's version check through the guard, its first check included. */
 const ASKED_MS = 60_000;
-/** What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs). */
-const WRAP_REFUSED = /a port script runs only behind a plugin's launch wrap/;
+/**
+ * What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs): Paseo's
+ * step before it (`command.run.before`, purpose "port") refuses it.
+ */
+const WRAP_REFUSED =
+  /Service port script '[^']*' refused: box mode: this command runs only behind a plugin's launch wrap/;
 /** The same for a terminal and for a command of `paseo.json`'s worktree setup or teardown. */
 const TERMINAL_REFUSED = /a terminal runs only behind a plugin's launch wrap/;
-const COMMAND_REFUSED = /a paseo\.json command runs only behind a plugin's launch wrap/;
+const COMMAND_REFUSED = /box mode: this command runs only behind a plugin's launch wrap/;
 /** How long Paseo may take to run a new worktree's setup and its terminals in the background. */
 const SETUP_MS = 60_000;
 

@@ -31,8 +31,12 @@ import { dirname, join, relative } from "node:path";
 
 const CLI = "@getpaseo/cli";
 const HERE = import.meta.dirname;
-/** The oldest Paseo the box-mode patch fits and whose patched allocator is on the allowlist. */
-export const FLOOR = "0.19.0";
+/**
+ * The oldest Paseo the box-mode patch fits: the first that runs the port script through `command.run.before` with
+ * purpose `port` (getpaseo/paseo#14382, first in this nightly). Older ones are refused here at once; for newer ones the
+ * patch itself decides.
+ */
+export const FLOOR = "0.22.4-nightly.20261222.4";
 /** The registry an install comes from unless the unit names another one. */
 export const REGISTRY = "https://registry.npmjs.org/";
 /** What one request may take, and how many may come. */

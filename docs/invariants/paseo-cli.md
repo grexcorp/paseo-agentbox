@@ -42,7 +42,7 @@ In box mode, also one the plugin refuses (the host profile, `server/host-profile
 everywhere.
 It is not `/`: the CLI shortens `HOME` to `~` in the paths it prints, so every absolute path would get a false `~`.
 Without `HOME` the CLI fails (`uv_os_homedir returned ENOENT`) where the box user's uid has no passwd entry: it asks for
-the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME` set (B159).
+the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME` set (B159, premise `cli-home`).
 A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, only the allowed
 variables of the daemon's environment with their list, the cap and the run's deadline), and its ends are read as the
 real one's.

@@ -138,7 +138,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-theme.diff packages/app/src/plugins/theme.ts packages/app/src/styles/theme.ts \
     packages/app/src/styles/derive-colors.ts packages/app/src/utils/color.ts packages/app/src/plugins/themes || return 1
   diff_to paseo "$from" "$newest" paseo-cli.diff packages/cli/bin packages/cli/src/commands/schedule \
-    packages/cli/src/utils packages/server/src/server/local-credential.ts || return 1
+    packages/cli/src/utils packages/server/src/server/local-credential.ts packages/client/src/node/transport.ts || return 1
   diff_to paseo "$from" "$newest" paseo-scheduler.diff packages/server/src/server/schedule || return 1
   diff_to paseo "$from" "$newest" paseo-caller-labels.diff packages/server/src/server/agent/agent-caller-policy.ts \
     packages/server/src/server/agent/create-agent/intent.ts packages/server/src/server/session.ts || return 1
@@ -177,7 +177,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-providers.diff packages/protocol/src/provider-manifest.ts \
     packages/protocol/src/provider-config.ts packages/server/src/server/agent/provider-registry.ts \
     packages/server/src/server/agent/provider-launch-config.ts plugins/antigravity-provider plugins/fx-provider \
-    plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider \
+    plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider plugins/mistral-vibe-provider \
     plugins/opencode-go-usage-source plugins/omp-usage-source || return 1
   diff_to paseo "$from" "$newest" paseo-start-env.diff packages/server/src/server/agent/providers/claude/agent.ts \
     packages/server/src/server/agent/providers/claude/query.ts \

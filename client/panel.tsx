@@ -134,6 +134,20 @@ export function VaultPanel({
   }, [restart, projectId, toast, refreshStatus]);
 
   if (!project) return <Loading />;
+  // Paseo 0.22 has workspaces without a project: no services to assign, no session to show or revoke.
+  if (project.id === null)
+    return (
+      <ScrollView contentContainerStyle={{ padding: layout.compact ? 16 : 24, gap: 16 }}>
+        <SettingsSection title="Workspace without a project">
+          <SettingsCard>
+            <SettingsRow
+              label="Session"
+              hint="This workspace belongs to no project, so its starts get no session. In box mode they don't start."
+            />
+          </SettingsCard>
+        </SettingsSection>
+      </ScrollView>
+    );
   if (settings.status === "loading") return <Loading />;
 
   const s = status.data;
@@ -144,7 +158,7 @@ export function VaultPanel({
 
   return (
     <ScrollView contentContainerStyle={{ padding, gap: 16 }}>
-      <SettingsSection title={project.name}>
+      <SettingsSection title={project.name ?? ""}>
         {problems.length > 0 ? (
           <SettingsCard>
             <SettingsAction

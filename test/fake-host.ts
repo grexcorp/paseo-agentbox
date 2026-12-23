@@ -21,7 +21,7 @@ import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
 import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
-export const PASEO_VERSION = "0.21.6";
+export const PASEO_VERSION = "0.22.4";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => unknown;
@@ -106,7 +106,8 @@ export interface FakeAgent {
 
 export interface FakeWorkspace {
   id: string;
-  projectId: string;
+  /** Null for a workspace without a project, which Paseo 0.22 has. */
+  projectId: string | null;
   projectName: string;
   cwd: string;
   archivedAt: string | null;
@@ -117,7 +118,7 @@ export interface FakeWorkspace {
 /** A workspace of project `projectId` named `projectName` (the project's display name), not archived. */
 export const workspace = (
   id: string,
-  projectId: string,
+  projectId: string | null,
   projectName: string,
   more: Partial<FakeWorkspace> = {},
 ): FakeWorkspace => ({ id, projectId, projectName, cwd: `/projects/${projectId}`, archivedAt: null, ...more });
@@ -705,7 +706,8 @@ export function createHost() {
               ? {
                   id: ws.id,
                   projectId: ws.projectId,
-                  projectDisplayName: ws.projectName,
+                  // As Paseo 0.22: a workspace without a project has no project name either.
+                  projectDisplayName: ws.projectId === null ? null : ws.projectName,
                   archivedAt: ws.archivedAt,
                   metadata: structuredClone(ws.metadata ?? {}),
                 }
@@ -754,7 +756,7 @@ export function createHost() {
   function listedProjects(): FakeProject[] {
     const seen = new Map<string, FakeProject>(projects);
     for (const ws of workspaces.values()) {
-      if (!seen.has(ws.projectId))
+      if (ws.projectId !== null && !seen.has(ws.projectId))
         seen.set(ws.projectId, { projectId: ws.projectId, name: ws.projectName, rootPath: ws.cwd });
     }
     return [...seen.values()];

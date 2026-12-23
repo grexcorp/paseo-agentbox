@@ -42,6 +42,13 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its
   built-in plugins on the host without a box, and an ACP provider could read and write any file of the daemon. A host
   set up before: run `setup.sh off`, then `setup.sh on` (invariant BM33).
+- Box mode needs a Paseo that runs the port script of `worktree.servicePorts` through the plugins' `command.run.before`
+  with purpose `port` (getpaseo/paseo#14382): 0.22.4 or later. A Paseo without it does not fit box mode's patch, so its
+  setup, starter and updater refuse it. The patch no longer rewrites how Paseo runs the port script; it only refuses one without a
+  plugin's wrap. Agentbox gives such a port script the same box and session as a worktree's setup, and in box mode
+  refuses a `command.run.before` whose purpose it does not know and a start in a workspace without a project, which
+  such a Paseo has (invariant LW3). A host set up before: run `setup.sh off`,
+  install Paseo 0.22.4 or later, then run `setup.sh on` (invariants BM11 and BM14).
 - Box mode: no terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon
   any more while the plugin is turned off, reloading, updating, crashed, or while Podman is missing from the daemon's
   `PATH`. Before, Paseo then started them without a box, in the daemon, which holds your Podman socket. Box mode's
@@ -160,7 +167,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Box mode: Paseo's update button works again. The daemon's `npm` is a shim that hands only Paseo's two update calls
   to an updater running as the host user's systemd user unit (`box-mode/paseo-box-updater.socket` and `.service`),
   whose socket the starter's new `--update-socket` hands to the boxes' user alone. The updater takes only `latest` or
-  a release, never a downgrade or a Paseo older than 0.19.0, installs it in a stage, patches it, checks the allocator
+  a release, never a downgrade or a Paseo the patch cannot fit (older than `FLOOR` in `box-mode/paseo-updater.mjs`), installs it in a stage, patches it, checks the allocator
   against the allowlist and swaps it in with one rename; anything else changes nothing and the app shows why in one
   sentence. One request at a time, with a deadline and a rate limit (invariants BM16 and BM17; Setup, "Box mode:
   Paseo's update button"; Security, "Box mode: Paseo's update button").
