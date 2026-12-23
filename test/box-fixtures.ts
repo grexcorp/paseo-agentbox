@@ -105,7 +105,7 @@ export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEn
     image,
     daemonEnv,
     profile: hostProfile(daemonEnv),
-    caFile: async () => "",
+    caFile: async () => null,
     log: () => undefined,
   });
 }

@@ -475,7 +475,7 @@ function launchesIn(
   const lifetime = new Lifetime();
   const data = join(host.dir, "data");
   const folder = new DataFolder(data, lifetime);
-  const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => "", log });
+  const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => null, log });
   t.after(() => boxes.settled());
   const netGuardPaths = netGuardFixture(netGuard);
   const checklist = SetupChecklist.onHost({
