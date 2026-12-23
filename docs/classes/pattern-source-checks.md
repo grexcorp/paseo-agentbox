@@ -84,6 +84,11 @@ These read their functions by `functionIn`, which also takes code in hand, and a
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): N8's check of the page's division and the check
 of a route's two reads (`test/connections-page.test.ts`), L2's check (`test/look.test.ts`), and TH3's check of the
 registration (`test/sb-threads-view.test.ts`).
+Run, not read, where the order of what happens is the rule: `mounted` (`test/source-code.ts`) takes a component or a
+hook of a `.tsx` file out of its source and runs it, its state kept from call to call, and the test presses what it
+draws and sees what it writes: a project's sheet with its question (`test/connections.sheet.test.ts`), the page's two
+dialogs, the rows of its card, a line of its lists and the hook that keeps a list's place
+(`test/connections-page.test.ts`).
 L1's checks of More's panel and lines, L9's checks of the mark and its places, and the checks of a jump line and of a
 More line's spoken value read their functions by `functionIn` from the file as it is; the checks with the type checker
 (the card edge, L7's card line, L6's labels, L3's radius, L10's type size, L1's More check and L10's field height

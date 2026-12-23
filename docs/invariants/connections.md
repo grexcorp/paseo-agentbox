@@ -117,12 +117,15 @@ While there is a project, one thing stands in the middle: what was pressed last,
 one again once what stood there is gone.
 Its line is marked and says so to a screen reader (`aria-current`, the selected state), and a tick is on exactly the
 lines of what it is connected to; a line is read as its name with its signs.
-A press beside the list (in the picture, or on what needs a look) turns the list to the kind of what was pressed, and the
-list scrolls to its line only where that is not all in sight, as little as it can (`kept` in
-`client/connections-place.ts`).
+A press beside the list (in the picture, the project's account included, or on what needs a look) turns the list to the
+kind of what was pressed and ends a search, so its line is there, marked; the list scrolls to it only where it is not
+all in sight, as little as it can (`kept` in `client/connections-place.ts`).
 Opened again, the page stands as it was left on that host, the search aside (`asLeft` in `client/connections-focus.ts`,
 kept while the plugin is loaded, never on the device): Paseo draws its whole page anew when the theme changes, and
 whoever comes back from a tab goes on where they were.
+Hidden behind another screen the page has no width; that divides nothing (N8), so its list and its picture stay scrolled
+to where they were. A list drawn anew, since the page is divided another way, scrolls to its chosen line again
+(`useKeptInSight` in `client/connections-spots.ts`).
 
 **Test:**
 
@@ -132,12 +135,17 @@ whoever comes back from a tab goes on where they were.
   page: a search shows exactly the projects, services and accounts whose name holds it, whichever list was chosen,
   ignoring case and spaces around it, and says how many", "projects stand under their account, those without one last;
   while the accounts are not known, in one list", "where what was in the middle is gone, a project stands there again;
-  without projects the page says so", "a press beside the list turns it to the kind of what was pressed; one in the list
-  leaves it as it is", "a list scrolls to its chosen line only where it is not all in sight, and then it is", "N4 for
-  the page: opened again it stands as it was left on that host, the search aside; another host's begins anew"
+  without projects the page says so", "a press beside the list turns it to the kind of what was pressed and ends a
+  search; one in the list leaves both as they are", "N4 for the page: after a press beside the list the line of what
+  was pressed is in the list, marked, whatever was searched for", "a list scrolls to its chosen line only where it is
+  not all in sight, and then it is", "N4 for the page: opened again it stands as it was left on that host, the search
+  aside; another host's begins anew"
 - in `test/connections-page.test.ts`: "a line of the list is a button that says its name with its signs, and that it is
   the one in the middle", "N4: the page opens as it was left on its host, and every change of what is chosen is left
-  behind for the next time"
+  behind for the next time", "N4: the page stands as it was when Paseo shows it again: hidden behind another screen it
+  has no width, which divides nothing", "N4: the list scrolls to its chosen line; one that was away stands where it
+  stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
+  scrolls to it again"
 
 ### N5
 
@@ -145,8 +153,10 @@ What needs a look is worked out once (`troubles` in `client/connections-focus.ts
 that does not work, a service Agent Vault no longer has, a route that does not work, each once and with its reason.
 The number in the page's head is that of these entries, which it opens, each leading to its project, and the list has a
 sign at exactly their projects and services; without any the head says how many projects there are.
-A service is said to be gone only once Agent Vault's catalog was read, and a route that waits (for messages to be turned
-on, or for a read) needs no look of its own: one sentence above the picture says it (N13).
+A service is said to be gone only once Infisical gave its list; the page and its services dialog go by the one verdict
+on that (`listedServices` in `client/connection-state.ts`, L25), so a list it gave before still counts while it fails
+now. A route that waits (for messages to be turned on, or for a read) needs no look of its own: one sentence above the
+picture says it (N13).
 A search says how many it finds, or that nothing matches.
 The number after a title is that of the lines under it; without any there is none.
 
@@ -157,7 +167,10 @@ The number after a title is that of the lines under it; without any there is non
   and a route that does not work, each with its reason", "the search finds projects, services and accounts at once, says
   how many, and says so where it finds none"
 - in `test/connections-page.test.ts`: "N5: the number after a title is that of the lines under it, for a group of the
-  list and a list of the picture alike; without any there is none"
+  list and a list of the picture alike; without any there is none", "N5: the page and its services dialog go by one list
+  of services, the last one Infisical gave, also while it fails now", "N5: the services dialog says of no service that
+  it is gone before the list was read: it is checking until then, and where the list can't be read it says so in the
+  page's words"
 
 ### N6
 
@@ -194,17 +207,19 @@ No settings write stands anywhere in the graph (`useSettingsUpdater`, `updateDoc
 `resetAndSay`, also under another name, and `.save`, `.reset`, `.reload` however they are reached, read by `writesIn` in
 `test/source-code.ts`) but inside `useSettingsUpdater` and `useDeviceSetting` in `client/settings-store.ts`,
 `updateDocument`, `resetDocument` and `resetAndSay` in `client/settings-update.ts` (the updater's write and the reset,
-D4), `useSheetWrites` in `client/connections-sheet.tsx` (the sheet's one writer of the messages document and the Agent
-Vault settings), and `ServicesDialog` and `AccountDialog` in `client/connections-dialogs.tsx`.
+D4), and the page itself, which holds one updater for each document and does nothing with it but hand it to the dialogs
+that save with it: a save that meets a newer document is made again once that is drawn (D4), so it goes on after its
+dialog is closed.
 What the sheet writes, read from its parsed code: each write's change is `(doc) => f(doc, …)` with `f` one of
 `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`, `withoutProject` (from
 `shared/switchboard/settings.ts`) or `addSingleService` (from `shared/assignment.ts`), given the sheet's own project
 (`id`, bound only from `projectId` and handed to its pieces only as itself) and, for a route, the project the tick or
 the route goes to; its writes are never handed on under another name, the reads' delete is used only as its one
-writer's, and its two updaters are used only in its one `updateChanged` with the change it was given.
-What the dialogs write: the services' hands its project and its one updater to the Agent Vault tab's editor
+writer's, and the page's two updaters are used only in `updateChanged`, each for its own document, with the change it
+was given.
+What the dialogs write: the services' hands its project and its updater to the Agent Vault tab's editor
 (`ProjectServicesEditor`) and nothing else; the account's sets its project's account (`setProjectAccount` in
-`shared/claude-settings.ts`) in its one `updateChanged`.
+`shared/claude-settings.ts`) in its one `updateChanged`, never to an account that went while it was open.
 The checks are shown to fail on each thing planted in any file of the graph: a request, a query, another settings
 document, a reload (of another key, a second one, or one under another name such as `resetQueries` or `.refetch`), a
 link, a write in a helper of another module or under another name, and each write of something else from the sheet or a
@@ -216,10 +231,12 @@ dialog (another function, another project's route or entry, another `id`, the de
   dialogs: no module it imports, however deep, sends another request, reads another settings document, asks for an answer
   again on its own, opens a link, writes elsewhere or is daemon code", "N7: the check of what the page may do fails on a
   request, a reload or a write planted anywhere it could be missed", "N7: the check of what the page may do fails on a
-  settings write anywhere in its graph, not only in its own modules", "N7: the services dialog changes only its project's
-  services, in the Agent Vault tab's editor, the account dialog only its project's account, each through its one
-  updater", "the page reads the messages document and a route's two reads with the Messages tab's keys, as often as it
-  reads the box list"
+  settings write anywhere in its graph, not only in its own modules", "N7: the page holds the one updater of each
+  document its dialogs save with, so a save goes on after its dialog is closed, and does nothing with it but hand it to
+  them", "N7: the services dialog changes only its project's services, in the Agent Vault tab's editor, the account
+  dialog only its project's account, each through the updater it is given", "the account dialog never writes an
+  account that went while it was open: what was picked is given up, and what is saved stands again", "the page reads
+  the messages document and a route's two reads with the Messages tab's keys, as often as it reads the box list"
 - "the tabs and the overview read the box list through one hook: one query, one key, one pace, one answer"
   (`test/client.tree.test.ts`)
 - in `test/connections.sheet.test.ts`: "N7: the sheet writes only the project's routes, messages within it, its rules
@@ -235,7 +252,8 @@ stands under the thing. From 600 px on: the list and one column, without curves.
 thing with a line above it that leads back (*All connections*).
 Larger text divides the page as one that much narrower, and every column is that much wider (L10).
 What the thing reaches takes the width the others leave, at least 200 px and at most 560 at scale 1.
-A name is never cut: it breaks into lines (L9, L26), and every line of a phone's list is as high as a finger needs.
+A name is never cut: it breaks into lines (L9, L26), and every line of the list is as high as what points at it needs, a
+finger or a mouse, at any width (`usePressHeight`, L13).
 Every line and every jump that leads to Connections opens the page, never a tab: `openTab` (`client/nav.tsx`) opens the
 page for its ID, whatever screen asks.
 
@@ -245,8 +263,9 @@ page for its ID, whatever screen asks.
   division, with curves from 820 px on", "a larger Interface size divides the page as a narrower one, each of its columns
   that much wider"
 - in `test/connections-page.test.ts`: "N8: the page is divided by one call, from its measured width and Paseo's Interface
-  size, and every column's width is what that says", "every way to Connections opens the page: whatever opened its tab
-  before goes through openTab, which opens the page for it and the settings tab for any other"
+  size, and every column's width is what that says", "N8: every line of the list is as high as what points at it
+  needs, a finger or a mouse, however wide the page is", "every way to Connections opens the page: whatever opened its
+  tab before goes through openTab, which opens the page for it and the settings tab for any other"
 
 ### N9
 
@@ -296,14 +315,17 @@ Where the rows and the card stand is measured within the picture after every dra
 its size, never while the page is scrolled, since the picture moves with what is in it (`useSpots` in
 `client/connections-spots.ts`); a row not measured yet has no curve.
 A use has the colour of its project's account (`accountLineColor`), a message that of its state and what does not work
-the warning's (`routeLineColor`): no curve says what its row does not.
+the warning's (`routeLineColor`): no curve says what its row does not. The card in the middle names the account; where a
+service stands there, the row of each project that uses it does (`Link.about`).
 
 **Test:**
 
 - in `test/connections-focus.test.ts`: "no two curves cross, and each runs from its row to the card or from the card to
   its row", "where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside
   it", "N11: the curves are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the
-  card, in no order" (`linearOnLongList` in `test/linear-cost.ts`)
+  card, in no order" (`linearOnLongList` in `test/linear-cost.ts`), "N11: every curve's colour is explained: with a
+  service in the middle the row of each project names its account, whose colour its curve has; elsewhere the card or the
+  row's own state does"
 - in `test/visuals.test.ts`: "the map's lines: faint ones faint but there, strong ones in the text colour or an
   account's mark, clearly apart in every Paseo theme"
 
@@ -345,10 +367,12 @@ A route that does not work is a row with its reason, by the project that lacks t
 while the job is not here
 (inactive-safe: with routes or none, messages on or off, the one table's sentence and every route's state its phase's,
 `phaseView`: Off and This job is off where it was turned off, Checking or Unknown while where the job is is read or
-can't be read), messages are off
-or a read of the Messages tab keeps the routes from being checked (the Agent Vault settings say it by their own notice,
-MT2), one sentence says so once above the picture; while the messages document loads or cannot be
-read nothing says there is no route.
+can't be read), messages are off,
+a read of the Messages tab keeps the routes from being checked (the Agent Vault settings say it by their own notice,
+MT2) or the part still applies a change of the messages settings (`applying` of the model), one sentence says so once
+above the picture; while the messages document loads or cannot be read nothing says there is no route.
+Every sentence above the picture, and every row of the card in the middle that leads to a tab, names that tab (`leading`
+in `client/connections-texts.ts`, L25).
 Where the job is comes from `phaseView` alone: no Connections file (`connections-*`, `sb-routes.ts`,
 `sb-route-reads.ts`) reads `activeIn` or the part's status (its `state`); `jobHere` is not
 exported and used only in its home, however it would be used (called, handed on as a callback, kept in a variable,
@@ -366,8 +390,11 @@ In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WOR
   name, each in its projects' lists"
 - in `test/connections-page.test.ts`: "while messages are off or the routes can't be checked, one sentence says so once
   above the picture, with the Messages tab", "inactive-safe: while the job is not here, one sentence of its phase says so
-  above the picture, with routes or none, messages on or off, and every route has the phase's word", "a route's pill in
-  the sheet stands in a slot as wide as the widest of the route words"
+  above the picture, with routes or none, messages on or off, and every route has the phase's word", "N13: while
+  the part still applies a change of the Messages settings, one sentence says so above the picture, where a route waits
+  for it; while a read is only out, the page's head says it", "L25 for the page: every sentence above the picture and
+  every row of the card in the middle that leads to a tab names that tab; a press on the project's account puts it in
+  the middle", "a route's pill in the sheet stands in a slot as wide as the widest of the route words"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
   the job's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
   in sb-phase.ts only phaseOf and jobHere read activeIn", "one state per route in both tabs: the
@@ -397,7 +424,8 @@ The button says it before it is pressed in the words of the write's toast (`addS
 control the sheet does not have: a way on that needs one names the Agent Vault tab.
 Unticking a route asks first, and names what goes with it, where ticking it again would not bring the route back as it
 was: with an agent other than the usual one, with *Archive when done*, with a second rule, or while Paseo's providers are
-not known (`tickPress` in `client/connections-sheet-view.ts`).
+not known (`tickPress` in `client/connections-sheet-view.ts`). Switching off messages within the project removes a route
+too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`).
 Where something is added, the control says why before it is pressed when the write would refuse it: the list of rules,
 the approvals' cap (`MAX_APPROVED`) and the record of projects (`canAddProject`) for messages within the project and for
 rules for schedules set by agents.
@@ -423,6 +451,10 @@ Names and fixed words only (N2).
   pill, and those it has a route to that Paseo no longer lists, only to untick"
 - "N14: unticking a route asks first and names what goes with it when ticking it again would not bring it back: its own
   agent, archive when done, a second rule"
+- "N14: the sheet writes nothing before its question about a route with settings of its own is answered: Cancel leaves
+  the route as it is, Remove Route takes that one alone", "N14: switching off messages within the project asks first
+  too, where its route has settings of its own", "N14: the question about a route goes with the route, and never comes
+  up by itself once the route is set again" (the sheet run from its source, `mounted` in `test/source-code.ts`)
 - "no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered;
   one set can still be unticked"
 - "a project without the messages service: one sentence above Add the Service, and why it can't be added while the

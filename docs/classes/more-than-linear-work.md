@@ -23,7 +23,7 @@ The part looks an item up in Paseo's lists, which have no cap, through a map mad
 (`readThreads`), the agent instructions (`instructionsFor`) and the schedule list (`readScheduleList`) (SN7, SN8); the
 agent instructions decide each rule through one index of the rules (`PairIndex`), never `pairRule` over all rules per
 rule (SN8).
-The Connections page measures where its rows stand after every drawing and draws its curves again only when what it
+The Connections page measures where its rows stand after every drawing and draws itself again only when what it
 measured changed (`useSpots` in `client/connections-spots.ts`): the whole of it is compared by one
 structural compare of plain data, linear in its size (`sameData` in `shared/same-data.ts`, which the Switchboard part
 compares its rules and thread records with too), never by a list of fields written next to the work, which drifts from

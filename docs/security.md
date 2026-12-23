@@ -322,15 +322,18 @@ makes, with the same query keys: `agentbox.sb.pair-notes` and `agentbox.sb.liste
 box list, and where the job is (`agentbox.sb.job.status`, the key every tab reads it with), which it uses only
 to decide whether the job is here. It keeps nothing on the device. It shows names and fixed words only: no
 address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,
-folder path or credential file, not even in the sheet (what agents are told is shown
+folder path, credential file or text of a failed read, not even in the sheet (what agents are told is shown
 with every address in it in fixed words); of the listener's answer only its state counts, and a note on a route is
-shown with the fixed text the server sends for its kind. It reads no data of another plugin.
+shown with the fixed text the server sends for its kind. One dialog shows more: the editor of a
+project's services, the *Agent Vault* tab's own, names the host and port each service reaches, as it does there.
+The page reads no data of another plugin.
 
 The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
 and may reach no address: it gets numbers and colours, never a name (invariant N12).
 
-The page writes in three places, each for the project in its middle: its services in the *Agent Vault* tab's own editor,
-its Claude account, and its sheet. What they write and delete is invariant N7; the sheet's route
+The page writes from three dialogs, each about one project: its services in the *Agent Vault* tab's own editor, its
+Claude account, and its sheet, which also opens for a project Paseo no longer lists, to remove what is left of it.
+What they write and delete is invariant N7; the sheet's route
 writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
 mark (invariant SS2). For its choices the sheet reads, only while it is open, the agent schedules
 (`agentbox.sb.agent-schedules`) and what the project's agents are told (`agentbox.sb.instructions`); while the job is
