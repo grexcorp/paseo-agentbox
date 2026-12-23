@@ -1,19 +1,18 @@
 # Look
 
-Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/edges.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
+Code: `client/visuals.tsx`, `client/list.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/edges.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
 
-One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` draw it, the numbers they share live
-in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
+One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` and the one list of `client/list.tsx`
+(L26) draw it, the numbers they share live in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
 `client/type-scale.ts`. Most of these checks read the screens' code (`test/look.test.ts`); the radius, the map node's
 name, the labels, the card lines, the project mark and the text sizes read it parsed. A size below is the one at
 Paseo's default Interface size on the web (scale 1); what holds text is drawn at the Interface size (L10).
 
 ### L1
 
-Every More is one panel (`Facts`): inside the card, under a hairline in the tab's card line, inset by the card's
+Every More is one panel (`Facts`): inside the card, under the faint line of a card's rows (L7), inset by the card's
 padding, on the card's own fill (no fill of its own).
-Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline between lines (`themeLineColor`, T2): the label in
-quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
+Each fact is a line at least `MORE_LINE` (44 px) high, with that same faint line between lines: the label in quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
 the values leave (N8); then the value, its pill and its action at the line's right end.
 The Details row of `LearnMore` is at least as high, as in the sheet.
 A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Claude
@@ -25,8 +24,8 @@ the tab named by `openIn`.
 A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
 no line is read as the tab alone; Connections' view model gives them: an account's name, then how it is used (its first
 letter in lower case), or without an account how it gets none; the services' chips, or what it says without them.
-Boxes' More, Connections' More, Scheduled runs' More (a run's, and a Needs a look row's) and Messages' More (the
-job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
+What a row of Boxes opens, Connections' More, Scheduled runs' More (a run's, and a Needs a look row's) and Messages'
+More (the job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
 `MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Connections, Scheduled runs,
 Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each
 of which draws one `Facts`.
@@ -53,18 +52,24 @@ of which draws one `Facts`.
 
 ### L2
 
-A tab's summary line is one piece (`SummaryLine`, `client/visuals.tsx`), drawn once by each tab that has one (Boxes,
-Scheduled runs, the threads screen), which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh* right
-after it as a side button (L13: framed, 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link;
-the tab's own buttons at the line's end (Boxes' groups button and *New Box…*).
+How old what a tab shows is, and the press that reads it again, stand in one place of it.
+In Boxes that is the head of its first section, whichever comes first: at the head's right end *Updated …* and ↻, one
+press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
+icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
+Scheduled runs and the threads screen have a summary line above their cards, one piece (`SummaryLine`,
+`client/visuals.tsx`), drawn once by each, which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh*
+right after it as a side button (L13: 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link; the
+tab's own buttons at the line's end.
 Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 **Test:**
 
 - "L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line
   drawn by hand"
-- "L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side
-  button, never a text link; the tab's own buttons at the end"
+- "L2: the summary line of Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side button,
+  never a text link; the tab's own buttons at the end"
+- "L2: Boxes says how old it is and reads it again once, in the head of its first section, whichever that is, and
+  nowhere else"
 
 ### L3
 
@@ -113,30 +118,32 @@ account's name without its mark.
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile, the Claude account card's
-head and a line of the Boxes setup list (`SetupRow`, F15: no Paseo row there, every line breaks the same way) put the
-text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
+head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill stands at a line's right end.
+The row of a list has no pill at any width: it says its state in the line under its name (L26).
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
 lines stack, and its list by routes puts the pill at the left of its own line on a phone.
 Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
 
 **Test:**
 
-- "L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup list put the pill at the
-  left, under the text and before the action, never at the right end"
+- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
+  the action, never at the right end"
 
 ### L6
 
 Every button, toggle and jump label and every dialog's title is in Title Case, as Apple writes it (a dialog opens
 only through `Dialog` in `client/visuals.tsx`, which draws Paseo's `Modal`, so its title is a prop the check reads),
-and the check follows each to its text, also through a shorthand property and into a More line's jump
-(`FactJump.label`); a literal given to `titleCase` or `asWritten` is checked as written; a label it cannot follow (a
+and the check follows each to its text, also through a shorthand property, a name taken apart from an object, and into
+a More line's jump (`FactJump.label`), a row's button (`RowAction.label`), a section head's (`HeadAction.label`) and the
+verb of a dialog (`DialogButtons`' `confirm`); a literal given to `titleCase` or `asWritten` is checked as written; a label it cannot follow (a
 template placeholder that is no text, a spread, a `let`, an object without a type) fails.
 Every disclosure toggle says *Less* while open and *More*, or what it opens (*Advanced*, *Choose*, *Details*), while
-closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two disclosure words
-without it, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails as one the check cannot
-follow. `LearnMore`'s words are fixed (L19).
+closed, in each screen: a `Button` with `expanded` (also on a negated state) and any choice between two disclosure words
+without it; a choice on another state than the toggle's fails as one the check cannot follow. `LearnMore`'s words are
+fixed (L19). A row of a list and a section that folds away need no such word: a chevron says it, and a screen reader
+says whether it is open (L26).
 State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 **Test:**
@@ -145,28 +152,32 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   in, on, to, for inside", "L6: the label check follows a label to its text through a view model's interface and a texts
   module, and finds sentence case", "L6: the label check cannot be passed by a placeholder, a spread, a reassigned let
   or an untyped object: each is a label it cannot follow", "L6: the label check reads a literal given to titleCase or
-  asWritten as written, follows a shorthand, and follows a More line's jump", "L6: every button, toggle and jump label
+  asWritten as written, follows a shorthand, and follows a More line's jump", "L6: the label check follows a label
+  taken apart from an object to that object's values, and one a piece hands on to where the piece is drawn", "L6: every button, toggle and jump label
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
   word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
-  expanded, an inverted one, one on another state, and RowNotice's open word", "L6: every disclosure toggle says Less
-  while open, checked in each screen: Boxes' More, Scheduled runs' More, Messages' More and Advanced, the
-  Connections sheet's Details and its text too"
-- in `test/boxes.view.test.ts`: "B19: while a job runs its row shows the job's word with a spinner, and nothing else can
-  be started there"
+  expanded, an inverted one and one on another state", "L6: every disclosure toggle says Less while open, checked in
+  each screen: Connections' and Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and
+  its text too"
+- in `test/boxes.view.test.ts`: "B19: while a job runs its row's line says so with a spinner, its button keeps its word,
+  and nothing can be started there"
 
 ### L7
 
-The strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone (Boxes,
-Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border as the
-plugin draws a line (`themeLineColor`).
+A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
+(Boxes, Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border
+as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
+Inside a card, between its rows and the lines of what a row opens, stands one faint line, the same in every tab
+(`cardDivider`, `faintLineColor`): fainter than the card's edge, so a card reads as one group.
 A tab is its screen's import graph: a client file only the strong tabs' screens reach, however deep, is theirs (a new
 file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
 reach is shared and takes the tab's line as its `lines` prop.
-Screens take a card's line only through the building blocks: the card pieces, and the edges block's `cardEdge` and
-`cardDivider` (the line as their second argument) and `openEdge` (an opened card's edge), and a chip's edge as
-`chipEdge`; `cardLineColor`, `openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12),
-and a screen's quiet text is `quietTextColor` or `mutedTextColor`.
+Screens take a card's line only through the building blocks: the card pieces (a `List` with the line as its `lines`),
+and the edges block's `cardEdge` (the line as its second argument) and `openEdge` (an opened card's edge), and a chip's
+edge as `chipEdge`; the line between rows is the pieces' to draw. `cardDivider`, `cardLineColor`, `faintLineColor`,
+`openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is
+`quietTextColor` or `mutedTextColor`.
 A card piece, `cardLineColor` and the edges block's functions count under any import name, a namespace import or a
 const that stands for them. The check stays beside the allowlist: a line named by a literal (`"strong"` in a tab of
 Paseo's border) is no import.
@@ -186,7 +197,8 @@ in the theme's border by hand, found with the type checker through any name that
   "the strong tabs draw no card edge in the theme's border by hand, in any client file they import", "L3, L7: the edges block gives each card the radius and line it had,
   in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the
   text", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
-  clearly stronger than a card's border"
+  clearly stronger than a card's border", "in every Paseo theme a card's edge stands out more than the border, and the
+  lines between its rows less than its edge"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
   colours are refused in every form, the edges block passes"
 
@@ -220,8 +232,9 @@ One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Pas
 (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`, `aria-hidden`), since the name stands
 beside it and the icon's fallback initial would be read.
 Without a reference its slot stays empty at the same size, so the names line up and a row never shifts.
-It cuts no column: at every Interface size the list's title column holds it, its gap and the longest More label, and at
-the map's least width a project node and Boxes' title hold it and a name of ten characters.
+It cuts no column: at every Interface size the title column of Connections' list holds it, its gap and the longest More
+label, and at the map's least width a project node holds it and a name of ten characters; the row of a list (L26) wraps
+its name and cuts none.
 The icon check reads code parsed, finds `ProjectIcon` under another import name, re-exported, through a namespace
 import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module, and outside `ProjectMark`.
 
@@ -234,8 +247,8 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
   "L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through
   ProjectName, so with its mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
-  "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node
-  and Boxes' title it and a name"
+  "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node it
+  and a name"
 
 ### L10
 
@@ -266,9 +279,9 @@ can still hold a field in a view or a Pressable of its own height (an animated t
 `client/soft.tsx`'s alone, L12), and a block is not refused.
 What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
-fields), the search field's width, the width from which a notice's jump wraps under its sentence, Boxes' title and a
-dialog field's least width, the chevron's column and the Connections tab's columns (N8); paddings, gaps, lanes,
-hairlines and card radii stay.
+fields), the search field's width, the width from which a notice's jump wraps under its sentence, a dialog field's least
+width, the chevron's column, a list row's mark, chevron and widest text (L26) and the Connections tab's columns (N8);
+paddings, gaps, lanes, hairlines and card radii stay.
 
 **Test:**
 
@@ -295,11 +308,11 @@ hairlines and card radii stay.
 
 ### L11
 
-Five places move softly, nothing else: a Boxes row's More, an own group of the Boxes tab,
-More at Connection settings in the Agent Vault tab, More at Behavior and advanced there while it is not set up, and on
-the Connections map a node's highlight, the dimming of the
-others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
-change at once.
+These move softly, nothing else: what a row of a list opens and a section of lists that folds away (`client/list.tsx`:
+a box's row, the setup's last one, an own group of the Boxes tab), a section of Connections' list, More at Connection
+settings in the Agent Vault tab, More at Behavior and advanced there while it is not set up, and on the Connections map
+a node's highlight, the dimming of the others and each line's strength. Dialogs, the sheet, the folding sections of
+Scheduled runs and the threads screen change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
 0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
@@ -319,9 +332,9 @@ closing ends without a jump and nothing above the part moves.
   move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
 - in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
-  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More opens and closes as a SoftPart, not at once", "L11: an
-  own group of the Boxes tab opens and closes softly, the folding
-  sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings, and
+  and curve, and Reduce Motion turns it off", "L11: what a list's row opens, and a section that folds away, open and
+  close as a SoftPart, not at once", "L11: a section of Connections' list opens and closes softly, the folding sections
+  of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings, and
   Behavior and Advanced while not set up, open and close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
   strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
   with a gap", "L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside
@@ -341,12 +354,13 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
-no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
-`openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block, `quietTextColor`, `mutedTextColor` and
-`dimmedOpacity` (T2). A button's, a choice's, a pill's and the
+no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`, `faintLineColor`,
+`openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`,
+`mutedTextColor` and `dimmedOpacity` (T2). A button's, a choice's, a pill's and the
 switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
-`BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and React Native's
-`Switch` is listed for no group (L16).
+`BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and so are a row's
+measures and the least height of what a press hits (`ROW`, `TARGET`, L26); React Native's `Switch` is listed for no
+group (L16).
 The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`, `MORE_CHEVRON`, `MORE_BLEED`) are
 `client/visuals.tsx`'s alone, not even another building block's; a pill's colours (`pillColors`) and an account's mark
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
@@ -376,51 +390,56 @@ destructured name, and any field for a key that is no literal or a rest element.
   the setup lines or the Messages switch outside the thing's state module is refused, however the field is read; other
   fields and look-alikes pass", "L12: a
   home of a raw field that is one function lets that function read it and refuses every other in its file", "L12: the
-  import allowlist keeps a button's, a choice's and a pill's colours and a button's height to the building blocks, and
-  react-native's Switch to no group, in every form"
+  import allowlist keeps a button's, a choice's and a pill's colours, a button's height and a row's measures to the
+  building blocks, and react-native's Switch to no group, in every form"
 
 ### L13
 
 Every button of the plugin is a `Button` (`client/visuals.tsx`) of one of two kinds or the one exception
 (`ButtonKind`, `client/colors.ts`): *main*, filled in Paseo's accent, for the one thing to do next, at most one in a
-card; *side*, framed, for every other action (Refresh, More, Stop, Copy Report, Build Again…, and a delete entry too:
-the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A settings row
+card; *side*, filled grey as Paseo's own quiet buttons, for every other action (Start, Stop, Refresh, More, and a delete
+entry too: the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. It has
+one of two sizes, as Paseo's own (`ButtonSize`, `client/shapes.ts`): *small* in the row of a list and in what a row
+opens, *normal* everywhere else. A settings row
 that takes something away for good (an account, the stored client ID and secret, the lists of removed projects, a
 settings document that can't be read) is `RemoveRow` (`client/remove-row.tsx`): its button (*Remove…*, *Delete…*,
 *Clean Up…*, *Reset…*) only opens a dialog that names the thing, says what goes and, where agents have it, what that
 means for running ones, and writes from its red button alone. A button's kind
-is written as a literal, so a check can count the main ones per card (an `AttentionCard`, a `Facts`, a `Tile`, the
-`SummaryLine`, a `Dialog`, Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge`, the cards of L22):
-none is drawn once per item of a list, no card holds two, and a function that draws one outside a card of its own
-counts as a main one in the card it is drawn in (so it is never drawn per item, twice in one card, or beside another
-main one). A text link is no button: the one text link is `OutsideLink`, only for what opens outside Paseo (a box's
-preview), and no `Text` takes a press. No `Pressable` outside `client/visuals.tsx` takes the role *button* or
-*switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`. Where a whole settings row fits (a label, a hint
+is written as a literal, so a check can count the main ones per card (the cards of L22): none is drawn once per item of
+a list, no card holds two, and a function that draws one outside a card of its own counts as a main one in the card it
+is drawn in (so it is never drawn per item, twice in one card, or beside another main one). A `List` holds one at most,
+that of the row it names (L26), and the end of a dialog, `DialogButtons` (*Cancel*, then the verb), counts as the
+dialog's. No `Text` takes a press: what opens outside Paseo (a box's preview, a page of the docs) is a button too, with
+↗ after its word and read as a link (`outside`). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
+the role *button* or *switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`, and what
+opens something a row or a section's head of the list (L26). Where a whole settings row fits (a label, a hint
 and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
-accounts); `Button` stands where none fits (a card's head, a More line, a summary line, a dialog), since Paseo hands
-plugins no bare button. Three whole rows and chips that
+accounts); `Button` stands where none fits (a list's row, a card's head, a More line, a summary line, a dialog), since
+Paseo hands plugins no bare button. Three whole rows and chips that
 open what they name are named and keep the button role for a screen reader: a project's row in Connections' lists by
 account and by service (`PickLine`), a project's chip on a map card (`MapCardView`) and a thread's row
-(`ThreadItem`). Every
-button and the outside link are at least as high as Paseo's `SettingsAction` (Paseo's `Button` at size `md`,
-`BUTTON_HEIGHT` in `client/shapes.ts`): 44 touch-sized, 32 pointer-sized, sized as Paseo sizes its controls
-(`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least height, as
-Paseo's, so a label at a large Interface size still fits.
+(`ThreadItem`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
+*normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
+controls (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least
+height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
+pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
+(`hitSlop` does nothing there), and takes none in the layout.
 
 **Test:**
 
 - In `test/look.test.ts`: "L13: the button check finds a kind it cannot count, a spread, a main button per item or
   twice in a card (and lets one in each of two cards of a function pass), and a text link by hand, however the button
   is named", "L13: every button of the client is a main, a side or the delete confirmation, at most one main in a card
-  and none per item, and no text link but OutsideLink", "L13: every button and the outside link are at least as high
-  as Paseo's SettingsAction, the height read from BUTTON_HEIGHT in client/shapes.ts", "L13: the hand-made button check
-  finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read,
-  and lets other roles pass", "L13: no button or switch of the client is a pressable built by hand: Button,
-  OutsideLink and Toggle draw them, and only the named rows and chips take the button role"
+  and none per item, and no text link by hand", "L13: every button is at least as high as Paseo's own at its size, and
+  what a press hits at least 44 touch-sized and 24 pointer-sized, read from client/shapes.ts", "L13: the hand-made button
+  check finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read,
+  and lets other roles pass", "L13: no button or switch of the client is a pressable built by hand: Button, Toggle and
+  the list draw them, and only the named rows and chips take the button role"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
 - In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
-  more on its fill, and it is drawn without fading"
+  more on its fill, and it is drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
+  stands out from the page, a card and a row under the mouse"
 
 ### L14
 
@@ -547,13 +566,13 @@ texts modules and the view models.
 
 ### L22
 
-Every action of the client (a `Button` or `OutsideLink`) stands in a card: an `AttentionCard`, a More panel's
-`Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`, Paseo's `SettingsCard`, or a view
-framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as the map's card). The check follows an action's
+Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a `List` with what its rows open
+(`RowMore`), a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`,
+Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as the map's card). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`), and a toggle such as Messages' *Advanced* is a line of a
-card.
+card. What a press does for a whole section of lists stands in that section's head, which is no `Button` (L26).
 
 **Test:**
 
@@ -562,9 +581,9 @@ card.
 
 ### L23
 
-No card has an edge in a state's colour: colour stands in pills alone. No `border…Color` of the client reads one of
-Paseo's `status…` colours, however it is reached; `AttentionCard` takes no tone, and a section's state is a pill in
-its head (the Boxes setup card: "Setup · 2 Not ready", `FoldingSection`'s `pill`). A text field is no card: `Field`
+No card has an edge in a state's colour: colour stands in pills, and in a list's row in its mark, its state word, what
+asks for a look and the note under it (L26). No `border…Color` of the client reads one of Paseo's `status…` colours,
+however it is reached; `AttentionCard` takes no tone. A text field is no card: `Field`
 (`client/words.tsx`) draws its edge in the danger colour while its value is wrong, as Paseo's own inputs do, and is
 named and left out.
 
@@ -624,3 +643,41 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words
   while it works, else the state and the tab that says what to do"
+
+### L26
+
+A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
+one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
+for its button of its own. Boxes and its setup are drawn by it; a tab's rows drawn before it are moved to it when the
+tab is.
+A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
+width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
+at most one small button, for what comes next. It has no pill: a thing that is fine says so quietly or not at all.
+Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
+while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
+What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
+with the thing, each a small button.
+The buttons of a list are as wide as its widest and end at one edge. At most one is the main one, that of the row the
+list names (`next`): the thing to do next.
+A button keeps its word while what it does is under way and only cannot be pressed; the row's line says that it runs,
+with a spinner in the dot's place, so nothing jumps. What became of it stands under the row until it is dismissed
+(`RowNote`).
+A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
+again, L2) stands at its right end, where the rows of its card end; so the chevron of a section that folds away stands
+right after its title, as in Paseo's sidebar.
+A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
+no padding, margin or gap as a number of its own. The inner shapes of the building blocks (a pill's, a field's) are left
+out. A screen not yet moved to `SPACE` is named in the test with how many it still writes: that number only falls.
+
+**Test:**
+
+- In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
+  button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: the distance check
+  finds a padding, a margin or a gap a file writes itself, however it is written, and lets SPACE and 0 pass", "L26: a
+  screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did"
+- In `test/import-allowlist.test.ts`: "L12: the import allowlist keeps a button's, a choice's and a pill's colours, a
+  button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form"
+- In `test/boxes.view.test.ts`: "a row has at most one button, for what comes next: Create Box where the box is missing,
+  Start when stopped, its preview while it runs", "no row offers the same twice: the word of its button is not in the
+  opened row too, for every box, job and action sent", "B19: while a job runs its row's line says so with a spinner, its
+  button keeps its word, and nothing can be started there"

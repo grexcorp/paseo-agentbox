@@ -170,15 +170,43 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      *Working* above a step still to do ([state-per-surface](docs/classes/state-per-surface.md)).
    - What is still missing is named from the settings as saved, never from an answer read before them; an action that
      can only fail until something else is set names that instead of trying (L25).
+7. One order for every screen, so what is learned in one tab holds in the next. The measures stand in
+   `client/shapes.ts`, the pieces in `client/list.tsx` and `client/visuals.tsx`; no screen builds its own (L13, L26). A
+   tab drawn before this order is moved to it when it is changed:
+   - **Distances:** five (`SPACE`), each with its one use.
+   - **Edges:** text starts at one edge, behind a mark at a second one; at the right everything (a pill, a button, a
+     value, a switch, a chevron) ends at one. Text keeps clear of the button beside it and wraps before its line gets
+     long (`ROW`).
+   - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
+     most one small button, never under the text.
+   - **Cards** hold rows of one kind, never only an explanation or only a button.
+   - **Section heads:** the title and its count at the left; at the right what a press does for the whole section, such
+     as how old it is and reading it again.
+   - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
+     wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
+     (red).
+   - **Pills** only where there is something to say: what is fine has none.
+   - **Colour** always means something: green runs, yellow asks for a look, red does not work, an account's colour is
+     that account.
+   - **Opening:** the whole row is pressed, and its chevron stands at the right end: pointing right while closed and
+     where the row leads elsewhere, down while open. A section that folds has its chevron right after the title, as in
+     Paseo's sidebar, because what the section does stands at the right.
+   - **Dialogs:** the title is a verb and a name; few sentences say what happens, what stays and what goes; at the end
+     *Cancel* and then the verb (`DialogButtons`).
+   - **Empty, loading, failed and ready** stand in the same place. A press shows at once that it works and then what
+     became of it, both in the row it was made in.
 
 ## UI texts
 
 - A button, a toggle and a jump say what they do in Title Case, as Apple writes it: every word capitalised, but
   *a*, *an*, *the*, *and*, *or*, *of*, *in*, *on*, *to* and *for* small inside the label (*Check Again*, *Got It*,
-  *Open in Claude Accounts*, *Delete Box, Files and Chats*). `titleCase` in `client/ui-texts.ts` writes it.
-- Titles, pills, hints, notices and sentences stay in sentence case, and so do state words (a row's *Setting up…*),
-  also where a disabled button says the same idea as a label (*Setting Up…*). A name someone gave (a group's) stays
-  as written inside a label (`asWritten`).
+  *Open in Claude Accounts*, *Delete Box and Chats*). `titleCase` in `client/ui-texts.ts` writes it.
+- Titles, pills, hints, notices and sentences stay in sentence case, and so do state words (a row's *Setting up…*). A
+  name someone gave (a group's) stays as written inside a label (`asWritten`).
+- A button in a list keeps its word while it works: its row says what is under way (L26). Where no row does, the button
+  says it itself, as a label (*Storing…*).
+- The quiet line of a list's row is one short thought without a full stop; two sentences both end with one. A sentence
+  in a dialog, a notice or a toast always does.
 - A pill says a state with one word of `PILL_WORDS` in `client/ui-texts.ts` (sentence case, one word per state, such
   as *Not set up* and *Not ready*); a new state word is added there, never written in a view (L17).
 - Every text writes "…", never three dots, and its plurals out (*3 services*, *1 service*), never "(s)".
@@ -194,19 +222,21 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 - Typed values say *Saved* or *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of
   the fields it saves (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
-- A dialog's title is in Title Case, like a label (*New Group*); a name in it stays as written (`quoted`).
+- A dialog's title is in Title Case, like a label (*Edit Groups*); a name in it stays as written (`quoted`). One that
+  only asks for a yes ends with a question mark (*Build the Box Image?*), one with something to fill in does not.
 - What opens a screen is named as the screen's title (*Threads* in the sidebar, the command center and on the page).
 - A sentence that sends the reader to another control names it as it is written there, and where it stands from here
   (*in the schedule's row below*); a row that leads to a tab names the tab, never a control on it (L25).
 
-`test/ui-texts.test.ts` follows every label handed to `Button`, `OutsideLink`, `SettingsAction` (`actionLabel`),
-`Dialog` (its title) and `RowNotice`, and every label of a More line's jump (`FactJump`), back to its text, through
-the view models, the texts modules and shorthand properties, and fails on one that is not in Title Case or that it cannot follow (a template
-placeholder that is no text, a spread, a `let`, an object without a type). A literal given to `titleCase` or
+`test/ui-texts.test.ts` follows every label handed to `Button`, `SettingsAction` (`actionLabel`), `Dialog` (its title)
+and `DialogButtons` (`confirm`), and every label of a More line's jump (`FactJump`), of a list's button (`RowAction`)
+and of what a section's head does (`HeadAction`), back to its text, through the view models, the texts modules,
+shorthand properties and names taken apart from an object, and fails on one that is not in Title Case or that it cannot
+follow (a template placeholder that is no text, a spread, a `let`, an object without a type). A literal given to `titleCase` or
 `asWritten` is checked as written, so the plugin's own words are written in Title Case and `asWritten` is only for
 names someone gave. It checks each screen's toggles for *Less* while open and *More* (or what it opens) while
-closed: a `Button` with `expanded`, also on a negated state, any choice between two disclosure words, `LearnMore`
-and `RowNotice`; a choice on another state than the toggle's is a label it cannot follow.
+closed: a `Button` with `expanded`, also on a negated state, any choice between two disclosure words, and `LearnMore`;
+a choice on another state than the toggle's is a label it cannot follow.
 
 ## Fixing a bug: one-off or a class?
 

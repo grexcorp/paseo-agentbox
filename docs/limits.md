@@ -100,7 +100,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
      start, invariant B26; the box mode setup test checks the daemon's `PATH` and that opencode runs only for the
      usage).
   2. A provider another plugin registers is not in Paseo's config, so setup cannot turn it off and the starter does
-     not see it. The setup checklist's line "Paseo can wrap" is red in box mode while Paseo lists it as on, which
+     not see it. The setup's check "Paseo can wrap starts" is red in box mode while Paseo lists it as on, which
      closes every start of the plugin, not Paseo's own probe of it: turn it off, or remove that plugin.
   3. The starter checks the config only at each start, and Paseo takes a provider turned on while it runs (the
      checklist closes the plugin's starts then, as in 2).
@@ -142,7 +142,7 @@ provider behind the wrap, so no agent of those providers has them, also one outs
 only at each start: Paseo takes a provider's settings changed while it runs, so tools turned on again then reach the
 agents started after it until the next start refuses. Outside box mode the plugin turns nothing off itself and
 writes nothing into Paseo's `config.json`: while a provider behind the wrap (with a starter or in built-in mode) has
-them on, the checklist *Setup* shows the line "Paseo's agent tools off" red and every start is refused
+them on, the setup's check "Paseo's agent tools off" is red and every start is refused
 ([Recommended hardening](hardening.md#simple-agent-tools-off)). The global switch counts for every provider: in Paseo
 0.21.6 (`dist/server/server/` of `@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled &&
 initialTools.enabled` and hands it to `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the

@@ -135,10 +135,9 @@ entry to another):
   caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
   order, and a row's Move names its group" and "B19: a name with several jobs shows the first one the answer lists at
   its row, as if it were the only job of that name"
-- B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card, services line and New Box check at the schema's
-  limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects
-  with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent"
-  (`linearOnLongList` in `test/linear-cost.ts`)
+- B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card and services line at the schema's limits are made
+  in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000,
+  10000 and 100000 services" (`linearOnLongList` in `test/linear-cost.ts`)
 - SN7 in `test/sb-pair-notes.test.ts`: "SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and
   100000 rules, as many projects, each listed twice, and as many models" (`linearOnLongList` in `test/linear-cost.ts`)
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` and `linearOnLongList` in `test/linear-cost.ts`)

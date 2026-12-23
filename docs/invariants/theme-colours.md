@@ -41,20 +41,24 @@ review.
 
 ### T2
 
-In every dark built-in theme the card lines and a button's outline are mixed from the border as it shows and read on a
-card at 1.4:1 and 2:1 or more, above the border and the line; the map's faint lines at 1.15:1 or more, below a line.
+In every dark built-in theme the card lines are mixed from the border as it shows and read on a card at 1.4:1 or more,
+above the border; the faint lines (`faintLineColor`: between the rows inside a card, L7, and on the map) at 1.15:1 or
+more, below a card line.
 Where a fixed share falls short (in themes whose border is faint, as some of 0.21.2's derived ones), the colour steps
-further toward the text colour until it reaches its floor; in the dark themes of 0.20.3 the shares alone reach it.
+further toward the text colour until it reaches its floor; in the dark themes of 0.20.3 the share alone reaches it.
 In a dark theme every colour of `client/colors.ts` is the one it was before the light theme got more contrast, and
 the views draw Paseo's muted text and border as the theme gives them.
 In every light built-in theme (one `darkTheme` does not count as dark) the plugin reads clearly on white: its quiet
 text (`strongerColors().quietText`, `quietTextColor`, `mutedTextColor`, a muted pill's word, a quiet state word) at 7:1
 or more on the page, a card and the raised surface; its lines (`line`, a card's edge in every tab, `themeLineColor`, an
-unchosen tile's edge, a muted pill's edge) at 3:1 or more on a card; a button's outline more still (`LIGHT_FLOORS`).
+unchosen tile's edge, a muted pill's edge) at 3:1 or more on a card (`LIGHT_FLOORS`).
 So in a light theme a tab of `paseo` lines draws the plugin's cards in the strong line too, while Paseo's own cards
 beside them stay pale (L7).
-The map's faint lines read at 1.6:1 or more on a card there, not at 3:1: darker, a selected line in an account's colour
-would no longer stand apart from them (2.5:1).
+The faint lines read at 1.6:1 or more on a card there, not at 3:1: darker, the lines inside a card would stand out more
+than what they divide, and on the map a selected line in an account's colour would no longer stand apart from them
+(2.5:1).
+A side button has no edge of its own: it shows as a button by its fill, the grey Paseo fills its own quiet buttons with,
+which stands out from the page, a card and a row under the mouse in every theme (`SIDE_FILL`).
 A line drawn dimmed while it is locked (`dimmedOpacity`) keeps its quiet text and its title at 4.5:1 or more on each
 of the three surfaces in a light theme, and its pill undimmed, so its word reads at 4.5:1 too; in a dark theme all of
 it stays at the opacity it had.
@@ -64,17 +68,18 @@ type checker as L7's check finds the border.
 
 **Test:**
 
-- "T2: in each of Paseo 0.21.2's themes the card lines, a button's outline and the map's faint lines are mixed from the
-  real border and reach their targets"
-- "T2: in Paseo 0.20.3's dark themes the fixed shares alone reach the floors, so the card lines and outlines look as
-  before"
-- "in every Paseo theme dividers and card edges stand out more than the border, and a button's outline more still"
+- "T2: in each of Paseo 0.21.2's themes the card lines and the faint lines are mixed from the real border and reach
+  their targets"
+- "T2: in Paseo 0.20.3's dark themes the fixed share alone reaches the floor, so the card lines look as before"
+- "in every Paseo theme a card's edge stands out more than the border, and the lines between its rows less than its edge"
+- "in every Paseo theme a grey button shows as one by its fill: it stands out from the page, a card and a row under the
+  mouse"
 - "the map's lines: faint ones faint but there, strong ones in the text colour or an account's mark, clearly apart in
   every Paseo theme"
 - "T2: in every dark Paseo theme each colour of client/colors.ts is the one it was before the light theme got more
   contrast", against `test/fixtures/dark-theme-colors.json`
 - "T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised
-  surface, its lines at 3:1 or more on a card, and a button's outline stands out more than a line"
+  surface, and its lines at 3:1 or more on a card"
 - "T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at
   4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands"
 - "T2: no client file but client/colors.ts draws text or a line in the theme's muted text or border: the views take

@@ -26,7 +26,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Box mode: a built-in box no longer reaches the daemon or any other service of the host. Rootless Podman's pasta
   relayed a box's connections to every address of the host, so a daemon listening on `0.0.0.0` answered a box at
   `host.containers.internal` or the host's own address. Box mode now has a network guard, an nftables rule loaded once
-  with `sudo box-mode/net-guard.sh on --user <you>`; the setup checklist's line *Box mode* is red and closes every start
+  with `sudo box-mode/net-guard.sh on --user <you>`; the setup checklist's check *Box mode* is red and closes every start
   until it runs, and the setup names the command. The rule matches your user's processes, so your own programs reach the
   host only over loopback (docs/limits.md, "Box mode: what the network guard costs"). Built-in boxes also run with pasta
   mapping no address to the host, which needs a pasta release after 9 April 2025. Boxes made before keep their old
@@ -69,14 +69,14 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   `/etc/localtime`) and, with Switchboard on, its badge (`SWITCHBOARD_BADGE`; none while the daemon's own environment
   holds one). Before, times in a box stood in UTC and an agent's requests to Switchboard failed for lack of a badge
   (invariant OS6).
-- Setup checklist: the line *Paseo can wrap starts* is red while Paseo finds no provider it can start, and says to
+- Setup checklist: the check *Paseo can wrap starts* is red while Paseo finds no provider it can start, and says to
   install Claude Code or Codex on the host (Paseo needs it also when the agents run in boxes) or to turn it on. Before, the checklist
-  was green and no agent could start. The line closes no start for this: terminals and commands go on.
-- Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
+  was green and no agent could start. The check closes no start for this: terminals and commands go on.
+- Box mode from the app: the setup checklist has a check *Box mode*. It is green in box mode, red while the kernel
   lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then
   starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's
   environment (`AGENTBOX_BOX_MODE_ROOTS`, `AGENTBOX_BOX_MODE_BOX_HOMES`, and when set `AGENTBOX_PREVIEW_BASE`) and its
-  own process, never from settings; a missing one is named in the line. Every provider Paseo can start is passed as
+  own process, never from settings; a missing one is named in the check. Every provider Paseo can start is passed as
   `--provider`, so none runs in box mode without the wrap (Setup, "Box mode: set up from the app").
 - Box mode: `setup.sh on` refuses, before it changes anything, when `podman` lies in no folder
   of the `PATH` the daemon gets in box mode (box mode's `bin/`, the folders of `node` and `paseo`, `/usr/bin`, `/bin`),
@@ -174,7 +174,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Boxes: *Create Box* makes a project's box with Podman and *Delete Box* removes
   it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA
   read-only, a preview port from 47100 to 47199 on `127.0.0.1`, your Git name and email and a link for the chat
-  history; the fixed options as on agentbox. *New Box…* with a name of your own is refused there, and deleting with
+  history; the fixed options as on agentbox. A box with a name of your own is refused there, and deleting with
   the chats never deletes the project folder. Rewind works in such a box only in box mode (Setup, "Built-in boxes"
   and "Box mode: built-in boxes"; Security, "Box overview and actions"; invariants B29 and BM19).
 - Box mode: the program check judges owners as the host sees them inside the daemon's user namespace, so Paseo and
@@ -316,12 +316,12 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   instructions. The Claude accounts hold Paseo at most 3 seconds after a failed turn (was 10) and 1 second at a
   message to an agent; their checks, and a move to another account, go on after that. Marking a new workspace as
   untrusted holds Paseo at most 3 seconds; its writes go on after that.
-- Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Add* empties its field
-  and *Done*, *Move* and *Clear Groups* close their dialog only once the groups are saved; when the write fails the
+- Edit Groups, Move to Group and Clear Groups keep what was typed until the write answered: *Save*, *Move* and *Clear
+  Groups* close their dialog only once the groups are saved; when the write fails the
   input stays and the toast says so. While a write runs, the dialog's buttons and fields (but *Cancel*) are disabled,
   so a second write cannot repeat it, and a dialog cancelled meanwhile is not closed or changed by its late answer.
   *Add* on the Claude accounts screen and its field are disabled the same way while the account is being added.
-- Groups whose read failed (they may be fine) offer *Reload*, no longer *Clear Groups…*, which is offered only for
+- Groups whose read failed (they may be fine) offer *Try Again*, no longer *Clear Groups…*, which is offered only for
   groups that do not match. Its dialog closes by itself once the groups can be read again, and a reset of any
   settings document is made only while it does not match, so valid groups or settings are never reset.
 - The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own text does, in every tab:
@@ -337,8 +337,17 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   initial while it has none), stands before its name in every list of the Boxes and Connections tabs: Connections'
   list by projects, its lists by account and by service, the map's projects and the Boxes tab's rows. A screen reader skips it and reads the name; a
   box no project's folder names keeps an empty space of the same size, so the names line up.
-- The tabs share one look. *More* opens the same panel in Boxes and Connections: one fact per line, the label in a
-  quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start
+- The *Boxes* tab is one calm list. Every row looks alike: the project's icon and name, one quiet line for its box's
+  state (*Running*, *Stopped*, *No box yet*; a problem in one sentence) and at most one button for what comes next
+  (*Create Box*, *Start*, *Preview ↗*). A press on the row opens the rest in place, in the panel Connections' *More*
+  uses. *Setup* is a list of the same rows: only what is left to do, each step with its one button, and one row for
+  the checks that are fine. It stands above the projects while something does not work without it, else below them.
+  *New Box…* is gone: it was refused every time, as a box is made for a project, with *Create Box* in its row.
+  *Refresh* is now the time at the right of *Projects* (*Updated 10:02 PM*): press it to read again. Buttons beside
+  others are grey instead of outlined, in one height, with one distance between them (docs/reference.md, "The Boxes
+  tab"; Setup, "Setup checklist"; invariant L26).
+- The tabs share one look. *More* in Connections opens the panel an opened row in Boxes has: one fact per line, the label
+  in a quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start
   under the row's account column (without one, where a card with every column has its box column, so a service's
   name never wraps inside its tag) and run to the line's end, and each line that leads to another tab is pressed as
   a whole and shows only a chevron (›); a screen reader reads its label, its value and the tab it opens (*Claude
@@ -348,10 +357,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   shows none. On a phone, a pill in the plugin's own rows, tiles, *More* lines and Claude account cards moves under its
   line's text, at the left (pills inside Paseo's settings rows are left to Paseo, which lays them out). A project's name
   is 14 px semibold on the map's nodes too, and the map's card counts its projects in the same small pill as a group's
-  count. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*), every toggle says *Less* while open (Boxes'
-  *More*, a notice's *Details* too) and *More* while closed where it names nothing else (*Connection
-  settings*, which said *Show*), Boxes' *Refresh* is a quiet button, and every other jump in Connections names its tab
-  (*Open in Claude Accounts* instead of *Change*).
+  count. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*), every toggle that is a word says *Less* while
+  open and *More* while closed where it names nothing else (*Connection settings*, which said *Show*), and every other
+  jump in Connections names its tab (*Open in Claude Accounts* instead of *Change*).
 - A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
   its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
   sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
@@ -364,17 +372,17 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   *Too many to draw here; this is the list.* (docs/reference.md, "The map"). The tab only reads what the client
   already has (no new call, nothing on the daemon) and shows names only, never an address, a token or a path; what
   a project's sheet (above) writes is invariant N7.
-- The Boxes tab can sort its rows into own groups, like folders: *New Group…* (then *Edit Groups…*) makes,
-  renames and deletes groups, and *Move to Group…* under a row's *More* puts the row into one group or none.
+- The Boxes tab can sort its rows into own groups, like folders: *Move to Group…* in an opened row puts the row into
+  one group, a new one too, or none, and *Edit Groups…* there adds, renames and deletes groups.
   Each group is a section with its count that can be folded away on this device; the rest shows under
-  *Other*. Without groups the tab looks as before. Groups only sort the list: nothing of them reaches a box
+  *Other*. Without groups the list has no such sections. Groups only sort the list: nothing of them reaches a box
   action. They are saved in a settings document of their own (`box-groups`), so an older
   plugin version neither reads nor rewrites them.
 - A group's name takes no invisible characters: zero-width characters, direction marks and overrides and the Unicode
   line and paragraph separators are refused like control characters, and so is half of a surrogate pair alone
   (docs/reference.md, "Plain text").
-- The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, row and group
-  titles semibold, *Running* in green and *Not working* in red, clearer dividers, card edges and button outlines. The
+- The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, *Running* in green
+  and *Not working* in red, clearer card edges. The
   colours are mixed from Paseo's theme, so they follow any theme. The cards of the Boxes and Connections tabs take
   that clearer edge; in the Overview, Agent Vault and Claude accounts tabs the plugin's cards take Paseo's border, as
   Paseo's own settings cards beside them do.
@@ -393,7 +401,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   settings could not be read and when they make another connection (a change the stop overtook), where it said
   "the previous Infisical connection" before, and in the report of a stop that ran out of time, which no longer
   waits for the settings to learn which connection the next start uses.
-- *Done* in *Edit Groups…* with several renames or a rename and a new group, and *Move to Group…* into a new
+- *Save* in *Edit Groups…* with several renames or a rename and a new group, and *Move to Group…* into a new
   group, are made whole or not at all: when another device changed the groups meanwhile so that one part can no
   longer be made (a name taken, a renamed group deleted, a limit reached), nothing is saved and the tab says the
   groups changed meanwhile.

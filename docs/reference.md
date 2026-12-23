@@ -253,41 +253,44 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 
 ## The Boxes tab
 
-The top line counts the boxes (running, stopped, and not working when the program reports a box as `dead`), says
-when the list was read, with *Refresh* (a quiet button) right after it; the groups button (*New Group…*, then
-*Edit Groups…*) and *New Box…* stand at the line's end. Then, without [own groups](#own-groups), two sections:
-*Projects*, every project of the host, and *Other boxes*, the boxes no project's folder names (the box `none` as
-*Shared box*, used by projects without a box of their own).
+The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
+[setup](setup.md#setup-checklist), which stands above them only while something does not work without it. Without
+[own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
+boxes no project's folder names (the box `none` as *Shared box*, used by projects without a box of their own), left out
+while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
+there reads it again.
 
 The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
-buttons, marks, icons, the dialogs' text fields and the title's least width grow with it, its paddings and gaps stay.
-Paseo before 0.21 gives no size, and the plugin draws its text at Paseo's default (14 px).
+buttons, marks, icons and the dialogs' text fields grow with it, its paddings and gaps stay. Paseo before 0.21 gives no
+size, and the plugin draws its text at Paseo's default (14 px).
 Some parts that open and close, and the [Connections map](#the-map)'s highlight, move softly (a quarter of a second); which
 places move is invariant L11 ([docs/invariants.md](invariants.md)). With the system's Reduce Motion on, they change at
 once.
 
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
-name, after an empty space of the icon's size, so the names line up), the box's state in a word (*Running*, *Stopped*, *Not
-working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
-address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
-without a box. A project whose folder name is no box name, or shared with another project, has no button and
-says why. *More* (*Less* while open) opens the details in place, one fact per line (project folder, box name,
-version, preview address, the state as the program reported it, the project's Agent Vault services, and its Claude
-account with its mark, how the project gets it and its pill), and *Set Up Again…* and *Delete Box…*, each behind a
-dialog. The shared box is never offered for deletion. The delete dialog's option
-*Also delete files and chats* is the only way to `rm NAME --data`; with it on, *Delete Box, Files and Chats* stays
-disabled until the box name is typed exactly (case counts, no spaces trimmed). *New Box…* checks the name while it is typed,
-with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
-the box.
+name after the icon of a box). Under the name stands one quiet line: the box's state with its dot (*Running*, *Stopped*,
+*No network*, *Not working* when Podman reports the box as `dead`, or with a spinner what a job under way does, such as
+*Stopping…*), and *Update available* while the box runs an older image. A project without a box says *No box yet*, or why
+it gets none: its folder name is no box name, or another project has the same.
+At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box, *Start*
+for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
-An action answers at once; the row then shows the job under way until a list read that began after the job
-ended, so the state never jumps back. While a job runs, or was just sent, the tab reads the list every 2
-seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
-next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure with its fixed
-reason behind *Details*; after *New Box*, a box no project uses yet says what to do next. A call the daemon
-refuses (the box busy, too many boxes changing at once) says so in one sentence on the row. A
+A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
+project's, how to get the update, the preview address, the state as Podman reported it where the row's word does not say
+it, the last error, the project's Agent Vault services, and its Claude account with its mark, how the project gets it and
+its pill. Under them stands what else can be done: *Stop*, *Set Up Again…*, *Move to Group…* and *Delete Box…*, the last
+three behind a dialog each. The shared box is never offered for deletion. The delete dialog's option *Also delete the
+box's chats and settings* is the only way to `rm NAME --data`; with it on, *Delete Box and Chats* stays disabled until
+the box name is typed exactly (case counts, no spaces trimmed).
+
+An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
+until a list read that began after the job ended, so the state never jumps back. While a job runs, or was just sent, the
+tab reads the list every 2 seconds, else every minute. How a job ended shows as one sentence under its row until it is
+closed or the box's next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure,
+whose fixed reason stands in the opened row (*Last error*). A call the daemon refuses (the box busy, too many boxes
+changing at once) says so in one sentence under the row. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
-not work, with the error ("The plugin stopped") behind *Details*.
+not work, with the error ("The plugin stopped") in the opened row.
 
 ### Plain text
 
@@ -299,14 +302,13 @@ marks, the Unicode line and paragraph separators) and no half of a surrogate pai
 ### Own groups
 
 Groups sort the list into sections, like folders: a row is in one group at most, and nothing else changes,
-neither the box nor what an action sends. Next to *New Box…* the tab offers *New Group…*, and *Edit Groups…*
-once there are groups. With groups, each group is a section with its name and count, in the order the groups
-were made, and the rows in no group follow under *Other*; an empty group says how to fill it. Each section can
-be folded away with its heading; which ones are folded is kept on this device only (in the plugin's device
-settings, per host), not shared with other apps. *Edit Groups…* renames groups (saved with *Done*, dropped with *Cancel*; two groups can swap names), deletes one
-(its rows go to *Other*) and adds one. *Move to Group…* under a row's *More* (*Group: NAME…* once it has one)
-moves the row to a group, to none, or to a new group named there. Each keeps what was typed until the groups are
-saved: *Add* empties its field and *Done* and *Move* close their dialog only then, and the dialog's buttons and
+neither the box nor what an action sends. *Move to Group…* in an opened row (*Group: NAME…* once it has one) moves the
+row to a group, to none, or to a new group named there. Each group that holds a row is then a section with its name and
+how many rows it holds, in the order the groups were made, and the rows in no group follow under *Other*. Each section
+folds away with its heading; which ones are folded is kept on this device only (in the plugin's device
+settings, per host), not shared with other apps. *Edit Groups…* in that dialog renames groups (two can swap names),
+deletes them (their rows go to *Other*) and adds them, all of it only in the dialog until *Save*; what *Save* deletes is
+said by name before. Both dialogs keep what was typed until the groups are saved and close only then; their buttons and
 fields (but *Cancel*) stay disabled while the write runs; when the write fails, a toast says so and the input stays.
 
 A row's place is kept by its key: `box:NAME` for a row with a box name (a project whose folder name is a box
@@ -319,10 +321,10 @@ The groups are a host settings document of their own, `box-groups`:
 1000 memberships. A membership whose row is gone is kept, since the box may come back, and counts against the
 limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
 it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no
-groups, with one notice; its *Clear Groups…* asks once and then starts again with no groups (the boxes do not
-change). The dialog closes once the groups are cleared, or by itself when they can be read again meanwhile, and
-nothing is cleared then. When reading the groups failed (they may be fine), the notice offers *Reload* instead,
-never a clear.
+groups, with a row before the projects that says so; its *Clear Groups…* asks once and then starts again with no groups
+(the boxes do not change). The dialog closes once the groups are cleared, or by itself when they can be read again
+meanwhile, and nothing is cleared then. When reading the groups failed (they may be fine), the row offers *Try Again*
+instead, never a clear.
 
 ## Calls of the Boxes tab
 
@@ -398,7 +400,7 @@ as the list.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
   only a chevron (›) at its right end; a screen reader reads its label, its value and the tab it opens (*Claude
   account: Studio, the active account. Open in Claude Accounts*; *Services: github, stripe. Open in Agent Vault*).
-  The labels take a column of their own, so the values start where they start under *More* in the Boxes tab; a box
+  The labels take a column of their own, so the values start where they start in an opened row of the Boxes tab; a box
   or services of none show the same dash as the line. A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
   opens the tab; it does not preselect the project there. Under these, *Routes to* and *Routes from* name each
   project it may message and each that may message it, with its icon, the route's pill and, where it does not work,
@@ -462,7 +464,7 @@ has agent schedules (delete them first) and while Paseo's project or schedule li
 
 While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview (no
 Podman, or it failed) or when the box list could not be read, the box column is left out and one sentence
-says so, as on the Boxes tab. When the Claude account or the Agent Vault settings cannot be read, their big number
+says so. When the Claude account or the Agent Vault settings cannot be read, their big number
 gives way to *Can't be read*, their column is left out, their list shows nothing, and one sentence says so with a jump
 to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no services". The tab
 shows names only (project titles, box state words, account names, service and bundle names, a route's state words),
