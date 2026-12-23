@@ -27,7 +27,7 @@ under *More* there gives the job up and keeps your settings, and *Turn On* takes
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
 While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's rows and
-the *Connections* tab show what they read, say in one sentence that the job is off (with *Open in Messages* where
+the *Connections* page show what they read, say in one sentence that the job is off (with *Open in Messages* where
 that tab is the way on) and change nothing.
 
 ## Scheduled runs
@@ -105,7 +105,7 @@ Paseo lets a plugin set labels only on agents it creates, so runs get none. Each
   the plugin's listener, with a service for it (the *messages service*) that this plugin hands to the projects that
   send or answer messages.
 - A protected path from Agent Vault's proxy to the listener (next section).
-- Routes: which project may message which, set in the *Connections* tab.
+- Routes: which project may message which, set on the *Connections* page.
 
 ### The path to the listener
 
@@ -137,8 +137,8 @@ On the *Messages* tab:
 4. Under *Advanced*, *Service and push language*: the *Messages service*, the Agent Vault service through which agents
    reach the listener.
 
-Then in the *Connections* tab, *Change…* below a project's *More* opens its sheet: tick the projects it may message
-under *Routes*. A project without the messages service gets *Add the Service*.
+Then on the *Connections* page, with the project in the middle, *Change…* at *Can message* opens its sheet: tick the
+projects it may message under *Routes*. A project without the messages service gets *Add the Service*.
 
 The checklist *What it needs* says what is still missing: *Switched on*, *Receives messages*,
 *Agents know where to send*, *Secret shared with Agent Vault*, *Every route works*, *Messages service chosen*. The card
@@ -149,7 +149,7 @@ says *Checking* until the plugin has applied it, and when the address or port ca
 
 ### Routes
 
-A route lets agents of one project message another project. Its pill, the same in *Connections* and on the
+A route lets agents of one project message another project. Its state, the same on the *Connections* page and on the
 *Messages* tab: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages within
 a project turned off, a project without the messages service, messages not received now, or a note on the rule),
 *Off* (messages are off, or the job is), *Checking* or *Unknown*.
@@ -233,7 +233,7 @@ get a `404` from a check made before it is read.
 
 ### What you set
 
-In a project's sheet (*Connections*, *Change…*), with messages on: *Agents may set up schedules here*, and under
+In a project's sheet (*Connections*, *Change…* at *Can message*), with messages on: *Agents may set up schedules here*, and under
 *Details* the *Limits for schedules set by agents* (*Schedules at a time*, 3; *Least time between runs*, 30
 minutes; *Must end within*, 30 days) and the providers, models and modes *Approved for schedules set by agents*
 (none at first, so nothing can be set up until you approve one). Each new schedule sends you a push titled with the

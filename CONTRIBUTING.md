@@ -380,7 +380,7 @@ one class meet in a line only when they change the same sentence.
 - [agent-writable-state](docs/classes/agent-writable-state.md): state kept where an agent can write it, taken as the
   plugin's own; enforced by `server/switchboard/thread-state.ts` (SN4).
 - [partial-layout-input](docs/classes/partial-layout-input.md): a layout decision taken from a fixed or partial input;
-  enforced by `columns` in `client/connections-layout.ts`, with N8's parsed check.
+  enforced by `division` in `client/connections-place.ts`, with N8's parsed check.
 - [unknown-state](docs/classes/unknown-state.md): unknown or unreadable state; enforced by `resolveWorkspace` in
   `server/plugin.ts`, the `ResetOffer` type of `client/settings-update.ts` (D5), the client's one load type `Known` of
   `client/known.ts` (N1), `Read` and `Listed`.
