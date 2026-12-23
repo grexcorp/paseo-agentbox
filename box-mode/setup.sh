@@ -5,6 +5,7 @@
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-containerfile <file>] [--box-claude-settings <file>]
 #     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider claude|codex]...
+#   setup.sh update [--version <x.y.z>]
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
@@ -24,7 +25,10 @@
 # comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
 # config and settings with it, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
-# What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
+# update brings the host's files and the plugin to a new version while box mode stays on; nothing in PASEO_HOME but the
+# plugin's own version changes (setup-update.sh). It calls `apply-update` of the new version's setup.sh, which runs
+# on's checks and steps for what it changes. One of on, off and update runs at a time (the lock on the home folder).
+# What it keeps between them lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
 # exits 78.
 # The whole body stands in main, called by the last line, so nothing is read from this file once a step ran
 # (docs/classes/read-after-handover.md).
@@ -49,6 +53,8 @@ main() {
   }
   for file in $lib_files; do
     [ -z "$open" ] || break
+    # An update that was cut off may have left files of two versions here: it is put back below, before one is read.
+    [ -e "$plugin/$file" ] || [ ! -f "$HOME/.local/lib/paseo-box/update/changing" ] || continue
     [ -e "$plugin/$file" ] || [ -L "$plugin/$file" ] || {
       printf '%s\n' "Box mode setup: $plugin/$file of the plugin is missing; nothing was changed." >&2
       exit 78
@@ -113,14 +119,25 @@ STAT
     refuse "Box mode setup: $1; nothing was changed."
   }
 
-  # A signal ends the script through its EXIT trap, which puts back what `on` did so far.
+  # shellcheck disable=SC1091
+  . "$here/setup-update.sh"
+
+  # A signal ends the script through its EXIT trap, which puts back what `on` or `update` did so far.
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 131' QUIT
+  trap 'exit 141' PIPE
 
-  [ $# -ge 1 ] || no "say on or off"
+  [ $# -ge 1 ] || no "say on, update or off"
   how=$1
   shift
+
+  # One setup at a time: a lock on the home folder, held until this process ends. What Podman leaves running (its pause
+  # process) must not hold it on.
+  exec 9<"$HOME"
+  flock -n 9 || no "another setup.sh runs"
+  podman() { command podman "$@" 9<&-; }
 
   # ---------------------------------------------------------------------------------------------------------- off ---
 
@@ -215,6 +232,11 @@ STAT
     [ "$(readlink -- "$1/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || rm -f -- "$1/paseo"
   }
 
+  # Whether Paseo's files are still as the patch left them.
+  patched_as_noted() {
+    (cd "$server/dist/server" && sha256sum --quiet --status -c "$patched_sums")
+  }
+
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -223,7 +245,7 @@ STAT
     # patched, and off changes nothing.
     restore=1
     if [ -d "$state/patch-backup" ] && [ -f "$patched_sums" ] &&
-      ! (cd "$server/dist/server" && sha256sum --quiet --status -c "$patched_sums"); then
+      ! patched_as_noted; then
       sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
       if [ ! -f "$lib/box-mode/allocator-sha256.txt" ] || grep -qx -- "$sum" "$lib/box-mode/allocator-sha256.txt"; then
         no "Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew (npm install -g @getpaseo/cli), then run off again"
@@ -285,7 +307,7 @@ STAT
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
     [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
-    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$copies"
+    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$lib/new" "$copies"
   }
 
   if [ "$how" = off ]; then
@@ -294,13 +316,33 @@ STAT
       printf '%s\n' "Box mode is not set up by this setup ($state); nothing was changed."
       exit 0
     fi
+    after_cut_off
     do_off
     printf '%s\n' "Box mode is off; the daemon runs as $old_unit again."
     exit 0
   fi
-  [ "$how" = on ] || no "say on or off, not $how"
+  if [ "$how" = update ]; then
+    after_cut_off "$@"
+    update_from "$@"
+  fi
+  case $how in
+    on) given=$(printf '%s\n' "$@") ;;
+    apply-update)
+      # Called by `update` alone, from the folder it unpacked this version into, with the arguments `on` had.
+      [ "$here" = "$(readlink -f -- "$work")/fresh/package/box-mode" ] && [ $# -eq 0 ] || no "run setup.sh update instead"
+      trap on_update_exit EXIT
+      # shellcheck disable=SC1091
+      . "$state/setup.env"
+      [ ! -x "$node" ] || PATH=$(dirname -- "$node"):$PATH
+      set -f
+      # shellcheck disable=SC2046
+      set -- $(cat -- "$state/args")
+      set +f
+      ;;
+    *) no "say on, update or off, not $how" ;;
+  esac
 
-  # ----------------------------------------------------------------------------------------------- on: the checks ---
+  # ----------------------------------------------------------------------------------------------- on and apply-update: the checks ---
 
   home=
   roots=
@@ -312,7 +354,7 @@ STAT
   own_paths=
   providers=
   while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || no "$1 needs a value"
+    [ $# -ge 2 ] && [ -n "$2" ] || no "$1 needs a value"
     case "$1" in
       --home) home=$2 ;;
       --root) roots="$roots $2" ;;
@@ -332,7 +374,7 @@ STAT
   [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
     no "on needs --home, --root, --box-homes, --paseo and --old-unit"
 
-  if [ -f "$state/setup.env" ]; then
+  if [ "$how" = on ] && [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
     exit 0
   fi
@@ -364,10 +406,10 @@ STAT
 
   kernel_ready "nothing was changed"
   for tool in systemctl podman node; do
-    command -v "$tool" >/dev/null 2>&1 || no "$tool is not on PATH"
+    (unset -f podman; command -v "$tool") >/dev/null 2>&1 || no "$tool is not on PATH"
   done
   node=$(readlink -f -- "$(command -v node)")
-  podman=$(readlink -f -- "$(command -v podman)")
+  podman=$(readlink -f -- "$(unset -f podman; command -v podman)")
   # The PATH of the daemon's unit, where paseo-daemon.sh looks up the node whose folder goes on the daemon's PATH.
   unit_path=$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin
   # The paths found here go into the units and the state file as well: the same plain characters.
@@ -376,7 +418,7 @@ STAT
       *[!A-Za-z0-9._/@+-]*) no "the path $path holds a character other than letters, digits and . _ / @ + -" ;;
     esac
   done
-  systemctl --user cat "$old_unit" >/dev/null 2>&1 || no "the user unit $old_unit, which runs the daemon now, is not there"
+  [ "$how" != on ] || systemctl --user cat "$old_unit" >/dev/null 2>&1 || no "the user unit $old_unit, which runs the daemon now, is not there"
 
   # Paseo: a global npm install of the host user's (<prefix>/lib/node_modules/@getpaseo/cli), which only the host user
   # or root can change, up to / (the starter checks the same at each start), and the server node loads for it.
@@ -411,7 +453,7 @@ STAT
     esac
   fi
 
-  # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
+  # For on: the old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup
   # counts as the daemon's when it, or a process above it in the cgroup, runs a file of Paseo's CLI or server, is a
   # terminal worker its record in PASEO_HOME names (terminal_worker below), or is the supervisor PASEO_HOME/paseo.pid
@@ -420,7 +462,7 @@ STAT
   # A process that left the daemon (a tmux server started in a terminal) is refused too: on would stop it.
   # BOX_MODE_SYS_ROOT (the tests') goes in front of /proc and /sys, as in checks.sh.
   proc=${BOX_MODE_SYS_ROOT:-}/proc
-  group=$(systemctl --user show "$old_unit" --property=ControlGroup --value 2>/dev/null) || group=
+  [ "$how" = on ] && group=$(systemctl --user show "$old_unit" --property=ControlGroup --value 2>/dev/null) || group=
   if [ -n "$group" ]; then
     supervisor=$("$node" -e 'const { pid } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
       if (Number.isSafeInteger(pid) && pid > 1) process.stdout.write(String(pid));' "$home/paseo.pid" 2>/dev/null) ||
@@ -543,6 +585,11 @@ STAT
   unsafe=$(find "$plugin/server" "$plugin/shared" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit) ||
     no "cannot read all of the plugin's server/ and shared/"
   [ -z "$unsafe" ] || no "$unsafe of the plugin is a link or not root's or yours alone to change"
+  # The version of these files, which `update` compares with.
+  [ -f "$plugin/package.json" ] && [ ! -L "$plugin/package.json" ] && alone_to_change "$plugin/package.json" ||
+    no "$plugin/package.json of the plugin is missing, a link or not root's or yours alone to change"
+  version=$("$node" "$here/plugin-version.mjs" package <"$plugin/package.json") ||
+    no "$plugin/package.json does not name the plugin's version"
   # The base of the built-in boxes' preview addresses goes into the unit's ExecStart as it is: only one the plugin's own
   # rule takes, which the starter checks again at each start. The sentence leaves the value out: it may hold a line break.
   if [ -n "$preview_base" ]; then
@@ -580,54 +627,6 @@ STAT
   # checked. It can rename an entry of a folder it may write, in a sticky folder (as /tmp) only an entry of its own.
   failed=$(as_box 'for root; do c=$root; while [ "$c" != / ]; do d=$(dirname "$c"); if [ -w "$d" ] && { [ ! -k "$d" ] || [ -O "$c" ] || [ -O "$d" ]; }; then echo "$d"; exit 1; fi; c=$d; done; done' $roots) ||
     no "the boxes' user can write the folder $failed above a data root, so a box could swap the data root for a link"
-  # PASEO_HOME: a folder of yours, reached without links, in no data root, also not through a second path to one (a bind
-  # mount): the starter compares paths, so device and inode are compared here.
-  folder_without_links "$home" || no "PASEO_HOME $home is not a folder reached without links"
-  [ "$(stat -c %u -- "$home")" = "$(id -u)" ] || no "PASEO_HOME $home is not yours"
-  # `off` moves PASEO_HOME as box mode left it aside, beside it, and puts the copy `on` makes in LIB in its place: the
-  # folder above it is yours to write, PASEO_HOME is no mount point, and LIB's file system has room for the copy.
-  [ -w "$(dirname -- "$home")" ] || no "you cannot write the folder $(dirname -- "$home") above PASEO_HOME, where off moves it aside"
-  [ "$(stat -c %d -- "$home")" = "$(stat -c %d -- "$(dirname -- "$home")")" ] ||
-    no "PASEO_HOME $home is a mount point, which off cannot move aside"
-  # `on` copies PASEO_HOME whole (cp -a) only after the old unit stopped, as root of your namespace (podman unshare): the
-  # homes of boxes made outside box mode are the box's user's there and closed to you. So every file and folder in it
-  # must be readable to that root now (and each folder to pass), and its owner and group known to the namespace: the
-  # copy could not keep another, nor could `on` hand it over. Links, pipes and sockets cp makes anew without reading.
-  no_uid=$(podman unshare cat /proc/sys/kernel/overflowuid) && no_gid=$(podman unshare cat /proc/sys/kernel/overflowgid) ||
-    no "podman unshare does not run"
-  unreadable=$(podman unshare find "$home" \( -uid "$no_uid" -o -gid "$no_gid" -o -type f ! -readable -o \
-    -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
-  [ -z "$unreadable" ] ||
-    no "cannot copy $unreadable in PASEO_HOME with its owner: your user namespace (podman unshare) cannot read it or does not know its owner or group; its owner or root has to give it to you (chown) or take it out of PASEO_HOME"
-  # The old daemon and the boxes still run: a file that goes away meanwhile fails du, which names the size all the same.
-  size=$(podman unshare du -s -B1 -- "$home" 2>/dev/null) || :
-  size=${size%%[!0-9]*}
-  [ -n "$size" ] || no "cannot measure PASEO_HOME $home to copy it"
-  path=$lib
-  while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
-  free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')
-  [ "$size" -lt "$free" ] ||
-    no "there is no room for a copy of PASEO_HOME $home ($size bytes) in $lib ($free bytes free)"
-  # Nor a data root in PASEO_HOME: `off` hands PASEO_HOME back to you, all of it, and would take that root from the boxes.
-  home_id=$(stat -c %d:%i -- "$home")
-  for root in $roots; do
-    path=$root
-    while :; do
-      [ "$(stat -c %d:%i -- "$path")" != "$home_id" ] || no "the data root $root lies in PASEO_HOME $home"
-      [ "$path" != / ] || break
-      path=$(dirname -- "$path")
-    done
-  done
-  for root in $roots; do
-    root_id=$(stat -c %d:%i -- "$root")
-    path=$home
-    while :; do
-      [ "$(stat -c %d:%i -- "$path")" != "$root_id" ] ||
-        no "PASEO_HOME $home lies in the data root $root (the folder $path is the same folder on disk)"
-      [ "$path" != / ] || break
-      path=$(dirname -- "$path")
-    done
-  done
   # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, the podman the daemon finds, and
   # every folder on the way.
   failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
@@ -647,68 +646,216 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # The own starter and the neutral start file `on` writes, built as `on` builds them, with the podman the program check
-  # starts (links resolved).
-  neutral_podman=$(readlink -f -- "$daemon_podman")
-  sh "$here/neutral-start.sh" "$node" "$server" check --home "$home" --node "$node" --podman "$neutral_podman"
-  # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
-  # shellcheck disable=SC2086
-  worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
-    $(for id in $providers; do printf ' --provider %s' "$id"; done))
-  # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
-  # in box mode, must lie outside it, also not through a second path: the path with every link resolved (a link on the
-  # way may lead into a folder in PASEO_HOME), then device and inode (a bind mount) from the folder, or the first one
-  # above it that exists, up to /.
-  [ -n "$worktrees" ] ||
-    no "Paseo's config sets no worktrees.root, so Paseo makes worktrees in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
-  path=$(realpath -m -- "$worktrees")
-  while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
-  while :; do
-    [ "$(stat -L -c %d:%i -- "$path")" != "$home_id" ] ||
-      no "the worktrees root $worktrees (worktrees.root in Paseo's config) lies in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
-    [ "$path" != / ] || break
-    path=$(dirname -- "$path")
-  done
-  # The CLI wrapper's link takes the place of nothing of yours.
-  if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
-    [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
-      no "$bin/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
-  fi
-  # Its folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
-  # from an older `on` does not count: the link step removes it.
-  found_bin=0
-  before=
-  set -f
-  old_ifs=$IFS
-  IFS=:
-  for dir in $PATH; do
-    if [ "$dir" = "$bin" ]; then
-      found_bin=1
-      break
+  # An update changes nothing in PASEO_HOME, which is the boxes' user's by then, nor the CLI wrapper's link.
+  if [ "$how" = on ]; then
+    # PASEO_HOME: a folder of yours, reached without links, in no data root, also not through a second path to one (a bind
+    # mount): the starter compares paths, so device and inode are compared here.
+    folder_without_links "$home" || no "PASEO_HOME $home is not a folder reached without links"
+    [ "$(stat -c %u -- "$home")" = "$(id -u)" ] || no "PASEO_HOME $home is not yours"
+    # `off` moves PASEO_HOME as box mode left it aside, beside it, and puts the copy `on` makes in LIB in its place: the
+    # folder above it is yours to write, PASEO_HOME is no mount point, and LIB's file system has room for the copy.
+    [ -w "$(dirname -- "$home")" ] || no "you cannot write the folder $(dirname -- "$home") above PASEO_HOME, where off moves it aside"
+    [ "$(stat -c %d -- "$home")" = "$(stat -c %d -- "$(dirname -- "$home")")" ] ||
+      no "PASEO_HOME $home is a mount point, which off cannot move aside"
+    # `on` copies PASEO_HOME whole (cp -a) only after the old unit stopped, as root of your namespace (podman unshare): the
+    # homes of boxes made outside box mode are the box's user's there and closed to you. So every file and folder in it
+    # must be readable to that root now (and each folder to pass), and its owner and group known to the namespace: the
+    # copy could not keep another, nor could `on` hand it over. Links, pipes and sockets cp makes anew without reading.
+    no_uid=$(podman unshare cat /proc/sys/kernel/overflowuid) && no_gid=$(podman unshare cat /proc/sys/kernel/overflowgid) ||
+      no "podman unshare does not run"
+    unreadable=$(podman unshare find "$home" \( -uid "$no_uid" -o -gid "$no_gid" -o -type f ! -readable -o \
+      -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
+    [ -z "$unreadable" ] ||
+      no "cannot copy $unreadable in PASEO_HOME with its owner: your user namespace (podman unshare) cannot read it or does not know its owner or group; its owner or root has to give it to you (chown) or take it out of PASEO_HOME"
+    # The old daemon and the boxes still run: a file that goes away meanwhile fails du, which names the size all the same.
+    size=$(podman unshare du -s -B1 -- "$home" 2>/dev/null) || :
+    size=${size%%[!0-9]*}
+    [ -n "$size" ] || no "cannot measure PASEO_HOME $home to copy it"
+    path=$lib
+    while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
+    free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')
+    [ "$size" -lt "$free" ] ||
+      no "there is no room for a copy of PASEO_HOME $home ($size bytes) in $lib ($free bytes free)"
+    # Nor a data root in PASEO_HOME: `off` hands PASEO_HOME back to you, all of it, and would take that root from the boxes.
+    home_id=$(stat -c %d:%i -- "$home")
+    for root in $roots; do
+      path=$root
+      while :; do
+        [ "$(stat -c %d:%i -- "$path")" != "$home_id" ] || no "the data root $root lies in PASEO_HOME $home"
+        [ "$path" != / ] || break
+        path=$(dirname -- "$path")
+      done
+    done
+    for root in $roots; do
+      root_id=$(stat -c %d:%i -- "$root")
+      path=$home
+      while :; do
+        [ "$(stat -c %d:%i -- "$path")" != "$root_id" ] ||
+          no "PASEO_HOME $home lies in the data root $root (the folder $path is the same folder on disk)"
+        [ "$path" != / ] || break
+        path=$(dirname -- "$path")
+      done
+    done
+    # The own starter and the neutral start file `on` writes, built as `on` builds them, with the podman the program check
+    # starts (links resolved).
+    neutral_podman=$(readlink -f -- "$daemon_podman")
+    sh "$here/neutral-start.sh" "$node" "$server" check --home "$home" --node "$node" --podman "$neutral_podman"
+    # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
+    # shellcheck disable=SC2086
+    worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
+      $(for id in $providers; do printf ' --provider %s' "$id"; done))
+    # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
+    # in box mode, must lie outside it, also not through a second path: the path with every link resolved (a link on the
+    # way may lead into a folder in PASEO_HOME), then device and inode (a bind mount) from the folder, or the first one
+    # above it that exists, up to /.
+    [ -n "$worktrees" ] ||
+      no "Paseo's config sets no worktrees.root, so Paseo makes worktrees in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
+    path=$(realpath -m -- "$worktrees")
+    while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
+    while :; do
+      [ "$(stat -L -c %d:%i -- "$path")" != "$home_id" ] ||
+        no "the worktrees root $worktrees (worktrees.root in Paseo's config) lies in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
+      [ "$path" != / ] || break
+      path=$(dirname -- "$path")
+    done
+    # The CLI wrapper's link takes the place of nothing of yours.
+    if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
+      [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
+        no "$bin/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
     fi
-    [ -f "$dir/paseo" ] && [ -x "$dir/paseo" ] || continue
-    [ "$(readlink -- "$dir/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || continue
-    before=$dir
-    break
-  done
-  IFS=$old_ifs
-  set +f
-  where=into
-  [ -z "$before" ] || where="before $before in"
-  [ "$found_bin" = 1 ] ||
-    no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
+    # Its folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
+    # from an older `on` does not count: the link step removes it.
+    found_bin=0
+    before=
+    set -f
+    old_ifs=$IFS
+    IFS=:
+    for dir in $PATH; do
+      if [ "$dir" = "$bin" ]; then
+        found_bin=1
+        break
+      fi
+      [ -f "$dir/paseo" ] && [ -x "$dir/paseo" ] || continue
+      [ "$(readlink -- "$dir/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || continue
+      before=$dir
+      break
+    done
+    IFS=$old_ifs
+    set +f
+    where=into
+    [ -z "$before" ] || where="before $before in"
+    [ "$found_bin" = 1 ] ||
+      no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
+  fi
 
   # ------------------------------------------------------------------------------------------------ on: the steps ---
+
+  # Copies box mode's files into the new folder $1, laid out as in LIB.
+  copy_files() {
+    rm -rf -- "$1" && mkdir -p -- "$1/server" "$1/shared" && cp -R -- "$here" "$1/box-mode" || return 1
+    for file in $lib_files; do
+      cp -- "$plugin/$file" "$1/$(dirname -- "$file")/" || return 1
+    done
+    chmod -R go-w,a+rX -- "$1"
+  }
+
+  # Whether the port allocator of the server $1 is one box mode's patch makes.
+  allocator_allowed() {
+    sum=$(sha256sum <"$1/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
+    grep -qx -- "$sum" "$here/allocator-sha256.txt"
+  }
+
+  # Patches the server $1; the files as they were and the sums of the patched ones go into the folder $2.
+  patch_server() {
+    "$node" "$here/apply-patch.mjs" --backup "$2/patch-backup" "$1" >/dev/null && note_patched "$1" "$2"
+  }
+
+  # The files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and going
+  # back puts them all back.
+  note_patched() {
+    (cd "$2/patch-backup" && find . -type f) | (cd "$1/dist/server" && xargs sha256sum --) >"$2/patched.sha256.new" &&
+      mv -- "$2/patched.sha256.new" "$2/patched.sha256"
+  }
+
+  # Writes what `off` and `update` read; the file that says box mode is set up is there whole or not at all.
+  write_state() {
+    printf '%s\n' "$version" >"$state/version"
+    {
+      printf 'home=%s\n' "$home"
+      printf 'server=%s\n' "$server"
+      printf 'node=%s\n' "$node"
+      printf 'old_unit=%s\n' "$old_unit"
+      printf 'old_enabled=%s\n' "$old_enabled"
+    } >"$state/setup.env.new"
+    mv -- "$state/setup.env.new" "$state/setup.env"
+  }
+
+  # Writes box mode's units and notes them as written, for `update` to see a change by hand.
+  write_units() {
+    mkdir -p -- "$units" "$sockets"
+    chmod 755 -- "$sockets"
+    sed -e "s|@NODE@|$node|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@PREFIX@|$prefix|g" -e "s|@COPIES@|$copies|g" \
+      "$here/paseo-box-updater.service" >"$units/paseo-box-updater.service"
+    sed -e "s|@SOCKET@|$sockets/update.sock|g" "$here/paseo-box-updater.socket" >"$units/paseo-box-updater.socket"
+    sed -e "s|@SOCKET@|$sockets/podman.sock|g" "$here/paseo-box-podman.socket" >"$units/paseo-box-podman.socket"
+    sed -e "s|@PODMAN@|$podman|g" "$here/paseo-box-podman.service" >"$units/paseo-box-podman.service"
+    args="--home $home"
+    for root in $roots; do args="$args --root $root"; done
+    args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
+    args="$args --worker-copies $copies"
+    [ -z "$preview_base" ] || args="$args --preview-base $preview_base"
+    # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
+    args="$args$own_args"
+    sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" \
+      -e "s|@PATH@|$unit_path|g" \
+      "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
+    # shellcheck disable=SC2086
+    (cd "$units" && sha256sum -- $NEW_UNITS) >"$state/units.sha256"
+    systemctl --user daemon-reload
+  }
+
+  # Whether the daemon's unit stays up for the time to wait.
+  stay_up() {
+    waited=0
+    while :; do
+      systemctl --user is-active --quiet "$DAEMON_UNIT" || return 1
+      [ "$waited" -lt "$wait_s" ] || return 0
+      sleep 1
+      waited=$((waited + 1))
+    done
+  }
+
+  start_box_mode() {
+    # shellcheck disable=SC2086
+    systemctl --user enable --now $START_UNITS
+    stay_up
+  }
+
+  # The one step that needs root, which setup leaves to the owner: box mode's network guard (net-guard.sh).
+  net_guard_hint() {
+    printf '%s\n' "$1: run sudo $lib/box-mode/net-guard.sh on --user $(id -un) (docs/setup.md, \"Box mode: the network guard\")."
+  }
+
+  if [ "$how" = apply-update ]; then
+    update_to
+    guard_changed=0
+    cmp -s -- "$work/old/box-mode/net-guard.sh" "$lib/box-mode/net-guard.sh" || guard_changed=1
+    say "Box mode is updated from $have to $to: the daemon runs, and your chats, settings and boxes are as they were. Where the Boxes tab offers Set Up Again, there is a new image for a box."
+    [ "$guard_changed" = 0 ] || net_guard_hint "The network guard changed in this version"
+    exit 0
+  fi
 
   step=
   # A step that fails puts everything back and starts the old unit again.
   on_exit() {
     code=$?
     [ "$code" -ne 0 ] || return 0
+    # Nothing ends the way back: no further signal, and no line the terminal does not take any more.
+    trap '' HUP INT TERM QUIT PIPE
+    set +e
     trap - EXIT
     printf '%s\n' "Box mode setup failed at: $step. Putting everything back." >&2
     # In a subshell of its own, not as a condition: there `set -e` holds, and the first step of `off` that fails ends it.
-    set +e
     (
       set -e
       do_off
@@ -728,25 +875,17 @@ STAT
   mkdir -p -- "$state"
   chmod 755 -- "$lib"
   chmod 700 -- "$state"
-  {
-    printf 'home=%s\n' "$home"
-    printf 'server=%s\n' "$server"
-    printf 'node=%s\n' "$node"
-    printf 'old_unit=%s\n' "$old_unit"
-    printf 'old_enabled=%s\n' "$old_enabled"
-  } >"$state/setup.env"
+  printf '%s\n' "$given" >"$state/args"
+  write_state
   trap on_exit EXIT
 
   step="copy box mode's files into $lib"
-  rm -rf -- "$lib/box-mode.new" "$lib/server" "$lib/shared"
-  cp -R -- "$here" "$lib/box-mode.new"
-  mkdir -p -- "$lib/server" "$lib/shared"
-  for file in $lib_files; do
-    cp -- "$plugin/$file" "$lib/$(dirname -- "$file")/"
+  copy_files "$lib/new"
+  for folder in server shared box-mode; do
+    rm -rf -- "${lib:?}/$folder"
+    mv -- "$lib/new/$folder" "$lib/$folder"
   done
-  rm -rf -- "$lib/box-mode"
-  mv -- "$lib/box-mode.new" "$lib/box-mode"
-  chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server" "$lib/shared"
+  rmdir -- "$lib/new"
   mkdir -p -- "$copies"
   chmod 755 -- "$copies"
 
@@ -757,34 +896,10 @@ STAT
   remove_wrapper_link "$HOME/.local/bin"
 
   step="patch Paseo"
-  sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
-  if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
-    "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
-    # The files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and going
-    # back puts them all back.
-    (cd "$state/patch-backup" && find . -type f) | (cd "$server/dist/server" && xargs sha256sum --) >"$state/patched.sha256.new"
-    mv -- "$state/patched.sha256.new" "$patched_sums"
-  fi
+  allocator_allowed "$server" || patch_server "$server" "$state"
 
   step="write the units"
-  mkdir -p -- "$units" "$sockets"
-  chmod 755 -- "$sockets"
-  sed -e "s|@NODE@|$node|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@PREFIX@|$prefix|g" -e "s|@COPIES@|$copies|g" \
-    "$here/paseo-box-updater.service" >"$units/paseo-box-updater.service"
-  sed -e "s|@SOCKET@|$sockets/update.sock|g" "$here/paseo-box-updater.socket" >"$units/paseo-box-updater.socket"
-  sed -e "s|@SOCKET@|$sockets/podman.sock|g" "$here/paseo-box-podman.socket" >"$units/paseo-box-podman.socket"
-  sed -e "s|@PODMAN@|$podman|g" "$here/paseo-box-podman.service" >"$units/paseo-box-podman.service"
-  args="--home $home"
-  for root in $roots; do args="$args --root $root"; done
-  args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
-  args="$args --worker-copies $copies"
-  [ -z "$preview_base" ] || args="$args --preview-base $preview_base"
-  # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
-  args="$args$own_args"
-  sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" \
-    -e "s|@PATH@|$unit_path|g" \
-    "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
-  systemctl --user daemon-reload
+  write_units
 
   step="stop $old_unit"
   systemctl --user stop "$old_unit"
@@ -836,14 +951,7 @@ STAT
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"
 
   step="start box mode"
-  systemctl --user enable --now paseo-box-podman.socket paseo-box-updater.socket "$DAEMON_UNIT"
-  waited=0
-  while :; do
-    systemctl --user is-active --quiet "$DAEMON_UNIT" || false
-    [ "$waited" -lt "$wait_s" ] || break
-    sleep 1
-    waited=$((waited + 1))
-  done
+  start_box_mode
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
@@ -851,9 +959,8 @@ STAT
   # no folder that is there.
   [ -z "$no_owner" ] ||
     printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Where Create Box refuses such a name, rename the home (podman unshare mv -T -- $box_homes/<name> $box_homes/<name>.old-$(date +%Y-%m-%d-%H%M%S)), then choose Create Box."
-  # The one step that needs root, which setup leaves to the owner: box mode's network guard (net-guard.sh).
   if ! sh "$lib/box-mode/net-guard.sh" check > /dev/null 2>&1; then
-    printf '%s\n' "Its network guard is off, so a box can reach the daemon over an address of the host: run sudo $lib/box-mode/net-guard.sh on --user $(id -un) (docs/setup.md, \"Box mode: the network guard\")."
+    net_guard_hint "Its network guard is off, so a box can reach the daemon over an address of the host"
   fi
 }
 
