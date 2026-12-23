@@ -999,7 +999,10 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
 
 test("a workspace whose allowing could not be written stays blocked, and allowing it again holds after a restart", async (t) => {
   const first = start({ defaultServices: ["test-b"] });
-  await settle();
+  await until(
+    async () => sessionOf(await first.h.runHook("agent.open.before", { request: openIn() })) !== undefined,
+    "starts get a session",
+  );
   first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
   await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
@@ -1029,8 +1032,7 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
     pruneIntervalMs: 60_000,
     dataDir: join(first.h.dir, "data"),
   });
-  await settle();
-  assert.ok(await open(), "still allowed after the restart");
+  await until(async () => (await open()) !== undefined, "still allowed after the restart");
   await again();
 });
 
