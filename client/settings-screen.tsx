@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   ExternalLink,
@@ -41,10 +41,9 @@ import { connectionTestRows, useConnectionTest } from "./connection-test";
 import { connectionState } from "./connection-state";
 import { useSbLists } from "./connections-sheet-reads";
 import { CredentialsCard, useCredentialStatus } from "./credentials";
-import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
-import { readCatalogAnew } from "./read-again";
+import { readCatalogAnew, useCatalog } from "./read-again";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
 import { goneProjects, removedProjectsView } from "./removed-projects";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
@@ -142,7 +141,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
+  const catalog = useCatalog();
   const projectRefs = useProjects({ hosts: [host.id] }) as ReadonlyArray<{ id: string }>;
   const connectionTest = useConnectionTest();
   // The edits and the saved values they started from: a save writes only the fields edited since,

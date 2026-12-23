@@ -5,7 +5,7 @@ import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, useToast } fr
 import type { PluginTheme } from "@getpaseo/plugin";
 import { credentialsRpc, deleteCredentialsRpc, saveCredentialsRpc } from "../shared/rpc";
 import { credentialsUsedWith, type Settings } from "../shared/settings";
-import { storeView } from "./connection-state";
+import { credentialsReplaced, storeView } from "./connection-state";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
 import { StatusPill } from "./visuals";
 import { SETTINGS_TEXTS } from "./settings-update";
@@ -105,6 +105,8 @@ export function CredentialsCard({
     setBusy(true);
     try {
       const stored = await saveCredentials({ clientId, clientSecret });
+      // Also when the settings can't be saved below: a replaced pair is in use from here on.
+      credentialsReplaced(queryClient);
       warnUnrevoked(stored.unrevoked);
       entered.current = { clientId: "", clientSecret: "" };
       setFormKey((k) => k + 1);
@@ -122,7 +124,7 @@ export function CredentialsCard({
       setBusy(false);
       void refresh();
     }
-  }, [saveCredentials, setPaths, toast, afterStore, refresh, warnUnrevoked]);
+  }, [saveCredentials, setPaths, toast, afterStore, refresh, warnUnrevoked, queryClient]);
 
   /** Deletes the stored credentials; true once they are gone, also when the settings still point at them (a toast says so). */
   const remove = useCallback(async (): Promise<boolean> => {

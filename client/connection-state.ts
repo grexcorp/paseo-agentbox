@@ -130,7 +130,7 @@ function stateWords(
   if (!cat.fetchedAt) {
     return {
       label: "Checking the connection",
-      hint: "Infisical has not answered yet. Refresh the service list in a moment.",
+      hint: "Infisical has not answered yet",
       tone: "muted",
       pill: "Checking",
       detail: null,
@@ -204,9 +204,18 @@ export interface TestView {
 
 const ABOUT = "One login and a test session that is revoked right away";
 
+/** What the test still waits for, as the words after "once"; null when nothing it reads is missing or wrong (`testProblems`). */
+function testWaitsFor(settings: Settings): string | null {
+  if (testProblems(settings).length === 0) return null;
+  const missing = missingConnectionSettings(settings).map((name) => `the ${name}`);
+  if (missing.length === 0) return "the wrong settings are corrected";
+  return `${listOf(missing)} ${missing.length === 1 ? "is" : "are"} set`;
+}
+
 /**
  * The test as its rows show it, from the same last test and settings `connectionState` takes. While a setting it reads
- * is missing or wrong it could only fail (`testProblems`), so it waits; the status row above it names what is missing.
+ * is missing or wrong it could only fail, so it waits and names that setting itself (`testWaitsFor`): the status row
+ * above it may say something else, such as that the plugin can't be asked.
  */
 export function testView(
   last: ConnectionTestResult | null,
@@ -215,15 +224,15 @@ export function testView(
   unsaved: boolean,
 ): TestView {
   const test = testFor(last, settings);
-  const waits = settings !== null && testProblems(settings).length > 0;
+  const waits = settings === null ? null : testWaitsFor(settings);
   const hint = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
     : running
       ? "Checking the saved settings…"
       : test
         ? `${test.ok ? "Passed" : "Failed"} at ${clockOf(test.ranAt)}. ${ABOUT}.`
-        : waits
-          ? "Once the settings named above are set and saved"
+        : waits !== null
+          ? `Once ${waits}`
           : ABOUT;
   const failed = test?.steps.find((step) => step.status === "failed");
   const notChecked =
@@ -255,7 +264,7 @@ export function testView(
           return { key, label: step.label, pill: "Not checked", tone: "muted", hint: notChecked, detail: null };
         })
       : [];
-  return { hint, disabled: running || unsaved || waits, steps };
+  return { hint, disabled: running || unsaved || waits !== null, steps };
 }
 
 /**
@@ -284,12 +293,9 @@ export interface StoreView {
  */
 export function storeView(settings: Settings, replacing: boolean): StoreView {
   const stored: Settings = { ...settings, clientIdFile: "stored", clientSecretFile: "stored" };
-  const tests = testProblems(stored).length === 0;
-  const missing = missingConnectionSettings(stored).map((name) => `the ${name}`);
-  const waits =
-    missing.length === 0
-      ? "The connection can be tested once the settings named under Status are corrected"
-      : `The connection can be tested once ${listOf(missing)} ${missing.length === 1 ? "is" : "are"} set too`;
+  const waitsFor = testWaitsFor(stored);
+  const tests = waitsFor === null;
+  const waits = `The connection can be tested once ${waitsFor} too`;
   if (replacing) {
     const replaces = "Replaces the stored ones and revokes this host's sessions";
     return {
@@ -303,14 +309,36 @@ export function storeView(settings: Settings, replacing: boolean): StoreView {
     : { label: "Store both values", hint: waits, tests };
 }
 
+/** The number of the latest connection test, per client; the result of one before it is not shown. */
+const latestTest = new WeakMap<QueryClient, number>();
+
+/** Makes every test that has begun one of before; answers the number after them. */
+function nextTest(client: QueryClient): number {
+  const next = (latestTest.get(client) ?? 0) + 1;
+  latestTest.set(client, next);
+  return next;
+}
+
 /**
- * After a new client ID and secret were stored, with the settings as saved then: the last test's result was for the
- * ones before, which the settings do not show (the files keep their paths), so it goes; then `run` tests the new ones
- * once nothing else the test reads is missing.
+ * A connection test begins. Answers what takes its result and shows it in every tab; it answers false and shows
+ * nothing once a newer test began or other credentials were stored meanwhile (`credentialsReplaced`).
  */
-export function credentialsStored(client: QueryClient, saved: Settings, run: () => void): void {
+export function testBegins(client: QueryClient): (result: ConnectionTestResult) => boolean {
+  const mine = nextTest(client);
+  return (result) => {
+    if (latestTest.get(client) !== mine) return false;
+    client.setQueryData(CONNECTION_TEST_KEY, result);
+    return true;
+  };
+}
+
+/**
+ * Another client ID and secret were stored: the last test's result was for the ones before, which the settings do not
+ * show (the files keep their paths), so it goes, and that of a test still running is not shown.
+ */
+export function credentialsReplaced(client: QueryClient): void {
+  nextTest(client);
   client.setQueryData(CONNECTION_TEST_KEY, null);
-  if (storeView(saved, false).tests) run();
 }
 
 /** Whether the last test passed: then the service list is read again. */

@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
-import { catalogRpc } from "../shared/rpc";
 import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
@@ -13,8 +12,8 @@ import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";
 import { useClaudeStatus } from "./claude-screen";
-import { BOXES_KEY, CATALOG_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
-import { useReadAgain } from "./read-again";
+import { BOXES_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
+import { useCatalog, useReadAgain } from "./read-again";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { known } from "./sb-route-reads";
 import { loaded } from "./known";
@@ -73,8 +72,7 @@ function useSbTiles(): SbTile[] {
 export function Overview({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();
   const again = useReadAgain(OVERVIEW_KEYS);
-  const getCatalog = useRpc(catalogRpc);
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
+  const catalog = useCatalog();
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
   const connectionTest = useConnectionTest();

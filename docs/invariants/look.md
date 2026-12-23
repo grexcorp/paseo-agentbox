@@ -596,10 +596,12 @@ literal of their own.
 
 A screen names what is missing, and only what the reader finds. What the Agent Vault connection lacks is told from the
 settings as saved (`connectionState` in `client/connection-state.ts`), never from the service list read before them, and
-Projects wait for those settings alone, also while the plugin can't be asked. What can only fail until something else is
-set does not try: *Store* tests the connection, and *Test* can be pressed, once nothing the test reads is missing or
-wrong (`testProblems` in `shared/settings.ts`, which the test's own first step takes too); until then the row says so. A
-new client ID and secret drop the last test's result, which was for the ones before. The services of the list are known
+Projects wait for those settings and the plugin's first answer, never for Infisical's. What can only fail until
+something else is set does not try: *Store* tests the connection, and *Test* can be pressed, once nothing the test reads
+is missing or wrong (`testProblems` in `shared/settings.ts`, which the test's own first step takes too); until then the
+row itself names what is. A new client ID and secret drop the last test's result, which was for the ones before, and
+that of a test still running (`credentialsReplaced`, `testBegins`). What says *Checking* is being checked: the service
+list is asked for again until Infisical has answered (`useCatalog`). The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
 to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).
@@ -612,10 +614,12 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   also while the plugin cannot be asked", "Store tests the connection only when nothing else it needs is missing; else it
   names what is missing, as that test could only fail", "Store and test whenever the test can pass: an address for Git
   that is not valid keeps the connection from being set up, but the test does not read it", "Test waits until the
-  settings it reads are set, as it could only fail before, and points at what the row above names", "a new client ID and
-  secret drop the last test's result, as it was for the ones before though no setting shows it; a test follows once
-  nothing else it reads is missing", "the services of the list Infisical gave: an answer of the plugin before
-  Infisical's first one is no empty list"
+  settings it reads are set, as it could only fail before, and names them itself, also while the row above says
+  something else", "a new client ID and secret drop the last test's result, and that of a test still running, as it was
+  for the ones before though no setting shows it", "the services of the list Infisical gave: an answer of the plugin
+  before Infisical's first one is no empty list"
+- In `test/read-again.test.ts`: "the service list is asked for again while Infisical has not answered yet, as its first
+  read can take longer than the plugin waits for it; not once it is there, failed or can't be read"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words

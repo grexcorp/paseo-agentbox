@@ -154,9 +154,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 6. A screen says only what is so, and does nothing a press did not ask for:
    - Nothing is lost at one press: what takes away something that can't be set again right where it stood (an account, a
      box, stored credentials, a whole settings document) asks in a dialog that names the thing, says what goes with it
-     and what running agents keep, and only its red button writes. In a settings row that is `RemoveRow` (L13). What is
-     set again in a press or two where it stood (a ticked route, an approval), or is gone already (a schedule Paseo no
-     longer has), goes at once.
+     and, where agents use it, what running ones keep; only its red button writes. In a settings row that is
+     `RemoveRow` (L13). What is set again in a press or two where it stood (a ticked route, an approval), or is gone
+     already (a schedule Paseo no longer has), goes at once.
    - What can be read again says how old it is, that it reads while it does, and when not everything could be read:
      `useReadAgain` (MT2).
    - One thing has one verdict: two places that show the same state take it from one function, and nothing says

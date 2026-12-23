@@ -4,7 +4,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
-import { oldestRead, onReads, readAgain, readAgainView, readCatalogAnew, readFailed } from "../client/read-again";
+import {
+  askAgainMs,
+  oldestRead,
+  onReads,
+  readAgain,
+  readAgainView,
+  readCatalogAnew,
+  readFailed,
+} from "../client/read-again";
 import type { CatalogResult } from "../shared/rpc";
 import { until } from "./harness";
 
@@ -174,4 +182,15 @@ test("only the latest read of the service list is shown: one asked for before an
   assert.equal(((await failed) as Error).message, "Infisical did not answer");
   assert.equal(client.getQueryData<CatalogResult>(CATALOG_KEY)?.hostId, "last");
   client.clear();
+});
+
+test("the service list is asked for again while Infisical has not answered yet, as its first read can take longer than the plugin waits for it; not once it is there, failed or can't be read", () => {
+  const listed = list("host-a");
+  const waiting = askAgainMs({ ...listed, fetchedAt: null });
+  assert.ok(typeof waiting === "number" && waiting >= 1_000 && waiting <= 10_000, `${waiting}`);
+  assert.equal(askAgainMs(listed), false);
+  assert.equal(askAgainMs({ ...listed, fetchedAt: null, error: "Infisical did not answer" }), false);
+  assert.equal(askAgainMs({ ...listed, fetchedAt: null, configProblems: ["Set the proxy URL"] }), false);
+  // No answer of the plugin yet: the first one is still out.
+  assert.equal(askAgainMs(undefined), false);
 });

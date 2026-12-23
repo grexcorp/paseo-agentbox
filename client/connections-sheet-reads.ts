@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { catalogRpc } from "../shared/rpc";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
@@ -10,7 +9,8 @@ import {
 } from "../shared/switchboard/rpc";
 import { listedServices } from "./connection-state";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { CATALOG_KEY, SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
+import { SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
+import { useCatalog } from "./read-again";
 import type { Known } from "./known";
 import { known, latest, settled } from "./sb-route-reads";
 
@@ -47,7 +47,6 @@ export function useSbLists(
 export function useSheetReads(projectId: string, revision: string | null) {
   const getSchedules = useRpc(agentSchedulesRpc);
   const getInstructions = useRpc(instructionsRpc);
-  const getCatalog = useRpc(catalogRpc);
   const deleteSchedule = useRpc(deleteAgentScheduleRpc);
   const queryClient = useQueryClient();
   const schedules = useQuery({ queryKey: SB_AGENT_SCHEDULES_KEY, queryFn: () => getSchedules({}) });
@@ -56,7 +55,7 @@ export function useSheetReads(projectId: string, revision: string | null) {
     queryFn: () => getInstructions({ projectId }),
     placeholderData: (previous) => previous,
   });
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
+  const catalog = useCatalog();
   return {
     schedules: known(schedules),
     /** The schedule list as Remove Its Settings needs it: never an answer from before shown while it is read again. */

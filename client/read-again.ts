@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import { notifyManager, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
 import { clock } from "./clock";
@@ -9,7 +9,8 @@ import { SUMMARY_TEXTS } from "./ui-texts";
 /*
  * Reading again what a tab shows (Check Again), and saying so: the button says it reads and cannot be pressed until
  * every answer is there, and beside it stands how old the oldest answer shown is. A screen takes all of it from
- * `useReadAgain`, so none reads again without a sign. Also how the settings tabs read the service list anew.
+ * `useReadAgain`, so none reads again without a sign. Also how the settings tabs read the service list
+ * (`useCatalog`), and anew.
  */
 
 /** What Check Again shows: its label, whether it can be pressed, and when what is shown was read. */
@@ -79,6 +80,26 @@ function catalogRead(cat: CatalogResult, answeredAt: number): number {
  */
 export function onReads(client: QueryClient, changed: () => void): () => void {
   return client.getQueryCache().subscribe(notifyManager.batchCalls(changed));
+}
+
+/**
+ * How long until the service list is asked for again: a few seconds while Infisical has not answered yet, as its first
+ * read can take longer than the plugin waits for it, so a tab that says Checking does check; false once it is there,
+ * failed or can't be read.
+ */
+export function askAgainMs(cat: CatalogResult | undefined): number | false {
+  const waiting = cat !== undefined && cat.fetchedAt === null && cat.error === null && cat.configProblems.length === 0;
+  return waiting ? 3_000 : false;
+}
+
+/** The service list as the settings tabs read it, asked for again until Infisical has answered. */
+export function useCatalog() {
+  const getCatalog = useRpc(catalogRpc);
+  return useQuery({
+    queryKey: CATALOG_KEY,
+    queryFn: () => getCatalog({}),
+    refetchInterval: ({ state }) => askAgainMs(state.data),
+  });
 }
 
 /** The number of the latest read of the service list anew, per client; only that one is shown. */

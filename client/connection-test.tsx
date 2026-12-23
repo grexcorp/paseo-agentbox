@@ -6,7 +6,7 @@ import { SettingsAction, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
 import { CATALOG_KEY, CONNECTION_TEST_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
-import { credentialsStored, testPassed, testView } from "./connection-state";
+import { storeView, testBegins, testPassed, testView } from "./connection-state";
 import { useVaultSettings } from "./settings-store";
 import { testedSettings, type Settings } from "../shared/settings";
 import { LearnMore, Prose, StatusPill } from "./visuals";
@@ -25,7 +25,8 @@ export function useConnectionTest() {
   useEffect(() => {
     latest.current = values;
   }, [values]);
-  const [running, setRunning] = useState(false);
+  // How many run: new credentials are tested at once, also while the test of the ones before still runs.
+  const [running, setRunning] = useState(0);
   const last = useQuery<ConnectionTestResult | null>({
     queryKey: CONNECTION_TEST_KEY,
     queryFn: () => null,
@@ -37,11 +38,11 @@ export function useConnectionTest() {
   const run = useCallback(async (): Promise<ConnectionTestResult | null> => {
     const started = latest.current;
     if (started === null) return null;
-    setRunning(true);
+    const show = testBegins(queryClient);
+    setRunning((n) => n + 1);
     try {
       const result = await invoke({});
-      queryClient.setQueryData(CONNECTION_TEST_KEY, result);
-      if (testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+      if (show(result) && testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
       return result;
     } catch (error) {
       const failed: ConnectionTestResult = {
@@ -51,20 +52,22 @@ export function useConnectionTest() {
         // The saved settings as the call ended, which a save just before the run (the identity form's) has reached.
         ranWith: testedSettings(latest.current ?? started),
       };
-      queryClient.setQueryData(CONNECTION_TEST_KEY, failed);
+      show(failed);
       return failed;
     } finally {
-      setRunning(false);
+      setRunning((n) => n - 1);
     }
   }, [invoke, queryClient]);
 
-  /** After a new client ID and secret were stored, with the settings as saved then. */
+  /** Tests a client ID and secret just stored, with the settings as saved then, once nothing else the test reads is missing. */
   const stored = useCallback(
-    (saved: Settings) => credentialsStored(queryClient, saved, () => void run()),
-    [queryClient, run],
+    (saved: Settings) => {
+      if (storeView(saved, false).tests) void run();
+    },
+    [run],
   );
 
-  return { run, running, stored, result: last.data ?? null, settings: values };
+  return { run, running: running > 0, stored, result: last.data ?? null, settings: values };
 }
 
 /**
