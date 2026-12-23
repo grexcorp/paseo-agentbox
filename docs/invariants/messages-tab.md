@@ -12,15 +12,17 @@ table in `client/sb-phase.ts`, read through `phaseView`.
 
 ### MT1
 
-The card of where the job is (`jobCardView`) follows the status RPC and the document alone: Turn On where the job is
-turned off (`fresh`); Turn Off while the part starts (the listen port not free yet, with a spinner) or its keys are
-refused (the card says that a restart does not help until the keys are made anew); once done its pill and its sentence
-are the verdict on messages (below) and Turn Off stands under More; no button while the status is read or can't be read,
-with one sentence.
+The card of where the job is (`jobCardView`) takes the job's place and its buttons from the status RPC and the document
+alone: Turn On where the job is turned off (`fresh`); Turn Off while the part starts (the listen port not free yet, with
+a spinner) or its keys are refused (the card says that a restart does not help until the keys are made anew); no button
+while the status is read or can't be read, with one sentence. Once the job is done its pill and its sentence are the
+verdict on messages (below), and Turn Off stands under More.
 Whether messages work has one verdict (`messagesVerdict` in `client/sb-messages-view.ts`), which the card and the
-Overview's tile both word: off; set up but not received; steps of the checklist left, counted; still checked; not to be
-checked; routes that do not work; and Working only once every item of the checklist is done, so the card never says
-Working above a step to do.
+Overview's tile both word: off; set up but not received; steps of the checklist left, as many as say To do; still
+checked; not to be checked; routes that do not work; and Working only once every item of the checklist is done, so the
+card never says Working above a step to do.
+While messages are not received no route can work, so then the routes' item waits for the listener's instead of saying To
+do as well.
 The status's own `unread` (the server's boundary, TK5) counts as can't be read: `phaseOf` maps it to `failed`, the
 status is read again every 2 s then (the server logs each thing it could not read once while it lasts), and nothing
 claims where the job is; a document that does not turn the job off still takes its writes then (MT6).
@@ -134,8 +136,9 @@ tile read, the catalog of the messages service too, and those of the read hooks 
 follows through the import.
 Check Again says what it does, here and on the Overview (`useReadAgain` in `client/read-again.ts`): *Checking…*, and it
 cannot be pressed, until every answer is there, also one that failed; beside it stands when the oldest answer shown was
-read. The service list is read anew from Infisical then, not answered from the daemon's copy of the last minute, and
-only the latest such read is shown.
+read, the service list by when Infisical gave it, and that not everything could be read while the last read of something
+shown failed, since what was read before stays shown. The service list is read anew from Infisical then, not answered
+from the daemon's copy of the last minute, and only the latest such read is shown.
 
 **Test:**
 
@@ -175,7 +178,9 @@ only the latest such read is shown.
   how old the oldest answer shown is", "Check Again is done once every answer is there, also one that failed, and the
   time said is the oldest answer's", "Check Again reads the service list anew from Infisical, not the daemon's answer of
   the last minute; when that fails its row says so", "only the latest read of the service list is shown: one asked for
-  before and answered after it is dropped, with its error"
+  before and answered after it is dropped, with its error", "the time said follows every answer, also the first one and
+  one that brings the same as before", "the service list is as old as Infisical's answer, not as the plugin's, which
+  hands out the list it keeps; before the first there is no time, and one not set up was asked just now"
 - "MT2, F23: every Check Again says what it does: Overview and Messages take its label, its lock, its press and the time
   from useReadAgain, and no other file writes its words" (`test/honest-actions.tree.test.ts`)
 - "one state per route in both tabs: the Messages checklist and tile count a route as working exactly when Connections

@@ -81,7 +81,9 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   the settings read in `test/sb-fresh-decision.test.ts`; the waits in a queue in
   `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
   `test/sb-job.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
-- The field lock and the latest-refresh rule on the settings screen have no automated test
+- The latest refresh of the service list: "only the latest read of the service list is shown: one asked for before and
+  answered after it is dropped, with its error" (`test/read-again.test.ts`)
+- The field lock on the settings screen has no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during
   the agent create counts" (`test/sb-message.test.ts`), "the first run and the mark's expiry are decided on the same
   decision time as the minimum interval's window" (`test/sb-schedules.test.ts`), "a thread that turns 7 days old while

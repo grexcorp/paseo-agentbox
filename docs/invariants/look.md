@@ -385,9 +385,10 @@ Every button of the plugin is a `Button` (`client/visuals.tsx`) of one of two ki
 (`ButtonKind`, `client/colors.ts`): *main*, filled in Paseo's accent, for the one thing to do next, at most one in a
 card; *side*, framed, for every other action (Refresh, More, Stop, Copy Report, Build Again…, and a delete entry too:
 the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A settings row
-that takes something away for good (an account, the stored client ID and secret, the lists of removed projects) is
-`RemoveRow` (`client/remove-row.tsx`): its button (*Remove…*, *Delete…*, *Clean Up…*) only opens a dialog that names the
-thing, says what goes and what that means for running agents, and writes from its red button alone. A button's kind
+that takes something away for good (an account, the stored client ID and secret, the lists of removed projects, a
+settings document that can't be read) is `RemoveRow` (`client/remove-row.tsx`): its button (*Remove…*, *Delete…*,
+*Clean Up…*, *Reset…*) only opens a dialog that names the thing, says what goes and, where agents have it, what that
+means for running ones, and writes from its red button alone. A button's kind
 is written as a literal, so a check can count the main ones per card (an `AttentionCard`, a `Facts`, a `Tile`, the
 `SummaryLine`, a `Dialog`, Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge`, the cards of L22):
 none is drawn once per item of a list, no card holds two, and a function that draws one outside a card of its own
@@ -590,3 +591,32 @@ literal of their own.
 - In `test/look.test.ts`: "L24: the text look check finds a weight, a font or another look of a text set by hand,
   however it is written", "L24: no screen sets a text's weight, font or look of its own: only the building blocks do,
   from Paseo's names"
+
+### L25
+
+A screen names what is missing, and only what the reader finds. What the Agent Vault connection lacks is told from the
+settings as saved (`connectionState` in `client/connection-state.ts`), never from the service list read before them, and
+Projects wait for those settings alone, also while the plugin can't be asked. What can only fail until something else is
+set does not try: *Store* tests the connection, and *Test* can be pressed, once nothing the test reads is missing or
+wrong (`testProblems` in `shared/settings.ts`, which the test's own first step takes too); until then the row says so. A
+new client ID and secret drop the last test's result, which was for the ones before. The services of the list are known
+only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
+only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
+to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).
+
+**Test:**
+
+- In `test/connection-state.test.ts`: "the status names what the saved settings lack, not what the service list read
+  before them says: with the client ID and secret stored only the proxy URL is left, and with that saved too it is set
+  up", "F20: Projects wait for the settings, not for the last request: a connection that lacks something is not complete,
+  also while the plugin cannot be asked", "Store tests the connection only when nothing else it needs is missing; else it
+  names what is missing, as that test could only fail", "Store and test whenever the test can pass: an address for Git
+  that is not valid keeps the connection from being set up, but the test does not read it", "Test waits until the
+  settings it reads are set, as it could only fail before, and points at what the row above names", "a new client ID and
+  secret drop the last test's result, as it was for the ones before though no setting shows it; a test follows once
+  nothing else it reads is missing", "the services of the list Infisical gave: an answer of the plugin before
+  Infisical's first one is no empty list"
+- In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
+  app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
+- In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words
+  while it works, else the state and the tab that says what to do"

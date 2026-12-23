@@ -35,7 +35,7 @@ list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`,
 last connection test in `client/connection-state.ts`, the setup lines in `client/setup-view.ts` (and
 `client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field
 anywhere else, however it is written.
-Four more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
+Five more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
 the row's Update pill and More's Version fact both take; the switch Messages between projects is the phase's
 `messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the

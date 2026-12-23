@@ -42,7 +42,7 @@ have moved since.
    - Under *Machine identity*, paste the client ID and secret and click *Store*. Save the Infisical URL first:
      the plugin logs in with the stored credentials right away, at the URL then saved, which the form shows. To
      move the host to another Infisical, change the URL first, then store that instance's credentials.
-   - Once nothing the connection needs is missing, *Store* also tests it (*Test* under *Status* does so at any time):
+   - Once nothing the connection needs is missing, *Store* also tests it (*Test* under *Status* does so again later):
      the plugin
      checks the settings, the credentials, the login, the project, the granted services and the proxy, fetches
      a one-minute test session and revokes it right away. The first failing step is marked with what to do. While
