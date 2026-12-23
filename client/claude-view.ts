@@ -1,11 +1,19 @@
 import { tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
-import { accountLabel, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
+import {
+  accountLabel,
+  chosenAccount,
+  removeAccount,
+  type ClaudeAccount,
+  type ClaudeSettings,
+} from "../shared/claude-settings";
 import { checkErrorShort, GOES_ON_BY_ITSELF, tokenText, windowLabel } from "../shared/claude-texts";
 import { accountJudge, recommendation, type Standing } from "./claude-account";
 import { clock, utcDay } from "./clock";
 import type { Tone } from "./colors";
-import type { PillWord } from "./ui-texts";
+import { count } from "./count";
+import type { RemoveDialog } from "./remove-row";
+import { quoted, type PillWord } from "./ui-texts";
 import type { OverviewPart } from "./overview-view";
 
 /**
@@ -111,6 +119,31 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       projects: Object.values(settings.projectAccounts).filter((name) => name === account.name).length,
     };
   });
+}
+
+/**
+ * What Remove asks for the account `name`: who loses it and what they get then, as the settings give it once it is gone
+ * (`removeAccount`, `chosenAccount`): its projects the active account, or none while none is active.
+ */
+export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
+  const projects = Object.values(settings.projectAccounts).filter((own) => own === name).length;
+  const which = count(projects, "project");
+  const next = chosenAccount(removeAccount(settings, name), null);
+  const theirs = projects === 1 ? "the project that uses" : `the ${which} that use`;
+  const then =
+    settings.activeAccount === name
+      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.`
+      : projects === 0
+        ? null
+        : next === null
+          ? `${which} then ${projects === 1 ? "gets" : "get"} no account from the plugin, as none is active.`
+          : `${which} ${projects === 1 ? "goes" : "go"} back to the active account, ${accountLabel(settings, next)}.`;
+  return {
+    open: "Remove…",
+    title: `Remove ${quoted(accountLabel(settings, name))}?`,
+    text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
+    confirm: "Remove Account",
+  };
 }
 
 export type RecommendationView =

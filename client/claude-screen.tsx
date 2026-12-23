@@ -31,6 +31,7 @@ import {
   claudeSettingsDefinition,
   gatewayUrlProblem,
   ACCOUNT_ENV,
+  removeAccount,
   setProjectAccount,
   type ClaudeAccount,
   type ClaudeSettings,
@@ -40,6 +41,7 @@ import {
   accountOptions,
   accountViews,
   recommendationView,
+  removeAccountDialog,
   switchLine,
   usageSwitch,
   waitingLine,
@@ -47,6 +49,7 @@ import {
 } from "./claude-view";
 import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
+import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { quietTextColor } from "./colors";
@@ -320,7 +323,7 @@ function AccountCard({
         onPress={() => void checkNow(view.name)}
       />
       {editing ? (
-        <AccountEditor account={account} save={save} onDone={() => setEditing(false)} />
+        <AccountEditor account={account} values={values} save={save} theme={theme} onDone={() => setEditing(false)} />
       ) : (
         <SettingsAction
           label="Display name, token date, automatic choice"
@@ -365,7 +368,13 @@ function AccountHead({ view, how, theme }: { view: AccountView; how: string | nu
 const dateProblem = (value: string) =>
   claudeAccountSchema.shape.tokenCreated.safeParse(value).error?.issues[0]?.message ?? null;
 
-function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save: Shared["save"]; onDone(): void }) {
+function AccountEditor({
+  account,
+  values,
+  save,
+  theme,
+  onDone,
+}: Pick<Shared, "values" | "save" | "theme"> & { account: ClaudeAccount; onDone(): void }) {
   const [label, setLabel] = useState(account.label);
   const [tokenCreated, setTokenCreated] = useState(account.tokenCreated);
   const problem = dateProblem(tokenCreated.trim());
@@ -409,23 +418,11 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
         }
       />
       <SettingsAction label="Close without saving" actionLabel="Close" onPress={onDone} />
-      <SettingsAction
+      <RemoveRow
         label="Remove this account"
-        hint="Agents that use it keep it until they are opened again; projects that use it fall back to the active account"
-        actionLabel="Remove"
-        onPress={() =>
-          void save((v) => {
-            const projectAccounts = Object.fromEntries(
-              Object.entries(v.projectAccounts).filter(([, name]) => name !== account.name),
-            );
-            return {
-              ...v,
-              accounts: v.accounts.filter((a) => a.name !== account.name),
-              activeAccount: v.activeAccount === account.name ? "" : v.activeAccount,
-              projectAccounts,
-            };
-          })
-        }
+        dialog={removeAccountDialog(values, account.name)}
+        write={() => save((v) => removeAccount(v, account.name))}
+        theme={theme}
       />
     </>
   );

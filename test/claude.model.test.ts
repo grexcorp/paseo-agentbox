@@ -39,6 +39,7 @@ import {
   gatewayUrlProblem,
   gatewayRoute,
   probeUrl,
+  removeAccount,
   type ClaudeAccount,
 } from "../shared/claude-settings";
 import { programOf } from "./program-of";
@@ -317,6 +318,24 @@ test("C3: only names of the pattern go into the settings, the address and the va
     false,
     "listed twice",
   );
+});
+
+test("removing an account takes it off the list and from the projects that had it; the active one leaves none active, another's place stays", () => {
+  const s = claudeSettingsSchema.parse({
+    accounts: [{ name: "a" }, { name: "b", label: "Studio" }],
+    activeAccount: "a",
+    projectAccounts: { p1: "a", p2: "b", p3: "b" },
+  });
+  const withoutB = removeAccount(s, "b");
+  assert.deepEqual(
+    [withoutB.accounts.map((a) => a.name), withoutB.activeAccount, withoutB.projectAccounts],
+    [["a"], "a", { p1: "a" }],
+  );
+  assert.equal(chosenAccount(withoutB, "p2"), "a");
+  const withoutA = removeAccount(s, "a");
+  assert.deepEqual([withoutA.activeAccount, withoutA.projectAccounts], ["", { p2: "b", p3: "b" }]);
+  assert.equal(chosenAccount(withoutA, "p1"), null);
+  assert.deepEqual(removeAccount(s, "gone"), s);
 });
 
 test("a project's own account wins over the active one; an account not listed is none", () => {

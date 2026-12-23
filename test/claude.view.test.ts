@@ -8,6 +8,7 @@ import {
   accountViews,
   claudeTile,
   recommendationView,
+  removeAccountDialog,
   switchLine,
   usageSwitch,
   waitingLine,
@@ -156,6 +157,43 @@ test("the recommendation: the account with the most room, with one click when it
   assert.equal(view.kind === "use" && view.name, "private");
   const fine = recommendationView(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.5, 0.5)] }), NOW);
   assert.equal(fine.kind, "fine");
+});
+
+test("Remove asks first and says who loses the account: its projects go back to the active one, and without an active one new agents get none", () => {
+  const list = settings({
+    accounts: [
+      { name: "work", label: "Work", tokenCreated: "", autoSelect: true },
+      { name: "studio", label: "Studio", tokenCreated: "", autoSelect: true },
+    ],
+    projectAccounts: { p1: "studio" },
+  });
+  const KEEP = "Running agents keep it until they are opened again.";
+  assert.deepEqual(removeAccountDialog(list, "studio"), {
+    open: "Remove…",
+    title: "Remove “Studio”?",
+    text: ["1 project goes back to the active account, Work.", KEEP],
+    confirm: "Remove Account",
+  });
+  const text = (patch: Partial<ClaudeSettings>, name: string) => {
+    const lines = removeAccountDialog({ ...list, ...patch }, name).text;
+    assert.equal(lines.at(-1), KEEP);
+    return lines.slice(0, -1);
+  };
+  const two = { p1: "studio", p2: "studio", p3: "work" };
+  assert.deepEqual(text({ projectAccounts: two }, "studio"), ["2 projects go back to the active account, Work."]);
+  assert.deepEqual(text({ projectAccounts: {} }, "studio"), []);
+  // Without an active account nothing is promised that would not come.
+  assert.deepEqual(text({ activeAccount: "", projectAccounts: two }, "studio"), [
+    "2 projects then get no account from the plugin, as none is active.",
+  ]);
+  const NONE = "New agents get no account from the plugin until you choose another one";
+  assert.deepEqual(text({ projectAccounts: {} }, "work"), [`${NONE}.`]);
+  assert.deepEqual(text({ projectAccounts: { p1: "work" } }, "work"), [
+    `${NONE}, also in the project that uses this one.`,
+  ]);
+  assert.deepEqual(text({ projectAccounts: { p1: "work", p2: "work" } }, "work"), [
+    `${NONE}, also in the 2 projects that use this one.`,
+  ]);
 });
 
 test("no push to switch while the active account has room, even when another has more", () => {
