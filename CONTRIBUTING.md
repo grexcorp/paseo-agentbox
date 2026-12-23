@@ -151,6 +151,14 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    Look (L1 onward) and Theme colours (T1 onward) invariants of [docs/invariants.md](docs/invariants.md).
 5. Before its pull request, a UI change is checked by screenshots at a phone's width and at a desktop's width, in
    the light and the dark theme. What the box cannot show (Paseo's native phone app) is named in the pull request.
+6. A screen says only what is so, and does nothing a press did not ask for:
+   - Nothing is deleted at one press: every deletion asks in a dialog that names the thing, says what goes with it and
+     what running agents keep, and only its red button writes. In a settings row that is `RemoveRow` (L13).
+   - What can be read again says how old it is, and that it reads while it does: `useReadAgain` (MT2).
+   - One thing has one verdict: two places that show the same state take it from one function, and nothing says
+     *Working* above a step still to do ([state-per-surface](docs/classes/state-per-surface.md)).
+   - What is still missing is named from the settings as saved, never from an answer read before them; an action that
+     can only fail until something else is set names that instead of trying.
 
 ## UI texts
 
@@ -176,6 +184,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   the fields it saves (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
 - A dialog's title is in Title Case, like a label (*New Group*); a name in it stays as written (`quoted`).
+- What opens a screen is named as the screen's title (*Threads* in the sidebar, the command center and on the page).
+- A sentence that sends the reader to another control names it as it is written there, and where it stands from here
+  (*in the schedule's row below*).
 
 `test/ui-texts.test.ts` follows every label handed to `Button`, `OutsideLink`, `SettingsAction` (`actionLabel`),
 `Dialog` (its title) and `RowNotice`, and every label of a More line's jump (`FactJump`), back to its text, through

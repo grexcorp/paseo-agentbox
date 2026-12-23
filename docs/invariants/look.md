@@ -384,7 +384,10 @@ destructured name, and any field for a key that is no literal or a rest element.
 Every button of the plugin is a `Button` (`client/visuals.tsx`) of one of two kinds or the one exception
 (`ButtonKind`, `client/colors.ts`): *main*, filled in Paseo's accent, for the one thing to do next, at most one in a
 card; *side*, framed, for every other action (Refresh, More, Stop, Copy Report, Build Again…, and a delete entry too:
-the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A button's kind
+the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A settings row
+that takes something away for good (an account, the stored client ID and secret, the lists of removed projects) is
+`RemoveRow` (`client/remove-row.tsx`): its button (*Remove…*, *Delete…*, *Clean Up…*) only opens a dialog that names the
+thing, says what goes and what that means for running agents, and writes from its red button alone. A button's kind
 is written as a literal, so a check can count the main ones per card (an `AttentionCard`, a `Facts`, a `Tile`, the
 `SummaryLine`, a `Dialog`, Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge`, the cards of L22):
 none is drawn once per item of a list, no card holds two, and a function that draws one outside a card of its own
@@ -413,6 +416,8 @@ Paseo's, so a label at a large Interface size still fits.
   finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read,
   and lets other roles pass", "L13: no button or switch of the client is a pressable built by hand: Button,
   OutsideLink and Toggle draw them, and only the named rows and chips take the button role"
+- In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
+  SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
 - In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
   more on its fill, and it is drawn without fading"
 
