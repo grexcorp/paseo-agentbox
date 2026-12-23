@@ -190,6 +190,7 @@ export class Launches {
     if (workspace === null || workspace.untrusted)
       return { wrap: wrap({}), env: {}, session: null, end: () => Promise.resolve() };
     const granting = (async (): Promise<AppGitReady> => {
+      await vault.loaded().catch(() => undefined);
       const lease = await vault.lock.shared(limit.signal(Infinity));
       let session: LiveSession | null = null;
       const end = async () => {
@@ -205,7 +206,7 @@ export class Launches {
         return { wrap: wrap(env), env, session, end };
       } catch (error) {
         await end();
-        throw error;
+        throw error instanceof RpcError ? error : new VaultUnavailableError(errorText(error));
       } finally {
         lease.release();
       }

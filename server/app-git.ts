@@ -169,7 +169,7 @@ export class AppGit {
     if (!asked || !form) return refused(APP_GIT_REFUSED.form).answer;
     const limit = this.lifetime.deadline(APP_GIT_MS, gone);
     try {
-      const { answer } = await this.call(asked.cwd, form, limit);
+      const { answer } = await this.call(asked.cwd, form, limit, gone);
       return form.kind === "background" ? EMPTY : answer;
     } catch (error) {
       if (form.kind === "background") return EMPTY;
@@ -191,7 +191,7 @@ export class AppGit {
   }
 
   /** Finds the project and takes the call's turn there. */
-  private async call(cwd: string, form: AppGitForm, limit: Deadline): Promise<Outcome> {
+  private async call(cwd: string, form: AppGitForm, limit: Deadline, gone: AbortSignal): Promise<Outcome> {
     const { boxes, projects } = this.options;
     const paseo = this.options.paseo();
     if (paseo === null) return refused(APP_GIT_REFUSED.starting);
@@ -209,7 +209,8 @@ export class AppGit {
       const ends = anySignal([limit.signal(Infinity), mine.signal]);
       const own = this.lifetime.deadline(APP_GIT_MS, ends.signal);
       turns.background = mine;
-      return this.inTurn(turns, own, () => this.background(paseo, real, at, form, own)).finally(() => {
+      const cut = () => gone.aborted || mine.signal.aborted;
+      return this.inTurn(turns, own, () => this.background(paseo, real, at, form, own, cut)).finally(() => {
         if (turns.background === mine) turns.background = null;
         own.release();
         ends.release();
@@ -248,6 +249,8 @@ export class AppGit {
     at: { project: ProjectFolder; box: string; cwd: string },
     form: AppGitForm,
     limit: Deadline,
+    /** Whether it was ended for a user's call or by Paseo. */
+    cut: () => boolean,
   ): Promise<Outcome> {
     const { boxes, log } = this.options;
     const idle: Outcome = { ok: true, answer: EMPTY };
@@ -264,10 +267,11 @@ export class AppGit {
     const outcome = await this.run(paseo, real, at, form, limit).catch((error: unknown) =>
       this.sentenceOf(error, limit),
     );
-    // Ended for a user's call or by Paseo: neither a success nor the repository's failure.
-    if (limit.passed && !outcome.ok) return outcome;
+    // Neither a success nor the repository's failure.
+    if (cut() && !outcome.ok) return outcome;
     if (outcome.ok) {
       pace.pause = FETCH_EVERY_MS;
+      pace.next = now + FETCH_EVERY_MS;
       pace.said = false;
       return outcome;
     }
