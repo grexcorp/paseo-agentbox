@@ -875,7 +875,7 @@ root and without other steps. It needs:
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
 `server/cli-path.mjs`,
-`shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
 missing). `on` also refuses when the plugin's `package.json`, whose version it notes for `update`, is missing, a link,
@@ -932,7 +932,8 @@ aside.
 
 1. copies `box-mode/`, the program check (`server/program-check.ts`), the rule for the CLI wrapper's folder in a `PATH`
    (`server/cli-path.mjs`), the preview base's rule
-   (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`) and the form of a box's record
+   (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`), the order of versions
+   (`shared/exact-version.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;
 2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/lib/paseo-box/cli/paseo`, and removes
@@ -1050,7 +1051,10 @@ data roots and the box homes stay as they are.
 One command, as you, without root, brings box mode's files on the host and the plugin to a new version. Projects,
 chats, settings, boxes and their homes stay. The daemon starts anew, so running agents and terminals end; the boxes run
 on. Updating the plugin in the app alone leaves the host's files at the old version, as they run as you and the app
-runs as the boxes' user: run `update` after it too.
+runs as the boxes' user: run `update` after it too. The setup in the *Boxes* tab says when they are older than the plugin
+(*Update box mode's files*, with the command to copy; agents start all the same). It compares the version `on` and
+`update` note in `~/.local/lib/paseo-box/state/version`, which the starter reads at each start and hands to the daemon
+as `BOX_MODE_FILES_VERSION`. A box mode whose starter hands on none, as one set up before it did, counts as older.
 
 - **The version:** npm's `latest`, or the one after `--version`, also a prerelease. For a plugin installed from
   Paseo's plugin directory it is the one the directory offers now, and `--version` is refused, as Paseo takes no other

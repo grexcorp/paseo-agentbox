@@ -3,7 +3,7 @@
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/git-client.mjs`, `box-mode/socket-answer.mjs`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
-`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`, `shared/exact-version.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
 `server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`, `server/app-git.ts`,
 `server/app-git-form.ts`
@@ -475,7 +475,7 @@ wrapped (the plugin's own starter wraps every start) and the agent tools are off
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
 copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`, `shared/preview-base.ts`,
-`shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+`shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -1047,8 +1047,9 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 - "B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", "B105:
   net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
   `test/net-guard.test.ts`
-- "B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the
-  real daemon from the guard's folder and rules" in `test/box-mode/plugin.test.ts`
+- "B105 box mode with the plugin: the setup checklist's box mode line knows the network guard on, read by
+  the real daemon from the guard's folder and rules, and says the host's
+  files are old without setup.sh's note of their version (B171)" in `test/box-mode/plugin.test.ts`
 - "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
   `test/box-mode-setup.test.ts`
 - "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
@@ -1180,3 +1181,27 @@ plugin directory offers, which must be an exact one. From the first change to th
   `test/box-mode-update.test.ts`: the way through, each refusal, and a failure, a signal and a kill at every change
 - "box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting
   and the running box stay" in `test/box-mode/setup.test.ts`
+
+### BM41
+
+In box mode the plugin knows when the host's files in LIB are older than itself, and the setup checklist's line *Box
+mode* then says so, with the command of `setup.sh update` to copy. The version is the one `on` and `update` note in
+`LIB/state/version`; the starter reads it as the host user at each start and hands it to the daemon as
+`BOX_MODE_FILES_VERSION`, so nothing in `PASEO_HOME`, where the boxes' user writes, has a say. No version, or one that
+is not exact, counts as older. Files as old as the plugin or newer say nothing, as `update` takes no older version. The
+line is yellow then, closes no start and offers no setup, and stands behind a refused box mode and the network guard's
+red; box mode's stage and its way back stay.
+
+**Test:**
+
+- "starter B171: the version setup.sh noted beside box mode's files reaches the daemon's half; without the note none
+  does, and the start goes on" in `test/box-mode-starter.test.ts`
+- "B171: in box mode the line says when the host's files are older than the plugin: by the starter's version, or
+  without one; not when they are the same or newer, nor outside box mode" in `test/box-mode-from-app.test.ts`
+- "B171: host files older than the plugin are yellow, close no start and offer no setup; what keeps starts closed is
+  said first" in `test/setup-checklist.test.ts`
+- "B171: box mode with host files older than the plugin asks for the update command to copy, and still counts as box
+  mode" in `test/boxes.view.test.ts`
+- "box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting
+  and the running box stay" in `test/box-mode/setup.test.ts`: the plugin updated alone in the app brings the sentence,
+  `update` takes it away, with the real daemon and systemd

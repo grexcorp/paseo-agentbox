@@ -121,6 +121,9 @@ export const cliPathCommand = (profile: ProfileFile) =>
 /** The command that puts back what a failed setup could not. */
 export const BOX_MODE_OFF_COMMAND = `~/${BOX_MODE_LIB}/box-mode/setup.sh off`;
 
+/** The command that brings box mode's files on the host to the plugin's version (docs/setup.md, "Box mode: update"). */
+export const BOX_MODE_UPDATE_COMMAND = `~/${BOX_MODE_LIB}/box-mode/setup.sh update`;
+
 /** The most characters of what the setup said that the line brings (`said`). */
 export const SETUP_SAID = 400;
 
@@ -178,6 +181,8 @@ export const SETUP_SENTENCES = Object.freeze({
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
   boxModeOn: "Paseo runs in box mode.",
+  boxModeHostFilesOld:
+    "Paseo runs in box mode, but box mode's files on this computer are older than the plugin: run setup.sh update on this computer.",
   boxModeRefusedNoBoxHomes:
     "Paseo runs in box mode without a box homes' folder, so nothing starts in a built-in box: start the daemon with --box-homes.",
   boxModeRefusedBadBoxHomes:
@@ -222,11 +227,12 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
  * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
- * `copyOff`), or that reads the checks again (Infisical too, the setup's call
+ * `copyOff`, `copyUpdate`), or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
  * not answer.
  */
-export type SetupStepAct = "copyPath" | "copyOff" | "docs" | "connect" | "look" | "build" | "boxMode" | "again";
+export type SetupStepAct =
+  "copyPath" | "copyOff" | "copyUpdate" | "docs" | "connect" | "look" | "build" | "boxMode" | "again";
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
@@ -337,6 +343,12 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   gitIdentityReady: NO_STEP,
   gitIdentityMissing: { title: "Set a Git name and e-mail", means: "Commits have no author yet", act: "docs" },
   boxModeOn: NO_STEP,
+  boxModeHostFilesOld: {
+    title: "Update box mode's files",
+    why: "Run the command here, as the plugin is newer",
+    more: "Updating the plugin in the app leaves them as they are. The command restarts Paseo: agents and terminals end, boxes keep running.",
+    act: "copyUpdate",
+  },
   boxModeRefusedNoBoxHomes: {
     title: "Name a folder for the boxes' homes",
     why: "Nothing starts in a box without it",
@@ -431,6 +443,9 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
 export function setupStep({ check, reason }: Pick<SetupLine, "check" | "reason">): SetupStep | null {
   return check === "boxMode" && reason === "programRefused" ? NO_STEP : SETUP_STEPS[reason];
 }
+
+/** The reasons of the box mode line with which box mode runs as it should: with the network guard on. */
+export const BOX_MODE_RUNS: readonly SetupReason[] = Object.freeze(["boxModeOn", "boxModeHostFilesOld"]);
 
 /**
  * The reasons of the box mode line that come with its button *Set Up Box Mode…*: off with everything there, or the
