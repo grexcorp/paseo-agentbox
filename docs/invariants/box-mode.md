@@ -459,7 +459,9 @@ beside the transcript, there.
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
 and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
 run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
-again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
+again, also once its output is closed (the terminal is gone); when that fails too, it says so and keeps what `off`
+needs. `on` refuses a value with a space or line break that it and `update` read word for word (`--root`, `--provider`,
+the box's own files). `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link with its folder and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
@@ -506,6 +508,8 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   daemon finds, not the host user's", "setup B94: on looks for podman on the PATH of the node the
   daemon finds, also when node is a link to a file of another name", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
+  "setup B184: a failed on puts everything back also with its output closed from the start and a box that does not stop",
+  "setup: two values in one --root refuses with its sentence, nothing changed",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: an old unit that runs more than the daemon (a process manager
   with apps of its own) refuses with its sentence, nothing changed", "setup: an old unit that runs only the daemon,
