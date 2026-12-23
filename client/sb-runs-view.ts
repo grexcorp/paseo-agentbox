@@ -252,6 +252,9 @@ export function agoText(at: number, now: Date): string {
   return RUNS_TEXTS.ago[unit](count);
 }
 
+/** `text` with each middle dot held to the words before it by a space no line breaks at: no line starts with one. */
+export const dotsHeld = (text: string): string => text.replaceAll(" · ", "\u00a0· ");
+
 /** A schedule's last run: how long ago (not known when Paseo's time cannot be read) and its result, or no run yet; null while the runs could not be read. */
 function lastRunText(lastRun: ScheduleListRow["lastRun"], runsRead: boolean, now: Date): string | null {
   if (lastRun === null) return runsRead ? RUNS_TEXTS.notRun : null;

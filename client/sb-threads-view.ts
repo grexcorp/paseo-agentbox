@@ -8,13 +8,13 @@ import { agoText } from "./sb-runs-view";
 import type { PillWord } from "./ui-texts";
 
 /*
- * What the threads screen (client/sb-threads-screen.tsx) and the Messages tab's Threads card show, without React:
+ * What the threads screen (client/sb-threads-screen.tsx) and the Messages tab's row Threads show, without React:
  * Switchboard's thread rows (its `client/draft.ts`) in the plugin's look. Per thread its title, its two projects, the
  * state of its message agent and a hint; never a message or reply text, which the threads RPC does not carry. A list
  * read only in part is never shown: the part refuses it, and a read that failed hides the list read before it.
  */
 
-/** Every text of the screen and of the Messages tab's Threads card, in one place. */
+/** Every text of the screen and of the Messages tab's row Threads, in one place. */
 export const THREADS_TEXTS = {
   /** The sidebar footer row and the command center entry that open the screen, named as its title. */
   entry: "Threads",
@@ -57,7 +57,7 @@ export const THREADS_TEXTS = {
       'A thread\'s line says "sender archived" or "sender gone" when the agent that sent the message is archived or no ' +
       'longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
   },
-  /** The Messages tab's Threads card. */
+  /** The Messages tab's row. */
   card: {
     title: "Threads",
     counts: (open: number, finished: number) =>
@@ -161,7 +161,7 @@ export function threadsRead(query: ThreadsQuery): Known<readonly ThreadRow[]> {
   return { state: "read", value: query.data.threads };
 }
 
-/** The Messages tab's Threads card: how many threads are open and finished, or why that can't be told. */
+/** The Messages tab's row Threads: how many threads are open and finished, or why that can't be told. */
 export function threadsCard(read: Known<readonly ThreadRow[]>): string {
   if (read.state === "reading") return THREADS_TEXTS.reading;
   if (read.state === "failed") return THREADS_TEXTS.card.unread;

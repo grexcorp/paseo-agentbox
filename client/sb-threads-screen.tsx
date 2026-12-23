@@ -13,6 +13,7 @@ import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { loaded } from "./known";
+import { dotsHeld } from "./sb-runs-view";
 import { threadLegend, THREADS_TEXTS, threadsRead, threadsView, type ThreadLine } from "./sb-threads-view";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { SPACE } from "./shapes";
@@ -22,11 +23,11 @@ import { AttentionCard, Button, Facts, Notice, Page, Prose } from "./visuals";
  * The threads screen (Switchboard's "Threads screen"): the threads of the last 7 days, open ones first, finished ones
  * folded away; a press on one opens its message agent. A screen of Paseo's main window, opened from a row in the
  * sidebar's footer and from the command center. What it shows comes from the view model (`client/sb-threads-view.ts`),
- * which the Messages tab's Threads card shares. It only reads, so it offers no change whoever does the job; while this
+ * which the Messages tab's row Threads shares. It only reads, so it offers no change whoever does the job; while this
  * plugin does not do it, it says so in the phase's one sentence.
  */
 
-/** The screen's ID: the sidebar row, the command center entry and the Messages tab's card open it. */
+/** The screen's ID: the sidebar row, the command center entry and the Messages tab's row open it. */
 export const THREADS_SCREEN = "threads";
 
 /** The Lucide icon of the screen's entries, the Messages tab's. */
@@ -96,7 +97,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
         </View>
       ) : null}
       <Section
-        title={view.title}
+        title={dotsHeld(view.title)}
         action={readAgainHead(again)}
         fold={{ open: !folded.open, onToggle: () => setFolded({ ...folded, open: !folded.open }) }}
         info={{
@@ -123,7 +124,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
       </Section>
       {view.finished.length > 0 ? (
         <Section
-          title={view.finishedTitle}
+          title={dotsHeld(view.finishedTitle)}
           fold={{ open: !folded.finished, onToggle: () => setFolded({ ...folded, finished: !folded.finished }) }}
           theme={theme}
         >
@@ -143,7 +144,7 @@ function threadRow(line: ThreadLine, refs: ProjectRefs, navigation: PluginScreen
     key: line.agentId,
     lead: { project: line.to.id, refs },
     title: line.title,
-    line: { text: line.hint },
+    line: { text: dotsHeld(line.hint) },
     pill: line.pill,
   };
   if (!navigation) return row;

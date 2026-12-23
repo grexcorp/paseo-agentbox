@@ -8,7 +8,10 @@ import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
 import { clock, clockFormat, timeOfDay } from "../client/clock";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
+import ts from "typescript";
 import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -26,6 +29,7 @@ import { openPushTab, SCHEDULE_PUSH_TAB, SETTINGS_TABS } from "../client/nav";
 import { runsTile } from "../client/sb-messages-view";
 import {
   cadenceInWords,
+  dotsHeld,
   doubtsFirst,
   pushOn,
   RUNS_TEXTS,
@@ -40,6 +44,8 @@ import {
 } from "../client/sb-runs-view";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
+import { functionIn, nodesIn, parseSource, printed } from "./source-code";
+import { ROOT } from "./sources";
 
 const ZONE = "Etc/GMT-1";
 /** The random tests' seed and runs (docs/invariants.md, "Other seeds and replaying a failure"). */
@@ -1016,4 +1022,41 @@ test("the head counts only what there is: no count of zero, and nothing at all w
   assert.equal(runsView(input()).counts, "1 tidied up");
   const unread = input({ values: OFF, list: { listed: true, runsRead: false, schedules: [ROW] } });
   assert.equal(runsView(unread).counts, null);
+});
+
+test("what became of a write stands in the row it was asked for in: each write names its row, every row says that its write runs and why it failed, and a toast says only what was copied", () => {
+  const file = "client/sb-runs-screen.tsx";
+  const nodes = nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8")));
+  const calls = nodes.filter(ts.isCallExpression);
+  const first = (name: string) =>
+    calls.filter((call) => printed(call.expression) === name).map((call) => printed(call.arguments[0]!));
+  const keyOf = (fn: string) =>
+    nodesIn(functionIn(file, fn)).flatMap((n) =>
+      ts.isPropertyAssignment(n) && printed(n.name) === "key" ? [printed(n.initializer)] : [],
+    );
+  // Tidy up, clearing one Paseo no longer has, Hide Question and Push for reports.
+  assert.deepEqual(first("write"), ["key", "run.id", "look.key", "run.id", "row.id"]);
+  assert.deepEqual([keyOf("runRow"), keyOf("goneRow")], [["run.id"], ["look.key"]]);
+  assert.deepEqual(first("answered"), ["entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)"]);
+  assert.deepEqual([first("toast.show"), first("toast.error")], [["RUNS_TEXTS.copied"], ["RUNS_TEXTS.notCopied"]]);
+});
+
+test("no line starts with a middle dot where it breaks: each dot is held to the words before it, in the heads, the rows and the facts of Scheduled runs and in the heads and rows of the threads", () => {
+  assert.equal(dotsHeld("web · Daily at 7:00 AM · no run yet"), "web\u00a0· Daily at 7:00 AM\u00a0· no run yet");
+  assert.equal(dotsHeld("Daily at 7:00 AM"), "Daily at 7:00 AM");
+  const drawn = ["client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"].flatMap((file) =>
+    nodesIn(parseSource(file, readFileSync(join(ROOT, file), "utf8"))).flatMap((node) => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === "hint") return [printed(node.parent)];
+      const title = ts.isJsxAttribute(node) && printed(node.name) === "title" ? node : null;
+      return title !== null && printed(title.parent.parent.tagName) === "Section" ? [printed(title.initializer!)] : [];
+    }),
+  );
+  assert.deepEqual(drawn, [
+    "{dotsHeld(title)}",
+    "dotsHeld(run.hint)",
+    "dotsHeld(row.hint)",
+    "{dotsHeld(view.title)}",
+    "{dotsHeld(view.finishedTitle)}",
+    "dotsHeld(line.hint)",
+  ]);
 });

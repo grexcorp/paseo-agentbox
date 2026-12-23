@@ -22,12 +22,13 @@ import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
 import { loaded } from "./known";
-import { RUNS_TEXTS, runsView, type LookRow, type RunRow } from "./sb-runs-view";
+import { dotsHeld, RUNS_TEXTS, runsView, type LookRow, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
 import { SPACE } from "./shapes";
 import { deviceZone } from "./clock";
+import { SAVE_TEXTS } from "./ui-texts";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { Words } from "./words";
 import { AttentionCard, Button, Facts, Notice, ProjectName, Prose, Toggle, type Fact } from "./visuals";
@@ -36,7 +37,8 @@ import { AttentionCard, Button, Facts, Notice, ProjectName, Prose, Toggle, type 
  * The Scheduled runs tab: Switchboard's Schedules tab in the plugin's look. What it shows comes from the view model
  * (`client/sb-runs-view.ts`); every change is a function applied to the messages document as saved by then
  * (`shared/switchboard/settings.ts`), one write at a time, and every control that writes is locked while one runs or
- * while this plugin does not do the job. It acts only on a document that is ready; one that cannot be read is read again.
+ * while this plugin does not do the job. What became of a write stands in the row it was asked for in. It acts only on a
+ * document that is ready; one that cannot be read is read again.
  */
 
 export function SbRunsScreen(props: PluginSurfaceProps) {
@@ -52,7 +54,8 @@ interface Shared {
   refs: ProjectRefs;
   /** A write runs, or the job is not here: nothing that writes can be pressed. */
   locked: boolean;
-  write(change: (doc: Settings) => MessagesChange): void;
+  /** Writes a change asked for in the row `key`, which says that it runs and why it failed. */
+  write(key: string, change: (doc: Settings) => MessagesChange): void;
   copy(): void;
   /** Every schedule ID Paseo lists now, for Hide Question. */
   listed: readonly string[];
@@ -65,7 +68,9 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const nav = useNav();
   const { refs } = useTabProjects(host.id);
-  const [writing, setWriting] = useState(false);
+  // The row whose write runs, and why the last one asked for in a row failed.
+  const [writing, setWriting] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const running = useRef(false);
   /** Whether the steps are shown, once someone chose; until then only while Paseo lists no schedule. */
   const [explained, setExplained] = useState<boolean | null>(null);
@@ -98,17 +103,27 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   }
   const values = document.value;
 
-  /** Writes one change at a time; says a refusal or a failed write in one toast. */
-  const write = async (change: (doc: Settings) => MessagesChange) => {
+  /** Writes one change at a time; a refusal or a failed write is said under the row `key`. */
+  const write = async (key: string, change: (doc: Settings) => MessagesChange) => {
     if (running.current) return;
     running.current = true;
-    setWriting(true);
+    setWriting(key);
+    setFailed(null);
     // A refusal because the job is not here is said in the phase's words (MT1).
     const said = await updateChanged(update, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved);
     running.current = false;
-    setWriting(false);
-    if (said !== null) toast.error(said);
+    setWriting(null);
+    if (said !== null) setFailed({ key, text: said });
   };
+  /** A row with what becomes of a write asked for in it: that it runs in its line, and under it why it failed. */
+  const answered = (row: ListRow): ListRow => ({
+    ...row,
+    line: writing === row.key ? { state: { word: SAVE_TEXTS.saving, dot: "busy" } } : row.line,
+    notes:
+      failed?.key === row.key
+        ? [{ key: "failed", tone: "danger", text: failed.text, onDismiss: () => setFailed(null) }]
+        : [],
+  });
   const copy = () => {
     copyText(RUNS_TEXTS.sentence).then(
       () => toast.show(RUNS_TEXTS.copied),
@@ -126,15 +141,17 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const shared: Shared = {
     theme,
     refs,
-    locked: writing || !view.active,
-    write: (change) => void write(change),
+    locked: writing !== null || !view.active,
+    write: (key, change) => void write(key, change),
     copy,
     listed: view.listed,
     openConnections: () => nav.openTab("connections"),
   };
 
   const title = [RUNS_TEXTS.listTitle, ...(view.counts === null ? [] : [view.counts])].join(" · ");
-  const rows = view.entries.map((entry) => (entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)));
+  const rows = view.entries.map((entry) =>
+    answered(entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)),
+  );
   const says = view.reading ?? view.empty;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
@@ -154,7 +171,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
         </View>
       ) : null}
       <Section
-        title={title}
+        title={dotsHeld(title)}
         action={readAgainHead(again)}
         info={{
           label: RUNS_TEXTS.steps.label,
@@ -195,12 +212,12 @@ function runRow({ run, look }: { run: RunRow; look: LookRow | null }, shared: Sh
     key: run.id,
     lead: { project: run.project?.id ?? "", refs },
     title: run.name,
-    line: look === null ? { text: run.hint } : lookLine(look),
+    line: look === null ? { text: dotsHeld(run.hint) } : lookLine(look),
     toggle: {
       on: run.tidy.on,
       label: run.tidy.label,
       disabled: run.tidy.locked || locked,
-      onChange: (on) => write((doc) => setSchedule(doc, run.id, on, new Date())),
+      onChange: (on) => write(run.id, (doc) => setSchedule(doc, run.id, on, new Date())),
     },
     more: <RunMore run={run} look={look} shared={shared} />,
   };
@@ -211,7 +228,7 @@ function goneRow(look: LookRow, { theme, refs, locked, write }: Shared): ListRow
   const remove: RowAction = {
     label: RUNS_TEXTS.look.remove,
     disabled: locked,
-    onPress: () => write((doc) => removeSchedule(doc, look.scheduleId)),
+    onPress: () => write(look.key, (doc) => removeSchedule(doc, look.scheduleId)),
   };
   return {
     key: look.key,
@@ -235,7 +252,7 @@ function RunMore({ run, look, shared }: { run: RunRow; look: LookRow | null; sha
           {
             label: RUNS_TEXTS.look.hide,
             disabled: locked,
-            onPress: () => write((doc) => confirmSilent(doc, run.id, silent.lastRunAt, listed)),
+            onPress: () => write(run.id, (doc) => confirmSilent(doc, run.id, silent.lastRunAt, listed)),
           },
         ];
   const notes = look === null ? [] : silent === null ? [look.text] : [look.text, RUNS_TEXTS.look.confirmHint];
@@ -258,7 +275,7 @@ function RunFacts({
   openConnections,
 }: Shared & { row: RunRow; sentence: boolean; hint: boolean }) {
   const facts: Fact[] = [
-    ...(hint ? [{ label: RUNS_TEXTS.facts.schedule, value: row.hint }] : []),
+    ...(hint ? [{ label: RUNS_TEXTS.facts.schedule, value: dotsHeld(row.hint) }] : []),
     { label: RUNS_TEXTS.facts.nextRun, value: row.more.nextRun },
     row.more.project === null
       ? { label: RUNS_TEXTS.facts.project, value: RUNS_TEXTS.noProject }
@@ -288,7 +305,7 @@ function RunFacts({
           label={RUNS_TEXTS.pushLabel}
           disabled={locked}
           theme={theme}
-          onChange={(on) => write((doc) => setPush(doc, { id: row.id, agent: row.agent }, on))}
+          onChange={(on) => write(row.id, (doc) => setPush(doc, { id: row.id, agent: row.agent }, on))}
         />
       ),
     });

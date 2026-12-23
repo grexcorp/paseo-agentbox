@@ -1038,13 +1038,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "uncheckedBy",
     ],
     "client/sb-runs-view.ts": [
-      "LOOK_WORDS",
       "LookRow",
       "RUNS_TEXTS",
-      "RunProject",
       "RunRow",
       "ScheduleList",
-      "TIDY_WORDS",
       "agoText",
       "doubtsFirst",
       "runsDoc",
@@ -1056,7 +1053,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/sb-threads-view.ts": [
       "THREADS_TEXTS",
-      "THREAD_WORDS",
       "ThreadLine",
       "openThread",
       "threadLegend",
@@ -1067,6 +1063,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/service-list.ts": ["useCatalog"],
     "client/settings-store.ts": ["useDeviceSetting", "useSettingsUpdater", "useVaultSettings", "useViewChoice"],
     "client/settings-update.ts": [
+      "dotsHeld",
       "ResetOffer",
       "SETTINGS_TEXTS",
       "Updatable",
