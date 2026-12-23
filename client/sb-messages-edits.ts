@@ -310,10 +310,11 @@ export async function whyNotStored(call: () => Promise<unknown>): Promise<string
  * secret that can't be stored changes nothing, and there is no second write, which a tab left meanwhile could not make:
  * it reads the document no more.
  *
- * Only while the part takes no secret (`tokenWritable`: the whole job is off, or another program holds the port) it gets
- * what it needs for that before: a write of the address, the port and the service, which takes the job again where it
- * was off and leaves the switch as it is, off where the whole job was. The last write holds them once more, so nothing
- * another app cleared meanwhile is missing.
+ * Only where the part is known to take no secret before a write (the whole job is off, or another program holds the
+ * port) the address, the port and the service are written before the secret too: that takes the job again where it was
+ * off and leaves the switch as it is, off where the whole job was. The last write holds them once more, so nothing
+ * another app cleared meanwhile is missing. While the job's status is still read, or can't be read, only the part knows
+ * whether it takes a secret, so the secret goes first then as well.
  *
  * Answers null once messages are on, else why not. `write` answers as the tab's writes do: null once saved, else the
  * sentence.
@@ -335,7 +336,7 @@ export async function turnOnMessages(
     const { values: next, problem } = setMessagesService(listening, form.messagesService);
     return problem === null ? setMessagesOn(next, on) : { values: doc, problem };
   };
-  const { settingsWritable, tokenWritable } = phaseView(values, reads.status);
+  const { key, settingsWritable } = phaseView(values, reads.status);
   // The first write alone takes the job, and only where it was off when pressed: turned off meanwhile it stays off.
   const taken = (doc: Settings): Settings => (settingsWritable ? doc : withJobHere(doc));
   /** One write: null once saved, else why not, which belongs to no field. */
@@ -344,7 +345,7 @@ export async function turnOnMessages(
     return said === null ? null : { field: null, said };
   };
   if (!form.secretTyped) return wrote((doc) => filled(taken(doc), true));
-  if (!tokenWritable) {
+  if (!settingsWritable || key === "starting") {
     const failed = await wrote((doc) => filled(taken(doc), messagesSwitchView(doc, reads.status).on));
     if (failed !== null) return failed;
   }

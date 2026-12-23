@@ -2933,14 +2933,20 @@ test("the main button is the first row's that asks for something to be set, neve
   assert.equal(nextNeed([off, set, tab]), "set");
 });
 
-/** The job's status under which the part takes no secret yet: another program holds the listen port. */
+/** The job's status under which the part is known to take no secret yet: another program holds the listen port. */
 const PORT_HELD = { ...READS, status: read(statusOf({ state: "starting" })) };
+/** Every other one: only the part itself knows whether it takes a secret then, but for the first, under which it does. */
+const NOT_HELD: readonly MessagesReads[] = [
+  READS,
+  { ...READS, status: read(statusOf({ state: "keys-refused" })) },
+  { ...READS, status: { state: "reading" } },
+  { ...READS, status: { state: "failed" } },
+];
 
 test("Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document", async () => {
   // One write; two only where the part takes a secret after the first, which takes the job again where it was off.
   for (const [activeIn, reads, writes] of [
-    [null, READS, 1],
-    ["agentbox", READS, 1],
+    ...NOT_HELD.flatMap((under) => [[null, under, 1] as const, ["agentbox", under, 1] as const]),
     ["not-here", READS, 2],
     ["agentbox", PORT_HELD, 2],
   ] as const) {
@@ -2968,10 +2974,9 @@ test("Turn On writes all fields and turns messages on, the secret in its own cal
   }
 });
 
-test("a secret that can't be stored changes nothing and says so at its field; where the part takes one only after a write, that write leaves the switch as it is, off where the whole job was", async () => {
+test("a secret that can't be stored changes nothing and says so at its field, whatever the job's status, also while it is read or can't be read; where the part takes one only after a write, that write leaves the switch as it is, off where the whole job was", async () => {
   for (const [activeIn, stage2Enabled, reads, switches] of [
-    [null, false, READS, []],
-    ["agentbox", true, READS, []],
+    ...NOT_HELD.flatMap((under) => [[null, false, under, []] as const, ["agentbox", true, under, []] as const]),
     ["agentbox", true, PORT_HELD, [true]],
     ["agentbox", false, PORT_HELD, [false]],
     // Whatever the document keeps of the switch meanwhile.
@@ -2984,7 +2989,7 @@ test("a secret that can't be stored changes nothing and says so at its field; wh
     assert.deepEqual(
       doc.docs.slice(1).map((saved) => saved.stage2Enabled),
       switches,
-      `${activeIn}`,
+      `${activeIn}, ${JSON.stringify(reads.status)}`,
     );
   }
 });
@@ -3025,8 +3030,11 @@ test("where the part takes a secret Turn On ends also when the tab is left while
     saved = change(start).values;
     return Promise.resolve(null);
   };
-  assert.equal(await turnOnMessages(start, FORM, READS, write, () => Promise.resolve(null)), null);
-  assert.deepEqual([saved.stage2Enabled, saved.listenPort, saved.messagesService], [true, 8787, "messages"]);
+  for (const reads of NOT_HELD) {
+    saved = start;
+    assert.equal(await turnOnMessages(start, FORM, reads, write, () => Promise.resolve(null)), null);
+    assert.deepEqual([saved.stage2Enabled, saved.listenPort, saved.messagesService], [true, 8787, "messages"]);
+  }
 });
 
 test("the write that turns messages on holds all the form asks for, so what another app cleared while the secret was stored is not missing; a job turned off meanwhile stays off", async () => {
@@ -3074,7 +3082,7 @@ test("either all of it is written and messages are on, or what keeps them off is
       fc.boolean(),
       fc.boolean(),
       fc.boolean(),
-      fc.constantFrom(READS, PORT_HELD),
+      fc.constantFrom(...NOT_HELD, PORT_HELD),
       async (form, activeIn, stage2Enabled, set, stores, under) => {
         const reads = { ...under, token: read({ set, usable: true }) };
         const start = settingsSchema.parse({ activeIn, stage2Enabled });
@@ -3095,8 +3103,8 @@ test("either all of it is written and messages are on, or what keeps them off is
         const refused = form.secretTyped && !stores;
         assert.deepEqual(end, refused ? { field: "secret", said: "not stored" } : null);
         assert.equal(last.stage2Enabled, !refused || (stage2Enabled && activeIn !== "not-here"));
-        // Refused where the part takes one: the document is as it was. Else all the form holds is in it.
-        if (refused && under === READS && activeIn !== "not-here") {
+        // Refused, but where the fields had to go first: the document is as it was. Else all the form holds is in it.
+        if (refused && under !== PORT_HELD && activeIn !== "not-here") {
           assert.deepEqual(doc.docs, [start]);
           return;
         }
@@ -3107,7 +3115,8 @@ test("either all of it is written and messages are on, or what keeps them off is
         assert.notEqual(last.activeIn, "not-here");
       },
     ),
-    params,
+    // One typed form in fourteen is right: enough runs to refuse the secret of a right one under every status.
+    { ...params, numRuns: params.numRuns * 10 },
   );
 });
 

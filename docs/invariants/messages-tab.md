@@ -357,10 +357,12 @@ nothing is written, or all of it is written and messages are on; the check, the 
 A typed secret goes first, in its own call, and only once it is stored one write holds the address, the port, the
 service and the switch. So a secret that can't be stored says so at its field and changes nothing: messages are not
 turned on, nor off where they work with the one stored before; and a tab left while it runs holds nothing up.
-The part takes a secret only while it does the job (`tokenWritable`). Where the whole job is off, or another program
-holds the listen port, the address, the port and the service are written before the secret too. That write takes the job
-again where it was off and leaves the switch as it is; the last one holds the three once more, so nothing another app
-cleared meanwhile is missing.
+The part takes a secret only while it does the job. Where it is known to need a write for that (the whole job is off, or
+another program holds the listen port), the address, the port and the service are written before the secret too. That
+write takes the job again where it was off and leaves the switch as it is; the last one holds the three once more, so
+nothing another app cleared meanwhile is missing.
+While the job's status is still read, or can't be read, only the part knows whether it takes a secret: then the secret
+goes first as well, and a refused one changes nothing.
 The line beside the button says beforehand all that a press turns on (`turnOnLine`).
 Where messages are on already, the switch stands over the form and says that not everything is set up, and with it every
 open point the form does not ask for at a field of its own (`besideForm`), such as a listen port another program holds.
@@ -384,8 +386,9 @@ the field says why and leads to Agent Vault.
 - "the form takes a listen address exactly where the listener does: one IP address, no name, none that stands for every
   interface"
 - "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
-- "a secret that can't be stored changes nothing and says so at its field; where the part takes one only after a write,
-  that write leaves the switch as it is, off where the whole job was"
+- "a secret that can't be stored changes nothing and says so at its field, whatever the job's status, also while it is
+  read or can't be read; where the part takes one only after a write, that write leaves the switch as it is, off where
+  the whole job was"
 - "a write that fails is said at the button and turns nothing on; the one before the secret sends none, and a stored
   secret needs one write alone"
 - "where the part takes a secret Turn On ends also when the tab is left while it runs: its one write needs no document
