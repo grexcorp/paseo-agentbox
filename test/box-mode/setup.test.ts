@@ -772,6 +772,11 @@ async function pluginRegistry(versions: string[]) {
     const file = join(folder(version), "package.json");
     const manifest = { ...(JSON.parse(readFileSync(file, "utf8")) as object), version };
     writeFileSync(file, JSON.stringify(manifest));
+    // The version as the plugin's code knows it, which a release raises with package.json's.
+    const own = join(folder(version), "shared", "plugin-version.ts");
+    const code = readFileSync(own, "utf8").replace(/(PLUGIN_VERSION = )"[^"]*"/, `$1"${version}"`);
+    assert.ok(code.includes(`PLUGIN_VERSION = "${version}"`), code);
+    writeFileSync(own, code);
     sh("tar", ["-czf", join(dir, `${version}.tgz`), "-C", join(dir, version), "package"]);
     const integrity = `sha512-${createHash("sha512")
       .update(readFileSync(join(dir, `${version}.tgz`)))
@@ -784,13 +789,14 @@ async function pluginRegistry(versions: string[]) {
 }
 
 test("box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting and the running box stay", async () => {
-  const [from, to] = ["9.0.0-rc.1", "9.0.0-rc.2"];
+  // `inApp`: the plugin alone brought there in the app, before `update` (B171).
+  const [from, inApp, to] = ["9.0.0-rc.1", "9.0.0-rc.2", "9.0.0-rc.3"];
   // npm beside node, as every install of node has it: the test's node is a copy of the program alone.
   const npmCli = realpathSync(join(dirname(process.execPath), "npm"));
   writeFileSync(join(nodeFolder(), "npm"), `#!/bin/sh\nexec '${join(nodeFolder(), "node")}' '${npmCli}' "$@"\n`, {
     mode: 0o755,
   });
-  const registry = await pluginRegistry([from, to]);
+  const registry = await pluginRegistry([from, inApp, to]);
   const setupAsync = (script: string, args: string[]) =>
     new Promise<{ status: number | null; out: string }>((resolve) => {
       const env = { ...setupEnv(host), npm_config_registry: registry.url };
@@ -818,6 +824,18 @@ test("box mode setup B170: update brings the host's files and the plugin to a ne
       await client.close();
     }
   };
+  /** Why the setup checklist's box mode line has its light, as the plugin in the daemon answers it. */
+  const boxModeLine = async () => {
+    const client = await answering();
+    try {
+      const { lines } = (await client.invokePluginRpc("agentbox", "agentbox.setup", {})) as {
+        lines: { check: string; reason: string }[];
+      };
+      return lines.find(({ check }) => check === "boxMode")?.reason;
+    } finally {
+      await client.close();
+    }
+  };
   try {
     const on = await setupAsync(join(registry.folder(from), "box-mode", "setup.sh"), onArgs());
     assert.equal(on.status, 0, on.out);
@@ -840,27 +858,47 @@ test("box mode setup B170: update brings the host's files and the plugin to a ne
     } finally {
       await client.close();
     }
+    assert.equal(await boxModeLine(), "boxModeOn");
+    const app = await answering();
+    try {
+      const previews = await app.previewPluginUpdates({
+        pluginId: "agentbox",
+        target: { kind: "npm", version: inApp },
+      });
+      const proposals = previews.flatMap(({ proposal }) => (proposal ? [proposal] : []));
+      assert.equal(proposals.length, 1, JSON.stringify(previews));
+      const applied = await app.applyPluginUpdates(proposals);
+      assert.equal(
+        (await app.listPlugins()).find(({ id }) => id === "agentbox")?.enabled,
+        true,
+        JSON.stringify(applied),
+      );
+    } finally {
+      await app.close();
+    }
+    assert.equal(await boxModeLine(), "boxModeHostFilesOld", "the plugin alone is newer");
     const setting = JSON.stringify({ version: 1, values: { note: "b170" } });
     asBox('printf %s "$2" > "$1"', settings, setting);
     hostPodman("run", "--detach", `--name=${box}`, `--label=${BOX_LABEL}=b170`, NODE_IMAGE, "sleep", "infinity");
     const before = { ...(await inPaseo()), box: boxState() };
-    assert.equal(before.plugin, from);
+    assert.equal(before.plugin, inApp);
     assert.equal(before.chats.length > 0, true);
     assert.match(before.box, / true /);
     const pid = daemonPids(paseoHome)[0];
 
     const updated = await setupAsync(libSetup(host), ["update"]);
     assert.equal(updated.status, 0, updated.out);
-    assert.match(updated.out, /^Box mode is updated from 9\.0\.0-rc\.1 to 9\.0\.0-rc\.2: the daemon runs/m);
+    assert.match(updated.out, /^Box mode is updated from 9\.0\.0-rc\.1 to 9\.0\.0-rc\.3: the daemon runs/m);
     assert.equal(readFileSync(join(stateDir(host), "version"), "utf8"), `${to}\n`);
     assert.notEqual(daemonPids(paseoHome)[0], pid);
+    assert.equal(await boxModeLine(), "boxModeOn", "update brought the host's files to the plugin's version");
     assert.deepEqual({ ...(await inPaseo()), box: boxState() }, { ...before, plugin: to });
     assert.equal(sh("podman", ["unshare", "cat", settings]), setting);
     assert.equal(nsOwner(paseoHome), BOX);
 
     const again = await setupAsync(libSetup(host), ["update"]);
     assert.equal(again.status, 0, again.out);
-    assert.match(again.out, /^Box mode is up to date: .* 9\.0\.0-rc\.2; nothing was changed\.$/m);
+    assert.match(again.out, /^Box mode is up to date: .* 9\.0\.0-rc\.3; nothing was changed\.$/m);
     const off = await setupAsync(libSetup(host), ["off"]);
     assert.equal(off.status, 0, off.out);
     assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "active");

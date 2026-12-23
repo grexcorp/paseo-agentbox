@@ -67,7 +67,7 @@ function readyHost(): SetupFacts {
     groups: ["agent"],
     git: { name: true, email: true },
     blockOnFailure: false,
-    boxMode: { on: true, refused: null, netGuard: true },
+    boxMode: { on: true, refused: null, netGuard: true, hostFilesOld: false },
     inBoxMode: true,
   };
 }
@@ -92,7 +92,7 @@ const startOf = ({ providers, inBoxMode, podman, image, agentTools, boxMode }: S
 });
 
 /** Box mode on with its network guard, refused for nothing. */
-const ON = Object.freeze({ on: true as const, refused: null, netGuard: true });
+const ON = Object.freeze({ on: true as const, refused: null, netGuard: true, hostFilesOld: false });
 
 /** The checklist over readers that answer `facts` (a function: read anew at each read), logging into `logs`. */
 function checklistOf(
@@ -425,6 +425,7 @@ const factsArb = fc.record<SetupFacts>({
       on: fc.constant(true as const),
       refused: fc.constantFrom(null, "noBoxHomes" as const, "badBoxHomes" as const),
       netGuard: fc.constantFrom(true, false, null),
+      hostFilesOld: fc.boolean(),
     }),
     fc.record({
       on: fc.constant(false as const),
@@ -744,6 +745,16 @@ test("B105: box mode without its network guard is red, unknown is red too, and n
   assert.ok(!(await boxModeOffered({ ...ON, netGuard: null })));
 });
 
+test("B171: host files older than the plugin are yellow, close no start and offer no setup; what keeps starts closed is said first", async () => {
+  const old = { ...ON, hostFilesOld: true };
+  assert.deepEqual(await boxModeLine(old), { light: "yellow", reason: "boxModeHostFilesOld" });
+  assert.equal((await gateOf({ ...readyHost(), boxMode: old })).open, true);
+  assert.ok(!(await boxModeOffered(old)));
+  assert.equal((await boxModeLine({ ...old, netGuard: false })).reason, "boxModeNoNetGuard");
+  assert.equal((await boxModeLine({ ...old, netGuard: null })).reason, "boxModeNetGuardUnknown");
+  assert.equal((await boxModeLine({ ...old, refused: "noBoxHomes" })).reason, "boxModeRefusedNoBoxHomes");
+});
+
 test("box mode: a kernel feature missing is red, names it, and offers no button", async () => {
   const cases: [Partial<KernelFacts>, string][] = [
     [{ setpriv: null }, "boxModeSetpriv"],
@@ -826,8 +837,8 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
     off({ daemonUnit: "pm2-u.service", unit: "running" }),
     off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
     off({ missing: "unit" }),
-    { on: true as const, refused: null, netGuard: true },
-    { on: true as const, refused: "noBoxHomes" as const, netGuard: true },
+    ON,
+    { ...ON, refused: "noBoxHomes" as const },
   ]) {
     assert.equal((await lineFor(facts))?.daemonUnit, undefined, JSON.stringify(facts));
   }

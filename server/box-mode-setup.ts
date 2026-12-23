@@ -4,13 +4,14 @@ import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import { daemonUnit, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
-import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
+import { boxHomesRefusal, hostFilesOld, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
 import { cliFolderFirst } from "./cli-path.mjs";
 import { hostUser, readLoginPath, type HostUser } from "./login-path";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import { BOX_MODE_LIB, BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SETUP_SAID } from "../shared/setup-checklist";
 import type {
@@ -247,10 +248,16 @@ export class BoxModeSetup {
     return (await this.read(paseo, offered)).facts;
   }
 
-  /** Box mode's facts while it is on (refused or not, with its network guard), null off; for each start too. */
+  /** Box mode's facts while it is on (refused or not, its network guard, the age of its files), null off; for each start too. */
   async onFacts(): Promise<Extract<BoxModeFacts, { on: true }> | null> {
     if (!this.on) return null;
-    return { on: true, refused: boxHomesRefusal(this.options.profile), netGuard: this.netGuard() };
+    const { profile } = this.options;
+    return {
+      on: true,
+      refused: boxHomesRefusal(profile),
+      netGuard: this.netGuard(),
+      hostFilesOld: hostFilesOld(profile, PLUGIN_VERSION),
+    };
   }
 
   /** The line's facts with the setup's plan, both from one read. */

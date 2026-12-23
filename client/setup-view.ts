@@ -1,5 +1,7 @@
 import {
   BOX_MODE_OFF_COMMAND,
+  BOX_MODE_RUNS,
+  BOX_MODE_UPDATE_COMMAND,
   BOX_MODE_OFFERED,
   cliPathCommand,
   HARDENING_NEXT_URL,
@@ -335,12 +337,13 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
 function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {
   const copy = (text: string): SetupButton => ({ label: BOX_TEXTS.setup.copy, does: { kind: "copy", text }, disabled });
   if (act === "copyOff") return copy(BOX_MODE_OFF_COMMAND);
+  if (act === "copyUpdate") return copy(BOX_MODE_UPDATE_COMMAND);
   if (act !== "copyPath") return buttonOf(act, disabled, link);
   return line.profile === undefined ? null : copy(cliPathCommand(line.profile));
 }
 
 /** The word of each button of a step, by what it does (`SetupStepAct`). */
-const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff">, string>> = {
+const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff" | "copyUpdate">, string>> = {
   docs: BOX_TEXTS.setup.show,
   connect: BOX_TEXTS.setup.connect,
   build: BOX_TEXTS.image.build,
@@ -382,6 +385,7 @@ function restOf(
   const { stage, image } = BOX_TEXTS;
   const quiet = lines.filter((line) => !open.includes(line));
   const boxMode = lines.find((line) => line.check === "boxMode");
+  const runs = boxMode !== undefined && BOX_MODE_RUNS.includes(boxMode.reason);
   const starter = list.state === "read" && boxListState(list) === "read" && list.value.starter;
   const job = imageJob(list, sent);
   const built = quiet.some((line) => line.reason === "imageReady");
@@ -396,7 +400,7 @@ function restOf(
     key: "rest",
     done,
     title: words.rest(!done, quiet.every(isFine)),
-    stage: !starter ? null : boxMode?.reason === "boxModeOn" ? stage.boxMode : stage.plain,
+    stage: !starter ? null : runs ? stage.boxMode : stage.plain,
     means: starter ? [stage.means, stage.otherWrapper] : [],
     link: HARDENING_NEXT_URL,
     facts: quiet.map((line) => ({
@@ -414,7 +418,7 @@ function restOf(
       pill: isFine(line) ? null : pillOf(line),
     })),
     buttons: [
-      ...(boxMode?.reason === "boxModeOn" ? [goBack] : []),
+      ...(runs ? [goBack] : []),
       ...(offered ? [buttonOf("boxMode")] : []),
       // Also once built, so the image can be built anew without setting a box up again (F13).
       ...(built ? [buttonOf("build", job === "running")] : []),
