@@ -50,7 +50,8 @@ export function answer(command, input, a, b) {
     // The plugin names one oldest Paseo; Paseo itself reads any other range when it takes the plugin.
     const range = read?.requirements?.paseo;
     const floor = typeof range === "string" ? exactVersion(/^>=\s*(\S+)$/.exec(range)?.[1]) : undefined;
-    return floor && exactVersion(a) && compareExact(a, floor) < 0 ? `${floor} or later` : "";
+    // A nightly counts as its release, as in Paseo's own check (`assertPluginCompatibility`).
+    return floor && exactVersion(a) && compareExact(a.split("-")[0], floor) < 0 ? `${floor} or later` : "";
   }
   if (command === "package") return read?.name === PACKAGE ? exactVersion(read.version) : undefined;
   const entry = own(read);
