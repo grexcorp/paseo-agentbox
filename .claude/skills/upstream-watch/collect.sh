@@ -6,8 +6,8 @@
 # and builds the plugin in a throwaway copy against the newest @getpaseo/plugin and the peers it pins
 # (install-specs.mjs; install, typecheck, check:rules when present, tests, build check,
 # `npm audit --omit=dev`), each step `GREEN <step>` or `RED <step>`. An upstream that cannot be read
-# prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself prints
-# `BUILD ERROR`. Before the build, the state of the listed chance items (chances.mjs): a line
+# prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself, or
+# tests refused for too little memory, prints `BUILD ERROR`. Before the build, the state of the listed chance items (chances.mjs): a line
 # `CHANCE <item> ...` for each that moved since the last run, a `WARN` for one not read.
 #
 # Usage: collect.sh [update]. Monthly runs start each upstream at its tag in state.json; `update` (before
@@ -196,11 +196,17 @@ paseo_side() {
 }
 
 # The committed plugin, built in a throwaway copy against the newest @getpaseo/plugin. Each step prints
-# `GREEN <step>` or `RED <step>`; skipped (except the audit) when the newest version is the one in package.json.
+# `GREEN <step>` or `RED <step>` (the tests refused for too little memory `BUILD ERROR`); skipped (except the audit) when the newest version is the one in package.json.
 step() { # name file command...
   name=$1; file=$2; shift 2
   if (cd "$copy" && "$@") > "$run/$file" 2>&1; then echo "GREEN $name"
-  else echo "RED $name (exit $?, $file)"; return 1; fi
+  else
+    code=$?
+    # The full suite refused for too little memory (REFUSED in scripts/many-tests-guard.mjs): not checked, not red.
+    if [ "$name" = tests ] && [ "$code" = 75 ]; then echo "BUILD ERROR: tests not run, too little memory ($file)"
+    else echo "RED $name (exit $code, $file)"; fi
+    return 1
+  fi
 }
 build() {
   audit

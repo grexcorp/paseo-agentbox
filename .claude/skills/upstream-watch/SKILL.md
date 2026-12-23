@@ -227,6 +227,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/package.json` pins (`collect.sh` prints it for both releases). A new name, a value of another form, a
   name set for another kind of start, or an SDK option Paseo newly uses that sets one is a finding: decide its row (see
   "Keeping it current").
+  A service's port is forwarded into its box by what these files show too (invariant OS12): Paseo starts a service as a
+  terminal of the source `script` with `PASEO_PORT` in the request, and reaches it at that port on `127.0.0.1`. Another
+  source, name or address is a finding.
 - **Paseo, the terminal worker's socket in box mode** (`box-mode/paseo-daemon-ns.sh`, invariant BM31, as of 0.21.6)
   (premise `terminal-socket`: `packages/server/src/terminal/terminal-worker-socket-path.ts`): the worker's socket
   is `tw-<16 hex>-<pid>-<uuid>.sock`, in `eligibleUnixSocketPaths` first in `$PASEO_HOME/terminal-worker/sock`, then in
@@ -520,6 +523,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      `install-specs.mjs`), `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
      version in `package.json`), and `audit` (`npm audit --omit=dev --audit-level=high`). Each prints
      `GREEN <step>` or `RED <step>` with its output file; for a `RED`, read only the first errors in that file.
+     With too little memory `tests` does not run and prints a `BUILD ERROR` line: "Check not possible", not a break.
    - Chances (see "Chances"): `CHANCE PASEO <n> added lines name a signal (paseo-chances.txt)` when a new Paseo
      release adds a line with a search word, and `CHANCE <item> <state> (was <old>); <k> new comments: <title>` for
      each listed item that moved since the last run (merged, closed, reopened, a new answer). An item not read is a
@@ -638,8 +642,9 @@ version and the cause in an annotation; a run of this skill on that version then
   `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
   box mode runs that version;
 - a misfit of the terminal hook's anchor (its whole file, `TERMINAL_HOOK` and `TERMINAL_HOOK_FILE` in
-  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function):
-  read the change; only when it starts nothing without the wrap, adapt the anchor;
+  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function),
+  or of a worktree command's run and start (`LIFECYCLE_RUN`): read the change; only when it starts
+  nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.

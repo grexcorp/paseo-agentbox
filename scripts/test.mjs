@@ -1,6 +1,8 @@
 // `npm test`: every test file of test/, in the two runs of scripts/test-run.mjs. `--half=others` or `--half=costs`
 // (first argument) runs only that run, as CI's two test jobs do; without it both run. The other arguments are passed
-// to the runs as options of `node --test`.
+// to the runs as options of `node --test`. Outside CI it refuses to start with too little memory
+// (scripts/many-tests-guard.mjs).
+import { refuseOnLowMemory } from "./many-tests-guard.mjs";
 import { DIR, HALVES, hasCostCheck, runSplit, testFiles } from "./test-run.mjs";
 
 const REPORTERS = [
@@ -27,4 +29,5 @@ if (!files.some(hasCostCheck)) {
   console.error(`scripts/test.mjs: no test file in ${DIR}/ imports ./linear-cost; the cost checks would not run alone`);
   process.exit(1);
 }
+refuseOnLowMemory();
 process.exitCode = runSplit(files, [...REPORTERS, ...args], false, halves).pass ? 0 : 1;

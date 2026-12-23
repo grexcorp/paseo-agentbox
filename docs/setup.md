@@ -242,6 +242,12 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs: the one `http` address it opens
     ([Security](security.md)).
+  - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
+    `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it runs,
+    whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also the box's
+    own preview port, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
+    47199) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
+    reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
     it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box outside
@@ -448,7 +454,7 @@ Each part of a box's subfolder is optional, and the box gets it read-only:
 | `.claude/` (skills, subagents) | `/etc/claude-code/.claude` |
 | `hooks/`, `bin/` | `/etc/claude-code/hooks`, `/etc/claude-code/bin`, for the settings to name |
 | `codex-skills/` | `/etc/codex/skills`, Codex's skills of its system layer |
-| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL`, no link in the tab) |
+| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL`, no link in the tab), and a service of `paseo.json` runs without being reachable from outside the box |
 
 - **Rules text.** Put a box's text in its `CLAUDE.md`, never as `claudeMd` in its settings: a key of a later file
   replaces the same key of the rules for every box.

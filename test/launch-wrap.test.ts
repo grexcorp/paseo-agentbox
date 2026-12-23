@@ -58,6 +58,8 @@ import {
 } from "../server/own-starter";
 import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
+import { SERVICE_PORTS } from "../server/service-forward.mjs";
+import { isServiceStart } from "../server/start-env.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
@@ -573,7 +575,9 @@ const startOf = (hook: string, request: Record<string, unknown>) =>
   ({
     kind:
       hook === "terminal.create.before"
-        ? "terminal"
+        ? isServiceStart(String(request.source), (request.env ?? {}) as Record<string, string>)
+          ? "service"
+          : "terminal"
         : hook === "command.run.before"
           ? "command"
           : request.provider === "claude"
@@ -876,6 +880,44 @@ test("OS10 B165: each kind of start names Paseo's variables for it: Claude's for
   mkdirSync(file);
   assert.ok(!named((await run("agent.open.before", openRequest({ provider: "mine" }))).wrap).includes(claudes));
   assert.equal(unread(), 2, "no file to read");
+});
+
+test("OS12 B160: a service of paseo.json gets its variables by name and its port to forward; a port outside the range starts nothing, and no other start gets either", async (t) => {
+  const env = {
+    HOST: "127.0.0.1",
+    PASEO_PORT: "4711",
+    PASEO_URL: "http://localhost:4711",
+    PASEO_SERVICE_WEB_APP_PORT: "4711",
+    PASEO_SERVICE_WEB_APP_URL: "http://localhost:4711",
+  };
+  const { run, logs } = launchesIn(t, { env });
+  const own = (wrap: string[]) => named(wrap).filter((name) => name in env);
+  const out = await run("terminal.create.before", terminal({ source: "script", env }));
+  assert.deepEqual(own(out.wrap).sort(), Object.keys(env).sort());
+  assert.equal(out.wrap[out.wrap.indexOf("--service-port") + 1], "4711");
+  assert.ok(!out.wrap.some((word: string) => word.includes("localhost:4711")), "no value in the wrap");
+  for (const [hook, request] of [
+    // The daemon's environment holds the names, the request does not.
+    ...STARTS,
+    ...(["client", "agent", "worktree"] as const).map(
+      (source) => ["terminal.create.before", terminal({ source, env })] as const,
+    ),
+    ["command.run.before", command({ env })] as const,
+    ["agent.open.before", openRequest({ env })] as const,
+  ]) {
+    const { wrap } = await run(hook, request);
+    assert.deepEqual(own(wrap), [], label(hook, request));
+    assert.ok(!wrap.includes("--service-port"), label(hook, request));
+  }
+  for (const port of ["80", "1023", "65536", "", "x"])
+    await assert.rejects(
+      run("terminal.create.before", terminal({ source: "script", env: { ...env, PASEO_PORT: port } })),
+      (error: Error) =>
+        error.message ===
+        `Agentbox: port ${port} is no port from ${SERVICE_PORTS.first} to ${SERVICE_PORTS.last}, so the service does not start. Set another "port" for it in paseo.json.`,
+      port,
+    );
+  assert.ok(logs.some((line) => line.includes("the service's port 80 is not one to forward")));
 });
 
 test("OS10 B165: with the general proxy a built-in box gets the fixed NO_PROXY, never the request's or the host's; without it, or outside a box, nothing changes", async (t) => {
