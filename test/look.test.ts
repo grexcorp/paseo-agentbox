@@ -2545,7 +2545,6 @@ const OWN_SHAPES = new Set(
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/connections-screen.tsx": 36,
   "client/connections-sheet.tsx": 12,
-  "client/panel.tsx": 4,
   "client/project-services.tsx": 5,
   "client/sb-messages-screen.tsx": 20,
   "client/sb-runs-screen.tsx": 29,
