@@ -500,8 +500,8 @@ const inBoxRunning = (pattern: string) =>
   inBuiltInBox(
     `for d in /proc/[0-9]*; do tr '\\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q '${pattern}' && echo "$d"; done; true`,
   ).trim();
-/** The processes of the forwarding in the box. */
-const helpers = () => inBoxRunning("[s]erviceRelayInBox([0-9]");
+/** The processes in the box that forward `port`; services other tests left running have their own. */
+const helpers = (port: number) => inBoxRunning(`[s]erviceRelayInBox(${port},`);
 /** The pid on this host of the own starter that forwards `port`. */
 function starterOf(port: number): string {
   for (const pid of readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name))) {
@@ -605,7 +605,7 @@ test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of t
   for (const [what, end] of ends) {
     const started = await startService("again");
     assert.equal(await page(port, started.terminalId), `again ${port} http://localhost:${port}`, what);
-    assert.notEqual(helpers(), "", `${what}: the helper runs while the service does`);
+    assert.notEqual(helpers(port), "", `${what}: the helper runs while the service does`);
     await end();
     await until(stopped, `${what}: Paseo shows the service as stopped`, { timeoutMs: 30_000, everyMs: 50 });
     // At once at the same port, while the last one may still end in the box.
@@ -613,20 +613,9 @@ test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of t
     assert.equal(await page(port, next.terminalId), `again ${port} http://localhost:${port}`, `after ${what}`);
     await c().stopWorkspaceScript(wsId, "again");
     await until(() => portFree(port), `after ${what}: the port is free`, { timeoutMs: 10_000, everyMs: 50 });
-    await until(() => helpers() === "", `after ${what}: no helper in the box`, {
+    await until(() => helpers(port) === "", `after ${what}: no helper in the box`, {
       timeoutMs: 20_000,
       everyMs: 250,
-    }).catch(async (error: unknown) => {
-      // Whether something still writes to them, and what of the forwarding lives on the host.
-      const reads = () => inBuiltInBox(`grep -H rchar ${helpers().replace(/$/gm, "/io").replace(/\n/g, " ")}; true`);
-      const before = reads();
-      await new Promise((resolve) => setTimeout(resolve, 9000));
-      const host = sh("ps", ["-eo", "pid,ppid,sid,stat,etime,args"])
-        .split("\n")
-        .filter((line) => /own-starter\.mjs|serviceRelayInBox/.test(line))
-        .map((line) => line.slice(0, 260));
-      const seen = [before, reads(), inBuiltInBox("ps -o pid,stat,etime,args | cut -c1-90"), ...host].join("\n");
-      throw new Error(`${String(error)}: ${seen.replace(/\n/g, " | ")}`);
     });
   }
 });
