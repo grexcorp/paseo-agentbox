@@ -7,6 +7,9 @@
 `paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
 folder `$PASEO_HOME/plugin-data/agentbox`.
 
+The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from Podman and Paseo stay under Apache-2.0
+([THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)).
+
 ### Changed
 
 - Built-in boxes: the plugin downloads nothing for the box image before you agreed once. The first start of an agent, and
