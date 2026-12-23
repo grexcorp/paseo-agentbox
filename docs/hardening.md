@@ -22,7 +22,7 @@ its `node`. A program another user could swap is not started.
 
 **To put it right.** The daemon log names the folder or the program and why, such as `paseo cli: /home/<user>/.local is
 writable by group or others`. Take that right away with `chmod go-w <folder>`; the next check passes, without a restart.
-So that new folders stay closed: [umask 002](setup.md#boxes).
+So that new folders stay closed: [umask 002](setup.md#umask-002).
 
 <a id="standard-no-program-from-settings"></a>
 
@@ -43,14 +43,17 @@ variable of this plugin ([Podman](security.md#box-start), [Paseo CLI](security.m
 
 ### No shell
 
-Every program runs without a shell, in the folder `/`, with arguments only from the plugin's own builders
-([Podman](security.md#box-arguments), [Paseo CLI](security.md#paseo-cli-arguments)).
+`podman` and `paseo` run without a shell, in the folder `/`, with arguments only from the plugin's own builders
+([Podman](security.md#box-arguments), [Paseo CLI](security.md#paseo-cli-arguments)). Where the plugin runs a shell, its
+script is a fixed text of the plugin's; the one shell that reads your own files is the
+[login shell](security.md#login-shell) the setup asks for its `PATH`, before box mode is set up.
 
 <a id="standard-output-kept-out"></a>
 
 ### A program's output stays out of logs and answers
 
-([Podman](security.md#box-output), [Paseo CLI](security.md#paseo-cli-arguments))
+Podman's for a box action and the Paseo CLI's ([Podman](security.md#box-output), also for the one exception, Git's own
+words when the app pulls or pushes in box mode; [Paseo CLI](security.md#paseo-cli-arguments)).
 
 <a id="standard-one-log-line-per-value"></a>
 
@@ -83,13 +86,13 @@ A value from outside cannot add a line to the daemon log that looks like the plu
 ### Paseo's own Git
 
 In box mode (the plugin's starter for the daemon) every `git` Paseo starts runs through the plugin's git wrapper,
-under Landlock: nothing a box writes into a repository's configuration runs on the host, Git writes only below the
-project and worktree folders, and fetch and push from the app do not work; the Git view stays
+under Landlock: nothing a box writes into a repository's configuration runs on the host, and Git writes only below the
+data roots, never in the box homes' folder. Fetch, pull and push from the app run in the project's box instead
 ([Security](security.md#box-mode-paseos-own-git)). Outside box mode, [Paseo's own Git on the host](#hardened-paseo-git)
 says what a hardened host does.
 
 The topics below are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab checks
-each, and *Show How* at a step still open leads to its topic here. While a check that closes starts is red, every start
+each; a step whose button is *Show How* leads to its topic here. While a check that closes starts is red, every start
 answers "Agentbox: setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)).
 
 <a id="standard-paseo-wrap"></a>
@@ -125,7 +128,8 @@ Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PA
 than running agents outside a box.
 
 **To put it right.** Install Podman and pasta from your system's packages (on Debian and Ubuntu: `sudo apt install podman
-passt`), so that `podman` is on the daemon's `PATH`. `podman --version` says which version it is, and run as the daemon's
+passt`), so that `podman` is on the daemon's `PATH`. The checklist does not check pasta, which has a
+[least release](setup.md#built-in-boxes) of its own. `podman --version` says which version it is, and run as the daemon's
 user, `podman info --format '{{.Host.Security.Rootless}}'` answers `true` where it runs without root: a daemon that runs
 as root itself gets no rootless Podman, so give it [a user of its own](#simple-own-user-or-vm).
 
@@ -133,8 +137,9 @@ as root itself gets no rootless Podman, so give it [a user of its own](#simple-o
 
 ### The box image
 
-Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you confirm it
-([Setup](setup.md#built-in-boxes)). A missing image that cannot be built closes every start.
+Built-in boxes start from the image of the plugin's Containerfile, built on this host: by *Build Image…*, by *Set Up
+Again*, or by the first box that needs it ([Setup](setup.md#built-in-boxes)). A missing image that cannot be built closes
+every start.
 
 **To put it right.** The image can be built once Podman is as above and, where the daemon's environment names an own
 Containerfile, once the daemon can use that file ([own
@@ -145,16 +150,17 @@ Containerfile](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). The 
 ### The connection to Infisical
 
 The plugin reads its services from Infisical with the host's machine identity ([Setup](setup.md#in-infisical-and-paseo)).
-With *Block on failure* on, a failed read of the services closes every start that needs a session, as each such
-launch would fail anyway. A connection that is not set up lets starts go on without a session.
+With *When no session can be fetched* set to *Refuse the start*, a failed read of the services closes every start that
+needs a session, as each such launch would fail anyway. A connection that is not set up lets starts go on without a session.
 
 <a id="standard-token-proxy"></a>
 
 ### Tokens stay in the Agent Vault proxy
 
 Agents get a session token for the Agent Vault proxy, never a service's own credentials
-([Security](security.md#separation)). The proxy's address and its CA must be known; with *Block on failure* on, a
-missing proxy URL closes every start that needs a session. A CA that cannot be fetched lets starts go on without it.
+([Security](security.md#separation)). The proxy's address and its CA must be known; with *Refuse the start* chosen as
+above, a missing proxy URL closes every start that needs a session. A CA that cannot be fetched lets starts go on without
+it.
 
 <a id="standard-git-identity"></a>
 
@@ -193,7 +199,8 @@ keys or other services.
 
 ### Paseo's agent tools off
 
-Paseo's agent tools let an agent talk to the daemon, with one token for all agents and no project boundary.
+Paseo's agent tools let an agent talk to the daemon, with one token for all agents and no project boundary. While a
+provider whose agents start in boxes has them on, every start is refused ([Setup](setup.md#setup-checklist)).
 
 **To put it right.** Turn off *Enable tools* in the host's settings in Paseo, or set it in the daemon's `config.json` and
 restart the daemon:
@@ -273,7 +280,7 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
 
 A project's `paseo.json` can name services. Before Paseo 0.22.4 their `servicePorts.portScript` runs on the host as the
 daemon user, outside the box, and no plugin hook reaches it; from 0.22.4 on it runs in the project's box, but still on
-the host while the plugin is off or Podman is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
+the host while the plugin is off or right after Podman disappeared ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
 write that file, and can start the service itself through Paseo's tool `start_workspace_script`. Do not start such
 services from Paseo. Box mode closes this: its Paseo is patched to run a port script only behind the plugin's wrap
 and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names)).
@@ -316,14 +323,11 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 
 ### The host's addresses blocked for the boxes
 
-In box mode, its network guard does this ([Box mode: the network guard](setup.md#box-mode-the-network-guard)): an
-nftables rule drops every new connection of your user's processes to an address of the host other than loopback and to
-Tailscale's service addresses except DNS, and rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
-for the daemon user yourself: a rule on `169.254.1.2` alone is not enough, since the packets the host sees come from
-pasta in the host's own network and name the host's real address. On a host with Tailscale, block its service addresses
-`100.100.100.100` and `fd7a:115c:a1e0::53` too, except DNS on port 53: they are no address of the host, but its
-Tailscale web client answers there. Then try from inside a box that a service of the
-host no longer answers.
+In box mode, its network guard does this with an nftables rule ([what it drops and
+why](setup.md#box-mode-the-network-guard)). Without box mode, write such a rule for the daemon user yourself, for the same
+addresses, Tailscale's service addresses included (only there, DNS on port 53 stays open): a rule on `169.254.1.2` alone is not enough, since the packets the host
+sees come from pasta in the host's own network and name the host's real address. Then try from inside a box that a service
+of the host no longer answers.
 
 <a id="hardened-token-gateway"></a>
 
@@ -338,10 +342,8 @@ puts the real token in on the way out: Infisical Agent Vault for services, a gat
 ### Paseo's own Git on the host
 
 Paseo runs Git as the daemon user, on the host, in every project and worktree folder
-([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). The agent in the box writes the repository's `.git/config`,
-and Git runs the commands named there (filters, `credential.helper`, `core.sshCommand`): a way around the box. Git's
-check of the folder's owner does not help, because Paseo sets `GIT_DIR` itself for some calls, and Git then skips that
-check.
+and there it runs the commands the repository's configuration names, which the agent in the box writes: a way around the
+box that Git's own checks do not close ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
 A hardened host puts a root-owned Git lock early on the daemon's `PATH`: a `git` that refuses to run under the
 project and box folders (such as `/srv/projects` on `server-a`) and passes every other call to the real Git. Paseo

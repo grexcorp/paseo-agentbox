@@ -27,9 +27,10 @@ runs and threads*) gives all three up with *Turn Off*, which keeps your settings
 *Messages between projects*, or *Turn On* of the form that stands in its place takes them again.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
-While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's rows and
-the *Connections* page show what they read, say in one sentence that the job is off (with *Open in Messages* where
-that tab is the way on) and change nothing.
+While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's row *Scheduled
+runs* and the *Connections* page show what they read, say in one sentence that the job is off (with *Open in Messages*
+where that tab is the way on) and change nothing. The Overview's row *Messages* says what the job is for, with the pill
+*Off*.
 
 ## Scheduled runs
 
@@ -92,7 +93,8 @@ wait for their first run and those that need a look, each only while there is on
 
 ### What is never touched
 
-- Runs of schedules you did not switch on, background agents and subagents.
+- Runs of schedules that you did not switch on and that no agent set ([Schedules set by agents](#schedules-set-by-agents)
+  are tidied up without a switch), background agents and subagents.
 - Runs that failed, were canceled, wait on a permission, are already archived or have more than one turn (for example
   because you already replied).
 - A schedule without the plugin's signed mark is never taken for an agent schedule ([the mark](#the-mark)).
@@ -123,8 +125,8 @@ therefore stay
   tunnel.
 
 Never set the listen address to an address on a shared network such as a LAN or a public interface. The plugin takes
-only the IP address of one interface (never `0.0.0.0` or `::`), but it cannot tell what kind of network that address
-belongs to, so it does not check this.
+only the address of one interface ([Security](security.md#messages-listener)), but it cannot tell what kind of network
+that address belongs to, so it does not check this.
 
 ### Set it up
 
@@ -170,10 +172,9 @@ one and *Listener* in *Settings* says why.
 
 ### Routes
 
-A route lets agents of one project message another project. Its state on the *Connections* page: *Working*, *Not
-working* (with why: two rules for one route, a rule left incomplete, messages within a project turned off, a project
-without the messages service, messages not received now, or a note on the rule), *Off* (messages are off, or the job
-is), *Checking* or *Unknown*. The *Messages* tab says how many of the same routes work.
+A route lets agents of one project message another project. The *Connections* page shows each with its state and, where
+it does not work, why ([the states](reference.md#the-connections-page)); the *Messages* tab says how many of the same
+routes work.
 
 A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
 its first) in plan mode (or its first mode). Under *Details* in the sheet, each route out of the project sets the
@@ -231,7 +232,8 @@ the threads screen, as does the row *Threads* on the *Messages* tab. It lists th
 first (failed ones first among them, then newest first), finished ones folded under *Finished*. A row shows the
 thread's title, the two projects, how long ago it started, the replies left and, as its pill, the state of the agent the
 message started: *Busy* (working on the message or a reply), *Needs a look* (stopped without marking the thread done),
-*Not working* (its last turn failed) or *Archived*; a thread that is done says *marked done* and has no pill. Pressing a
+*Not working* (its last turn failed) or *Archived*. A thread that is done says *marked done*; it has a pill only while its
+agent works again, failed or is archived. Pressing a
 row opens that agent. The screen never shows a message or a reply; a thread list that could not be read whole shows the
 error, not a part of it.
 
