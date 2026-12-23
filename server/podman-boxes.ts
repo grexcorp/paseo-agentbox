@@ -572,9 +572,9 @@ export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
   return podman(["image", "exists", image]);
 }
 
-/** Lists the repository of each box image of the plugin, of any version (`BuildConsent`), one a line. Pure. */
+/** Lists the repository of each box image of the plugin, also with own additions, of any version (`BuildConsent`), one a line. Pure. */
 export function podmanPluginImagesArgv(): PodmanArgv {
-  return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}:*`, "--format={{.Repository}}"]);
+  return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}*:*`, "--format={{.Repository}}"]);
 }
 
 /** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */

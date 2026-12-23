@@ -313,8 +313,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   imageNotAllowed: {
     title: "Build the box image",
-    why: "No agent starts without it",
-    means: "It downloads software, so you're asked first",
+    why: "It downloads software, so you're asked first",
     act: "build",
   },
   imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },

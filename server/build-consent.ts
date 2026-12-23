@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { BOX_IMAGE_REPOSITORY } from "./box-image";
+import { BOX_IMAGE_REPOSITORIES } from "./box-image";
 import { ProgramAnswer, type BoxCommand } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
@@ -21,7 +21,7 @@ const IMAGES_TIMEOUT_MS = 5_000;
 const noteSchema = z.object({ agreedAt: z.string().min(1) });
 
 export interface BuildConsentOptions {
-  command: Pick<BoxCommand, "podman">;
+  command: Pick<BoxCommand, "podman" | "stopping">;
   data: DataFolder;
   log: (text: LogText) => void;
   now: () => number;
@@ -30,24 +30,41 @@ export interface BuildConsentOptions {
 export class BuildConsent {
   constructor(private readonly options: BuildConsentOptions) {}
 
+  /** Whether the log said that Podman gives no list; again only after it gave one. */
+  private unlisted = false;
+
   /**
    * Whether the user agreed: the note says so, or a box image of any version of the plugin is there (one that had it
    * built before there was a note), which is then noted, so it holds once that image is gone. A note that cannot be
-   * read or says something else, and a Podman that gives no list, are no agreement. Never throws.
+   * read or says something else is no agreement. Null while Podman gives no list of its images: not known, so nothing
+   * is built, but the user is not taken for one who never agreed either. Never throws.
    */
-  async given(): Promise<boolean> {
+  async given(): Promise<boolean | null> {
     if (await this.noted()) return true;
-    const run = await this.options.command.podman(podmanPluginImagesArgv(), {
+    const { command, log } = this.options;
+    const run = await command.podman(podmanPluginImagesArgv(), {
       timeoutMs: IMAGES_TIMEOUT_MS,
       maxBytes: 64 * 1024,
       whenOver: "cut",
       stderr: false,
     });
-    const built = ProgramAnswer.ofRun(run).read({
-      refused: () => false,
-      failed: () => false,
-      answer: ({ code, stdout }) => code === 0 && stdout.split("\n").includes(BOX_IMAGE_REPOSITORY),
+    const no = (why: LogText) => ({ ok: false, why }) as const;
+    const listed = ProgramAnswer.ofRun(run).read({
+      refused: no,
+      failed: no,
+      answer: ({ code, stdout }) =>
+        code === 0 ? ({ ok: true, names: stdout.split("\n") } as const) : no(logLine`exit ${outside(code)}`),
     });
+    if (!listed.ok) {
+      if (!this.unlisted && !command.stopping)
+        log(
+          logLine`box image: Podman did not list its images (${listed.why}), so whether a build is allowed is not known`,
+        );
+      this.unlisted = true;
+      return null;
+    }
+    this.unlisted = false;
+    const built = listed.names.some((name) => BOX_IMAGE_REPOSITORIES.includes(name));
     if (built) await this.give();
     return built;
   }

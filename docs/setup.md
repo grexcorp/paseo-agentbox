@@ -237,7 +237,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   (`/code/a-b` and `/code/a/b`: Claude keeps both folders' chats under `-code-a-b`) fails as *chat history name of
   another box's project*; rename one of the folders. What it sets up, once, as agentbox does:
   - **Folders.** When the box image is not built yet (with an own Containerfile, the own image of its text now),
-    *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
+    once you agreed to builds *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
     images, also when only the own one is missing); a build that fails ends the job with its reason, and nothing of the box is made. The
     project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one, nor inside
     Paseo's home, the data folder or a hidden folder of your home (`~/.config`, `~/.claude`, …), links resolved;

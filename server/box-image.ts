@@ -59,6 +59,8 @@ export const BOX_IMAGE = `${BOX_IMAGE_REPOSITORY}:${imageTag(PLUGIN_VERSION)}`;
 
 /** The own image's name without its tag. */
 const OWN_IMAGE_REPOSITORY = "localhost/paseo-agentbox-box-own";
+/** The names of the plugin's images without their tags: each was built on this host by the plugin (`BuildConsent`). */
+export const BOX_IMAGE_REPOSITORIES: readonly string[] = [BOX_IMAGE_REPOSITORY, OWN_IMAGE_REPOSITORY];
 
 /**
  * The own image of the Containerfile text `text` on this plugin version's image: the plugin version and the first 12
@@ -140,7 +142,7 @@ export class BoxImage {
   async read(): Promise<BoxImageLine | null> {
     const line = await this.readLine();
     if (line === null) return null;
-    const askFirst = line.present === false && line.job?.state !== "running" && !(await this.consent.given());
+    const askFirst = line.present === false && line.job?.state !== "running" && (await this.consent.given()) === false;
     return { ...line, askFirst };
   }
 
@@ -229,9 +231,11 @@ export class BoxImage {
    */
   async fresh(timeoutMs: number): Promise<FreshImage> {
     const underWay = () => (this.latest?.job.state === "running" ? this.latest : null);
-    if (underWay() === null && !(await this.consent.given())) {
-      // Asked again: the dialog's build may have begun meanwhile.
-      if (underWay() === null) return { ok: false, failure: BUILD_NOT_ALLOWED };
+    const agreed = underWay() !== null || (await this.consent.given());
+    // Asked again: the dialog's build may have begun meanwhile.
+    if (agreed !== true && underWay() === null) {
+      if (this.options.command.stopping) return { ok: false, failure: STOPPED_WITH_PLUGIN };
+      return { ok: false, failure: agreed === null ? "could not start" : BUILD_NOT_ALLOWED };
     }
     const running = underWay();
     const latest = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS));

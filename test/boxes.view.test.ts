@@ -2311,6 +2311,18 @@ test("B28 B150: a failed build says why in plain words by its fixed reason and o
 
 test("B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too", () => {
   const asks = listed(false, null, false, true);
+  const closed = setupRead([{ ...setupLine("image", "red", "imageNotAllowed"), closes: true }]);
+  const said = setupView(closed, asks).steps[0]?.line.text ?? "";
+  assert.match(said, /downloads software.*Agents can't start until then/);
+  // A build that failed says why, also when the agreement could not be noted (a full disk).
+  const broken = {
+    state: "failed" as const,
+    reason: "could not start" as const,
+    startedAt: iso(CHECKED),
+    endedAt: iso(CHECKED),
+  };
+  const { text } = setupView(closed, listed(false, broken, false, true)).steps[0]?.line ?? {};
+  assert.ok(text?.includes(BOX_TEXTS.image.failed["could not start"]), String(text));
   const step = setupView(imageLine("red", "imageNotAllowed"), asks);
   assert.deepEqual([step.steps[0]?.title, step.steps[0]?.button], ["Build the box image", BUILD]);
   // While the checks can't be shown, the box list alone tells the same; a build under way is told as such.

@@ -22,11 +22,11 @@ In built-in mode (LW3, with Podman or without), a start that comes once the plug
 never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `SetupChecklist.gate` in
 `server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agentbox: setup is not
-complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
+complete. Open Setup to see what is missing."), or `BUILD_IMAGE_FIRST` when the image's first build alone closes (B38), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
-is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built
+is missing, not rootless or older than 4.2.0, or the image is missing and the user never agreed to its build (B38) or it cannot be built
 (an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
 While no provider of Paseo is on (each turned off or its program not found), the line "Paseo can wrap" is red too
 (`wrapNoProvider`) but closes nothing: no agent starts then, and terminals and commands still start behind the wrap
@@ -112,7 +112,7 @@ project`, and no session is made; it never goes into the neutral box. Outside bo
 neutral box, without a session.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
-(`info`, `image exists`). The tab's starter line: invariant LW4.
+(`info`, `image exists`, and `images` while the image is missing and no agreement is noted, B38). The tab's starter line: invariant LW4.
 
 **Test:**
 

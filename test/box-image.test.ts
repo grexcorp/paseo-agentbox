@@ -250,24 +250,21 @@ test("B191: a box image of an earlier version counts as an agreement and is note
   const { image, dataDir } = parts(env(dir));
   assert.equal((await image.read())?.askFirst, false);
   assert.ok(existsSync(join(dataDir, BUILD_CONSENT_FILE)));
+  // One built with this computer's own additions counts alone too: boxes run from it.
+  const own = neverBuilt();
+  writeFileSync(join(own, "podman-images"), "localhost/paseo-agentbox-box-own:0.9.0-0123456789ab\n");
+  assert.equal((await parts(env(own)).image.read())?.askFirst, false);
   writeFileSync(join(dir, "podman-images"), "");
   assert.equal((await image.fresh(60_000)).ok, true);
 });
 
-test("B191: another image, a note that can't be read or says something else, and a Podman that fails are no agreement", async () => {
+test("B191: another image, a note that can't be read or says something else are no agreement", async () => {
   const cases: Array<[string, (dir: string, note: string) => void]> = [
     ["another image", (dir) => writeFileSync(join(dir, "podman-images"), "example.com/paseo-agentbox-box:1\n")],
     ["a folder at its place", (_dir, note) => mkdirSync(note, { recursive: true })],
     ["an empty note", (_dir, note) => writeFileSync(note, "")],
     ["a cut note", (_dir, note) => writeFileSync(note, '{"agreed')],
     ["another note", (_dir, note) => writeFileSync(note, '{"agreedAt":null}')],
-    [
-      "a Podman that fails",
-      (dir) => {
-        rmSync(join(dir, "podman-never-built"));
-        writeFileSync(join(dir, "podman-fail"), "images");
-      },
-    ],
   ];
   for (const [what, make] of cases) {
     const dir = neverBuilt();
@@ -277,4 +274,26 @@ test("B191: another image, a note that can't be read or says something else, and
     assert.deepEqual(await image.fresh(60_000), notAllowed, what);
     assert.equal(builds(dir), 0, what);
   }
+});
+
+test("B191: while Podman gives no list of its images nothing is built, but the user is not taken for one who never agreed; the log says it once, and a stop is told as one", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-fail"), "images");
+  const { image, logs, dataDir } = parts(env(dir));
+  for (let n = 0; n < 2; n++) {
+    assert.equal((await image.read())?.askFirst, false);
+    assert.deepEqual(await image.fresh(60_000), { ok: false, failure: "could not start" });
+  }
+  assert.equal(builds(dir), 0);
+  assert.equal(existsSync(join(dataDir, BUILD_CONSENT_FILE)), false);
+  assert.deepEqual(logs, [
+    "box image: Podman did not list its images (exit 125), so whether a build is allowed is not known",
+  ]);
+  // It answers again: the earlier version's image counts.
+  rmSync(join(dir, "podman-fail"));
+  assert.equal((await image.fresh(60_000)).ok, true);
+
+  const stopped = parts(env(runDir()));
+  stopped.command.stop();
+  assert.deepEqual(await stopped.image.fresh(60_000), { ok: false, failure: "stopped with the plugin" });
 });

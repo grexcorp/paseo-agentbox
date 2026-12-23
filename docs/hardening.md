@@ -90,7 +90,8 @@ says what a hardened host does.
 
 The topics below are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab checks
 each, and *Show How* at a step still open leads to its topic here. While a check that closes starts is red, every start
-answers "Agentbox: setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)).
+answers "Agentbox: setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)); while only the
+[first build of the box image](#standard-box-image) is open, it names *Build Image* instead.
 
 <a id="standard-paseo-wrap"></a>
 

@@ -13,7 +13,7 @@ import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BoxCommand } from "../../server/box-command";
-import { BOX_IMAGE, BOX_IMAGE_REPOSITORY } from "../../server/box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORIES } from "../../server/box-image";
 import { BoxModeSetup, setupPlan } from "../../server/box-mode-setup";
 import { defaultDataDir } from "../../server/data-dir";
 import { hostProfile } from "../../server/host-profile";
@@ -639,10 +639,12 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       `FROM ${NODE_IMAGE}\nUSER 1000:1000\nCMD ["tail", "-f", "/dev/null"]\n`,
     );
     hostPodman("build", "--quiet", `--tag=${BOX_IMAGE}`, build);
-    // B38: the plugin's own list finds it by its name alone, whatever its version, as a consent from before.
-    hostPodman("tag", BOX_IMAGE, `${BOX_IMAGE_REPOSITORY}:0.0.1-earlier`);
-    assert.deepEqual(hostPodman(...podmanPluginImagesArgv()).split("\n"), [BOX_IMAGE_REPOSITORY, BOX_IMAGE_REPOSITORY]);
-    hostPodman("untag", BOX_IMAGE, `${BOX_IMAGE_REPOSITORY}:0.0.1-earlier`);
+    // B38: the plugin's own list finds its images by their names alone, whatever the version, as an agreement from before.
+    const earlier = BOX_IMAGE_REPOSITORIES.map((name) => `${name}:0.0.1-earlier`);
+    hostPodman("tag", BOX_IMAGE, ...earlier);
+    const listed = new Set(hostPodman(...podmanPluginImagesArgv()).split("\n"));
+    assert.deepEqual([...listed].sort(), [...BOX_IMAGE_REPOSITORIES].sort());
+    hostPodman("untag", BOX_IMAGE, ...earlier);
     // A box from before box mode.
     hostPodman("run", "--detach", `--name=${old}`, `--label=${BOX_LABEL}=before`, BOX_IMAGE);
     // All but the last ports are other boxes', so no test beside this one, which takes the first, meets its boxes.

@@ -514,7 +514,7 @@ agreed (B38), for a box (B29, B30). The call answers at once: one build at a tim
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
-without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
+without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null), `askFirst` (B38) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
 both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes, what it downloads from where); a failed build is
@@ -604,7 +604,7 @@ again on the chain that writes records, so two creations at once never both take
 link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
 whose working folder has such a name starts nothing (LW3).
 Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
-`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
+`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, once the user agreed to builds (B38), as the image line's
 job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
 missing), and the box start from the image it made; a build that does not end done ends the job
 `failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
@@ -1175,8 +1175,9 @@ The plugin downloads software for the box image only after the user of the host 
 confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
 it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
 The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). A box image of any version
-in Podman (`localhost/paseo-agentbox-box`) counts as agreed and is noted then. A note that cannot be read or says something else, and
-a Podman that gives no list, count as no agreement. `setup.sh on` in a terminal is none: it asks nothing and names no
+in Podman (`localhost/paseo-agentbox-box`, or the own one built on it) counts as agreed and is noted then. A note that cannot be read or says something else is no
+agreement. While Podman gives no list of its images it is not known: a box's build then ends as `could not start`, with one log line, but no
+start is closed for it, so an update turns nothing off. `setup.sh on` in a terminal is none: it asks nothing and names no
 download.
 Before that `BoxImage.fresh`, the one way a box gets a build, ends as `image build not allowed yet` and starts none, so neither a
 start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. While the image is missing then (the image line's `askFirst`), its
@@ -1189,7 +1190,9 @@ Afterwards the plugin builds a missing image by itself, also a new version's.
 - "B191: until the user agreed once on this host nothing builds the image but the build dialog, whose confirm is kept in
   the data folder", "B191: an agreement stands also when the build it was given for fails", "B191: a box image of an
   earlier version counts as an agreement and is noted, so it holds once that image is gone", "B191: another image, a
-  note that can't be read or says something else, and a Podman that fails are no agreement" (`test/box-image.test.ts`)
+  note that can't be read or says something else are no agreement", "B191: while Podman gives no list of its images nothing
+  is built, but the user is not taken for one who never agreed; the log says it once, and a stop is told as one"
+  (`test/box-image.test.ts`)
 - "B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is
   built or made; once agreed, starts build as before", "B191: in box mode the plugin's start and its upkeep build nothing
   before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral

@@ -139,9 +139,9 @@ export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] 
 
 /** A run the plugin's stop ended, or that was asked for after it began; also the runner's reason. */
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
-/** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
 /** The user of this host never agreed to the image build (invariant B38), so nothing was built. */
 export const BUILD_NOT_ALLOWED = "image build not allowed yet";
+/** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
 export const BUILD_FAILED = "build failed";
 /** Built-in way: the host's own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`) cannot be used; nothing of it built. */
 export const OWN_CONTAINERFILE_INVALID = "own Containerfile not usable";

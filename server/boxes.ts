@@ -233,8 +233,8 @@ export class Boxes {
 
   /**
    * Whether the missing neutral box is not to be created now: the image is not there, and the user never agreed to its
-   * build (B38), or the last build failed (B150). Then only the image line's button, a project's box or a new start of the plugin builds again then, never a start
-   * without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
+   * build (B38), or the last build failed (B150). Before the agreement only the build dialog builds; after a failed build
+   * its button, a project's box or a new start of the plugin does, never a start without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
    */
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();

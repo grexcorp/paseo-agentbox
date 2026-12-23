@@ -312,7 +312,7 @@ function stepsOf(
 function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, sent: SetupSent): SetupStepView {
   const job = line.check === "image" ? imageJob(list, sent) : null;
   const said =
-    line.reason === "imageMissing" && job !== null && job !== "running"
+    (line.reason === "imageMissing" || line.reason === "imageNotAllowed") && job !== null && job !== "running"
       ? job.failed
       : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
   const link = setupLink(line);
