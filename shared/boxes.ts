@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BOX_NAME_MAX, BOX_NAME_PATTERN, PREVIEW_PORTS } from "./box-record";
 import { withoutTrailing } from "./outside-text";
 import type { PreviewBase } from "./preview-base";
 
@@ -8,10 +9,8 @@ import type { PreviewBase } from "./preview-base";
  * the daemon checks the list with it, the app shows it and checks a preview again before opening it.
  */
 
-/** The longest box name, in characters. */
-export const BOX_NAME_MAX = 63;
 /** A box name, as the box list names it and as the last segment of a project's folder. */
-export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX - 1}}$`);
+export { BOX_NAME_MAX, BOX_NAME_PATTERN };
 /** The most boxes kept from one list; further entries count as skipped. */
 export const MAX_BOXES = 1000;
 /** The longest preview address kept, before and after URL parsing. */
@@ -21,7 +20,7 @@ export const MAX_PREVIEW_LENGTH = 2048;
  * The preview ports of built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
  * The one home of the range: the daemon hands a box one of them, and `safePreview` opens http only on one of them.
  */
-export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
+export { PREVIEW_PORTS };
 
 /**
  * The preview address of a built-in box's preview port at `base` (`shared/preview-base.ts`), `<base>:<port>/` as URL

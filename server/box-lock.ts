@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { CREATE_MISSING, CREATING_FILE } from "../shared/box-record";
 import type { BoxOutcome } from "./built-in-boxes";
 import { holderOf, holds } from "./lock-reader.mjs";
 import { errorCode, logLine, outside } from "./log-text";
@@ -28,8 +29,7 @@ export const SESSIONS_FOLDER = "sessions";
  * deleted without its data, leaves `CREATE_MISSING`. The own starter waits while it names a live process and refuses
  * the start on anything else in it; the hook starts a new creation when it finds `CREATE_MISSING`.
  */
-export const CREATING_FILE = "creating";
-export const CREATE_MISSING = "missing";
+export { CREATE_MISSING, CREATING_FILE };
 /**
  * A creation pasta refused as too old (B105): as `CREATE_MISSING` for the plugin, but the own starter refuses the
  * start with the sentence naming pasta and its least release.
