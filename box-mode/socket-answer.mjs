@@ -15,8 +15,15 @@ export function relayAnswer(client, lost) {
     } catch {
       lost(null);
     }
-    if (typeof answer?.stdout === "string") process.stdout.write(answer.stdout);
-    if (typeof answer?.stderr === "string") process.stderr.write(answer.stderr);
-    process.exit(Number.isInteger(answer?.code) ? answer.code : 1);
+    // The answer is whole: what happens to the connection from here on is no loss.
+    client.destroy();
+    const text = (part) => (typeof part === "string" ? part : "");
+    const code = Number.isInteger(answer?.code) ? answer.code : 1;
+    // Ends only once both outputs are written, as an exit drops what a pipe has not taken yet. A reader that is gone
+    // is no error of its own: the write then ends too.
+    for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+    process.stdout.write(text(answer?.stdout), () =>
+      process.stderr.write(text(answer?.stderr), () => process.exit(code)),
+    );
   });
 }

@@ -551,3 +551,5 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 - After the Infisical credentials were deleted or replaced, or the connection was changed, while the settings could not
   be read, new agents still got sessions of the old connection. Now they get none until the new connection is in use
   (invariant S8).
+- Box mode: a long output of a pull, push or update reaches the app whole. It was cut off after about 64 KB, often before
+  the line with the cause.
