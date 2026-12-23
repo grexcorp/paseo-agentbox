@@ -87,7 +87,7 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   not take the place of what that read anew" (`test/read-again.test.ts`)
 - The Claude accounts settings and checks: "C16: of two changes the one saved last counts, also when the read of the
   earlier one answers after its own" (`test/settings-retry.test.ts`), "C1: a check counts only for the gateway address it
-  ran for: with another one set meanwhile, a new check asks that one and the old answer is dropped"
+  ran for: with another one set meanwhile, that one is checked and the old answer is dropped"
   (`test/claude.plugin.test.ts`)
 - The field lock on the settings screen has no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during

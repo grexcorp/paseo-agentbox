@@ -67,6 +67,11 @@ import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
 /**
+ * How long a refresh of the service list waits for a settings change under way and its own read: past the read's own
+ * time limit (`Catalog`), so what became of the read is known by then, and within `PASEO_REQUEST_BUDGET_MS`.
+ */
+const REFRESH_MS = 20_000;
+/**
  * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
  * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
  * Claude account (its settings read, workspace lookup, model lookup and checks); its share leaves
@@ -814,34 +819,36 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
-    // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
-    // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
-    if (refresh)
-      await stop
-        .within(hookBudget, changes.idle(), timeout(logLine`the settings were not applied within 10 s`))
-        .catch(() => undefined);
-    const vault = connection?.vault;
-    const noAnswer = logLine`Infisical did not answer within 10 s`;
     let unanswered = false;
-    if (vault) {
-      try {
-        await stop.within(hookBudget, refresh ? vault.catalog.refresh() : vault.catalog.get(60_000), timeout(noAnswer));
-      } catch {
-        // The snapshot carries the error, but for a read still under way.
-        unanswered = refresh === true;
-      }
+    try {
+      // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
+      // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
+      if (refresh)
+        await stop.within(
+          REFRESH_MS,
+          changes.idle().then(() => connection?.vault?.catalog.refresh()),
+          timeout(logLine`Infisical did not answer in time`),
+        );
+      else if (connection?.vault)
+        await stop.within(
+          hookBudget,
+          connection.vault.catalog.get(60_000),
+          timeout(logLine`Infisical did not answer within 10 s`),
+        );
+    } catch {
+      // The snapshot carries the error, but for a refresh still under way.
+      unanswered = refresh === true;
     }
     // The connection as it is now: it may have changed during the read.
     const current = connection;
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
-    // The list from before a refresh that was not answered in time is not passed off as read anew. Before the first list
-    // the app asks again by itself.
-    const late = unanswered && current?.vault === vault && snap?.error === null && snap.fetchedAt !== null;
+    // The list from before is not passed off as read anew. Before the first list the app asks again by itself.
+    const late = unanswered && snap?.error === null && snap.fetchedAt !== null;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
-      error: late ? noAnswer : (snap?.error ?? null),
+      error: late ? logLine`Infisical did not answer in time` : (snap?.error ?? null),
       failure: late ? { kind: "unreachable" as const, status: null } : (snap?.failure ?? null),
       configProblems: problems,
       hostId: manager.hostId,

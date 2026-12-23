@@ -13,8 +13,8 @@ after a start neither answers the port held by another program or off for a bind
 The client takes a listener answer as settled only by one comparison with the saved document (`listenerFit` in
 `client/sb-routes.ts`, MT2): listening counts only on the saved address and port, an answer that differs is read again
 as one from before the apply, and a lasting failure ends the reading again only once a second answer says the same.
-A refresh of the service list that Infisical does not answer in time says so beside the list from before; before the
-first list it counts as still being read (`catalogRpc` in `server/plugin.ts`).
+A refresh of the service list waits past its read's own time limit, and one still without an answer then says so beside
+the list from before (`catalogRpc` in `server/plugin.ts`).
 
 **Covered by:**
 
@@ -27,5 +27,5 @@ first list it counts as still being read (`catalogRpc` in `server/plugin.ts`).
   (`test/sb-listener-status.test.ts`)
 - MT2: "MT2: the checklist, the routes and the reading again judge the listener by one comparison with the saved
   document" (`test/sb-messages-view.test.ts`)
-- "Check Again that Infisical does not answer in time says so and keeps the list; before the first list it is still being
-  read" (`test/plugin.test.ts`)
+- "Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and
+  says so when that gets no answer" (`test/plugin.test.ts`)

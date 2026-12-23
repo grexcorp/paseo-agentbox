@@ -284,7 +284,7 @@ test("checks leave no listener on the plugin's stop signal", async () => {
   assert.equal(getEventListeners(stopping.signal, "abort").length, 0);
 });
 
-test("C1: a check counts only for the gateway address it ran for: with another one set meanwhile, a new check asks that one and the old answer is dropped", async () => {
+test("C1: a check counts only for the gateway address it ran for: with another one set meanwhile, that one is checked and the old answer is dropped", async () => {
   const asked: string[] = [];
   let answerOld!: () => void;
   const old = new Promise<void>((resolve) => (answerOld = resolve));
@@ -316,13 +316,50 @@ test("C1: a check counts only for the gateway address it ran for: with another o
     const second = check();
     await until(() => asked.length === 2, "the new gateway is asked");
     answerOld();
-    await first;
-    const { histories } = await second;
-    assert.deepEqual(asked, ["https://old.example.com/a/v1/messages", "https://new.example.com/a/v1/messages"]);
-    assert.equal(histories.a.length, 1, "only the new gateway's answer is kept");
-    assert.notEqual(histories.a[0].status, 404);
+    for (const { histories } of [await second, await first]) {
+      assert.ok(histories.a.length > 0, "each check has an answer of the new gateway");
+      assert.ok(
+        histories.a.every((reading: { status?: number }) => reading.status !== 404),
+        "the old gateway's is dropped",
+      );
+    }
+    assert.equal(asked.filter((url) => url.startsWith("https://old.")).length, 1);
   } finally {
     answerOld();
+    await run.stop();
+  }
+});
+
+test("C1: a gateway address set while the check after a failed turn runs does not leave the agent at its limit", async () => {
+  let hold = false;
+  const held: Array<() => void> = [];
+  const run = start(
+    { autoSwitch: true },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url, signal) => {
+            if (hold) await new Promise<void>((resolve) => held.push(resolve));
+            return probe(url.replace("https://new.example.com", gateway.url), signal);
+          },
+        }),
+    },
+  );
+  try {
+    await run.h.rpc("agentbox.claude.check", {});
+    await run.h.runHook("agent.open.before", { request: claudeOpen() });
+    gateway.answers.a = usage(1, 0.7, 429);
+    hold = true;
+    const turn = run.h.runHook("agent.turn.after", failedTurn());
+    await until(() => held.length > 0, "the account is checked after the turn");
+    hold = false;
+    await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
+    held.forEach((answer) => answer());
+    await turn;
+    await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
+  } finally {
+    held.forEach((answer) => answer());
     await run.stop();
   }
 });

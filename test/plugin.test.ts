@@ -523,19 +523,24 @@ test("catalog rpc lists only http and mcp services", async () => {
   await stop();
 });
 
-test("Check Again that Infisical does not answer in time says so and keeps the list; before the first list it is still being read", async () => {
+test("Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and says so when that gets no answer", async () => {
   const { clock, advance } = manualClock();
   const gates: Array<() => void> = [];
+  const revokes: Array<() => void> = [];
+  let holdRevokes = false;
   class Held extends InfisicalClient {
     override async listServices(signal?: AbortSignal) {
       await new Promise<void>((resolve) => gates.push(resolve));
       return super.listServices(signal);
     }
+    override async revokeSession(id: string, signal?: AbortSignal) {
+      if (holdRevokes) await new Promise<void>((resolve) => revokes.push(resolve));
+      return super.revokeSession(id, signal);
+    }
   }
   const { h, stop } = start(
-    {},
+    { defaultServices: ["test-new"] },
     {
-      hookBudgetMs: 300,
       time: clock,
       createApi: (s: any) =>
         new Held({
@@ -545,27 +550,40 @@ test("Check Again that Infisical does not answer in time says so and keeps the l
         }),
     },
   );
-  const names = (cat: { services: { name: string }[] }) => cat.services.map((s) => s.name);
-  /** Check Again, whose read of Infisical (the `nth`) is not answered in time. */
-  const late = async (nth: number) => {
+  /** Check Again, whose read (the `nth`) Infisical does not answer for `ms`. */
+  const heldFor = async (nth: number, ms: number) => {
     const asked = h.rpc("agentbox.catalog", { refresh: true });
+    asked.catch(() => undefined);
     await until(() => gates.length === nth, "Infisical is asked");
-    advance(300);
-    return asked;
+    advance(ms);
+    return { asked };
   };
-  const first = await late(1);
-  assert.deepEqual([first.fetchedAt, first.error, first.failure], [null, null, null]);
+  const first = await heldFor(1, 0);
   gates[0]!();
-  await until(async () => (await h.rpc("agentbox.catalog", {})).fetchedAt !== null, "the first list");
-
+  await first.asked;
   mock.services = [{ name: "test-new", hostPattern: "new.example" }];
-  const again = await late(2);
-  assert.ok(names(again).includes("test-a"), "the list from before stays");
-  assert.match(again.error, /did not answer/);
-  assert.deepEqual(again.failure, { kind: "unreachable", status: null });
+  const late = await heldFor(2, 11_000);
   gates[1]!();
-  await until(async () => names(await h.rpc("agentbox.catalog", {})).includes("test-new"), "the late list");
-  assert.equal((await h.rpc("agentbox.catalog", {})).error, null);
+  const answer = await late.asked;
+  assert.deepEqual([answer.services.map((s: { name: string }) => s.name), answer.error], [["test-new"], null]);
+  const unanswered = await (await heldFor(3, 20_000)).asked;
+  assert.deepEqual(
+    [unanswered.services.map((s: { name: string }) => s.name), unanswered.error, unanswered.failure],
+    [["test-new"], "Infisical did not answer in time", { kind: "unreachable", status: null }],
+  );
+  gates[2]!();
+
+  // A changed connection whose old sessions are still being revoked: the old one's list is not the new one's either.
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })));
+  holdRevokes = true;
+  h.setSettings({ projectId: "another-project" });
+  await until(() => revokes.length === 1, "the old session is revoked");
+  const changing = h.rpc("agentbox.catalog", { refresh: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(20_000);
+  assert.equal((await changing).error, "Infisical did not answer in time");
+  holdRevokes = false;
+  revokes.forEach((go) => go());
   await stopOnManualClock(stop, advance);
 });
 

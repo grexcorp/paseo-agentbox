@@ -461,7 +461,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * The newest check of `account`, made now unless one is younger than `maxAgeMs`: the general
    * check, or one with `model` (an agent's, whose own limits only a request for it shows). Checks
    * of one address and model never run side by side. Null when the account or the gateway address
-   * is not set, or became another while the check ran: its answer is dropped.
+   * is not set. The answer of an address no longer set is dropped, and the one set now is checked.
    */
   function check(account: string, maxAgeMs = CHECK_EVERY_MS, model: string | null = null): Promise<Reading | null> {
     const url = probeUrl(settings.gatewayUrl, account);
@@ -469,8 +469,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const latest = historyOf(account, model).at(-1);
     if (latest && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
     const key = model ? `${url} ${model}` : url;
+    const again = (reading: Reading | null) => reading ?? check(account, maxAgeMs, model);
     const running = inFlight.get(key);
-    if (running) return running;
+    if (running) return running.then(again);
     const work = (async () => {
       const answer = await probe(url, lifetime.signal, model ?? undefined);
       if (lifetime.begun || !known(account) || probeUrl(settings.gatewayUrl, account) !== url) return null;
@@ -482,7 +483,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       return reading;
     })().finally(() => inFlight.delete(key));
     inFlight.set(key, work);
-    return work;
+    return work.then(again);
   }
 
   /** How old a check may be before a round makes it again: not at all once the limit it found has ended. */
