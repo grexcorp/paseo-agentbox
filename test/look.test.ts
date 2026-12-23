@@ -6,11 +6,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import type { ReactElement } from "react";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
 import {
   BUTTON_HEIGHT,
   CARD_RADIUS,
   controlSizing,
   MAP_NODE_RADIUS,
+  MORE_BLEED,
+  MORE_CHEVRON,
   MORE_LABEL,
   MORE_LINE,
   ROW,
@@ -20,6 +24,8 @@ import {
   TARGET,
 } from "../client/shapes";
 import { textOf, typeScale } from "../client/type-scale";
+import { spokenLine } from "../client/ui-texts";
+import type { Fact } from "../client/visuals";
 import { CLIENT, clientFile, clientProgram, declaredAt, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import {
@@ -128,6 +134,222 @@ test("L1: the Details row is at least as high as a More line (MORE_LINE, 44 px),
   const style = pressable[0]!.values.get("style");
   assert.ok(style !== undefined && ts.isArrowFunction(style), "the row's style is a function of the press");
   assert.equal(objectOf(style.body).get("minHeight"), "MORE_LINE");
+});
+
+test("L1: a More line that leads to another tab is pressed as a whole, read with its label, its value and the tab it opens, and shows only a chevron at its right end", () => {
+  // Each jump's label names its tab in Title Case, through openIn, whichever tab draws the line.
+  const jumps = [...sourcesIn(["client"])].flatMap(([file, code]) =>
+    nodesIn(parseSource(file, code))
+      .filter(ts.isPropertyAssignment)
+      .filter((p) => propertyName(p.name) === "jump" && ts.isObjectLiteralExpression(p.initializer))
+      .map((p) => [file, objectOf(p.initializer).get("label"), objectOf(p.parent).get("label")]),
+  );
+  assert.deepEqual(jumps, [
+    ["client/sb-runs-screen.tsx", 'CONNECTION_TEXTS.openIn("connections")', "RUNS_TEXTS.facts.setUpBy"],
+  ]);
+  assert.equal(CONNECTION_TEXTS.openIn("connections"), "Open in Connections");
+
+  // The line, in Facts: one component draws every line, a button as a whole where it leads to a tab, with the raised
+  // surface while pressed; the chevron, in its own column at the line's right end, is an icon with no words.
+  const facts = functionIn("client/visuals.tsx", "Facts");
+  const factLines = jsxIn(facts, "FactLine");
+  assert.deepEqual(
+    factLines.map((l) => [l.attributes.get("jump"), l.attributes.get("theme"), l.values.has("style")]),
+    [
+      ["fact.jump", "theme", true],
+      ["fact.jump", "theme", true],
+    ],
+  );
+  assert.deepEqual(initializers(facts, "chevron").map(printed), [
+    "fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale}/> : null",
+  ]);
+  const jumpLabel = nodesIn(facts).filter(
+    (n) =>
+      (ts.isPropertyAccessExpression(n) && n.name.text === "label" && /\bjump$/.test(printed(n.expression))) ||
+      (ts.isElementAccessExpression(n) &&
+        ts.isStringLiteralLike(n.argumentExpression) &&
+        n.argumentExpression.text === "label" &&
+        /\bjump$/.test(printed(n.expression))),
+  );
+  assert.deepEqual([...jumpLabel.map(printed), ...jsxIn(facts, "Pressable").map((p) => p.tag)], []);
+  const line = functionIn("client/visuals.tsx", "FactLine");
+  const plain = nodesIn(line).filter(ts.isIfStatement);
+  assert.deepEqual(
+    plain.map((i) => printed(i.expression)),
+    ["jump === undefined"],
+  );
+  const [own, pressed] = returnedJsx(line);
+  assert.deepEqual([own?.tag, own?.attributes, own?.children], ["View", new Map([["style", "frame"]]), ["{children}"]]);
+  assert.ok(
+    own !== undefined && nodesIn(plain[0]!.thenStatement).includes(own.node),
+    "the line without a jump is the if's",
+  );
+  assert.deepEqual(
+    [pressed?.tag, pressed?.attributes],
+    [
+      "Pressable",
+      new Map([
+        ["accessibilityRole", '"button"'],
+        ["accessibilityLabel", "spoken"],
+        ["onPress", "jump.onPress"],
+        ["style", '({ pressed }) => ({ ...frame, backgroundColor: pressed ? theme.colors.surface2 : "transparent" })'],
+      ]),
+    ],
+  );
+  // The fill reaches past the text at both sides and the padding takes it back, so a line's text stands where that of a
+  // line without a jump does, in every tab at the panel's default inset, the rows' own padding.
+  assert.deepEqual(
+    initializers(line, "frame").map((frame) => objectOf(frame)),
+    [
+      new Map([
+        ["...style", ""],
+        ["marginHorizontal", "-MORE_BLEED"],
+        ["paddingHorizontal", "MORE_BLEED"],
+      ]),
+    ],
+  );
+  assert.deepEqual([MORE_BLEED, MORE_CHEVRON], [8, 14]);
+  assert.match(facts.parameters.map(printed).join(), /inset = ROW_PADDING/);
+  const chevron = functionIn("client/visuals.tsx", "JumpChevron");
+  const column = returnedJsx(chevron);
+  assert.deepEqual(
+    column.map((c) => [c.tag, objectOf(c.values.get("style")), c.elements.map((e) => [e.tag, e.attributes])]),
+    [
+      [
+        "View",
+        new Map([
+          ["width", "scale.px(MORE_CHEVRON)"],
+          ["alignItems", '"flex-end"'],
+        ]),
+        [
+          [
+            "Icon",
+            new Map([
+              ["name", '"ChevronRight"'],
+              ["size", "scale.base"],
+              ["color", "color"],
+            ]),
+          ],
+        ],
+      ],
+    ],
+  );
+  assert.equal(column[0]!.children.length, 1);
+  assert.deepEqual(jsxIn(chevron, "Text").length, 0);
+
+  // In Facts the value wraps inside its own box, which grows; a wide line itself never wraps: the value, its pill,
+  // an action that does something here, then the chevron, at the line's right end.
+  const flexWraps = (node: ts.Node) =>
+    nodesIn(node)
+      .filter((n) => ts.isPropertyAssignment(n) && propertyName(n.name) === "flexWrap")
+      .map(printed);
+  const values = initializers(facts, "value");
+  assert.equal(values.length, 1);
+  const valueBox = objectOf(jsx(values[0]).values.get("style"));
+  assert.deepEqual(
+    ["flex", "minWidth", "flexDirection", "flexWrap"].map((name) => valueBox.get(name)),
+    ["stacked ? undefined : 1", "0", '"row"', '"wrap"'],
+  );
+  assert.deepEqual(flexWraps(values[0]!), ['flexWrap: "wrap"']);
+  // The wide line is what each fact's line returns after the stacked one, at the end of the map's function.
+  const stackedIf = nodesIn(facts).filter(
+    (n): n is ts.IfStatement => ts.isIfStatement(n) && printed(n.expression) === "stacked",
+  );
+  assert.equal(stackedIf.length, 1);
+  const block = stackedIf[0]!.parent;
+  assert.ok(ts.isBlock(block));
+  const after = block.statements.slice(block.statements.indexOf(stackedIf[0]!) + 1);
+  assert.ok(after.length === 1 && ts.isReturnStatement(after[0]!), after.map(printed).join());
+  const wide = jsx((after[0] as ts.ReturnStatement).expression);
+  assert.deepEqual(flexWraps(wide.node), []);
+  assert.deepEqual([wide.tag, wide.children], ["View", ["<FactLine>"]]);
+  const wideLine = wide.elements[0]!;
+  assert.deepEqual(wideLine.children, ["<Text>", "<View>"]);
+  const [labelText, valuesBox] = wideLine.elements;
+  assert.deepEqual(valuesBox!.children, ["{value}", "{fact.pill}", "{fact.action}", "{chevron}"]);
+  // The label takes the label column every tab's More has, the values the rest up to the right end.
+  assert.equal(labelText!.attributes.get("style"), "{ ...label, width: moreLabel(scale) }");
+  assert.equal(
+    valuesBox!.attributes.get("style"),
+    '{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
+  );
+  // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
+  const stacked = nodesIn(stackedIf[0]!.thenStatement).filter(ts.isReturnStatement);
+  assert.equal(stacked.length, 1);
+  const stackedLine = jsx(stacked[0]!.expression).elements;
+  assert.deepEqual(
+    stackedLine.map((l) => [l.tag, l.children]),
+    [["FactLine", ["<View>", "{chevron}"]]],
+  );
+});
+
+test("L1: a More line that leads to another tab says its label, its value and the tab it opens, wide and stacked alike", () => {
+  const jump = { label: CONNECTION_TEXTS.openIn("connections"), onPress() {} };
+  // A value drawn as a piece says the words it carries, a text says itself; one that ends a sentence by itself
+  // ("Checking…", a sentence with its stop) gets no second stop.
+  const piece = {} as ReactElement;
+  const said: [string, string][] = [
+    ["You, in Paseo", "Set up by: You, in Paseo. Open in Connections"],
+    ["Work, the active account", "Set up by: Work, the active account. Open in Connections"],
+    ["Checking…", "Set up by: Checking… Open in Connections"],
+    [
+      "An agent of Alpha. Delete it in Connections.",
+      "Set up by: An agent of Alpha. Delete it in Connections. Open in Connections",
+    ],
+  ];
+  for (const [words, line] of said) {
+    assert.equal(spokenLine({ label: "Set up by", value: words, jump }), line);
+    assert.equal(spokenLine({ label: "Set up by", value: piece, spoken: words, jump }), line);
+  }
+  // Without a jump the line leads nowhere, and says so to nobody.
+  assert.equal(spokenLine({ label: "Set up by", value: "You, in Paseo" }), "Set up by: You, in Paseo");
+
+  // Facts works the text out once per line, with spokenLine, and the wide and the stacked line both say it.
+  const facts = functionIn("client/visuals.tsx", "Facts");
+  assert.deepEqual(initializers(facts, "spoken").map(printed), ["spokenLine(fact)"]);
+  const factLines = jsxIn(facts, "FactLine");
+  assert.equal(factLines.length, 2);
+  for (const line of factLines)
+    assert.deepEqual([line.attributes.get("jump"), line.attributes.get("spoken")], ["fact.jump", "spoken"]);
+  // The pressed line is read as that text, and nothing else in it is read apart from it.
+  const pressables = jsxIn(functionIn("client/visuals.tsx", "FactLine"), "Pressable");
+  assert.equal(pressables.length, 1);
+  assert.equal(pressables[0]!.attributes.get("accessibilityLabel"), "spoken");
+});
+
+test("L1: a More line whose value is a piece cannot lead to another tab without its spoken value: the type needs it", () => {
+  const piece = {} as ReactElement;
+  const jump = { label: "Open in Boxes", onPress() {} };
+  const lines: Fact[] = [
+    { label: "Box", value: "Running", jump },
+    { label: "Box", value: piece, spoken: "Running", jump },
+    { label: "Box", value: piece },
+  ];
+  // @ts-expect-error a piece with a jump and no spoken value would be read as the tab alone
+  const silent: Fact = { label: "Box", value: piece, jump };
+  assert.equal(silent.label, "Box");
+  assert.deepEqual(lines.map(spokenLine), ["Box: Running. Open in Boxes", "Box: Running. Open in Boxes", "Box"]);
+});
+
+test("the search field shows focus on its round edge, not as a square outline inside it", () => {
+  const search = component("SearchField", "words.tsx");
+  // The input itself draws no outline on the web ...
+  assert.match(search, /<TextInput[^]*?style=\{\{[^}]*outlineWidth: 0[^}]*\}\}/);
+  // ... the round field does, while the input has focus.
+  assert.match(search, /onFocus=\{\(\) => setFocused\(true\)\}/);
+  assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
+  assert.match(search, /borderColor: focused \? theme\.colors\.foreground : themeLineColor\(theme\.colors\)/);
+  assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});
+
+test("the web announces what is selected: a switch of several sets aria-selected, as native gets accessibilityState", () => {
+  // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
+  const toggle = component("Segments", "visuals.tsx");
+  // A tab is where aria-selected belongs: the switch is a tab list.
+  assert.match(toggle, /accessibilityRole="tablist"/);
+  assert.match(toggle, /accessibilityRole="tab"/);
+  assert.match(toggle, /aria-selected=\{on\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: on \}\}/);
 });
 
 /** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
