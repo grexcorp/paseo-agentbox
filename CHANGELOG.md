@@ -547,6 +547,10 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 
 ### Fixed
 
+- An older answer no longer takes the place of a newer one. Of two quick changes of the Claude accounts the last one saved
+  counts. A check of an account counts only for the gateway address it ran for. *Check Again* on the service list keeps
+  what it read when an earlier read answers late; it waits longer for Infisical, and says so when no answer came,
+  instead of showing the old list as new (invariants C1, C16).
 - Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
   without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
   (invariants S8, C16).
