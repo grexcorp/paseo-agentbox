@@ -9,11 +9,15 @@ request against a stand-in gateway (a local HTTP server). See [Claude accounts](
 
 A check goes only to the gateway address of the settings, follows no redirect and carries a placeholder token; a reading
 holds numbers and an error kind, never text of the answer, a request ID or a token, also on disk.
+A check counts only for the address it ran for: an answer that comes once the account is gone or has another address is
+dropped.
 
 **Test:**
 
 - "C1: a check goes only to the gateway address, as Claude Code asks, with a placeholder token, and keeps no text"
 - "C1: no gateway address, no check; a redirect is not followed"
+- "C1: a check counts only for the gateway address it ran for: with another one set meanwhile, a new check asks that one
+  and the old answer is dropped"
 - "C1: a check's answer: numbers from Anthropic's headers, else the error the answer shows"
 - "C1: a reading holds no text of the answer, whatever the headers say"
 
@@ -406,8 +410,8 @@ nothing, and it never writes an assignment under an empty project ID.
 Claude account settings that cannot be read (a read that fails) are read again as the Agent Vault settings are (S8),
 until they can be; an agent's start by itself reads nothing again.
 Until then the settings applied last go on; after a daemon start there are none, so new starts get no account.
-A retry never undoes a saved change: once one came after the retry was set, also while it reads, the retry applies
-nothing; and a read that fails sets no waiting agent going, as the settings applied last may be the ones just changed.
+Of overlapping reads the last saved change's counts: once a change came after another, or after a retry was set, also
+while that one reads, the earlier one applies nothing; and a read that fails sets no waiting agent going, as the settings applied last may be the ones just changed.
 The checks that follow a start (after a reset still to come, and the first round) begin with the first settings applied.
 *Rest window:* as S8's.
 
@@ -415,7 +419,9 @@ The checks that follow a start (after a reset still to come, and the first round
 
 - In `test/settings-retry.test.ts`: "C16: after a start whose settings read failed, new starts get their Claude account
   again once the settings can be read", "C16: another active account chosen while the settings could not be read counts
-  once they can", "C16: a retry whose read still answers from before a change does not undo that change", "S8, C16:
+  once they can", "C16: a retry whose read still answers from before a change does not undo that change", "C16: of two
+  changes the one saved last counts, also when the read of the earlier one answers after its own", "C16: a change saved
+  while the plugin's start still reads the settings leaves no agent's start without an account", "S8, C16:
   while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"
 - In `test/claude.plugin.test.ts`: "C16: automatic switching turned off by a change whose settings read fails sets no
   waiting agent going", "C16: after a restart whose first settings read fails, a waiting agent goes on at its account's

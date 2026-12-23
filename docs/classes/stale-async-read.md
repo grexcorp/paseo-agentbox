@@ -14,7 +14,8 @@ Shared reads (catalog, proxy CA) never report a read that began before they were
 A login reads the client ID and secret as one pair (`readCredentials` in `server/infisical.ts`), so a credential save
 that lands meanwhile gives it the old pair, the new one or a refusal, never one of each.
 On the settings screen, the fields are locked while a save runs, also on the page opened again meanwhile, so the draft
-a save started from is the draft it ends with (`client/draft.ts`); only the latest catalog refresh shows its result.
+a save started from is the draft it ends with (`client/draft.ts`); only the latest catalog refresh shows its result, and it ends a tab's own read of the list still
+under way (`readCatalogAnew` in `client/read-again.ts`).
 In the Switchboard part, the last read before a write decides, and no fresh read is filtered by an earlier decision
 (SR10): each write decides on a read made right before it (`server/switchboard/writes.ts`, SX1), and a source check
 refuses any other await between a decision and its write there; stage 1's decision reads the run and the settings
@@ -82,7 +83,12 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   `test/sb-identity.test.ts`, `test/sb-list-delete.test.ts` and
   `test/sb-job.test.ts`, the order of a change's check in `test/sb-keys.test.ts`)
 - The latest refresh of the service list: "only the latest read of the service list is shown: one asked for before and
-  answered after it is dropped, with its error" (`test/read-again.test.ts`)
+  answered after it is dropped, with its error", "a tab's own read of the service list that began before Check Again does
+  not take the place of what that read anew" (`test/read-again.test.ts`)
+- The Claude accounts settings and checks: "C16: of two changes the one saved last counts, also when the read of the
+  earlier one answers after its own" (`test/settings-retry.test.ts`), "C1: a check counts only for the gateway address it
+  ran for: with another one set meanwhile, a new check asks that one and the old answer is dropped"
+  (`test/claude.plugin.test.ts`)
 - The field lock on the settings screen has no automated test
 - The decision time: "the thread record's created is the decision time of the record write: the clock moved on during
   the agent create counts" (`test/sb-message.test.ts`), "the first run and the mark's expiry are decided on the same

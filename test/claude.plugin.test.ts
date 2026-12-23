@@ -284,6 +284,45 @@ test("checks leave no listener on the plugin's stop signal", async () => {
   assert.equal(getEventListeners(stopping.signal, "abort").length, 0);
 });
 
+test("C1: a check counts only for the gateway address it ran for: with another one set meanwhile, a new check asks that one and the old answer is dropped", async () => {
+  const asked: string[] = [];
+  let answerOld!: () => void;
+  const old = new Promise<void>((resolve) => (answerOld = resolve));
+  const run = start(
+    { gatewayUrl: "https://old.example.com/{account}" },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url) => {
+            asked.push(url);
+            if (!url.startsWith("https://old.")) return { status: 200, headers: {} };
+            await old;
+            return { status: 404, headers: {} };
+          },
+        }),
+    },
+  );
+  const check = () => run.h.rpc("agentbox.claude.check", { account: "a" });
+  try {
+    const first = check();
+    await until(() => asked.length === 1, "the old gateway is asked");
+    await changeSettings(run, { gatewayUrl: "https://new.example.com/{account}" });
+    await settle();
+    const second = check();
+    await settle();
+    answerOld();
+    await first;
+    const { histories } = await second;
+    assert.deepEqual(asked, ["https://old.example.com/a/v1/messages", "https://new.example.com/a/v1/messages"]);
+    assert.equal(histories.a.length, 1, "only the new gateway's answer is kept");
+    assert.notEqual(histories.a[0].status, 404);
+  } finally {
+    answerOld();
+    await run.stop();
+  }
+});
+
 test("C1: no gateway address, no check; a redirect is not followed", async () => {
   const { h, stop } = start({ gatewayUrl: "" });
   await h.rpc("agentbox.claude.check", {});
