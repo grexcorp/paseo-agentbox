@@ -231,7 +231,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             label="The settings cannot be read"
             error={"error" in settings ? String(settings.error) : "Settings unavailable"}
           >
-            <StatusPill tone="danger" label="Error" theme={theme} />
+            <StatusPill tone="danger" label="Not working" theme={theme} />
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
           {resetOffer !== null ? (

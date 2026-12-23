@@ -102,9 +102,9 @@ const row = (
     ...now,
   });
 
-test("after a test that failed at the proxy, the Overview's pill is not Ready but the failure, and the status row says the same reason with the button that puts it right", () => {
+test("after a test that failed at the proxy, the Overview's pill says Not working, and the status row says the same reason with the button that puts it right", () => {
   const head = connectionState(CONNECTED, null, PROXY_404, SET_UP);
-  assert.deepEqual([head.tone, head.pill], ["danger", "Test failed"]);
+  assert.deepEqual([head.tone, head.pill], ["danger", "Not working"]);
   assert.equal(head.hint, "No Agent Vault proxy answers at 192.0.2.10:17323");
   const status = row(CONNECTED, null, PROXY_404, SET_UP);
   assert.deepEqual([status.tone, status.title, status.line], ["danger", "Not connected", head.hint]);
@@ -117,8 +117,8 @@ test("after a test that failed at the proxy, the Overview's pill is not Ready bu
   assert.equal(status.detail, "The proxy answered 404");
   // A test that passed leaves the verdict to the service list.
   const passed = { ...PROXY_404, ok: true, field: null, steps: [] };
-  assert.equal(connectionState(CONNECTED, null, passed, SET_UP).pill, "Ready");
-  assert.equal(connectionState(CONNECTED, null, null, SET_UP).pill, "Ready");
+  assert.equal(connectionState(CONNECTED, null, passed, SET_UP).pill, "Active");
+  assert.equal(connectionState(CONNECTED, null, null, SET_UP).pill, "Active");
   assert.match(row(CONNECTED, null, passed, SET_UP).line, /^0 services in 0 bundles, test passed at /);
 });
 
@@ -274,7 +274,7 @@ test("F19: a failed read of the service list says one plain sentence per kind of
   for (const [failure, raw, sentence, button] of cases) {
     const cat = failedCatalog(failure, raw);
     const head = connectionState(cat, null, null, SET_UP);
-    assert.deepEqual([head.pill, head.hint, head.detail], ["Error", sentence, raw]);
+    assert.deepEqual([head.pill, head.hint, head.detail], ["Not working", sentence, raw]);
     const status = row(cat, null, null, SET_UP);
     assert.deepEqual([status.line, status.detail], [sentence, raw]);
     assert.deepEqual(status.button, { ...button, disabled: false });
@@ -419,12 +419,12 @@ test("B112: a test's result holds only for the settings it ran with: once correc
     proxyUrl: "https://192.0.2.10:1",
   };
   const ran: ConnectionTestResult = { ...PROXY_404, ranWith: testedSettings(before) };
-  assert.equal(connectionState(CONNECTED, null, ran, before).pill, "Test failed");
+  assert.equal(connectionState(CONNECTED, null, ran, before).pill, "Not working");
   assert.equal(row(CONNECTED, null, ran, before).title, "Not connected");
   assert.equal(testFailed(ran, before), true);
   // The proxy URL corrected and saved, the service list read: the old failure is gone, from the Overview and the row.
   const saved: Settings = { ...before, proxyUrl: "https://192.0.2.10:17323" };
-  assert.equal(connectionState(CONNECTED, null, ran, saved).pill, "Ready");
+  assert.equal(connectionState(CONNECTED, null, ran, saved).pill, "Active");
   assert.equal(testFailed(ran, saved), false);
   assert.deepEqual(row(CONNECTED, null, ran, saved), {
     tone: "success",
@@ -439,9 +439,9 @@ test("B112: a test's result holds only for the settings it ran with: once correc
   // A setting the test does not read leaves it standing; before the settings are read, no test holds.
   assert.equal(
     connectionState(CONNECTED, null, ran, { ...before, generalProxy: !before.generalProxy }).pill,
-    "Test failed",
+    "Not working",
   );
-  assert.equal(connectionState(CONNECTED, null, ran, null).pill, "Ready");
+  assert.equal(connectionState(CONNECTED, null, ran, null).pill, "Active");
 });
 
 /** The service list as read before the client ID and secret were stored: it names what was missing then. */
@@ -508,8 +508,8 @@ test("a failed test is over once the services were read after it, as far as that
     row(cat, null, last, SET_UP).title,
     connectionState(cat, null, last, SET_UP).pill,
   ];
-  const works = ["Connected", "Ready"];
-  const failed = ["Not connected", "Test failed"];
+  const works = ["Connected", "Active"];
+  const failed = ["Not connected", "Not working"];
   const over: [string, ConnectField | null][] = [
     ["run", null],
     ["login", "infisicalUrl"],

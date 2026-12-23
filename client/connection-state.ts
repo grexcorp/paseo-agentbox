@@ -33,8 +33,8 @@ import type { PillWord } from "./ui-texts";
 
 /*
  * The Agent Vault connection's one state: decided here from the saved settings, the service list and the last
- * connection test, and nowhere else. The tab's status row (`statusRow`) and the Overview's tile (`connectionState`) take
- * it from here, so a test that failed never sits beside a tile that says Ready (B2). And how the form connects
+ * connection test, and nowhere else. The tab's status row (`statusRow`) and the Overview's row (`connectionState`) take
+ * it from here, so a test that failed never stands beside a row that says all is fine (B2). And how the form connects
  * (`connect`), with why it did not in the same words. Without React, so the tests run what the app runs.
  */
 
@@ -83,7 +83,7 @@ type Verdict =
   | { is: "notSetUp"; problems: readonly string[] }
   | { is: "checking"; line: string }
   | { is: "connected"; services: number; bundles: number; readAt: string }
-  | ({ is: "wrong"; label: string; pill: PillWord } & Wrong);
+  | ({ is: "wrong"; label: string } & Wrong);
 
 /** The host of an address, or the address as typed where it is none. */
 export function hostOf(url: string): string {
@@ -225,7 +225,6 @@ function verdictOf(
     return {
       is: "wrong",
       label: "Cannot ask the plugin",
-      pill: "Error",
       reason,
       does: { kind: "read" },
       detail: failed,
@@ -241,7 +240,6 @@ function verdictOf(
     return {
       is: "wrong",
       label: `Test failed at ${clockOf(test.ranAt)}`,
-      pill: "Test failed",
       reason: down ? OUTAGE : stepReason(failedStep(test), addresses(settings)),
       does: (down ? null : fixOf(test)) ?? { kind: "test" },
       detail: test.steps.find((s) => s.status === "failed")?.detail ?? null,
@@ -249,7 +247,7 @@ function verdictOf(
   }
   if (cat.error) {
     const why = unreadReason(cat.failure ?? { kind: "other", status: null }, worked, settings);
-    return { is: "wrong", label: "Cannot read the services", pill: "Error", ...why, detail: cat.error };
+    return { is: "wrong", label: "Cannot read the services", ...why, detail: cat.error };
   }
   if (cat.fetchedAt === null) return { is: "checking", line: "Infisical has not answered yet" };
   const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
@@ -284,8 +282,8 @@ export function connectionState(
 function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "retry" | "complete"> {
   switch (verdict.is) {
     case "wrong": {
-      const { label, reason, pill, detail } = verdict;
-      return { label, hint: reason, tone: "danger", pill, detail };
+      const { label, reason, detail } = verdict;
+      return { label, hint: reason, tone: "danger", pill: "Not working", detail };
     }
     case "notSetUp":
       return {
@@ -300,7 +298,7 @@ function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "retry" |
     case "connected": {
       const { services, bundles, readAt } = verdict;
       const hint = `${granted(services, bundles)} granted to this host, read at ${clockOf(readAt)}`;
-      return { label: "Connected", hint, tone: "success", pill: "Ready", detail: null };
+      return { label: "Connected", hint, tone: "success", pill: "Active", detail: null };
     }
   }
 }
