@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import {
+  asLeft,
   chose,
   FIRST,
   focusView,
   KINDS,
+  leave,
   type FocusState,
   type FocusView,
   type Offered,
@@ -354,6 +356,17 @@ test("a press beside the list turns it to the kind of what was pressed; one in t
   const service: Thing = { kind: "service", key: "github" };
   assert.deepEqual(chose(FIRST, service, true), { ...FIRST, kind: "service", chosen: service });
   assert.deepEqual(chose(FIRST, service, false), { ...FIRST, chosen: service });
+});
+
+test("N4 for the page: opened again it stands as it was left on that host, the search aside; another host's begins anew", () => {
+  const start = { state: FIRST, away: false };
+  assert.deepEqual(asLeft("a"), start);
+  const chosen: Thing = { kind: "service", key: "github" };
+  leave("a", { state: { kind: "service", search: "git", chosen }, away: true });
+  assert.deepEqual(asLeft("a"), { state: { kind: "service", search: "", chosen }, away: true });
+  assert.deepEqual(asLeft("b"), start);
+  leave("a", start);
+  assert.deepEqual(asLeft("a"), start);
 });
 
 test("projects stand under their account, those without one last; while the accounts are not known, in one list", () => {

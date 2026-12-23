@@ -1,4 +1,4 @@
-// A box's one state (client/box-state.ts): its dot and word, as the Boxes tab and the Connections map show it.
+// A box's one state (client/box-state.ts): its dot and word, as the Boxes tab and the Connections page show it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";

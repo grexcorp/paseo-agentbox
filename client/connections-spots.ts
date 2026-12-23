@@ -95,9 +95,11 @@ export function useKeptInSight(
   const line = useRef<View>(null);
   const seen = useRef({ y: 0, height: 0 });
   const away = useRef(false);
+  // Before its height is known nothing can be said to be in sight.
+  const [laid, setLaid] = useState(false);
   useEffect(() => {
     if (!shown) away.current = true;
-    if (!shown || content.current === null) return;
+    if (!shown || !laid || content.current === null) return;
     const back = away.current;
     away.current = false;
     line.current?.measureLayout(
@@ -109,12 +111,18 @@ export function useKeptInSight(
       },
       nothing,
     );
-  }, [chosen, shown]);
+  }, [chosen, shown, laid]);
   return {
     list: {
       ref: list,
       onScroll: (event) => (seen.current.y = event.nativeEvent.contentOffset.y),
-      onLayout: (event) => (seen.current.height = event.nativeEvent.layout.height),
+      onLayout: (event) => {
+        const { height } = event.nativeEvent.layout;
+        // One that is away has none; it stands as high as before when it is back.
+        if (height === 0) return;
+        seen.current.height = height;
+        setLaid(true);
+      },
       scrollEventThrottle: 100,
     },
     content,

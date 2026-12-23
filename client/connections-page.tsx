@@ -8,7 +8,7 @@ import { settingsDefinition as messagesDefinition } from "../shared/switchboard/
 import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { AccountDialog, ServicesDialog } from "./connections-dialogs";
-import { chose, FIRST, focusView, KINDS, type FocusState, type Offered, type Thing } from "./connections-focus";
+import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Offered, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";
 import { connectionsModel } from "./connections-model";
 import { BackLine, Picks } from "./connections-picks";
@@ -57,7 +57,7 @@ export function ConnectionsSidebarRow({ currentScreen, openScreen }: PluginSideb
 }
 
 export function ConnectionsPage(props: PluginScreenProps) {
-  // Another host has other projects: nothing chosen on one stays for the next.
+  // Another host has other projects: what is chosen on one is not chosen on the next.
   return <Connections key={props.host.id} {...props} />;
 }
 
@@ -83,13 +83,15 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const catalog = useCatalog().data;
   const again = useReadAgain(READS);
   const { projects, refs } = useTabProjects(host.id);
-  const [state, setState] = useState<FocusState>(FIRST);
+  const before = asLeft(host.id);
+  const [state, setState] = useState<FocusState>(before.state);
   const [width, setWidth] = useState<number | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   // What needs a look, opened under the head.
   const [looking, setLooking] = useState(false);
   // On a phone the page is the list, or what was chosen from it.
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(before.away);
+  useEffect(() => leave(host.id, { state, away }), [host.id, state, away]);
   // The card in the middle takes the focus after a press beside the list, since what was pressed is gone with it.
   const card = useRef<View>(null);
   const [toCard, setToCard] = useState(0);

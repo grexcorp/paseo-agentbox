@@ -11,10 +11,10 @@ import type { Curve } from "./connections-place";
  */
 
 /**
- * The page in the frame. It draws each picture it is sent, whole, so another theme, width or thing needs no new page;
- * it reckons nothing, so what is drawn is what `client/connections-place.ts` worked out.
+ * The page in the frame. It draws each picture it is sent, whole, so another thing or width needs no new page; it
+ * reckons nothing, so what is drawn is what `client/connections-place.ts` worked out.
  */
-export const FRAME_PAGE = `<style>
+const FRAME_PAGE = `<style>
 html,body{margin:0;height:100%;overflow:hidden;background:transparent}
 svg{display:block;width:100%;height:100%}
 </style><svg id="s" aria-hidden="true" focusable="false"></svg><script>
@@ -34,6 +34,12 @@ addEventListener("message",({data})=>{
 /** Paseo's frame; an app without it (it came with the plugin API's `HtmlFrame`) gets no curves. */
 const Frame = HtmlFrame as typeof HtmlFrame | undefined;
 
+/** On the web a view is an element of the page. */
+type WebView = View & { setAttribute?(name: string, value: string): void };
+
+/** On the web nothing in the view can take the focus: a browser stops at a frame with the Tab key, also at a hidden one. */
+const inert = (view: WebView | null) => view?.setAttribute?.("inert", "");
+
 export function CurvesFrame({ curves }: { curves: readonly Curve[] }) {
   const frame = useRef<HtmlFrameHandle>(null);
   // Counted, not only noted: a frame that loads again is empty again.
@@ -45,6 +51,7 @@ export function CurvesFrame({ curves }: { curves: readonly Curve[] }) {
   if (Frame === undefined || failed) return null;
   return (
     <View
+      ref={inert}
       aria-hidden
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"

@@ -120,6 +120,9 @@ lines of what it is connected to; a line is read as its name with its signs.
 A press beside the list (in the picture, or on what needs a look) turns the list to the kind of what was pressed, and the
 list scrolls to its line only where that is not all in sight, as little as it can (`kept` in
 `client/connections-place.ts`).
+Opened again, the page stands as it was left on that host, the search aside (`asLeft` in `client/connections-focus.ts`,
+kept while the plugin is loaded, never on the device): Paseo draws its whole page anew when the theme changes, and
+whoever comes back from a tab goes on where they were.
 
 **Test:**
 
@@ -130,9 +133,11 @@ list scrolls to its line only where that is not all in sight, as little as it ca
   ignoring case and spaces around it, and says how many", "projects stand under their account, those without one last;
   while the accounts are not known, in one list", "where what was in the middle is gone, a project stands there again;
   without projects the page says so", "a press beside the list turns it to the kind of what was pressed; one in the list
-  leaves it as it is", "a list scrolls to its chosen line only where it is not all in sight, and then it is"
+  leaves it as it is", "a list scrolls to its chosen line only where it is not all in sight, and then it is", "N4 for
+  the page: opened again it stands as it was left on that host, the search aside; another host's begins anew"
 - in `test/connections.page.test.ts`: "a line of the list is a button that says its name with its signs, and that it is
-  the one in the middle"
+  the one in the middle", "N4: the page opens as it was left on its host, and every change of what is chosen is left
+  behind for the next time"
 
 ### N5
 
@@ -307,10 +312,11 @@ the warning's (`routeLineColor`): no curve says what its row does not.
 The curves are the one thing the plugin draws with SVG, and `client/connections-frame.tsx` the one file that uses Paseo's
 `HtmlFrame`: the exception to L12. Plain views draw bars and corners, and no curve that meets a row at any height.
 The frame is a picture and nothing else: transparent, behind the cards, never pressed, never read out, never reached by
-the keyboard, and with no address it may reach (`csp` is not given).
+the keyboard (what holds it is `inert` on the web, where the Tab key stops at a frame otherwise), and with no address it
+may reach (`csp` is not given).
 Its page is a fixed text, and all it is sent are the curves (`Curve`: numbers and the theme's colours), so no name of a
 project or a service gets into it.
-It draws every picture it is sent whole, in place of the one before, so another theme or another width needs no new page.
+It draws every picture it is sent whole, in place of the one before, so another thing or another width needs no new page.
 Without it (an app that has no `HtmlFrame`, or a page that does not load) the page says the same, as every curve ends at
 a row that says what it is.
 

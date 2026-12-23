@@ -55,6 +55,25 @@ export const chose = (state: FocusState, thing: Thing, beside: boolean): FocusSt
   chosen: thing,
 });
 
+/** How the page was left: what was chosen, and on a phone whether that was shown in place of the list. */
+export interface Left {
+  state: FocusState;
+  away: boolean;
+}
+
+/**
+ * How the page was left on each host, kept while the plugin is loaded. Paseo draws the whole page anew when its theme
+ * changes, and whoever comes back from another tab goes on where they were.
+ */
+const left = new Map<string, Left>();
+
+export const asLeft = (hostId: string): Left => left.get(hostId) ?? { state: FIRST, away: false };
+
+/** The search is not kept: it was for finding one thing, and would hide the others the next time. */
+export function leave(hostId: string, { state, away }: Left): void {
+  left.set(hostId, { state: { ...state, search: "" }, away });
+}
+
 /** An account's mark and name. */
 export interface AccountName {
   mark: Mark;

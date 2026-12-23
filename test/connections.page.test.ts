@@ -654,6 +654,27 @@ test("a line of the list is a button that says its name with its signs, and that
   assert.equal(said, "T.said(pick.title, pick.linked, pick.needsLook)");
 });
 
+test("N4: the page opens as it was left on its host, and every change of what is chosen is left behind for the next time", () => {
+  const page = functionIn(PAGE, "Connections");
+  assert.deepEqual(initializers(page, "before").map(printed), ["asLeft(host.id)"]);
+  const held = nodesIn(page)
+    .filter(ts.isVariableDeclaration)
+    .filter((d) => /^\[(state, setState|away, setAway)\]$/.test(printed(d.name)))
+    .map((d) => [printed(d.name), printed(d.initializer!)]);
+  assert.deepEqual(held, [
+    ["[state, setState]", "useState<FocusState>(before.state)"],
+    ["[away, setAway]", "useState(before.away)"],
+  ]);
+  const effects = nodesIn(page)
+    .filter(ts.isCallExpression)
+    .filter((c) => printed(c.expression) === "useEffect");
+  const leaving = effects.filter((c) => printed(c).includes("leave("));
+  assert.deepEqual(
+    leaving.map((c) => c.arguments.map(printed)),
+    [["() => leave(host.id, { state, away })", "[host.id, state, away]"]],
+  );
+});
+
 test("N5: the number after a title is that of the lines under it, for a group of the list and a list of the picture alike; without any there is none", () => {
   const { groupTitle } = CONNECTION_TEXTS.page;
   assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work · 13", "Can use"]);
@@ -811,6 +832,14 @@ test("N12: the frame is a picture and nothing else: behind the cards, never pres
   );
   const style = objectOf(around!.values.get("style"));
   assert.deepEqual([style.get("position"), style.get("pointerEvents")], ['"absolute"', '"none"']);
+  // A browser stops at a frame with the Tab key unless what holds it is inert; a phone's view has no such attribute.
+  assert.equal(around!.attributes.get("ref"), "inert");
+  const [source] = initializers(parseSource(FRAME, code(FRAME)), "inert");
+  const inert = runInNewContext(`(${ts.transpile(printed(source!)).replace(/;\s*$/, "")})`) as (view: unknown) => void;
+  const set: string[][] = [];
+  inert({ setAttribute: (...given: string[]) => set.push(given) });
+  assert.deepEqual(set, [["inert", ""]]);
+  for (const view of [{}, null]) assert.doesNotThrow(() => inert(view));
   const [drawn] = jsxIn(component, "Frame");
   // `csp` lists what the frame may reach; without it that is nothing.
   assert.ok(!drawn!.attributes.has("csp") && ![...drawn!.attributes.keys()].some((name) => name.startsWith("...")));
