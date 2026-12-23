@@ -35,14 +35,15 @@ export function SetupSection({
   const toast = useToast();
   const words = BOX_TEXTS.setup;
   const { report, rest } = view;
-  const copy = (text: string) =>
+  const copy = (text: string, copied: string, notCopied: string) =>
     void copyText(text).then(
-      () => toast.show(words.copied),
-      () => toast.error(words.notCopied),
+      () => toast.show(copied),
+      () => toast.error(notCopied),
     );
   const press = (does: SetupDoes) => {
     if (does.kind === "docs")
       return void openDocs(does.link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));
+    if (does.kind === "copy") return copy(does.text, words.commandCopied, words.commandNotCopied);
     if (does.kind === "tab") return nav.openTab(does.tab);
     if (does.kind === "build") return onBuild();
     if (does.kind === "boxMode") return onSetUpBoxMode();
@@ -71,8 +72,9 @@ export function SetupSection({
     };
     if (opens === null) return row;
     if ("tab" in opens) return { ...row, go: () => nav.openTab(opens.tab) };
-    const { more, link } = opens;
-    return { ...row, more: <RowMore notes={[more]} link={{ href: link, about: title }} actions={[]} theme={theme} /> };
+    const { more, said, link } = opens;
+    const notes = said === undefined ? [more] : [more, said];
+    return { ...row, more: <RowMore notes={notes} link={{ href: link, about: title }} actions={[]} theme={theme} /> };
   });
   if (rest !== null)
     rows.push({
@@ -102,7 +104,11 @@ export function SetupSection({
   return (
     <Section
       title={view.title}
-      action={report === null ? null : { label: words.copyReport, icon: "Copy", onPress: () => copy(report) }}
+      action={
+        report === null
+          ? null
+          : { label: words.copyReport, icon: "Copy", onPress: () => copy(report, words.copied, words.notCopied) }
+      }
       theme={theme}
     >
       <List rows={rows} next={view.next} lines="strong" theme={theme} />

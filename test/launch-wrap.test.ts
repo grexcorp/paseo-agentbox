@@ -122,6 +122,7 @@ function start(
   const manual = manualClock();
   const { clock, advance } = manual;
   const netGuardPaths = netGuardFixture(netGuard);
+  const userReads: number[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
@@ -131,10 +132,15 @@ function start(
     time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     netGuardPaths,
+    // Asked for by box mode's setup before it reads the user's login shell, and by nothing else.
+    hostUser: () => {
+      userReads.push(1);
+      return { shell: null, home: "/nonexistent" };
+    },
   });
   t.after(() => stopOnManualClock(stop, advance));
   if (other?.order === "last") otherPlugin(h, other.wrap);
-  return { h, logs, advance, manual, netGuardPaths };
+  return { h, logs, advance, manual, netGuardPaths, userReads };
 }
 
 /** Another plugin's wrap, an absolute path as Paseo wants. */
@@ -719,6 +725,15 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
   assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
+});
+
+test("B175: a start that goes through never asks for the host user's login shell; the setup checklist does", async (t) => {
+  const { h, userReads } = builtIn(t);
+  const out = await h.runHook("agent.open.before", { request: openRequest() });
+  assert.ok(out.wrap.length > 0);
+  assert.equal(userReads.length, 0);
+  await h.rpc(setupRpc.name, {});
+  assert.equal(userReads.length, 1);
 });
 
 /** The variables that say where Claude's requests go and with which token. */

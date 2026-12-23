@@ -3,6 +3,7 @@
 // button, which starts box-mode/setup.sh with arguments from the daemon's environment and process only.
 import { after, before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -14,27 +15,31 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, SETUP_READ_MS } from "../server/plugin";
 import {
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
   BOX_MODE_SETUP_UNIT,
+  cliPathCommand,
   setupReport,
 } from "../shared/setup-checklist";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
+  BOX_MODE_RUN_MS,
   unitRunsDaemon,
   PLUGIN_ID,
+  setupEnd,
   setupPlan,
   setprivVersion,
   setupUnitState,
   type PlanFacts,
 } from "../server/box-mode-setup";
 import { daemonUnit } from "../server/daemon-unit";
+import { LOGIN_RUN_MS, pathBetween } from "../server/login-path";
 import { netGuardCovers } from "../server/net-guard-reader.mjs";
 import type { KernelFacts } from "../server/setup-checklist";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
-import { boundChecked, createHarness } from "./harness";
+import { boundChecked, createHarness, openRequest } from "./harness";
 import { nodeFolder } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -145,10 +150,13 @@ test("the setup's argv: systemd-run in its own unit, setup.sh from the plugin's 
       "--user",
       `--unit=${BOX_MODE_SETUP_UNIT}`,
       "--quiet",
+      "--property=RuntimeDirectory=agentbox-box-mode-setup",
+      "--property=RuntimeDirectoryMode=0700",
+      "--property=RuntimeDirectoryPreserve=yes",
       "--setenv=PATH=/usr/bin:/bin",
       "--",
       "/bin/sh",
-      "/home/u/.paseo/plugins/agentbox/v/node_modules/paseo-agentbox/box-mode/setup.sh",
+      "/home/u/.paseo/plugins/agentbox/v/node_modules/paseo-agentbox/box-mode/setup-from-app.sh",
       "on",
       "--home",
       "/home/u/.paseo",
@@ -301,8 +309,10 @@ const KERNEL_READY: KernelFacts = {
 };
 
 /**
- * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run` notes its arguments, one
- * per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
+ * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run --pipe` (the login shell)
+ * notes a start in $XDG_RUNTIME_DIR/login and runs the command after `--` with the HOME it is given and, as the user
+ * manager does, without the daemon's PATH; any other
+ * `systemd-run` notes its arguments, one per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
  * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `--user show` of `MainPID` with
  * $XDG_RUNTIME_DIR/main-pid (else 0), any other `--user show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
  */
@@ -314,7 +324,7 @@ function hostPrograms(): string {
   };
   script(
     "systemd-run",
-    'printf "%s\\n" "$@" > "$XDG_RUNTIME_DIR/systemd-run"\n[ -f "$XDG_RUNTIME_DIR/systemd-run-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/systemd-run-exit")"\nexit 0',
+    'if [ "$2" = --pipe ]; then echo x >> "$XDG_RUNTIME_DIR/login"; while [ "$1" != -- ]; do case "$1" in --setenv=HOME=*) HOME=${1#--setenv=HOME=}; export HOME ;; esac; shift; done; shift; PATH=/usr/bin:/bin; exec "$@"; fi\nprintf "%s\\n" "$@" > "$XDG_RUNTIME_DIR/systemd-run"\n[ -f "$XDG_RUNTIME_DIR/systemd-run-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/systemd-run-exit")"\nexit 0',
   );
   script(
     "systemctl",
@@ -338,7 +348,12 @@ interface Host {
   run: string;
   plugin: string;
   bin: string;
+  /** The host user's home folder, whose `.profile` puts the CLI wrapper's folder first in the PATH. */
+  home: string;
 }
+
+/** The line that puts box mode's own paseo first, as the app's command adds it. */
+const PROFILE_LINE = 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"\n';
 
 /** A host where everything box mode's setup needs is there. */
 function readyHost(): Host {
@@ -347,7 +362,10 @@ function readyHost(): Host {
   const plugin = join(top, "plugin");
   mkdirSync(run);
   mkdirSync(join(plugin, "box-mode"), { recursive: true });
-  writeFileSync(join(plugin, "box-mode", "setup.sh"), "exit 0\n");
+  writeFileSync(join(plugin, "box-mode", "setup-from-app.sh"), "exit 0\n");
+  const home = join(top, "home");
+  mkdirSync(home, { mode: 0o700 });
+  writeFileSync(join(home, ".profile"), PROFILE_LINE, { mode: 0o644 });
   // The daemon's unit runs this process (the test's, which the plugin runs in).
   writeFileSync(join(run, "main-pid"), `${process.pid}\n`);
   const bin = hostPrograms();
@@ -355,15 +373,27 @@ function readyHost(): Host {
     run,
     plugin,
     bin,
+    home,
     env: {
       PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
-      HOME: join(top, "home"),
+      HOME: home,
       PASEO_HOME: join(top, "paseo-home"),
       XDG_RUNTIME_DIR: run,
       [BOX_MODE_ROOTS_VAR]: "/srv/projects",
       [BOX_MODE_BOX_HOMES_VAR]: "/srv/box-homes",
     },
   };
+}
+
+const cliFolderOf = (host: Host) => join(host.home, ".local", "lib", "paseo-box", "cli");
+/** How often a login shell was started. */
+const logins = (host: Host) =>
+  existsSync(join(host.run, "login")) ? readFileSync(join(host.run, "login"), "utf8").length / 2 : 0;
+/** Leaves `text` as setup-from-app.sh leaves why a setup did not finish, with its unit failed. */
+function setupEnded(host: Host, text: string): void {
+  mkdirSync(join(host.run, "agentbox-box-mode-setup"), { recursive: true });
+  writeFileSync(join(host.run, "agentbox-box-mode-setup", "result"), text);
+  writeFileSync(join(host.run, "unit-state"), "failed\n");
 }
 
 /** The ruleset net-guard.sh writes, for `uid`. */
@@ -391,6 +421,7 @@ function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, s
     claudeProbe: async () => ({ status: 200, headers: {} }),
     boxModeKernel: async () => kernel,
     daemonCgroup: async () => V2,
+    hostUser: () => ({ shell: "/bin/sh", home: host.home }),
     // The guard's folder, its rules and the namespace's uid map in the host's run folder: `guardOn` writes them.
     netGuardPaths: {
       running: join(host.run, "net-guard"),
@@ -431,14 +462,21 @@ test("seam 1: the button starts setup.sh in its own unit with fixed arguments fr
   // Settings that name other paths, and a request that names some: neither reaches the setup.
   h.setSettings({ clientIdFile: "/elsewhere/id", clientSecretFile: "/elsewhere/secret", caFile: "/elsewhere/ca.pem" });
   assert.deepEqual(await press(h, { home: "/elsewhere", root: "/elsewhere" }), { ok: true });
-  assert.deepEqual(started(host), [
+  const argv = started(host)!;
+  // The login shell's PATH, for setup.sh's check alone: the daemon's stays the one programs are looked up on.
+  assert.equal(argv.at(-2), "--cli-path");
+  assert.ok(argv.at(-1)!.startsWith(`${cliFolderOf(host)}:`), argv.at(-1));
+  assert.deepEqual(argv.slice(0, -2), [
     "--user",
     `--unit=${BOX_MODE_SETUP_UNIT}`,
     "--quiet",
+    "--property=RuntimeDirectory=agentbox-box-mode-setup",
+    "--property=RuntimeDirectoryMode=0700",
+    "--property=RuntimeDirectoryPreserve=yes",
     `--setenv=PATH=${host.env.PATH}`,
     "--",
     "/bin/sh",
-    join(host.plugin, "box-mode", "setup.sh"),
+    join(host.plugin, "box-mode", "setup-from-app.sh"),
     "on",
     "--home",
     host.env.PASEO_HOME,
@@ -471,7 +509,7 @@ test("seam 1: the button passes --provider claude and --provider codex, none of 
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.deepEqual(await press(h), { ok: true });
   const argv = started(host)!;
-  assert.deepEqual(argv.slice(-4), ["--provider", "claude", "--provider", "codex"]);
+  assert.deepEqual(argv.slice(argv.indexOf("--provider"), -2), ["--provider", "claude", "--provider", "codex"]);
   assert.ok(!argv.includes("opencode") && !argv.includes("acp:my agent"));
 });
 
@@ -482,7 +520,7 @@ test("seam 1: the button passes the daemon's preview base", async (t) => {
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.deepEqual(await press(h), { ok: true });
   const argv = started(host)!;
-  assert.deepEqual(argv.slice(argv.indexOf("--old-unit")), [
+  assert.deepEqual(argv.slice(argv.indexOf("--old-unit"), argv.indexOf("--cli-path")), [
     "--old-unit",
     "paseo.service",
     "--preview-base",
@@ -705,4 +743,138 @@ test("B111: a data root or box homes' folder a box cannot mount is missing as su
       missing: "boxHomes",
     });
   }
+});
+
+test("B175: only the CLI wrapper's folder is missing from the login shell's PATH: no button, the profile the line goes into, and a press starts nothing", async (t) => {
+  const host = readyHost();
+  writeFileSync(join(host.home, ".profile"), "# nothing\n");
+  // In the daemon's PATH alone it does not count: the terminal's paseo is the login shell's.
+  host.env.PATH = `${cliFolderOf(host)}:${host.env.PATH}`;
+  const { h } = start(t, host);
+  const line = await boxModeLine(h);
+  assert.deepEqual(line, {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeNoCliPath",
+    closes: false,
+    profile: ".profile",
+  });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+  assert.equal(started(host), null);
+
+  // The command the app copies, run as the user would: the next read offers the setup.
+  execFileSync("/bin/sh", ["-c", cliPathCommand(".profile")], { env: { HOME: host.home, PATH: "/usr/bin:/bin" } });
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
+  assert.deepEqual(await press(h), { ok: true });
+  assert.equal(logins(host), 4, "a login shell at each read and each press");
+});
+
+test("B175: a start file that is a link into a data folder, or that the group may write, starts no login shell; the log says why once a read, and the daemon's PATH counts", async (t) => {
+  for (const [change, why] of [
+    [
+      (host: Host, data: string) => {
+        renameSync(join(host.home, ".profile"), join(data, "profile"));
+        symlinkSync(join(data, "profile"), join(host.home, ".profile"));
+      },
+      "is a folder boxes write",
+    ],
+    [(host: Host) => chmodSync(join(host.home, ".profile"), 0o664), "is writable by group or others"],
+  ] as const) {
+    const host = readyHost();
+    const data = tempDir("av-bm-data-");
+    host.env[BOX_MODE_ROOTS_VAR] = data;
+    change(host, data);
+    const { h, logs } = start(t, host);
+    assert.equal((await boxModeLine(h))?.reason, "boxModeNoCliPathUnit");
+    assert.equal(
+      logs.filter((l) => l.includes("the login shell's PATH could not be read") && l.includes(why)).length,
+      1,
+    );
+    assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+    assert.equal(logins(host), 0);
+  }
+  const host = readyHost();
+  host.env.PATH = `${cliFolderOf(host)}:${host.env.PATH}`;
+  chmodSync(join(host.home, ".profile"), 0o664);
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
+  assert.deepEqual(await press(h), { ok: true });
+  assert.ok(!started(host)!.includes("--cli-path"), "setup.sh judges its own PATH, the daemon's, then");
+});
+
+test("B175: no login shell in box mode, nor while anything else is missing", async (t) => {
+  const boxMode = readyHost();
+  Object.assign(boxMode.env, { [BOX_HOMES_VAR]: "/srv/box-homes", [DATA_ROOTS_VAR]: "/srv/projects" });
+  guardOn(boxMode);
+  assert.equal((await boxModeLine(start(t, boxMode).h))?.reason, "boxModeOn");
+  assert.equal(logins(boxMode), 0);
+  const kernel = readyHost();
+  assert.equal(
+    (await boxModeLine(start(t, kernel, { ...KERNEL_READY, landlock: false }).h))?.reason,
+    "boxModeLandlock",
+  );
+  assert.equal(logins(kernel), 0);
+});
+
+test("B175: no start of an agent starts a login shell", async (t) => {
+  const host = readyHost();
+  // Only the stand-ins' folder: without Podman, which the machine may have, the setup is not complete for a start. One
+  // that goes through: test/launch-wrap.test.ts.
+  symlinkSync("/usr/bin/cat", join(host.bin, "cat"));
+  host.env.PATH = host.bin;
+  const { h } = start(t, host);
+  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /setup is not complete/);
+  assert.equal(logins(host), 0);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
+  assert.equal(logins(host), 1);
+});
+
+test("B175: why the last setup ended is said with the setup's own words, which the report leaves out; the next press takes it away", async (t) => {
+  const host = readyHost();
+  const { h } = start(t, host);
+  setupEnded(host, "refused\nBox mode setup: no room in /home/u; nothing was changed.\n");
+  const line = await boxModeLine(h);
+  assert.equal(line?.reason, "boxModeSetupRefused");
+  assert.equal(line.said, "Box mode setup: no room in /home/u; nothing was changed.");
+  assert.doesNotMatch(setupReport([line], "1.0.0"), /home/);
+  assert.deepEqual(await press(h), { ok: true });
+  assert.ok(!existsSync(join(host.run, "agentbox-box-mode-setup", "result")));
+  setupEnded(host, "back\nstart box mode\n");
+  assert.equal((await boxModeLine(h))?.reason, "boxModeSetupPutBack");
+  mkdirSync(join(host.home, ".local", "lib", "paseo-box", "state"), { recursive: true });
+  writeFileSync(join(host.home, ".local", "lib", "paseo-box", "state", "setup.env"), "");
+  assert.equal((await boxModeLine(h))?.reason, "boxModeSetUpAlready");
+  // A note that the setup stopped before its end, without its files yet: the next one begins anew.
+  writeFileSync(join(host.home, ".local", "lib", "paseo-box", "state", "halfway"), "");
+  assert.equal((await boxModeLine(h))?.reason, "boxModeSetupPutBack");
+  mkdirSync(join(host.home, ".local", "lib", "paseo-box", "box-mode"));
+  writeFileSync(join(host.home, ".local", "lib", "paseo-box", "box-mode", "setup.sh"), "");
+  setupEnded(host, "left\nstart box mode\n");
+  assert.equal((await boxModeLine(h))?.reason, "boxModeSetupStuck");
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+});
+
+test("B175: what the setup said is one line of at most 400 plain characters; an unknown kind is nothing", () => {
+  assert.deepEqual(setupEnd("refused\na\tb\u001b[31m\u202ec\n"), { kind: "refused", said: "a b [31m c" });
+  assert.equal(setupEnd(`refused\n${"x".repeat(399)}\u{1f600}\n`)?.said, "x".repeat(399));
+  assert.deepEqual(setupEnd("back\n"), { kind: "back", said: null });
+  assert.equal(setupEnd("done\nx\n"), null);
+  assert.equal(setupEnd(""), null);
+});
+
+test("B175: the PATH stands between the two marks, whatever the profile prints around them", () => {
+  assert.equal(pathBetween("hello M\n/a:/b c\nM\nbye", "M"), "/a:/b c");
+  for (const output of ["", "M\nM\n", "M\n/a\n", "M\n/a\u0007\nM\n", "M\n/a\n/b\nM\n", "M\n/a\nM\nM\n"])
+    assert.equal(pathBetween(output, "M"), null, JSON.stringify(output));
+});
+
+test("B175: the button's four runs in a row end before the app is told that the setup did not start", () => {
+  // The reads, the login shell, reset-failed and systemd-run.
+  assert.ok(BOX_MODE_RUN_MS + LOGIN_RUN_MS + BOX_MODE_RUN_MS + BOX_MODE_RUN_MS < SETUP_READ_MS);
+});
+
+test("B175: a dollar sign in the login shell's PATH is doubled for systemd", () => {
+  const plan = setupPlan(planFacts({ cliPath: "/a$b:/c" }));
+  assert.ok(plan.ok);
+  assert.deepEqual(plan.argv.slice(-2), ["--cli-path", "/a$$b:/c"]);
 });

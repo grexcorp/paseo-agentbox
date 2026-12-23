@@ -268,6 +268,12 @@ The data roots are mounted `noexec` as well, and the starter refuses when they a
 starter refuses with a sentence of its own.
 What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
 
+The setup from the app reads your login shell's `PATH` only from bash, zsh, sh and dash, and only when the shell ends
+within 3 seconds. With another shell (such as fish), a slower profile, or a start file others may write, or a zsh one of whose
+start files names another folder for its start files (`ZDOTDIR`), the `PATH` of the daemon's unit counts instead
+(docs/setup.md, "Which `PATH` counts"). A line in a file only interactive shells
+read (`.bashrc` behind its check for one, `.zshrc`) is not seen: the command the app copies writes to the profile.
+
 The starter also needs the socket of the host user's Podman service (`--podman-socket`), in no data root, in a folder
 only the host user may write, below folders that are each real root's or the host user's and that group and others
 cannot write unless sticky (as `/tmp`), which the boxes' user can reach; otherwise it refuses with a sentence of its own
