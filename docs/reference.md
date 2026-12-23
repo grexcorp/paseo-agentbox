@@ -302,7 +302,7 @@ marks, the Unicode line and paragraph separators) and no half of a surrogate pai
 ### Own groups
 
 Groups sort the list into sections, like folders: a row is in one group at most, and nothing else changes,
-neither the box nor what an action sends. *Move to Group…* in an opened row (*Group: NAME…* once it has one) moves the
+neither the box nor what an action sends. *Move to Group…* in an opened row moves the
 row to a group, to none, or to a new group named there. Each group that holds a row is then a section with its name and
 how many rows it holds, in the order the groups were made, and the rows in no group follow under *Other*. Each section
 folds away with its heading; which ones are folded is kept on this device only (in the plugin's device

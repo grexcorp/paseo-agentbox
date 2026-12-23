@@ -173,13 +173,18 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 7. One order for every screen, so what is learned in one tab holds in the next. The measures stand in
    `client/shapes.ts`, the pieces in `client/list.tsx` and `client/visuals.tsx`; no screen builds its own (L13, L26). A
    tab drawn before this order is moved to it when it is changed:
+   - **Place:** what has to be done first stands at the top from the first answer that says so, else in its place
+     below; a read that fails moves nothing.
    - **Distances:** five (`SPACE`), each with its one use.
    - **Edges:** text starts at one edge, behind a mark at a second one; at the right everything (a pill, a button, a
      value, a switch, a chevron) ends at one. Text keeps clear of the button beside it and wraps before its line gets
      long (`ROW`).
    - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
      most one small button, never under the text.
-   - **Cards** hold rows of one kind, never only an explanation or only a button.
+   - **Cards** hold rows of one kind, never only an explanation or only a button. The lines in a card are never stronger
+     than its edge (L7).
+   - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line why; the
+     step's one button does it. Where it is done in another tab, the whole row leads there.
    - **Section heads:** the title and its count at the left; at the right what a press does for the whole section, such
      as how old it is and reading it again.
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
@@ -191,10 +196,11 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Opening:** the whole row is pressed, and its chevron stands at the right end: pointing right while closed and
      where the row leads elsewhere, down while open. A section that folds has its chevron right after the title, as in
      Paseo's sidebar, because what the section does stands at the right.
-   - **Dialogs:** the title is a verb and a name; few sentences say what happens, what stays and what goes; at the end
-     *Cancel* and then the verb (`DialogButtons`).
+   - **Dialogs:** the title is a verb and a name; at most two sentences say what happens, and what more there is (what
+     stays, what goes, how to go back) stands as facts under them (`DialogFacts`); at the end *Cancel*, always there to press,
+     and then the verb (`DialogButtons`), which says itself that it works (`ButtonWork`).
    - **Empty, loading, failed and ready** stand in the same place. A press shows at once that it works and then what
-     became of it, both in the row it was made in.
+     became of it, both in the row it was made in; a toast says only what leads out of Paseo or was copied.
 
 ## UI texts
 
@@ -203,10 +209,13 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   *Open in Claude Accounts*, *Delete Box and Chats*). `titleCase` in `client/ui-texts.ts` writes it.
 - Titles, pills, hints, notices and sentences stay in sentence case, and so do state words (a row's *Setting up…*). A
   name someone gave (a group's) stays as written inside a label (`asWritten`).
-- A button in a list keeps its word while it works: its row says what is under way (L26). Where no row does, the button
-  says it itself, as a label (*Storing…*).
-- The quiet line of a list's row is one short thought without a full stop; two sentences both end with one. A sentence
-  in a dialog, a notice or a toast always does.
+- A button in a list keeps its word while it works: its row says what is under way (L26). Where no row does (a dialog),
+  the button says it itself, as a label (*Saving…*).
+- A row's title has at most 40 characters and its quiet line at most 80, names someone gave left out (L27). What is
+  longer belongs in the opened row, a dialog or the docs.
+- The quiet line of a row (a list's, and the hint of one of Paseo's settings rows) is one short thought without a full
+  stop; two sentences both end with one. A sentence in a dialog, a notice or a toast always does.
+- Texts take the short forms of speech: *can't*, *isn't*, *doesn't*, never *cannot*.
 - A pill says a state with one word of `PILL_WORDS` in `client/ui-texts.ts` (sentence case, one word per state, such
   as *Not set up* and *Not ready*); a new state word is added there, never written in a view (L17).
 - Every text writes "…", never three dots, and its plurals out (*3 services*, *1 service*), never "(s)".
@@ -222,8 +231,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 - Typed values say *Saved* or *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of
   the fields it saves (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
-- A dialog's title is in Title Case, like a label (*Edit Groups*); a name in it stays as written (`quoted`). One that
-  only asks for a yes ends with a question mark (*Build the Box Image?*), one with something to fill in does not.
+- A dialog's title is in Title Case, like a label (*Edit Groups*); a name in it stays as written (`quoted`). It ends
+  with a question mark only where something is deleted (*Delete Box “shop”?*, L27).
 - What opens a screen is named as the screen's title (*Threads* in the sidebar, the command center and on the page).
 - A sentence that sends the reader to another control names it as it is written there, and where it stands from here
   (*in the schedule's row below*); a row that leads to a tab names the tab, never a control on it (L25).

@@ -711,7 +711,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   folder that holds another box's worktrees folder fails as no project folder", "B29: a box whose worktrees folder
   lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a
   worktrees folder dropped says so" (`test/built-in-boxes.test.ts`)
-- "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
+- "B29: in built-in mode a box is made only for a Paseo project: Create Box without one is refused, and a project that is
   gone, of another folder name or behind a link fails as no project folder with nothing run"
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
@@ -929,7 +929,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
 **Test:**
 
 - "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights step
-  and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
+  and no history link; Set Up Again keeps it so", "B33: the tab's Create Box never makes the neutral box without a
   project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
   a start's creation is refused as busy", "B33: a start never joins

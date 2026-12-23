@@ -216,8 +216,8 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   as the boxes' user, since `PASEO_HOME` belongs to that user; arguments reach `paseo` unchanged (invariant BM5).
   Setup, "In your terminal, in box mode", has the steps.
 - Boxes: before each run the plugin checks Podman. A program another user owns, or that group or others
-  may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
-  fails, and the daemon log names the path and why. Every folder of the `PATH` Podman gets is checked too
+  may write (the file or a folder above it), is not started: the tab's setup says *A program isn't safe to start*, an
+  action fails, and the daemon log names the path and why. Every folder of the `PATH` Podman gets is checked too
   (a sticky folder such as `/tmp` refused there), and an empty or relative entry is refused: a daemon `PATH` with an unsafe folder anywhere starts nothing until the
   folder is fixed or taken out. The rule: invariant B26.
 - Schedules: before each call of Paseo's CLI the plugin looks `paseo` up on the daemon's `PATH` itself and checks it
@@ -345,11 +345,15 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   state (*Running*, *Stopped*, *No box yet*; a problem in one sentence) and at most one button for what comes next
   (*Create Box*, *Start*, *Preview ↗*). A press on the row opens the rest in place, in the panel Connections' *More*
   uses. *Setup* is a list of the same rows: only what is left to do, each step with its one button, and one row for
-  the checks that are fine. It stands above the projects while something does not work without it, else below them.
+  everything else. It stands above the projects while no box can start without it, else below them; a read that fails
+  moves nothing.
   *New Box…* is gone: it was refused every time, as a box is made for a project, with *Create Box* in its row.
   *Refresh* is now the time at the right of *Projects* (*Updated 10:02 PM*): press it to read again. Buttons beside
   others are grey instead of outlined, in one height, with one distance between them (docs/reference.md, "The Boxes
-  tab"; Setup, "Setup checklist"; invariant L26).
+  tab"; Setup, "Setup checklist"; invariants L26 and L27).
+- Dialogs say in one or two sentences what happens, and the button that was pressed says that it works (*Saving…*,
+  *Removing…*). *Edit Groups* follows a change another app makes to the groups while it is open, says so and keeps what
+  was changed in it. On a phone text fields and choices are as high as a finger needs.
 - The tabs share one look. *More* in Connections opens the panel an opened row in Boxes has: one fact per line, the label
   in a quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start
   under the row's account column (without one, where a card with every column has its box column, so a service's

@@ -394,17 +394,17 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
 
-/** Each light's word, in the tab's pill and the report, for a line that does not close starts. */
+/** Each light's word in the report, for a line that does not close starts. */
 export const SETUP_LIGHT_WORDS = Object.freeze({
   green: "OK",
   yellow: "Check",
   red: "Problem",
 } as const satisfies Record<SetupLight, string>);
 
-/** The word of a line that closes starts, the one the card's sentence names. */
+/** The report's word of a line that closes starts. */
 export const SETUP_CLOSES_WORD = "Not ready" as const;
 
-/** A line's word, the same in its pill and in the report: `SETUP_CLOSES_WORD` where it closes starts, else its light's. */
+/** A line's word in the report: `SETUP_CLOSES_WORD` where it closes starts, else its light's. */
 export function setupLineWord(
   line: Pick<SetupLine, "light" | "closes">,
 ): (typeof SETUP_LIGHT_WORDS)[SetupLight] | typeof SETUP_CLOSES_WORD {

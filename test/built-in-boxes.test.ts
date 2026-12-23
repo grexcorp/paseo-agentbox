@@ -814,7 +814,7 @@ test("B29: a link in place of a folder leads to nothing: Delete Box with data re
   assert.ok(existsSync(web));
 });
 
-test("B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is gone, of another folder name or behind a link fails as no project folder with nothing run", async () => {
+test("B29: in built-in mode a box is made only for a Paseo project: Create Box without one is refused, and a project that is gone, of another folder name or behind a link fails as no project folder with nothing run", async () => {
   const w = world();
   w.project("web");
   assert.deepEqual(w.actions.start({ action: "new", name: "web" }), { ok: false, reason: "noProject" });
@@ -2338,7 +2338,7 @@ test("B150 B33: the neutral box's creation never starts a build after a failed o
   assert.equal(builds(), 1);
 });
 
-test("B33: the tab's New Box never makes the neutral box without a project", async () => {
+test("B33: the tab's Create Box never makes the neutral box without a project", async () => {
   const w = world();
   assert.deepEqual(w.actions.start({ action: "new", name: NO_BOX }), { ok: false, reason: "noProject" });
   assert.deepEqual(w.podmanRuns(), []);

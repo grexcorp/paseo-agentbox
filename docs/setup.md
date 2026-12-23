@@ -90,7 +90,7 @@ Without `podman` on the daemon's `PATH` the tab still shows the projects, each w
 its [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
-one of its actions runs, and when you press *Updated …* at its top), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
+one of its actions runs, and when you press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
 never named by a setting:
 
 - with fixed arguments and no shell, in the folder `/`, as the daemon user;
@@ -193,7 +193,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
   No registry and no image from CI: the image is built on this computer only. A build again leaves the earlier
   image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
-- **Up to date** means the box runs the image of this plugin version: its name is
+- **A box is up to date** when it runs the image of this plugin version: its name is
   `localhost/paseo-agentbox-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image. With an own Containerfile (below) it is the own image of
   its text now.
@@ -343,8 +343,8 @@ mode the check *Box mode* is red while its [network guard](#box-mode-the-network
 cannot be read.
 
 A check whose program the [program check](#boxes) refused (Podman for Podman and the box image, Git for the Git
-identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so with its fix (`programRefused` in
-`shared/setup-checklist.ts`), rather than "no answer": most often a folder of the daemon's `PATH` group or others can
+identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so rather than "no answer"
+(`programRefused` in `shared/setup-checklist.ts`), with the fix behind *Show How ↗* and in the report: most often a folder of the daemon's `PATH` group or others can
 write ([umask 002](#boxes)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
@@ -441,7 +441,7 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   both within the build's 30 minutes. The plugin copies only the text to
   `box-image/own/` in its data folder and builds there, so `COPY` and `ADD` reach no file of yours. The image is
   `localhost/paseo-agentbox-box-own:<plugin version>-<first 12 characters of the text's sha256>`; boxes start from it
-  and are *Up to date* only on it, so a changed Containerfile shows every box as *Update available*. A failed own
+  and are up to date only on it, so a changed Containerfile shows every box as *Update available*. A failed own
   build shows *own build failed*; Podman's output is not shown or logged. The *Box image* line says that this
   computer's additions are built in; the build dialog says it too.
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode

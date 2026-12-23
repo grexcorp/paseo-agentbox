@@ -133,7 +133,7 @@ test("N3: one state per box in both tabs: a project's Boxes row and its node on 
         const node = nodes.find((n) => n.key === p.id)!;
         assert.equal(row.projectId, p.id);
         if (states.state === "reading") {
-          // Being read: both say so, Boxes with its spinner in the dot's place.
+          // Being read: both say so, without a dot.
           assert.deepEqual(row.line, { text: BOX_TEXTS.checking });
           assert.deepEqual(part, { word: BOX_TEXTS.checking, dot: null });
         } else if (states.state === "failed") {

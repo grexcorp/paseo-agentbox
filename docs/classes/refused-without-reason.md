@@ -23,7 +23,7 @@ setup checklist goes through `ProgramAnswer.ofRun` (`server/setup-facts.ts`, `se
 
 - The typecheck: a `refused` outcome without its step and code does not compile.
 - B27, B29 and B30 (`test/built-in-boxes.test.ts`, `test/boxes-interface.test.ts`): each refused job's reason and log
-  line, and B19 (`test/boxes.view.test.ts`) the step behind *Details*.
+  line, and B19 (`test/boxes.view.test.ts`) the step at *Last error* in the opened row.
 - The typecheck: a `ProgramAnswer` read without the case `refused` does not compile (B153,
   `test/setup-checklist.test.ts`).
 - B26 (`test/setup-checklist.test.ts`, `test/box-mode-from-app.test.ts`, `test/built-in-boxes.test.ts`): each program of

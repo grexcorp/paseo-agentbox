@@ -571,9 +571,9 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
 }
 
 /**
- * A section, as a folding section of the Boxes tab (`FoldingSection`): its heading (an account's mark, the title, the
- * count and what follows it) folds it away; then its notice as a card with its jump, then its rows as lines in one card
- * (`AttentionCard`, the Boxes tab's), divided by the card's line, or what it says without rows.
+ * A section that folds away (`FoldingSection`): its heading (an account's mark, the title, the count and what follows
+ * it) folds it; then its notice as a card with its jump, then its rows as lines in one card (`AttentionCard`), divided by
+ * the card's line, or what it says without rows.
  */
 function ListSection({
   section,
@@ -627,7 +627,7 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
  * mark and title, box, account, services, routes, More); compact, the mark, title and More on the first line
  * and the columns, at the same widths, on the second, the services on a third where large text leaves
  * the account too little beside them (`servicesBelow`), and the routes on a line of their own. More opens
- * the project's lines in place. A line of its section's card, with the padding of a Boxes row (`LIST_ROW`).
+ * the project's lines in place. A line of its section's card, with the padding of this tab's rows (`LIST_ROW`).
  */
 function ProjectLine({
   row,
