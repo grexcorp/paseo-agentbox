@@ -949,9 +949,10 @@ start in its project, with the old home.
 
 **Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` gives each home back to its project, and
-the first start there makes the box anew on it. It knows the project only from the records in the `PASEO_HOME` that
-`off` moved aside, so keep those folders until then. Where they do not name the project's very folder, two of them name
-different ones, or the last one is gone, *Create Box* refuses and hands the home to no one: rename it with
+the first start there makes the box anew on it. It knows the project only from `~/.local/lib/paseo-box/homes`, which
+`off` writes anew each time from the box mode it ends; an `on` that fails leaves it as it was. A home it does not name
+belongs to no project: `on` lists it, and *Create Box* refuses and hands it to no one. Homes moved to another
+`--box-homes` folder count as such, since the file names each by its full path. Rename one with
 `podman unshare mv -- <box homes>/<name> <box homes>/<name>-old`, then press *Create Box*; the old chats stay in the
 renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
 boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
@@ -975,8 +976,7 @@ lost there, also what you changed (the own starter and the neutral start file `o
 rest of the plugin's data folder). It names the folder aside: the chats of box mode, and worktrees Paseo made in
 `PASEO_HOME` (`on` refuses a `worktrees.root` there, but the boxes' user can change the config in box mode), are only
 there; copy nothing of it back unchecked. When the folder aside holds `box-mode-credentials`, the clear-text copies
-of the credential files `on` made, `off` says so too: delete `box-mode-credentials` once nothing in it is needed, but keep the rest of the folder aside
-until the next `on`, which reads there whose the box homes are. It notes
+of the credential files `on` made, `off` says so too: delete the folder aside once nothing in it is needed. It notes
 each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.

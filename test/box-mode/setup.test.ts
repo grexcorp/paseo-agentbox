@@ -432,7 +432,7 @@ function makeBox(name: string, folder?: string): { kind: string; failure?: strin
   return { ...outcome, said: out };
 }
 
-test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box and a project's start again on their homes, also after the off of an older version", async () => {
+test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box and a project's start again on their homes; after the off of an older version its boxes go and a home without an owner is refused until renamed", async () => {
   const none = containerName(NO_BOX);
   const box = containerName("p1");
   const old = containerName("before");
@@ -491,24 +491,6 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     for (const name of [NO_BOX, "p1"]) asBox('echo "login of $2" > "$1/$2/login"', host.boxHomes, name);
     const kept = homes();
     assert.match(kept, /^p1\/login /m);
-    // An off of an older version: it kept no list and removed no box.
-    const script = libSetup(host);
-    const text = readFileSync(script, "utf8");
-    const older = text.replace(/^( +)remove_(?:new|left)_boxes \|\| .*$/gm, "$1:");
-    assert.notEqual(older, text);
-    writeFileSync(script, older);
-    rmSync(join(stateDir(host), "boxes"));
-    off();
-    assert.deepEqual(boxesThere(), [old, none, box].sort(), "the older off left every box");
-
-    // The next on makes up for it.
-    const said = on();
-    assert.match(said, /these boxes stay, as setup cannot tell that box mode made them: before\. /);
-    assert.deepEqual(boxesThere(), [old]);
-    assert.equal(homes(), kept);
-    assert.ok(missing("p1"));
-    start();
-    assert.equal(homes(), kept);
     off();
     assert.deepEqual(boxesThere(), [old]);
     assert.equal(homes(), kept);
@@ -516,18 +498,34 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     assert.ok(running("before"));
 
     on();
+    assert.equal(homes(), kept);
+    assert.ok(missing("p1"));
     start();
     assert.equal(homes(), kept);
+    // An off of an older version: it kept no list, removed no box and noted no owner.
+    const script = libSetup(host);
+    const text = readFileSync(script, "utf8");
+    const older = text.replace(/^( +)remove_(?:new|left)_boxes \|\| .*$/gm, "$1:");
+    assert.notEqual(older, text);
+    writeFileSync(script, older);
+    for (const file of ["boxes", "box-homes"]) rmSync(join(stateDir(host), file));
+    off();
+    assert.deepEqual(boxesThere(), [old, none, box].sort(), "the older off left every box");
 
-    // A home no record gives to a project, and the way docs/setup.md names.
-    const p2 = join(host.projects, "p2");
-    asBox('mkdir "$1" "$2" && echo chats > "$2/chats"', p2, join(host.boxHomes, "p2"));
-    const without = makeBox("p2", p2);
+    // The next on makes up for it, and names p1's home, whose project no one noted, with the way out.
+    const said = on();
+    assert.match(said, /these boxes stay, as setup cannot tell that box mode made them: before\. /);
+    assert.match(said, /so no box gets them: p1\. /);
+    assert.deepEqual(boxesThere(), [old]);
+    assert.equal(homes(), kept);
+    const neutral = makeBox(NO_BOX);
+    assert.equal(neutral.kind, "done", neutral.said);
+    const without = makeBox("p1", p1);
     assert.equal(without.failure, "keptWithoutRecord", without.said);
-    sh("podman", ["unshare", "mv", "--", join(host.boxHomes, "p2"), join(host.boxHomes, "p2-old")]);
-    const renamed = makeBox("p2", p2);
+    sh("podman", ["unshare", "mv", "--", join(host.boxHomes, "p1"), join(host.boxHomes, "p1-old")]);
+    const renamed = makeBox("p1", p1);
     assert.equal(renamed.kind, "done", renamed.said);
-    assert.equal(sh("podman", ["unshare", "cat", join(host.boxHomes, "p2-old", "chats")]), "chats\n");
+    assert.equal(sh("podman", ["unshare", "cat", join(host.boxHomes, "p1-old", "login")]), "login of p1\n");
 
     // B27 through the plugin: a taken preview port leaves no container, and the next try works.
     const p3 = join(host.projects, "p3");

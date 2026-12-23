@@ -5,7 +5,7 @@
 // STANDIN_BOX_FAILS names. What the boxes' user may read and write is checked for real in test/box-mode/setup.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -1482,7 +1482,7 @@ test("setup: a failed on after PASEO_HOME was handed over moves it aside too and
   asideOf(m, { stdout: r.stderr, stderr: "" });
 });
 
-test("setup: off says which folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed, and to keep the rest until the next on", () => {
+test("setup: off says the folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed", () => {
   const m = machine();
   const credential = join(m.user, "client-id");
   writeFileSync(credential, "the client id\n", { mode: 0o600 });
@@ -1498,7 +1498,7 @@ test("setup: off says which folder aside holds clear-text copies of the credenti
   assert.equal(readFileSync(join(copies, "clientIdFile-client-id"), "utf8"), "the client id\n");
   assert.ok(
     off.stdout.includes(
-      `${copies} holds clear-text copies of the credentials; delete that folder once nothing in it is needed.\nKeep the rest of ${aside} until setup.sh on ran again: only its records say which project each box home belongs to.\n`,
+      `${aside} holds clear-text copies of the credentials (${copies}); delete it once nothing in it is needed.\n`,
     ),
     off.stdout,
   );
@@ -1536,11 +1536,11 @@ function markOf(m: Machine, name: string): string | undefined {
   const file = join(boxFolder(m.paseoHome, name), CREATING_FILE);
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
-/** Box mode on, as a version before the list had it, with `change` made in it, and off again; off's result. */
+/** Box mode on, as a version before the list and the owners' file had it, with `change` made in it, and off again; off's result. */
 function roundWithoutList(m: Machine, change: () => void) {
   run(m, onArgs(m));
   rmSync(listFile(m));
-  rmSync(join(m.paseoHome, "box-mode-homes"));
+  rmSync(join(m.user, ".local", "lib", "paseo-box", "state", "box-homes"));
   change();
   return run(m, ["off"]);
 }
@@ -1602,71 +1602,156 @@ test("setup B168: without the list off removes only the boxes recorded in the fo
   assert.match(r.stdout, /these boxes stay, as setup cannot tell that box mode made them: both unknown broken\. /);
 });
 
-test("setup B168: on after the off of an older version, which left the boxes, removes them and gives each box home back to its project", () => {
+test("setup B168: on after the off of an older version, which left the boxes, removes them, and names each box home as no project's, with the way out", () => {
   const m = machine();
-  const shop = join(m.projects, "shop");
   roundWithoutList(m, () => {
-    recordOf(m.paseoHome, "shop", shop, 47105);
+    recordOf(m.paseoHome, "shop", join(m.projects, "shop"));
     recordOf(m.paseoHome, "none", null);
     mkdirSync(join(m.boxHomes, "shop"));
     mkdirSync(join(m.boxHomes, "none"));
   });
   // What the older off left.
   boxesThere(m, { shop: 1, none: 2 });
-  run(m, onArgs(m));
+  const on = run(m, onArgs(m));
   assert.deepEqual(namesThere(m), []);
-  assert.deepEqual(JSON.parse(readFileSync(join(boxFolder(m.paseoHome, "shop"), "box.json"), "utf8")), {
-    port: 47105,
-    project: shop,
-    worktrees: null,
-  });
-  // The first start makes the box: it is marked missing, as the plugin marks a box deleted without its data.
-  assert.equal(readFileSync(join(boxFolder(m.paseoHome, "shop"), CREATING_FILE), "utf8"), CREATE_MISSING);
-  run(m, ["off"]);
-  assert.equal(projectIn(m, "shop"), undefined, "off puts PASEO_HOME back as it was");
+  assert.equal(projectIn(m, "shop"), undefined);
+  assert.ok(
+    on.stdout.includes(
+      `These box homes stay in ${m.boxHomes}, but setup does not know their project, so no box gets them: shop. Where Create Box refuses such a name, rename the home (podman unshare mv -- ${m.boxHomes}/<name> ${m.boxHomes}/<name>-old), then choose Create Box.\n`,
+    ),
+    on.stdout,
+  );
+  assert.ok(existsSync(join(m.boxHomes, "shop")));
 });
 
-test("setup B168: a box home goes to no project where the records aside do not agree, are unreadable or are gone, also not to the one a box outside box mode has; a record in the home counts for nothing", () => {
-  const cases: [string, (m: Machine, aside: string) => void, (m: Machine) => string | undefined][] = [
-    ["aside names another folder", () => undefined, (m) => join(m.projects, "a", "shop")],
-    [
-      "unreadable aside",
-      (_m, aside) => writeFileSync(join(boxFolder(aside, "shop"), "box.json"), "{"),
-      () => undefined,
-    ],
-    ["folder aside gone", (_m, aside) => rmSync(aside, { recursive: true }), () => undefined],
-    [
-      "a link in place of the record",
-      (m, aside) => {
-        const file = join(boxFolder(aside, "shop"), "box.json");
-        const text = readFileSync(file);
-        rmSync(file);
-        writeFileSync(join(m.boxHomes, "shop", "box.json"), text);
-        symlinkSync(join(m.boxHomes, "shop", "box.json"), file);
-      },
-      () => undefined,
-    ],
-  ];
-  for (const [label, change, expected] of cases) {
-    const m = machine();
-    const off = roundWithoutList(m, () => {
-      recordOf(m.paseoHome, "shop", join(m.projects, "a", "shop"));
-      mkdirSync(join(m.boxHomes, "shop"));
-      // What a box can write: a record in its own home, by itself and where PASEO_HOME would hold it.
-      writeFileSync(
-        join(m.boxHomes, "shop", "box.json"),
-        JSON.stringify({ port: 47100, project: join(m.projects, "b", "shop"), worktrees: null }),
-      );
-      recordOf(join(m.boxHomes, "shop"), "shop", join(m.projects, "b", "shop"));
+/** The owners' file: which project each box home belonged to as the last round ended. */
+const ownersFile = (m: Machine) => join(m.user, ".local", "lib", "paseo-box", "homes");
+/** One round of box mode with `args`, `change` made in it: the project `shop`'s record named after `on`, and the folder aside. */
+function round(m: Machine, change: () => void = () => undefined, args = onArgs(m)) {
+  run(m, args);
+  assert.equal(existsSync(ownersFile(m)), false, "while box mode is on no file names an owner");
+  const project = projectIn(m, "shop");
+  change();
+  return { project, aside: asideOf(m, run(m, ["off"])) };
+}
+/** Two project folders named shop, and a round in which the home shop is made for the first. */
+function twoShops(m: Machine): [string, string] {
+  const [a, b] = ["a", "b"].map((folder) => join(m.projects, folder, "shop")) as [string, string];
+  round(m, () => {
+    recordOf(m.paseoHome, "shop", a, 47105);
+    mkdirSync(join(m.boxHomes, "shop"));
+  });
+  return [a, b];
+}
+
+test("setup B168: the next on gives a box home back to the project off noted, its box marked missing, also with the folder aside gone; off puts PASEO_HOME back as it was", () => {
+  const m = machine();
+  const [a] = twoShops(m);
+  assert.deepEqual(JSON.parse(readFileSync(ownersFile(m), "utf8")), {
+    [join(m.boxHomes, "shop")]: { project: a, port: 47105 },
+  });
+  assert.equal(statSync(ownersFile(m)).mode & 0o777, 0o600);
+  const second = round(m, () => {
+    assert.deepEqual(JSON.parse(readFileSync(join(boxFolder(m.paseoHome, "shop"), "box.json"), "utf8")), {
+      port: 47105,
+      project: a,
+      worktrees: null,
     });
-    change(m, asideOf(m, off));
-    // Outside box mode a box of the same name was made for another folder.
-    recordOf(m.paseoHome, "shop", join(m.projects, "b", "shop"));
-    run(m, onArgs(m));
-    assert.equal(projectIn(m, "shop"), expected(m), label);
-    run(m, ["off"]);
-    assert.equal(projectIn(m, "shop"), join(m.projects, "b", "shop"), label);
+    // The first start makes the box: it is marked missing, as the plugin marks a box deleted without its data.
+    assert.equal(markOf(m, "shop"), CREATE_MISSING);
+  });
+  assert.equal(projectIn(m, "shop"), undefined);
+  rmSync(second.aside, { recursive: true });
+  assert.equal(round(m).project, a);
+});
+
+test("setup B168: a home made anew for another project in a later round is that project's alone, whichever folders aside are gone", () => {
+  const m = machine();
+  const [a, b] = twoShops(m);
+  const second = round(m, () => recordOf(m.paseoHome, "shop", b));
+  assert.equal(second.project, a);
+  const third = round(m);
+  assert.equal(third.project, b);
+  rmSync(second.aside, { recursive: true });
+  assert.equal(round(m).project, b);
+  rmSync(third.aside, { recursive: true });
+  assert.equal(round(m).project, b);
+});
+
+test("setup B168: a home without a record as its round ended is no project's after it, also one an earlier round knew", () => {
+  const m = machine();
+  const [a] = twoShops(m);
+  const second = round(m, () => writeFileSync(join(boxFolder(m.paseoHome, "shop"), "box.json"), "{"));
+  assert.equal(second.project, a);
+  assert.deepEqual(JSON.parse(readFileSync(ownersFile(m), "utf8")), {});
+  assert.equal(round(m).project, undefined);
+});
+
+test("setup B168: an on that fails leaves the owners as they were, also with its folder aside gone, and what is recorded outside box mode names no owner", () => {
+  const m = machine();
+  const [a, b] = twoShops(m);
+  const owners = readFileSync(ownersFile(m), "utf8");
+  // Outside box mode the name is another project's.
+  recordOf(m.paseoHome, "shop", b);
+  for (const [fails, at] of [
+    ["find-fails", "find the project of each box home"],
+    ["daemon-fails", "start box mode"],
+  ] as const) {
+    writeFileSync(join(m.dir, fails), "");
+    const failed = setup(m, onArgs(m));
+    rmSync(join(m.dir, fails));
+    assert.notEqual(failed.status, 0);
+    assert.ok(failed.stderr.includes(`Box mode setup failed at: ${at}.`), failed.stderr);
+    assert.equal(readFileSync(ownersFile(m), "utf8"), owners, at);
+    rmSync(asideOf(m, { stdout: failed.stderr, stderr: "" }), { recursive: true });
   }
+  assert.equal(round(m).project, a);
+  assert.equal(projectIn(m, "shop"), b, "off puts PASEO_HOME back as it was");
+});
+
+test("setup B168: an owners' file that is a link, a pipe or not one, and a record in the home, give a box home to no project", () => {
+  const cases: [string, (file: string, text: string) => void][] = [
+    [
+      "a link",
+      (file, text) => {
+        rmSync(file);
+        writeFileSync(`${file}-elsewhere`, text);
+        symlinkSync(`${file}-elsewhere`, file);
+      },
+    ],
+    [
+      "a pipe",
+      (file) => {
+        rmSync(file);
+        execFileSync("mkfifo", [file]);
+      },
+    ],
+    ["not JSON", (file) => writeFileSync(file, "{")],
+    ["another folder's name", (file, text) => writeFileSync(file, text.replace("/a/shop", "/a/other"))],
+    ["gone", (file) => rmSync(file)],
+  ];
+  for (const [label, change] of cases) {
+    const m = machine();
+    const [, b] = twoShops(m);
+    // What a box can write: a record in its own home, by itself and where PASEO_HOME would hold it.
+    writeFileSync(join(m.boxHomes, "shop", "box.json"), JSON.stringify({ port: 47100, project: b, worktrees: null }));
+    recordOf(join(m.boxHomes, "shop"), "shop", b);
+    change(ownersFile(m), readFileSync(ownersFile(m), "utf8"));
+    run(m, onArgs(m));
+    assert.equal(projectIn(m, "shop"), undefined, label);
+  }
+});
+
+test("setup B168: the owners noted for one box homes' folder give no home in another one away", () => {
+  const m = machine();
+  twoShops(m);
+  const other = join(dirname(m.boxHomes), "box-homes-2");
+  mkdirSync(join(other, "shop"), { recursive: true });
+  chmodSync(other, statSync(m.boxHomes).mode & 0o777);
+  const otherArgs = onArgs(m).map((arg) => (arg === m.boxHomes ? other : arg));
+  assert.equal(round(m, undefined, otherArgs).project, undefined);
+  // The round with the other folder replaced the file whole.
+  assert.equal(round(m).project, undefined);
 });
 
 test("setup B168: a box from before box mode made anew in it is marked missing after off and after the next on, so its next start makes it; one that is there is not", () => {
@@ -1702,84 +1787,5 @@ test("setup B168: on makes up for an older off also after a start outside box mo
   for (const name of ["none", "shop"]) writeFileSync(join(boxFolder(m.paseoHome, name), CREATING_FILE), CREATE_MISSING);
   run(m, onArgs(m));
   assert.deepEqual(namesThere(m), []);
-  assert.deepEqual([markOf(m, "none"), markOf(m, "shop")], [CREATE_MISSING, CREATE_MISSING]);
-});
-
-/** One round of box mode with `args`, `change` made in it: the project `shop`'s record named after `on`, and the folder aside. */
-function round(m: Machine, change: () => void = () => undefined, args = onArgs(m)) {
-  run(m, args);
-  const project = projectIn(m, "shop");
-  change();
-  return { project, aside: asideOf(m, run(m, ["off"])) };
-}
-const twoShops = (m: Machine) => ["a", "b"].map((folder) => join(m.projects, folder, "shop")) as [string, string];
-
-test("setup B168: the records of an on that failed before it settled them say nothing of a box home, and once the newest settled folder aside is gone no one gets it", () => {
-  const m = machine();
-  const [a, b] = twoShops(m);
-  round(m, () => {
-    recordOf(m.paseoHome, "shop", a);
-    mkdirSync(join(m.boxHomes, "shop"));
-  });
-  // Outside box mode the name is another project's; an on that fails before it settled the homes moves that aside.
-  recordOf(m.paseoHome, "shop", b);
-  writeFileSync(join(m.dir, "find-fails"), "");
-  const failed = setup(m, onArgs(m));
-  assert.notEqual(failed.status, 0);
-  assert.match(failed.stderr, /^Box mode setup failed at: find the project of each box home\./m);
-  assert.doesNotMatch(failed.stderr, /^Keep the rest/m);
-  rmSync(join(m.dir, "find-fails"));
-  const second = round(m);
-  assert.equal(second.project, a);
-  rmSync(second.aside, { recursive: true });
-  assert.equal(round(m).project, undefined);
-});
-
-test("setup B168: an on ended as it notes the records as unsettled leaves no folder aside that names an owner", () => {
-  const m = machine();
-  const [a, b] = twoShops(m);
-  rmSync(
-    round(m, () => {
-      recordOf(m.paseoHome, "shop", a);
-      mkdirSync(join(m.boxHomes, "shop"));
-    }).aside,
-    { recursive: true },
-  );
-  recordOf(m.paseoHome, "shop", b);
-  const bin = join(m.dir, "ends-at-note");
-  mkdirSync(bin);
-  executable(
-    join(bin, "rm"),
-    '#!/bin/sh\ncase "$*" in *box-mode-homes*) kill -TERM $PPID ;; esac\nPATH=/usr/bin:/bin exec rm "$@"\n',
-  );
-  assert.notEqual(setup(m, onArgs(m), { PATH: `${bin}:${m.env.PATH}` }).status, 0);
-  assert.equal(round(m).project, undefined);
-});
-
-test("setup B168: records settled for another box homes' folder say nothing of the homes in this one", () => {
-  const m = machine();
-  const [a, b] = twoShops(m);
-  const other = join(dirname(m.boxHomes), "box-homes-2");
-  mkdirSync(other);
-  chmodSync(other, statSync(m.boxHomes).mode & 0o777);
-  const otherArgs = onArgs(m).map((arg) => (arg === m.boxHomes ? other : arg));
-  const first = round(m, () => {
-    recordOf(m.paseoHome, "shop", a);
-    mkdirSync(join(m.boxHomes, "shop"));
-  });
-  const second = round(
-    m,
-    () => {
-      recordOf(m.paseoHome, "shop", b);
-      mkdirSync(join(other, "shop"));
-    },
-    otherArgs,
-  );
-  assert.equal(second.project, undefined);
-  assert.equal(round(m).project, a);
-  assert.equal(round(m, undefined, otherArgs).project, b);
-  // Also with the folder that knows gone.
-  rmSync(first.aside, { recursive: true });
-  const n = round(m);
-  assert.equal(n.project, a);
+  assert.equal(markOf(m, "none"), CREATE_MISSING);
 });
