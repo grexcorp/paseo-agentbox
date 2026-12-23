@@ -61,6 +61,10 @@ In Boxes that is the head of its first section of boxes, *Projects* or a group, 
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
 In Messages, Scheduled runs and the threads screen it is the head of their first section, the same way; what there is to
 count stands in that section's title.
+In Agent Vault it is the head of *Status*: a press reads all the tab asks the plugin for (the services, where the client
+ID and secret are, and the proxy's CA) and runs a connection test that failed again, since what it found may have been
+put right outside Paseo. A test that passed reads the services anew from Infisical too (`useConnectionTest` in
+`client/connection-test.tsx`): the plugin's answer of the last minute can still name a failure that is over.
 The summary line (`SummaryLine`, `client/visuals.tsx`), which stood above a tab's cards and which no screen draws now,
 keeps its shape: the counts, *Updated …*, then *Refresh* right after it as a side button (L13), never a text link.
 The words of both live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
@@ -74,6 +78,7 @@ The words of both live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
   a side button"
 - "L2: Boxes says how old it is and reads it again once, in the head of its first section, whichever that is, and
   nowhere else"
+- "L2: Agent Vault says how old its services are and reads them again once, in the head of Status"
 
 ### L3
 
@@ -234,9 +239,9 @@ change the size.
 A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
 and the threads screen that names a project: Connections' rows by projects, its pick lines (by account and by service),
 the two projects of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot),
-Boxes' rows, the Claude accounts tab's projects (also those its one row for all the others opens), what a row of
-Scheduled runs opens, Connections' route lines in More and the Agent Vault tab's list of projects, in a project's row in
-the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
+Boxes' rows, the Claude accounts tab's projects (also those its one row for all the others opens) and Agent Vault's
+projects (rows of the one list, L26), what a row of Scheduled runs opens and Connections' route lines in More
+(`ProjectName`, `client/visuals.tsx`).
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
 project its agent works in; the project's name follows in the row's quiet line.
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
@@ -258,7 +263,7 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
   list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude
-  accounts tab's projects and ProjectName", "L9: Scheduled runs' More, Connections' routes and Agent Vault's projects
+  accounts tab's projects, Agent Vault's projects and ProjectName", "L9: Scheduled runs' More and Connections' routes
   name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with
   its project's", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view
   models read", "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's
@@ -326,9 +331,9 @@ Where touch leads a text field and the search field are at least as high as what
 
 These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
 away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
-in Messages, the threads screen's sections), a section of Connections' list, More at Connection
-settings in the Agent Vault tab, More at Behavior and advanced there while it is not set up, and on the Connections map
-a node's highlight, the dimming of the others and each line's strength. Dialogs and the sheet change at once.
+in Messages, the threads screen's sections), a section of Connections' list, what a row of the Agent Vault tab's settings
+opens and More settings under its form, and on the Connections map a node's highlight, the dimming of the others and each
+line's strength. Dialogs and the sheet change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
 0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
@@ -351,9 +356,9 @@ closing ends without a jump and nothing above the part moves.
   and curve, and Reduce Motion turns it off", "L11: what a list's row opens, and a section that folds away, open and
   close as a SoftPart, not at once", "L11: a section of Connections' list opens and closes softly; no other tab has a
   folding section of its own, Scheduled runs, Messages and the threads screen take the list's", "L11: the Agent Vault
-  tab's Connection settings, and Behavior and Advanced while not set up, open and close as a SoftPart, not at once",
-  "L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", "L11:
-  the gap check finds a SoftPart in a container that spaces its children with a gap", "L11: no SoftPart stands in a
+  tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", "L11:
+  on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", "L11: the
+  gap check finds a SoftPart in a container that spaces its children with a gap", "L11: no SoftPart stands in a
   container with a gap, so closing ends without a jump: the spacing is inside the part"
 
 ### L12
@@ -455,7 +460,9 @@ head's room reaches over the card under it, it lies above that card, so it is hi
   what a press hits at least 44 touch-sized and 24 pointer-sized, read from client/shapes.ts", "L13: the hand-made button
   check finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read,
   and lets other roles pass", "L13: no button or switch of the client is a pressable built by hand: Button, Toggle and
-  the list draw them, and only the named rows and chips take the button role"
+  the list draw them, and only the named rows and chips take the button role", "L13: the Agent Vault tab has one main
+  button at a time: the form's in every state of it, and connected the status row's while something is wrong, or Save
+  while something typed is not saved"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
 - In `test/visuals.test.ts`: "L13: what a press hits of the switch and of a folding section's head is padding of its
@@ -576,8 +583,8 @@ Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`), wh
 not saved: Paseo's settings row saying *Not saved yet* and which fields, with *Discard* as a side button and *Save* as
 the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, which
 says that it is done, and the plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in
-`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card), Claude accounts (an opened account and the gateway)
-and the typed values among Messages' *Settings* take it.
+`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (the last row of its settings), Claude accounts (an opened account and
+the gateway) and the typed values among Messages' *Settings* take it.
 
 **Test:**
 
@@ -652,12 +659,15 @@ literal of their own.
 ### L25
 
 A screen names what is missing, and only what the reader finds. What the Agent Vault connection lacks is told from the
-settings as saved (`connectionState` in `client/connection-state.ts`), never from the service list read before them, and
-Projects wait for those settings and the plugin's first answer, never for Infisical's. What can only fail until
-something else is set does not try: *Store* tests the connection, and *Test* can be pressed, once nothing the test reads
-is missing or wrong (`testProblems` in `shared/settings.ts`, which the test's own first step takes too); until then the
-row itself names what is. A new client ID and secret drop the last test's result, which was for the ones before, and
-that of a test still running (`credentialsReplaced`, `testBegins`). What says *Checking* is being checked: the service
+settings as saved (`connectionState` in `client/connection-state.ts`), never from the service list read before them.
+While anything the connection test reads is missing or wrong there (`testProblems` in `shared/settings.ts`, which the
+test's own first step takes too) the tab shows the form that asks for it and nothing else (`asksToConnect`); once it is
+there the tab shows how the connection is, the projects and the settings, whatever Infisical answers. What can only fail
+does not try: *Connect* waits until all five values are there, and its row names those that are not (`connectLacks`);
+*Test* waits while something typed is not saved, as it reads the saved values, and the status row says so. A new client
+ID and secret drop the last test's result, which was for the ones before, and that of a test still running
+(`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
+(`outlived`). What says *Checking* is being checked: the service
 list is asked for again until Infisical has answered (`useCatalog` in `client/service-list.ts`). The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
@@ -667,14 +677,15 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 - In `test/connection-state.test.ts`: "the status names what the saved settings lack, not what the service list read
   before them says: with the client ID and secret stored only the proxy URL is left, and with that saved too it is set
-  up", "F20: Projects wait for the settings, not for the last request: a connection that lacks something is not complete,
-  also while the plugin cannot be asked", "Store tests the connection only when nothing else it needs is missing; else it
-  names what is missing, as that test could only fail", "Store and test whenever the test can pass: an address for Git
-  that is not valid keeps the connection from being set up, but the test does not read it", "Test waits until the
-  settings it reads are set, as it could only fail before, and names them itself, also while the row above says
-  something else", "a new client ID and secret drop the last test's result, and that of a test still running, as it was
-  for the ones before though no setting shows it", "the services of the list Infisical gave: an answer of the plugin
-  before Infisical's first one is no empty list"
+  up", "F20: the tab shows the form exactly while the connection test could only fail for what the settings lack; a
+  failure to read the services or a wrong address for Git does not bring it back", "Connect waits and names what is still
+  empty; blanks count as empty", "one state of the Agent Vault connection: for any settings, service list and last test,
+  the Overview's pill and the tab's status row agree, and neither says it works after a failed test", "a failed test is
+  over once the services were read after it, as far as that read proves it: an outage, the project, the identity's
+  services; never the client ID and secret, as the plugin reads with the login it holds, nor the proxy or a session", "a
+  new client ID and secret drop the last test's result, and that of a test still running, as it was for the ones before
+  though no setting shows it", "the services of the list Infisical gave: an answer of the plugin before Infisical's first
+  one is no empty list"
 - In `test/read-again.test.ts`: "the service list is asked for again while Infisical has not answered yet, as its first
   read can take longer than the plugin waits for it; not once it is there, failed or can't be read"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
@@ -688,8 +699,8 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
-for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Messages, Scheduled runs
-and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is.
+for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
+Scheduled runs and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is.
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
@@ -697,7 +708,10 @@ pill stands before the button and only where there is something to say: a thing 
 all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
 notes and what it opens; it is no part of what a press on the row hits.
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
-while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
+while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it. The rows
+of Agent Vault's settings open by their one button, *More* or *Less*, instead: such a row is held open while something in
+it is not saved (D1), which the list's own opening, kept in the list, can't be told (`openingRow` in
+`client/settings-screen.tsx`).
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
 with the thing, each a small button and all equally wide; where they break into lines, what a finger hits of two of them
 does not overlap.
@@ -746,9 +760,9 @@ A dialog says what happens in at most two sentences; what more there is to know 
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
 above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
-The two are checked for every text of the Boxes tab and its setup and for the Overview's own, and a row's for what the
-Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
-Both are also checked for the Claude accounts tab, the first for its row on the Overview and for the workspace panel too.
+The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
+the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
+what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
 
 **Test:**
 
@@ -765,7 +779,9 @@ Both are also checked for the Claude accounts tab, the first for its row on the 
   or of a place on the page"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
   step of at most 40; one thought stands without its full stop, two sentences each with it"
-- In `test/look.test.ts`: "L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above
+- In `test/look.test.ts`: "L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet
+  line at most 80; one thought stands without its full stop, two sentences each with it", "L27: a dialog's facts are the
+  lines of a More panel at the dialog's own edge, the label above
   its value where the window is a phone's: no page around a dialog says so"
 
 ### L28

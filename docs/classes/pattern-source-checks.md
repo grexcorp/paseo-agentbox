@@ -152,9 +152,9 @@ all run by `npm run lint`.
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' More, Connections' routes
-  and Agent Vault's projects name each project through ProjectName, so with its mark; a row of Scheduled runs and of the
-  threads screen starts with its project's" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' More and Connections' routes
+  name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with
+  its project's" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

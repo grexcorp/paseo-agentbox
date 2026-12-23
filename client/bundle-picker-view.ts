@@ -1,9 +1,11 @@
 import {
   bundleState,
   catalogIndex,
+  entryLabel,
   expandEntries,
   Expansion,
   isBundleEntry,
+  NOT_GRANTED,
   preferService,
   setWholeBundle,
   type BundleGroup,
@@ -12,11 +14,14 @@ import {
   type LeftOut,
 } from "../shared/assignment";
 import { HostIndex } from "../shared/hosts";
+import { ownListWorded, setAssignment, type Changed, type Settings } from "../shared/settings";
+import type { RowLine } from "./list";
 import type { Segment } from "./visuals";
 
 /*
- * What the Agent Vault tab's bundle picker works out per drawing, without React, so the cost test measures the code
- * the picker runs (docs/classes/more-than-linear-work.md).
+ * What the Agent Vault tab works out per drawing of a project's services, without React, so the tests run the code the
+ * tab runs: the bundle picker (its cost: docs/classes/more-than-linear-work.md), what a project's row says, and what
+ * the switch to the defaults takes away.
  */
 
 export function names(list: readonly string[], max = 4): string {
@@ -147,4 +152,91 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
     };
   });
   return { cards, reached, dropped, chosenHosts };
+}
+
+/** What a project loses and gets when its own list goes and it follows the defaults: the names of the services. */
+export interface OwnListLoss {
+  /** The list that goes, as stored: another one is another question, though it names the same services. */
+  own: string[];
+  /** With what the list holds that is not granted right now, marked so: it goes with it. */
+  goes: string[];
+  comes: string[];
+}
+
+/**
+ * The names of what `entries` gives on `catalog`, and beside them those that are not granted right now; while there is
+ * no catalog to tell them by (null) the entries as they are stored.
+ */
+function given(entries: readonly string[], catalog: Catalog | null): { services: string[]; gone: string[] } {
+  if (catalog === null) return { services: [...entries].sort().map(entryLabel), gone: [] };
+  const { services, dropped } = expandEntries(entries, catalog);
+  return { services, gone: dropped.map((entry) => `${entryLabel(entry)} (${NOT_GRANTED.toLowerCase()})`) };
+}
+
+/**
+ * What *Use the defaults for new projects* takes from the project; null when no list of its own goes: it has none, or
+ * one with just the defaults' entries.
+ */
+export function ownListLoss(settings: Settings, projectId: string, catalog: Catalog | null): OwnListLoss | null {
+  const own = settings.assignments[projectId];
+  if (own === undefined) return null;
+  const defaults = new Set(settings.defaultServices);
+  if (new Set(own).size === defaults.size && own.every((entry) => defaults.has(entry))) return null;
+  const before = given(own, catalog);
+  const after = given(settings.defaultServices, catalog);
+  const had = new Set(before.services);
+  const stays = new Set([...after.services, ...after.gone]);
+  return {
+    own: [...own].sort(),
+    goes: [...before.services, ...before.gone].filter((name) => !stays.has(name)),
+    comes: after.services.filter((name) => !had.has(name)),
+  };
+}
+
+/** Why the switch wrote nothing: what goes is not what the reader confirmed, such as after a change made elsewhere. */
+const LIST_CHANGED = "This project's own list has changed meanwhile. Look at what goes and confirm again.";
+
+/**
+ * The project follows the defaults again. A list of its own that differs from them is deleted only as confirmed: `seen`
+ * is what the question named (`ownListLoss`), null when none was asked. Applied to the settings as saved by then, so a
+ * list changed since the question is kept.
+ */
+export function followDefaults(
+  settings: Settings,
+  projectId: string,
+  seen: OwnListLoss | null,
+  catalog: Catalog | null,
+): Changed<Settings> {
+  const loss = ownListLoss(settings, projectId, catalog);
+  if (loss !== null && JSON.stringify(loss) !== JSON.stringify(seen))
+    return { values: settings, problem: LIST_CHANGED };
+  return ownListWorded(setAssignment(settings, projectId, null));
+}
+
+/** How many services a project's row names, and how many that are gone; the rest is counted. */
+const NAMED = { services: 8, gone: 3 } as const;
+
+/**
+ * What a project's row says of its services: their names alone, and before them, as what asks for a look, those that
+ * are not granted any more. Each list is worked out once: the projects that follow the defaults share theirs, and
+ * there are as many rows as Paseo has projects (docs/classes/more-than-linear-work.md). Without a catalog (null) it
+ * names the entries as they are stored.
+ */
+export function serviceLines(catalog: Catalog | null): (entries: readonly string[]) => RowLine {
+  const made = new Map<string, RowLine>();
+  const lineOf = (entries: readonly string[]): RowLine => {
+    if (entries.length === 0) return { text: "No services yet" };
+    if (catalog === null) return { text: names(given(entries, null).services, NAMED.services) };
+    const { services, dropped } = expandEntries(entries, catalog);
+    return {
+      look: dropped.length === 0 ? null : `${names(dropped.map(entryLabel), NAMED.gone)} ${NOT_GRANTED.toLowerCase()}`,
+      text: services.length === 0 ? null : names(services, NAMED.services),
+    };
+  };
+  return (entries) => {
+    const key = JSON.stringify(entries);
+    let line = made.get(key);
+    if (line === undefined) made.set(key, (line = lineOf(entries)));
+    return line;
+  };
 }

@@ -333,7 +333,12 @@ function labelTexts(
       for (const member of node.members) {
         if (!ts.isPropertySignature(member) || !fields[node.name.text]!.includes(member.name.getText())) continue;
         if (untypedFor(member)) add(member, [null]);
-        for (const given of valuesOf(member)) add(given, ofProperty(given, new Set()));
+        for (const given of valuesOf(member)) {
+          // A choice between two disclosure words is a toggle here too (a list row's button).
+          if (ts.isPropertyAssignment(given) && disclosurePair(given.initializer))
+            addToggle(given, given.initializer, null);
+          else add(given, ofProperty(given, new Set()));
+        }
       }
     }
   }
@@ -554,10 +559,13 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one and 
     const c = <Button label={!collapsed ? "Less" : "More"} expanded={!collapsed} />;
     const d = <Button label={collapsed ? "Less" : "More"} expanded={open} />;
     const f = <Button label={open ? "Saving…" : "Save"} />;
+    interface RowAction { label: string }
+    const g: RowAction = { label: open ? "Hide" : "More" };
+    const h: RowAction = { label: open ? "Stop" : "Start" };
   `);
   const found = labelTexts(program, (name) => name === file);
   assert.deepEqual(openWords(found), {
-    "virtual/screen.tsx": ["5: Hide", "6: More", "7: Less", "8: null"],
+    "virtual/screen.tsx": ["5: Hide", "6: More", "7: Less", "8: null", "11: Hide"],
   });
   // One on another state is a label the check cannot follow.
   assert.deepEqual(
@@ -576,7 +584,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-screen.tsx": ["Less"],
     "client/connections-sheet.tsx": ["Less", "Less"],
-    "client/settings-screen.tsx": ["Less", "Less"],
+    "client/settings-screen.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
@@ -643,6 +651,7 @@ test("F17: no text of the client writes three dots or a plural in brackets: the 
 const PLACEHOLDER_PROPS: Record<string, readonly string[]> = {
   SettingsInput: ["placeholder"],
   Field: ["placeholder"],
+  FieldRow: ["placeholder"],
   TextInput: ["placeholder"],
   WideField: ["placeholder"],
 };
