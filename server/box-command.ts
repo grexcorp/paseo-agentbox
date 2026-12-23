@@ -54,7 +54,7 @@ export type RunFailure =
   | "keptWithoutRecord"
   /** Built-in way: Podman has a container of the box's name already (`runRefusal` in `server/podman-boxes.ts`). */
   | "nameTaken"
-  /** Built-in way: the box's preview port is in use on the host (`runRefusal`). */
+  /** Built-in way: the box's preview port is taken on the host (`runRefusal`). */
   | "portTaken"
   /** Built-in way, a new box: another box's project folder has the chat history name of its project folder (B29). */
   | "sharedHistoryName"

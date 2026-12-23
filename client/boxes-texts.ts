@@ -199,7 +199,7 @@ export const BOX_TEXTS = {
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. Set it up again (under More).`
       : `Couldn't create ${quoted(name)}: a box of this name is there already. Delete it (under More) without its chats, then choose Create Box.`,
-  /** The box's preview port is in use on the host. */
+  /** The box's preview port is taken on the host. */
   portTaken: (verb: string, name: string, port: number | null) =>
     `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */

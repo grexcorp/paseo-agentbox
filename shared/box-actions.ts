@@ -155,7 +155,7 @@ export const KEPT_WITHOUT_RECORD = "kept box data without a record of its projec
 export const BOX_NAME_TAKEN = "a container of the box's name is already there";
 
 /** Built-in way: another program or box of this computer holds the box's preview port (`runRefusal`); the job names it. */
-export const PREVIEW_PORT_TAKEN = "the box's preview port is in use";
+export const PREVIEW_PORT_TAKEN = "the box's preview port is taken";
 
 /**
  * Built-in way: *Create Box* for a project folder Claude names as it names another box's (`/code/a-b` and `/code/a/b`,

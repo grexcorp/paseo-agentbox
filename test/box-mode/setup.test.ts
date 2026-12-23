@@ -410,7 +410,7 @@ const running = (name: string) =>
 function makeBox(name: string, folder?: string): { kind: string; failure?: string; port?: number; said: string } {
   const root = join(import.meta.dirname, "..", "..");
   const env = {
-    PATH: "/usr/local/bin:/usr/bin:/bin",
+    PATH: "/usr/bin:/bin",
     HOME: paseoHome,
     PASEO_HOME: paseoHome,
     AGENTBOX_BOX_HOMES: host.boxHomes,

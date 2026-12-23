@@ -449,7 +449,7 @@ entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
 is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
-fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is in use`
+fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, from the box's own record). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
