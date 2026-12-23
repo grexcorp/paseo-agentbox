@@ -109,7 +109,7 @@ test("the map: three columns, accounts in the settings' order, projects by title
     ],
   );
   assert.equal(v.dots, true);
-  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses", route: null, notWorking: null });
+  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses", route: null, waits: null, notWorking: null });
   assert.deepEqual(
     [v.hint, v.clear, v.card, v.selection, v.empty, v.notices],
     ["Pick anything to see what belongs to it.", null, null, null, null, []],
@@ -1760,11 +1760,13 @@ test("a project's node is as tall as its ports need (projectNodeHeight of the ma
     within.map((i) => i.attributes.get("tone")),
     ["node.within.tone"],
   );
-  // The legend says what a route's line and one that does not work look like, in their colours.
+  // The legend shows each kind of line in the colour the map draws it: a use, a route, one that waits, one that does
+  // not work.
   const legend = jsxIn(panel, "LegendLine").map((e) => [e.attributes.get("color"), e.attributes.get("label")]);
   assert.deepEqual(legend, [
-    ["quiet", "map.legend.uses"],
+    ["mapLineColors(theme.colors).faint", "map.legend.uses"],
     ['routeLineColor("success", false, theme.colors)', "map.legend.route"],
+    ['routeLineColor("muted", false, theme.colors)', "map.legend.waits"],
     ['routeLineColor("warning", false, theme.colors)', "map.legend.notWorking"],
   ]);
 });
@@ -1829,7 +1831,13 @@ test("routes on the map: a line from project to project for each route between t
   for (const e of v.edges.filter((f) => f.kind !== "route")) assert.equal(e.route, undefined, edge(e));
   // Two routes reach research-notes and web-shop each: their nodes are as tall as two ports below the account's line need.
   assert.equal(v.ports, 2);
-  assert.deepEqual(v.legend, { box: "Box running", uses: "Uses", route: "Route", notWorking: "Not working" });
+  assert.deepEqual(v.legend, {
+    box: "Box running",
+    uses: "Uses",
+    route: "Route",
+    waits: null,
+    notWorking: "Not working",
+  });
   assert.deepEqual(v.gaps, mapGaps(3, 4, 4));
   // A project's node says its routes, the one within it, and that one needs a look (each here has one that does not work).
   assert.deepEqual(
@@ -1878,7 +1886,14 @@ test("routes on the map: a line from project to project for each route between t
     off.notices.map((n) => n.key),
     ["messages"],
   );
-  assert.deepEqual(off.legend.notWorking, null);
+  // Routes that are off or not checked are drawn as faint as a use: the legend says so, and names no line not there.
+  assert.deepEqual(off.legend, {
+    box: "Box running",
+    uses: "Uses",
+    route: null,
+    waits: "Route, off or not checked",
+    notWorking: null,
+  });
 });
 
 test("a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route", () => {

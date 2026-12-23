@@ -25,7 +25,7 @@ import {
 } from "../shared/rpc";
 import {
   assignedServices,
-  gitUrlProblem,
+  connectionProblems,
   infisicalUrlProblem,
   missingConnectionSettings,
   proxyUrlProblem,
@@ -150,32 +150,6 @@ export function computeHostId(env: NodeJS.ProcessEnv = process.env): string {
       .replace(/[^A-Za-z0-9._-]/g, "-")
       .slice(0, 60) || "host";
   return `${name}-${hash}`;
-}
-
-/** An address for a message, without any user name or password in it. */
-function shownUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    return url.toString();
-  } catch {
-    return "An address";
-  }
-}
-
-function connectionProblems(s: Settings): string[] {
-  const problems = missingConnectionSettings(s).map((m) => `Set the ${m}`);
-  const checks = [
-    s.infisicalUrl ? infisicalUrlProblem(s.infisicalUrl) : null,
-    proxyUrlProblem(s.proxyUrl),
-    ...s.gitUrls.map((u) => {
-      const p = gitUrlProblem(u);
-      return p ? `${shownUrl(u)}: ${p}` : null;
-    }),
-  ];
-  for (const c of checks) if (c) problems.push(c);
-  return problems;
 }
 
 /** What the stop leaves to the next start (see `nextStart` in `createPlugin`). */

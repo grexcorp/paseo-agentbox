@@ -41,10 +41,12 @@ have moved since.
      own instance) and the project ID. Under *Proxy*, enter the proxy URL. Click *Save*.
    - Under *Machine identity*, paste the client ID and secret and click *Store*. Save the Infisical URL first:
      the plugin logs in with the stored credentials right away, at the URL then saved, which the form shows. To
-     move the host to another Infisical, change the URL first, then store that instance's credentials. The
-     plugin then tests the connection: it
+     move the host to another Infisical, change the URL first, then store that instance's credentials.
+   - Once nothing the connection needs is missing, *Store* also tests it (*Test* under *Status* does so again later):
+     the plugin
      checks the settings, the credentials, the login, the project, the granted services and the proxy, fetches
-     a one-minute test session and revokes it right away. The first failing step is marked with what to do.
+     a one-minute test session and revokes it right away. The first failing step is marked with what to do. While
+     something is missing, such as the proxy URL, *Status* and the row of *Store* name it.
    - Once *Status* at the top says *Connected*, click *Edit* next to a project under *Projects* and switch on its
      access bundles, or open a bundle with *Choose* to pick single services. The *Agent Vault* panel of a
      workspace has the same switches. The next agent or terminal you start in that project can use them.

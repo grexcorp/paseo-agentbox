@@ -1,7 +1,7 @@
 {
   "id": "agentbox",
   "name": "Agentbox",
-  "description": "Short-lived Infisical Agent Vault sessions for agents and terminals, chosen per project, the Claude account each agent uses, messages between projects and tidy scheduled runs",
+  "description": "Boxes, services and Claude accounts for your projects",
   "icon": "assets/icon.png",
   "media": [
     "assets/screenshot-overview.png",

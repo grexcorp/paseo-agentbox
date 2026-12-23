@@ -125,9 +125,14 @@ export const SETTINGS_TEXTS = {
   notReset: "Could not restore the default settings",
 } as const;
 
-/** Resets the offered settings document (`resetDocument`) for a screen's Reset, which says a failed reset in one toast. */
-export async function resetAndSay(offer: ResetOffer, toast: { error(text: string): void }): Promise<void> {
-  if (!(await resetDocument(offer))) toast.error(SETTINGS_TEXTS.notReset);
+/**
+ * Resets the offered settings document (`resetDocument`) for a screen's Reset, which says a failed reset in one toast;
+ * true once it took.
+ */
+export async function resetAndSay(offer: ResetOffer, toast: { error(text: string): void }): Promise<boolean> {
+  const ok = await resetDocument(offer);
+  if (!ok) toast.error(SETTINGS_TEXTS.notReset);
+  return ok;
 }
 
 /**

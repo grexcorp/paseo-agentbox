@@ -242,7 +242,8 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   words, its last run and a *Tidy up* switch, and under *More* its next run and its push; *Learn More* has the setup
   steps, with the sentence for silent runs to copy. A schedule waits for its first run only while it has never run.
   A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer.
-- A new *Messages* tab: a card that turns the job on and off; a checklist of what messages still need, with *Check
+- A new *Messages* tab: a card that turns the job on and off and says *Working* only once nothing messages need is
+  left to do, else how many steps are left; a checklist of what they still need, with *Check
   Again*; a *Threads* card; and under *Advanced* the listen address and port, the address for agents, the service
   token (only *Stored* or *Not stored* is ever shown), requests per hour, the push language and the messages service.
   The Overview gets a *Scheduled runs* and a *Messages* tile. Every tab says the same about where the job is, from one
@@ -257,7 +258,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   why it can't be added when the project has 50 services and bundles already (its own list or the defaults it
   follows) or uses a service on the same host, and points to the *Agent Vault* tab instead of naming controls the
   sheet does not have.
-- A threads screen, opened from *Messages* at the foot of Paseo's sidebar and from the command center, lists the
+- A threads screen, opened from *Threads* at the foot of Paseo's sidebar and from the command center, lists the
   threads of the last 7 days with their state (*Busy*, *Needs a look*, *Done*, *Failed*, *Archived*; finished ones
   folded) and opens a thread's agent. It never shows a message or a reply, and a thread list that could not be read
   shows the error, not an older list.

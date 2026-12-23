@@ -28,6 +28,11 @@ export function asWritten(name: string): string {
   return name;
 }
 
+/** A name someone gave inside a dialog's title or a sentence, in quotes and as they wrote it. */
+export function quoted(name: string): string {
+  return `“${asWritten(name)}”`;
+}
+
 /**
  * What a line of a More panel says to a screen reader, in this order: its label, its value, and the tab it leads to
  * ("Claude account: Studio, the active account. Open in Claude Accounts"). The value is the text shown, or the words a
@@ -64,9 +69,15 @@ export const SAVE_TEXTS = {
   discard: "Discard",
 } as const;
 
+/** The words every dialog says alike. */
+export const DIALOG_TEXTS = {
+  cancel: "Cancel",
+} as const;
+
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,
+  notAllRead: "Not everything could be read",
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;

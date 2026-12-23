@@ -2,6 +2,7 @@ import type { BoxesResult } from "../shared/rpc";
 import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
+import type { ConnectionState } from "./connection-state";
 import { count } from "./count";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import type { Known, KnownState } from "./known";
@@ -35,8 +36,9 @@ export const OVERVIEW_TEXTS = {
   shownOnce: "Shown once on this device",
   gotIt: "Got It",
   readAgain: "Read the state again",
-  checkAgain: "Check Again",
   opens: (title: string) => `Opens the ${title} tab`,
+  vaultNotSetUp: "Not set up yet. The Agent Vault tab goes through it step by step.",
+  vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
   connections: (projects: number) =>
     projects === 0
       ? "No projects yet. Each project's box, Claude account, services and routes show here."
@@ -50,6 +52,21 @@ export function overviewRows(parts: Readonly<Record<OverviewTab, OverviewPart>>)
     const { line, tone, pill } = parts[tab.id];
     return [{ tab: tab.id, title: tab.title, icon: tab.icon, line, tone, pill }];
   });
+}
+
+/**
+ * The Agent Vault row, from the connection's one state: its own words while it works. What is missing or wrong is put
+ * right on that tab, by controls this row does not show, so then it says the state and leads there (L25).
+ */
+export function vaultPart({ steps, tone, label, hint, pill }: ConnectionState): OverviewPart {
+  const line = steps
+    ? OVERVIEW_TEXTS.vaultNotSetUp
+    : tone === "danger"
+      ? OVERVIEW_TEXTS.vaultWrong(label)
+      : tone === "success"
+        ? `${label}. ${hint}`
+        : `${label}…`;
+  return { line, tone, pill };
 }
 
 /** The Connections row: how many projects it wires up, without a state of its own. */
