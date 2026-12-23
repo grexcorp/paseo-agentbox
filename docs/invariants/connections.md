@@ -540,8 +540,8 @@ A project's ports are laid out in work that grows linearly with its routes: 500 
 - in `test/route-module.test.ts`: "one state per route on every surface: for any document, job status, listener, notes
   and Agent Vault document, the Messages checklist and tile, the Connections tiles, list, More, map and sheet show each
   route with the route module's word and tone and count the same routes"
-- in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under
-  the text and before the action, never at the right end"
+- in `test/look.test.ts`: "L5: on a phone a More line and a tile put the pill at the left, under the text and before the
+  action, never at the right end"
 
 ### N14
 

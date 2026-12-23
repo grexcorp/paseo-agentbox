@@ -26,6 +26,7 @@ import {
   childrenOf,
   commentedOut,
   functionIn,
+  holderOf,
   importGraph,
   initializers,
   jsx,
@@ -485,6 +486,12 @@ const CARDS = new Set([
 ]);
 const PASEO_CARDS = new Set(["SettingsCard"]);
 const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
+/**
+ * The one section head of the client that is Paseo's own (`SettingsSection`), by the function that draws it: it has an
+ * info sign, which the list's `Section` has not. What a press does for its whole section stands at its right end, as in
+ * the list's (L26), but as a small `Button` in its `trailing`; so there, and in no other head, one stands in no card.
+ */
+const PASEO_HEAD = "claude-screen.tsx:Part";
 
 /** Whether a JSX tag draws a card (`CARDS`, `PASEO_CARDS`, a view framed by one of `FRAMES`). */
 function isCardOf(checker: ts.TypeChecker): (tag: ts.JsxTagNameExpression) => boolean {
@@ -1212,10 +1219,19 @@ function marklessPieces(file: string, code: string): string[] {
   });
 }
 
-test("L4: an account's name stands as the account piece, with its mark: the Claude accounts card head, the Boxes fact Claude account and Connections' More", () => {
-  assert.match(
-    component("AccountHead", "claude-screen.tsx"),
-    /<AccountPiece mark=\{view\.mark\} name=\{view\.title\} how=\{how\} strong theme=\{theme\} \/>/,
+test("L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in the Boxes fact Claude account and Connections' More", () => {
+  // Each account's row: its own mark in the list's slot for it, its name beside it, both from the account's view.
+  const accounts = nodesIn(functionIn("client/claude-screen.tsx", "Accounts"))
+    .filter(ts.isObjectLiteralExpression)
+    .map(objectOf)
+    .filter((row) => row.get("title") === "row.title");
+  assert.deepEqual(
+    accounts.map((row) => row.get("lead")),
+    ["{ account: row.mark }"],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn("client/list.tsx", "LeadSlot"), "AccountMark").map((e) => Object.fromEntries(e.attributes)),
+    [{ mark: "lead.account", theme: "theme" }],
   );
   const facts = component("ProjectFacts", "boxes-screen.tsx");
   assert.match(
@@ -1246,7 +1262,7 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
   );
 });
 
-test("L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before the action, never at the right end", () => {
+test("L5: on a phone a More line and a tile put the pill at the left, under the text and before the action, never at the right end", () => {
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
   assert.match(
@@ -1261,15 +1277,6 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
     /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
   assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
-  // The Claude account card's head: the account piece across the width, then its pills at the left, under it.
-  const head = component("AccountHead", "claude-screen.tsx");
-  assert.match(head, /const phone = usePhone\(\);/);
-  assert.match(head, /flexDirection: phone \? "column" : "row",\s*alignItems: phone \? "flex-start" : "center",/);
-  assert.match(
-    head,
-    /<View style=\{\{ flex: phone \? undefined : 1, minWidth: 0, alignSelf: phone \? "stretch" : "auto" \}\}>\s*<AccountPiece [^>]*\/>\s*<\/View>\s*<View style=\{\{ flexDirection: "row", gap: 6 \}\}>\s*\{view\.active \? <StatusPill [^>]*\/> : null\}\s*<StatusPill [^>]*\/>\s*<\/View>\s*<\/View>/,
-  );
-  assert.doesNotMatch(head, /marginLeft|flex-end|space-between|row-reverse/);
   // Connections: a More line's route pill is the line's pill (never in its value), at the left where the lines stack;
   // a row of the list by routes takes the width on a phone and puts its pill at the left of its own line.
   const details = functionIn("client/connections-screen.tsx", "MoreDetails");
@@ -2042,6 +2049,14 @@ function looseActions(program: ts.Program): string[] {
       references.set(symbol, [...(references.get(symbol) ?? []), node]);
     }
   const isCard = isCardOf(checker);
+  const isHead = (tag: ts.JsxTagNameExpression): boolean => {
+    const symbol = resolved(checker, checker.getSymbolAtLocation(tag));
+    return (
+      symbol?.name === "SettingsSection" &&
+      symbol.declarations?.[0]?.getSourceFile().isDeclarationFile === true &&
+      `${tag.getSourceFile().fileName.slice(CLIENT.length + 1)}:${holderOf(tag)}` === PASEO_HEAD
+    );
+  };
   type Place = "card" | "loose" | "edge";
   /** All places as one: loose if one is, a card if all are (and there is one), else at the edge. */
   const all = (places: Place[]): Place =>
@@ -2091,7 +2106,7 @@ function looseActions(program: ts.Program): string[] {
       if (ts.isJsxElement(up) && prev !== up.openingElement) prop = "children";
       if (ts.isJsxElement(up) || ts.isJsxSelfClosingElement(up)) {
         const tag = ts.isJsxElement(up) ? up.openingElement.tagName : up.tagName;
-        if (isCard(tag)) return "card";
+        if (isCard(tag) || (prop === "trailing" && isHead(tag))) return "card";
         // Handed to a component as a prop: where that component draws it, and where this element stands if it
         // draws it outside a card of its own.
         const taken = prop === null ? null : propOf(tag, prop);
@@ -2122,7 +2137,7 @@ function looseActions(program: ts.Program): string[] {
 
 test("L22: the card check finds an action no card holds, however it reaches its place, and lets one in a card pass", () => {
   const head =
-    'import { View } from "react-native";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\ndeclare const t: any;\n';
+    'import { View } from "react-native";\nimport { SettingsSection } from "@getpaseo/plugin/client/ui";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\ndeclare const t: any;\n';
   const go = '<Button label="Go" onPress={() => {}} theme={t} />';
   const cases: [string, number][] = [
     [`export const A = () => <AttentionCard theme={t} lines="strong" tone="neutral">${go}</AttentionCard>;`, 0],
@@ -2154,6 +2169,8 @@ test("L22: the card check finds an action no card holds, however it reaches its 
       `function Lost() { return ${go}; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><View /></AttentionCard>;`,
       1,
     ],
+    // The head of Paseo's own section holds none, but for the one the check names (`PASEO_HEAD`).
+    [`export function Part() { return <SettingsSection title="A" trailing={${go}}>{null}</SettingsSection>; }`, 1],
   ];
   const files = cases.map(([body], i) => [join(CLIENT, `l22-case-${i}.tsx`), head + body] as const);
   const all = looseActions(clientProgram(new Map(files)));
@@ -2161,6 +2178,17 @@ test("L22: the card check finds an action no card holds, however it reaches its 
     files.map((_, i) => all.filter((f) => f.startsWith(`l22-case-${i}.tsx:`)).length),
     cases.map(([, n]) => n),
   );
+  // There the button is let through only at the head's right end, and only in the function named.
+  const screen = join(CLIENT, "claude-screen.tsx");
+  const code = readFileSync(screen, "utf8");
+  for (const [from, to] of [
+    [/\btrailing=\{/, "title={"],
+    [/\bPart\b/g, "Head"],
+  ] as const) {
+    const changed = code.replace(from, to);
+    assert.notEqual(changed, code);
+    assert.equal(looseActions(clientProgram(new Map([[screen, changed]]))).length, 1, to);
+  }
 });
 
 test("L22: every action of the client stands in a card", () => {
@@ -2515,10 +2543,8 @@ const OWN_SHAPES = new Set(
  * in this list.
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
-  "client/claude-screen.tsx": 10,
   "client/connections-screen.tsx": 36,
   "client/connections-sheet.tsx": 12,
-  "client/panel.tsx": 4,
   "client/project-services.tsx": 5,
   "client/sb-messages-screen.tsx": 20,
   "client/sb-runs-screen.tsx": 29,

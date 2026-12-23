@@ -1,25 +1,21 @@
 import { useWorkspace, type PluginWorkspaceRowBadgeItemProps } from "@getpaseo/plugin/client";
 import { WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
-import { entryLabel } from "../shared/assignment";
-import { assignedServices, type Settings } from "../shared/settings";
+import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
+import { badgeView } from "./claude-view";
 import { useVaultSettings } from "./settings-store";
 
 /**
- * Shows how many entries (whole bundles and single services) the workspace's project is assigned.
- * Reads only the saved settings.
+ * On a workspace's row in Paseo's sidebar: that it is blocked, so its agents get no session (`badgeView`); on every
+ * other one nothing. Reads only the saved settings and the workspace's metadata, since every row has one.
  */
 export function VaultBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps) {
-  const projectId = useWorkspace(workspaceId, (w) => w.projectId);
+  const workspace = useWorkspace(workspaceId, (w) => ({
+    projectId: w.projectId,
+    untrusted: w.metadata[UNTRUSTED_KEY] === true,
+  }));
   const settings = useVaultSettings();
-  if (!projectId || settings.status !== "ready") return null;
-  const services = assignedServices(settings.values as Settings, projectId);
-  if (services.length === 0) return null;
-  return (
-    <WorkspaceRowBadge
-      icon="KeyRound"
-      label={String(services.length)}
-      tone="info"
-      accessibilityLabel={`Agent Vault: ${services.map(entryLabel).join(", ")}`}
-    />
-  );
+  if (!workspace || settings.status !== "ready") return null;
+  const badge = badgeView(settings.values as Settings, workspace.projectId, workspace.untrusted);
+  if (badge === null) return null;
+  return <WorkspaceRowBadge icon="KeyRound" label={badge.label} tone="warning" accessibilityLabel={badge.spoken} />;
 }
