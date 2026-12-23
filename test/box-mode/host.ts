@@ -358,6 +358,41 @@ export function removeHost(host: Host): void {
   rmSync(host.workerTmp, { recursive: true, force: true });
 }
 
+/**
+ * Whether `paseo daemon run`, the old unit's main process, has seen its daemon ready, as it says in the journal
+ * (`Listening on <address> (PID <supervisor>)`, by the supervisor `paseo.pid` names now, so no line of an earlier
+ * start counts). Until then a stop ends the unit as failed, however well the daemon itself ends: the CLI asks every
+ * 100 ms whether the supervisor has written the daemon's address into `paseo.pid`, a signal breaks that wait off, and
+ * it exits with 1 ("The operation was aborted"). The daemon answers clients and runs its plugins before that. A real
+ * old unit stopped so early ends the same way, which harms nothing: systemd starts it again all the same.
+ */
+export function oldUnitReady(host: Host): boolean {
+  const pid = supervisorPid(host);
+  if (pid === undefined) return false;
+  const journal = spawnSync(
+    "journalctl",
+    ["--user", `--unit=${host.oldUnit}`, "--no-pager", "--output=cat", "--grep=^Listening on "],
+    { encoding: "utf8" },
+  );
+  return journal.stdout.split("\n").includes(`Listening on 127.0.0.1:${host.port} (PID ${pid})`);
+}
+
+/** The supervisor of the old daemon, as its lock file names it; undefined while there is none. */
+export function supervisorPid(host: Host): number | undefined {
+  try {
+    return (JSON.parse(readFileSync(join(host.paseoHome, "paseo.pid"), "utf8")) as { pid: number }).pid;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Waits until the old unit can be stopped and ends as inactive (`oldUnitReady`). */
+export const untilOldUnitReady = (host: Host): Promise<void> =>
+  until(() => oldUnitReady(host), "the old unit's paseo daemon run has seen its daemon ready", {
+    timeoutMs: ANSWER_MS,
+    everyMs: 100,
+  });
+
 /** `/<terminal worker socket's file>` in its folder: `tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock`. */
 const TERMINAL_SOCKET_FILE_BYTES = "/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
 

@@ -12,13 +12,26 @@ import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
+import { BoxCommand } from "../../server/box-command";
 import { BOX_IMAGE } from "../../server/box-image";
+import { BoxModeSetup, setupPlan } from "../../server/box-mode-setup";
 import { defaultDataDir } from "../../server/data-dir";
+import { hostProfile } from "../../server/host-profile";
+import { Lifetime } from "../../server/lifetime";
+import { LOGIN_RUN_MS, readLoginPath } from "../../server/login-path";
 import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
 import { BOX_LABEL, containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { PREVIEW_PORTS } from "../../shared/box-record";
+import {
+  BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_ROOTS_VAR,
+  BOX_MODE_SETUP_UNIT,
+  cliPathCommand,
+} from "../../shared/setup-checklist";
 import { until } from "../harness";
+import { ROOT } from "../sources";
+import { tempDir } from "../temp-dir";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NODE_IMAGE, nodeFolder, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
 import {
@@ -29,6 +42,7 @@ import {
   libSetup,
   nsOwner,
   oldUnitPlugins,
+  oldUnitReady,
   oldUnitWorkers,
   onArgs as onArgsOf,
   prepareHost,
@@ -38,9 +52,11 @@ import {
   runSetup,
   setupEnv,
   stateDir,
+  supervisorPid,
   systemctl,
   unguardLogs,
   unitDir,
+  untilOldUnitReady,
 } from "./host";
 
 let host: Host;
@@ -188,6 +204,136 @@ test("box mode setup: a data root below a folder the boxes' user may write is re
   assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "active");
 });
 
+/** The daemon's environment as a daemon of the host's user has it, for the plugin's own runs of systemd's programs. */
+const pluginEnv = (): NodeJS.ProcessEnv => ({
+  ...setupEnv(host),
+  PASEO_HOME: paseoHome,
+  [BOX_MODE_ROOTS_VAR]: host.projects,
+  [BOX_MODE_BOX_HOMES_VAR]: host.boxHomes,
+});
+const commandOf = (daemonEnv: NodeJS.ProcessEnv) =>
+  new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+
+test("B175: with a real systemd the setup's refusal is read from its ended unit, a new try replaces it, and dollar and percent signs reach the setup unchanged", async () => {
+  const daemonEnv = pluginEnv();
+  const log: string[] = [];
+  // The plugin reads with systemd's own programs: the program check refuses the test host's PATH on CI's runners.
+  const readEnv = { ...daemonEnv, PATH: "/usr/bin:/bin" };
+  const setupFromApp = new BoxModeSetup({
+    daemonEnv: readEnv,
+    profile: hostProfile(readEnv),
+    command: commandOf(readEnv),
+    log: (line) => void log.push(String(line)),
+    hostUser: () => ({ shell: null, home: user }),
+  });
+  const result = join(daemonEnv.XDG_RUNTIME_DIR!, "agentbox-box-mode-setup", "result");
+  /** One try as the button makes it, only that the plan's facts are this host's and the unit's HOME is the host's. */
+  const refusedTry = async (unit: string, cliPath: string) => {
+    const plan = setupPlan({
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      pluginFolder: ROOT,
+      paseo: host.paseo,
+      unit,
+      systemdRun: true,
+      cliPath,
+    });
+    assert.ok(plan.ok, JSON.stringify(plan));
+    const own = [`--setenv=HOME=${user}`, `--setenv=XDG_CONFIG_HOME=${daemonEnv.XDG_CONFIG_HOME}`];
+    const argv = plan.argv.flatMap((arg) => (arg === "--" ? [...own, arg] : [arg]));
+    systemctl("reset-failed", BOX_MODE_SETUP_UNIT);
+    const run = spawnSync("systemd-run", argv, { encoding: "utf8", env: daemonEnv });
+    assert.equal(run.status, 0, run.stderr);
+    await until(
+      () => /^(failed|inactive)$/.test(systemctl("is-active", BOX_MODE_SETUP_UNIT).stdout.trim()),
+      "the setup's unit ended",
+      { timeoutMs: 60_000, everyMs: 200 },
+    );
+    const facts = await setupFromApp.facts({ config: { get: async () => ({ config: {} }) } } as never, () => false);
+    assert.ok(!facts.on);
+    const said = existsSync(result) ? readFileSync(result, "utf8") : "no result";
+    assert.equal(facts.unit, "failed", said);
+    return { end: facts.end, said };
+  };
+
+  try {
+    // Another paseo in a folder whose name holds what systemd could take for a variable or a specifier.
+    const odd = join(base, "odd $HOME ${HOME} $$ %h %% \\x41");
+    mkdirSync(odd);
+    writeFileSync(join(odd, "paseo"), "#!/bin/sh\n", { mode: 0o755 });
+    const first = await refusedTry(OLD_UNIT, `${odd}:${cliFolder(host)}`);
+    assert.equal(first.end?.kind, "refused", first.said);
+    assert.ok(first.said.includes(`put ${cliFolder(host)} before ${odd} in your PATH`), first.said);
+    assert.equal(statSync(dirname(result)).mode & 0o777, 0o700);
+
+    const second = await refusedTry("nope.service", cliFolder(host));
+    assert.deepEqual(second.end, {
+      kind: "refused",
+      said: "Box mode setup: the user unit nope.service, which runs the daemon now, is not there; nothing was changed.",
+    });
+    assert.ok(!second.said.includes(odd), second.said);
+    assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "active");
+    assert.ok(!existsSync(stateDir(host)));
+  } finally {
+    systemctl("reset-failed", BOX_MODE_SETUP_UNIT);
+    rmSync(dirname(result), { recursive: true, force: true });
+  }
+});
+
+test("B175: with a real systemd the login shell's PATH is read, and a profile that hangs, floods or leaves processes ends in its time with nothing left", async () => {
+  const command = commandOf({ ...pluginEnv(), PATH: "/usr/bin:/bin" });
+  // Every process the profiles start names this number, which nothing else on the host does.
+  const token = `7${process.pid}${Date.now()}`;
+  const left = () => spawnSync("pgrep", ["-f", token], { encoding: "utf8" }).stdout.trim();
+  const units = () =>
+    systemctl("list-units", "--all", "--plain", "--no-legend", "run-*")
+      .stdout.split("\n")
+      .filter((line) => line.includes("agentbox-"))
+      .join("\n");
+  const read = async (shell: string, profile: string) => {
+    const home = tempDir("av-login-");
+    writeFileSync(join(home, ".profile"), profile);
+    const began = Date.now();
+    const path = await readLoginPath({ shell, home }, [host.projects, host.boxHomes], command);
+    const took = Date.now() - began;
+    const why = `${shell}, ${profile}: ${JSON.stringify(path)} after ${took} ms`;
+    assert.ok(took < LOGIN_RUN_MS + 1_000, why);
+    await until(() => left() === "" && units() === "", `nothing left of ${why}: ${left()} ${units()}`, {
+      timeoutMs: 5_000,
+      everyMs: 100,
+    });
+    return { home, path, why };
+  };
+
+  const ran = join(tempDir("av-login-env-"), "ran");
+  const bashEnv = join(dirname(ran), "bash-env");
+  writeFileSync(bashEnv, `echo ran >${ran}\n`);
+  assert.equal(systemctl("set-environment", `BASH_ENV=${bashEnv}`, `ENV=${bashEnv}`).status, 0);
+  try {
+    for (const shell of ["/bin/bash", "/bin/sh"]) {
+      // The line the app's command adds is what the shell then has first, also after a last line without its end.
+      const line = tempDir("av-login-line-");
+      writeFileSync(join(line, ".profile"), "true");
+      sh("env", [`HOME=${line}`, "sh", "-c", cliPathCommand(".profile")]);
+      const profile = readFileSync(join(line, ".profile"), "utf8");
+      const plain = await read(shell, profile);
+      assert.ok(plain.path.ok, plain.why);
+      assert.equal(plain.path.path.split(":")[0], join(plain.home, ".local/lib/paseo-box/cli"));
+      assert.equal(plain.path.profile, ".profile");
+
+      const leaves = await read(shell, `setsid sleep ${token} &\n(trap '' HUP TERM; sleep ${token}) &\n${profile}`);
+      assert.ok(leaves.path.ok, leaves.why);
+      const hangs = await read(shell, `setsid sleep ${token} &\nsleep ${token}\n${profile}`);
+      assert.equal(hangs.path.ok, false, hangs.why);
+      const floods = await read(shell, `yes ${token}\n${profile}`);
+      assert.equal(floods.path.ok, false, floods.why);
+    }
+    assert.ok(!existsSync(ran), "no shell read BASH_ENV or ENV of the user manager");
+  } finally {
+    systemctl("unset-environment", "BASH_ENV", "ENV");
+  }
+});
+
 test("box mode setup: the test host's old unit stops as inactive also when systemd's signal reaches its required plugin before the daemon", async () => {
   // systemd signals every process of a unit at a stop, in no set order (B147). The signal to the plugin first, as such
   // an order: a required plugin that ends by it, before the daemon stops its plugins itself, ends the daemon with 1.
@@ -201,6 +347,7 @@ test("box mode setup: the test host's old unit stops as inactive also when syste
   } finally {
     await client.close();
   }
+  await untilOldUnitReady(host);
   const plugins = oldUnitPlugins(host);
   assert.equal(plugins.length, 1, plugins.join(" "));
   try {
@@ -213,9 +360,41 @@ test("box mode setup: the test host's old unit stops as inactive also when syste
   }
 });
 
+test("box mode setup B184: the test host's old unit counts as ready only once its CLI has seen the daemon ready, and stops as inactive then", async () => {
+  // The supervisor writes the daemon's address, which the CLI waits for, and here it stands still until the daemon
+  // answers: the state a stop right after the start met by chance, and ended the unit as failed.
+  assert.equal(systemctl("restart", OLD_UNIT).status, 0);
+  let supervisor: number | undefined;
+  const worker = () => spawnSync("pgrep", ["-P", String(supervisor)], { encoding: "utf8" }).stdout.trim();
+  await until(
+    () => {
+      supervisor = supervisorPid(host);
+      return supervisor !== undefined && worker() !== "";
+    },
+    "the old unit's supervisor has started its daemon",
+    { timeoutMs: 60_000 },
+  );
+  process.kill(supervisor!, "SIGSTOP");
+  try {
+    await (await answering()).close();
+    assert.equal(oldUnitReady(host), false);
+  } finally {
+    process.kill(supervisor!, "SIGCONT");
+  }
+  await untilOldUnitReady(host);
+  try {
+    assert.equal(systemctl("stop", OLD_UNIT).status, 0);
+    assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive", oldUnitDiagnosis());
+  } finally {
+    // The next test moves the running daemon.
+    systemctl("start", OLD_UNIT);
+  }
+});
+
 test("box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data", async () => {
   const old = await answering();
   await old.close();
+  await untilOldUnitReady(host);
   // The old daemon's terminal worker runs in the old unit, detached from the daemon (B100): on takes it as the
   // daemon's, and it ends with the old unit, with every terminal of the old daemon.
   const workers = await oldUnitWorkers(host);

@@ -1,4 +1,5 @@
 import type { BoxesResult } from "../shared/rpc";
+import { SETUP_CLOSED, setupStep } from "../shared/setup-checklist";
 import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
@@ -20,11 +21,28 @@ export interface OverviewPart {
   pill: PillWord | null;
 }
 
+/** What has to be done next, as the line above the rows says it. */
+interface NextStep {
+  title: string;
+  why: string | null;
+}
+
 /** One row of the overview: a tab by its own title and icon, with what it would say first. */
 export interface OverviewRow extends OverviewPart {
   tab: OverviewTab;
   title: string;
   icon: string;
+  /** What has to be done next, where it is done in this tab; null on every other row. */
+  next: NextStep | null;
+}
+
+/** What the next step is told from: the connection, and the setup by its last answers that could be read. */
+interface NextFrom {
+  /** By the saved settings; null while they can't be read: then nothing says that they lack something. */
+  vault: ConnectionState | null;
+  /** Whether the service list, by which the connection says that it works, was read after the setup. */
+  vaultNewer: boolean;
+  setup: SetupView;
 }
 
 export const OVERVIEW_TEXTS = {
@@ -35,23 +53,80 @@ export const OVERVIEW_TEXTS = {
   ],
   shownOnce: "Shown once on this device",
   gotIt: "Got It",
-  readAgain: "Read the state again",
-  opens: (title: string) => `Opens the ${title} tab`,
+  section: "Status",
+  checking: "Checking…",
+  /** The one line above the rows, from what to do as a step's title says it; a name it begins with stays as it is. */
+  next: (step: string) =>
+    `Next: ${/^(?:Infisical|Paseo|Podman)\b/.test(step) ? step : step.charAt(0).toLowerCase() + step.slice(1)}`,
+  connectVault: "Connect Agent Vault",
+  vaultWhy: "Agents get no services until then",
   vaultNotSetUp: "Not set up yet. The Agent Vault tab goes through it step by step.",
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
   connections: (projects: number) =>
     projects === 0
-      ? "No projects yet. Each project's box, Claude account, services and routes show here."
-      : `${count(projects, "project")}, each with its box, Claude account, services and routes.`,
+      ? "No projects yet. Their boxes, accounts, services and routes show here."
+      : `${count(projects, "project")}, each with its box, Claude account, services and routes`,
 } as const;
 
-/** The overview's rows: one per tab, in the tabs' order, each named and drawn as its tab (F23). */
-export function overviewRows(parts: Readonly<Record<OverviewTab, OverviewPart>>): OverviewRow[] {
+/**
+ * The overview's rows: one per tab, in the tabs' order, each named and drawn as its tab (F23), without a pill where all
+ * is fine (L17). With `from`, the row of the tab where the next step is done carries it.
+ */
+export function overviewRows(
+  parts: Readonly<Record<OverviewTab, OverviewPart>>,
+  from: NextFrom | null = null,
+): OverviewRow[] {
+  const next = from === null ? null : nextStep(from);
   return SETTINGS_TABS.flatMap((tab) => {
     if (tab.id === "settings") return [];
     const { line, tone, pill } = parts[tab.id];
-    return [{ tab: tab.id, title: tab.title, icon: tab.icon, line, tone, pill }];
+    return [
+      {
+        tab: tab.id,
+        title: tab.title,
+        icon: tab.icon,
+        line,
+        tone,
+        pill: tone === "success" ? null : pill,
+        next: next?.tab === tab.id ? next.step : null,
+      },
+    ];
   });
+}
+
+/** A step of the setup. */
+type Step = SetupView["steps"][number];
+
+/** Without a provider no agent starts, although this closes nothing: terminals and commands go on. */
+const NO_PROVIDER = setupStep({ check: "wrap", reason: "wrapNoProvider" })?.title;
+/** Closes every start only until Paseo has looked, by itself. */
+const PROVIDERS_LOADING = setupStep({ check: "agentTools", reason: "agentToolsLoading" })?.title;
+
+/** Whether a step keeps agents from starting until someone does it; one that closes every start says so. */
+const keepsAgents = ({ title, line }: Step): boolean =>
+  title === NO_PROVIDER || (title !== PROVIDERS_LOADING && (line.text ?? "").includes(SETUP_CLOSED));
+
+/** The tab where a step is done: the one it leads to, else Boxes, which holds the setup. */
+const tabOf = ({ opens }: Step): TabId => (opens !== null && "tab" in opens ? opens.tab : "boxes");
+
+/**
+ * What has to be done next, and in which tab: Agent Vault connected first, then the first step of the setup that keeps
+ * agents from starting (`setupView` puts those that close every start first), in the tab where it is done. What is only
+ * worth doing or turned off is none, nor what passes by itself; and while nothing says that something is missing, there
+ * is none.
+ * That Agent Vault is not connected is told by the saved settings alone, never by the setup's step for it, whose answer
+ * can be older; and that Infisical doesn't answer is told no more once a newer service list was read.
+ */
+function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: NextStep } | null {
+  const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
+  if (vault?.complete === false) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
+  const answers = vaultNewer && vault?.tone === "success";
+  const step = setup.steps.find(
+    (s) => keepsAgents(s) && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"),
+  );
+  return step === undefined
+    ? null
+    : { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };
 }
 
 /**
@@ -64,7 +139,7 @@ export function vaultPart({ steps, tone, label, hint, pill }: ConnectionState): 
     : tone === "danger"
       ? OVERVIEW_TEXTS.vaultWrong(label)
       : tone === "success"
-        ? `${label}. ${hint}`
+        ? `${label}. ${hint}.`
         : `${label}…`;
   return { line, tone, pill };
 }

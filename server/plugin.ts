@@ -58,6 +58,7 @@ import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { AppGit } from "./app-git";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
+import type { HostUser } from "./login-path";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -82,7 +83,7 @@ const STOP_BUDGET_MS = 1_800;
  */
 const STOP_READ_MS = 300;
 /** How long the setup checklist's read may take: below Paseo's 30 s for a plugin call, past the 10 s of `podman info`. */
-const SETUP_READ_MS = 20_000;
+export const SETUP_READ_MS = 20_000;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
@@ -129,6 +130,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
+  /** The host user's login shell and home folder, for box mode's setup; from the system's user list by default. */
+  hostUser?: () => HostUser;
   /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
   appGitRunner?: WrappedRunner;
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
@@ -287,6 +290,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
     ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
+    ...(deps.hostUser ? { hostUser: deps.hostUser } : {}),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
   function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {

@@ -100,6 +100,30 @@ export const LEAST_SETPRIV = Object.freeze([2, 40] as const);
 /** The least Linux with `nosymfollow` mounts. */
 export const LEAST_NOSYMFOLLOW = Object.freeze([5, 10] as const);
 
+/**
+ * The files of the home folder a login shell reads that a line for its PATH may go into: the daemon names one of them,
+ * and the app makes the command from it (`cliPathCommand`), so no text of the host reaches a command.
+ */
+export const PROFILE_FILES = [".bash_profile", ".bash_login", ".profile", ".zprofile"] as const;
+export type ProfileFile = (typeof PROFILE_FILES)[number];
+
+/** The folder of box mode's files below the home folder (LIB in box-mode/setup.sh). */
+export const BOX_MODE_LIB = ".local/lib/paseo-box";
+
+/**
+ * The command that puts the folder of box mode's `paseo` first in the login shell's PATH, by a line at the end of its
+ * profile; an empty line first, as the profile's last one may have no end. A profile it makes is no one else's to
+ * write, whatever the user's umask: the daemon runs no login shell on one that is (`checkStartFile`).
+ */
+export const cliPathCommand = (profile: ProfileFile) =>
+  `(umask go-w; { echo; echo 'export PATH="$HOME/${BOX_MODE_LIB}/cli:$PATH"'; } >> ~/${profile})`;
+
+/** The command that puts back what a failed setup could not. */
+export const BOX_MODE_OFF_COMMAND = `~/${BOX_MODE_LIB}/box-mode/setup.sh off`;
+
+/** The most characters of what the setup said that the line brings (`said`). */
+export const SETUP_SAID = 400;
+
 /** "a, b or c". */
 const orList = (words: readonly string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}` : words.join("");
@@ -165,7 +189,16 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeOff:
     "Paseo doesn't run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
   boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",
-  boxModeFailed: `The last box mode setup didn't finish, and Paseo runs as before; ${BOX_MODE_SETUP_LOG}.`,
+  boxModeFailed: `The last box mode setup didn't finish; ${BOX_MODE_SETUP_LOG}.`,
+  boxModeSetupRefused: "The last box mode setup was refused, and nothing was changed.",
+  boxModeSetupPutBack: "A step of the last box mode setup failed. Everything was put back, and Paseo runs as before.",
+  boxModeSetupStuck:
+    "The last box mode setup stopped halfway, and what it did is still there: run setup.sh off on this computer.",
+  boxModeSetUpAlready: "Box mode is set up on this computer, but this Paseo daemon doesn't run in it.",
+  boxModeNoCliPath:
+    "The folder of box mode's paseo command isn't first in your login shell's PATH, so box mode setup can't start here.",
+  boxModeNoCliPathUnit:
+    "The folder of box mode's paseo command isn't first in the daemon's PATH, which counts as your login shell's couldn't be read; so box mode setup can't start here.",
   boxModeSetpriv: `Can't run here: it needs setpriv from util-linux ${LEAST_SETPRIV.join(".")} or later.`,
   boxModeLandlock: "Can't run here: it needs Landlock in the kernel.",
   boxModeLandlockAbi: "Can't run here: it needs Landlock ABI 2 or later (Linux 5.19).",
@@ -188,11 +221,12 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
- * connected), the build dialog or the box mode dialog, or that reads the checks again (Infisical too, the setup's call
+ * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
+ * `copyOff`), or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
  * not answer.
  */
-export type SetupStepAct = "docs" | "connect" | "look" | "build" | "boxMode" | "again";
+export type SetupStepAct = "copyPath" | "copyOff" | "docs" | "connect" | "look" | "build" | "boxMode" | "again";
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
@@ -204,6 +238,8 @@ export interface SetupStep {
   means?: string;
   /** Where to look further, for whoever set this computer up: what the opened row says. */
   more?: string;
+  /** What stands between `more` and what the setup itself said (`said`), when it said something. */
+  saidBy?: string;
   /** The word of what is under way, with a spinner; then nothing is left to do here. */
   busy?: string;
   /** Null where there is nothing to press. */
@@ -330,9 +366,47 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   boxModeFailed: {
     title: "Box mode wasn't set up",
-    why: "The setup didn't finish, so Paseo runs as before",
+    why: "The setup didn't finish",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     act: "boxMode",
+  },
+  boxModeSetupRefused: {
+    title: "Box mode wasn't set up",
+    why: "A check failed, so nothing was changed",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The setup said:",
+    act: "boxMode",
+  },
+  boxModeSetupPutBack: {
+    title: "Box mode wasn't set up",
+    why: "A step failed, so Paseo runs as before",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The step that failed:",
+    act: "boxMode",
+  },
+  boxModeSetupStuck: {
+    title: "Undo box mode's setup",
+    why: "Run the command here, as it stopped halfway",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The step that failed:",
+    act: "copyOff",
+  },
+  boxModeSetUpAlready: {
+    title: "Start Paseo in box mode",
+    why: "Box mode is set up, but Paseo runs without it",
+    act: "docs",
+  },
+  boxModeNoCliPath: {
+    title: "Get this computer ready for box mode",
+    why: "Run the command on it, then try again",
+    more: "It adds a line to your shell's profile, so paseo in a terminal runs box mode's own command.",
+    act: "copyPath",
+  },
+  boxModeNoCliPathUnit: {
+    title: "Get this computer ready for box mode",
+    why: "The systemd unit's PATH needs one more folder",
+    more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put %h/${BOX_MODE_LIB}/cli first in it.`,
+    act: "docs",
   },
   boxModeSetpriv: NO_STEP,
   boxModeLandlock: NO_STEP,
@@ -360,9 +434,14 @@ export function setupStep({ check, reason }: Pick<SetupLine, "check" | "reason">
 
 /**
  * The reasons of the box mode line that come with its button *Set Up Box Mode…*: off with everything there, or the
- * last setup failed. The tab shows the button by them, and the daemon starts the setup only on them.
+ * last setup failed and left nothing behind. The tab shows the button by them, and the daemon starts the setup only on them.
  */
-export const BOX_MODE_OFFERED: readonly SetupReason[] = Object.freeze(["boxModeOff", "boxModeFailed"]);
+export const BOX_MODE_OFFERED: readonly SetupReason[] = Object.freeze([
+  "boxModeOff",
+  "boxModeFailed",
+  "boxModeSetupRefused",
+  "boxModeSetupPutBack",
+]);
 const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReason[]];
 
 /** A daemon variable's name as the box mode line names it: the plugin's own variables only. */
@@ -388,6 +467,17 @@ export const setupLineSchema = z.object({
    * off. Shown in the setup's dialog, never in the report.
    */
   daemonUnit: z.string().regex(SERVICE_NAME).optional(),
+  /**
+   * The box mode line only, after a setup that failed: its own sentence or the step that failed. Text from outside: shown
+   * as plain text in the opened row alone, never in the report.
+   */
+  said: z
+    .string()
+    .max(SETUP_SAID)
+    .regex(/^[^\p{C}]+$/u)
+    .optional(),
+  /** The box mode line only, `boxModeNoCliPath`: the profile its command adds a line to. */
+  profile: z.enum(PROFILE_FILES).optional(),
 });
 export type SetupLine = z.output<typeof setupLineSchema>;
 

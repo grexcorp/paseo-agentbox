@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { access, lstat, readFile, realpath, stat } from "node:fs/promises";
+import { access, lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { isAbsolute, posix } from "node:path";
 
 /*
  * The one module that decides whether the plugin may start a program (invariant B26). `server/child-run.ts` asks it
- * before each start; nothing else judges a program's rights. The rule: the program file and every folder above it
+ * before each start; nothing else judges a program's rights, nor those of the files a login shell runs at
+ * its start (`checkStartFile`). The rule: the program file and every folder above it
  * belong to root or the daemon's user and are not writable by group or others; a folder others may write counts only
  * with the sticky bit and owned by root (such as /tmp). It holds along the path as written (a symlink in the last part
  * not followed: its owner counts, its mode means nothing) and along the path after resolving symlinks, the file
@@ -65,7 +66,14 @@ export type ProgramCheck =
 
 /** The facts of one path part, or the code its stat call failed with. */
 export type PartFacts =
-  | { ok: true; type: "file" | "directory" | "symlink" | "other"; uid: number; mode: number }
+  | {
+      ok: true;
+      type: "file" | "directory" | "symlink" | "other";
+      uid: number;
+      mode: number;
+      /** The file's device and inode, `<dev>:<ino>`: the same folder on every path to it (a bind mount). */
+      id?: string;
+    }
   | { ok: false; code: string };
 
 /** Where the facts come from: the disk (`diskFacts`), or a file system in memory in tests. */
@@ -79,6 +87,12 @@ export interface FileFacts {
   executable(path: string): Promise<boolean>;
   /** The daemon's user namespace: its uid map and the overflow uid. A reader without it reads no namespace. */
   idMap?(): Promise<IdMapFacts>;
+}
+
+/** The facts with each symlink's text, for a check that follows links one by one (`checkStartFile`). */
+export interface LinkFacts extends FileFacts {
+  /** The text of the symlink `path`; null when it cannot be read. */
+  readlink(path: string): Promise<string | null>;
 }
 
 /** The text of `/proc/self/uid_map` and of `/proc/sys/kernel/overflowuid`, or the code reading the map failed with. */
@@ -345,6 +359,102 @@ export async function checkFolder(
   return { ok: true };
 }
 
+/** Why a file a login shell runs at its start is refused, besides `REFUSAL`. */
+export const START_FILE_REFUSAL = Object.freeze({
+  deadLink: "is not there, and a link leads to it",
+  boxFolder: "is a folder boxes write",
+} as const);
+
+/** The most symlinks followed on the way to one file, as the kernel's own limit. */
+const MOST_LINKS = 40;
+
+/**
+ * A file a login shell reads and runs at its start (`server/login-path.ts`), by the same judge, before the plugin starts
+ * that shell: every folder and link on the way, link by link, belongs to root or the daemon's user, no folder is
+ * writable by group or others (a sticky one of root's as in the folder rule, but not as the folder the file lies in),
+ * and none is one of the folders `closed`, the ones boxes write, compared by device and inode. The file is a regular
+ * one nobody else may write. One that is not there passes when its folder does, as then nobody else can make it; a link
+ * that leads to nothing is refused. Never throws.
+ */
+export async function checkStartFile(
+  request: { file: string; uid: number | undefined; closed: readonly string[] },
+  facts: LinkFacts = diskFacts,
+): Promise<{ ok: true; there: boolean } | { ok: false; path: string; reason: string }> {
+  const { file } = request;
+  const no = (path: string, reason: string) => ({ ok: false as const, path, reason });
+  if (!isAbsolute(file)) return no(file, REFUSAL.notAbsoluteEntry);
+  if (request.uid === undefined || !Number.isSafeInteger(request.uid) || request.uid < 0)
+    return no(file, REFUSAL.ownerUnknown);
+  const owners = facts.idMap ? ownersOf(await facts.idMap()) : { namespace: false as const };
+  if (owners === null) return no(file, REFUSAL.ownerUnknown);
+  const judge: Judge = { uid: request.uid, owners };
+  const closed = new Set<string>();
+  for (const folder of request.closed) {
+    const own = await facts.stat(folder);
+    // A folder that is not there holds no file.
+    if (!own.ok && absent(own.code)) continue;
+    if (!own.ok || own.id === undefined) return no(folder, cannotBeChecked(own.ok ? "unknown" : own.code));
+    closed.add(own.id);
+  }
+
+  // The folder reached so far, every link in it followed, and the parts still to go, each with whether a link's text
+  // gave it; `..` leaves that folder.
+  const partsOf = (path: string, linked: boolean) =>
+    path
+      .split("/")
+      .filter(Boolean)
+      .map((name) => ({ name, linked }));
+  let folder = "/";
+  let left = partsOf(posix.normalize(file), false);
+  let links = 0;
+  let own = await facts.lstat(folder);
+  for (;;) {
+    if (!own.ok) return no(folder, cannotBeChecked(own.code));
+    const verdict = judgeFolder(folder, own, judge);
+    if (!verdict.ok) return no(folder, ownerOk(own.uid, judge) ? REFUSAL.writable : REFUSAL.otherUser);
+    if (own.id !== undefined && closed.has(own.id)) return no(folder, START_FILE_REFUSAL.boxFolder);
+    const [next, ...rest] = left;
+    // The path, or a link on it, names a folder.
+    if (next === undefined) return no(folder, REFUSAL.notRegular);
+    const { name, linked } = next;
+    if (name === ".." || name === ".") {
+      if (name === "..") folder = posix.dirname(folder);
+      left = rest;
+      own = await facts.lstat(folder);
+      continue;
+    }
+    // Who may add a file to the folder it lies in could make or, but for the sticky bit, replace it.
+    if (rest.length === 0 && (own.mode & 0o022) !== 0) return no(folder, REFUSAL.writable);
+    const path = posix.join(folder, name);
+    const part = await facts.lstat(path);
+    if (!part.ok) {
+      if (!absent(part.code)) return no(path, cannotBeChecked(part.code));
+      if (linked) return no(path, START_FILE_REFUSAL.deadLink);
+      // Nobody else may make what is missing: the nearest folder that is there is held to the last folder's rule.
+      return (own.mode & 0o022) !== 0 ? no(folder, REFUSAL.writable) : { ok: true, there: false };
+    }
+    if (!ownerOk(part.uid, judge)) return no(path, REFUSAL.otherUser);
+    if (part.type === "symlink") {
+      const target = await facts.readlink(path);
+      if (target === null || ++links > MOST_LINKS) return no(path, cannotBeChecked("ELOOP"));
+      left = [...partsOf(target, true), ...rest];
+      if (target.startsWith("/")) folder = "/";
+      own = await facts.lstat(folder);
+      continue;
+    }
+    if (rest.length > 0) {
+      if (part.type !== "directory") return no(path, cannotBeChecked("ENOTDIR"));
+      folder = path;
+      left = rest;
+      own = part;
+      continue;
+    }
+    const judged = judgeFile(path, part, judge);
+    if (judged.ok) return { ok: true, there: true };
+    return no(path, part.type === "file" ? REFUSAL.writable : REFUSAL.notRegular);
+  }
+}
+
 /** The code of a failed fs call, or `unknown`. */
 const codeOf = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code;
@@ -357,14 +467,14 @@ const typeOf = (s: import("node:fs").Stats): Extract<PartFacts, { ok: true }>["t
 const partFacts = async (read: () => Promise<import("node:fs").Stats>): Promise<PartFacts> => {
   try {
     const s = await read();
-    return { ok: true, type: typeOf(s), uid: s.uid, mode: s.mode & 0o7777 };
+    return { ok: true, type: typeOf(s), uid: s.uid, mode: s.mode & 0o7777, id: `${s.dev}:${s.ino}` };
   } catch (error) {
     return { ok: false, code: codeOf(error) };
   }
 };
 
 /** The facts on the disk, by stat calls; never throws. */
-export const diskFacts: FileFacts = {
+export const diskFacts: LinkFacts = {
   stat: (path) => partFacts(() => stat(path)),
   lstat: (path) => partFacts(() => lstat(path)),
   realpath: async (path) => {
@@ -374,6 +484,7 @@ export const diskFacts: FileFacts = {
       return { ok: false, code: codeOf(error) };
     }
   },
+  readlink: (path) => readlink(path).catch(() => null),
   executable: async (path) => {
     try {
       await access(path, constants.X_OK);
