@@ -616,9 +616,17 @@ test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of t
     await until(() => helpers() === "", `after ${what}: no helper in the box`, {
       timeoutMs: 20_000,
       everyMs: 250,
-    }).catch((error: unknown) => {
-      const look = `ps -o pid,ppid,stat,etime,args | cut -c1-120; for d in ${helpers().replace(/\n/g, " ")}; do grep State $d/status; cat $d/wchan; ls -l $d/fd; done; true`;
-      throw new Error(`${String(error)}: ${inBuiltInBox(look).replace(/\n/g, " | ")}`);
+    }).catch(async (error: unknown) => {
+      // Whether something still writes to them, and what of the forwarding lives on the host.
+      const reads = () => inBuiltInBox(`grep -H rchar ${helpers().replace(/$/gm, "/io").replace(/\n/g, " ")}; true`);
+      const before = reads();
+      await new Promise((resolve) => setTimeout(resolve, 9000));
+      const host = sh("ps", ["-eo", "pid,ppid,sid,stat,etime,args"])
+        .split("\n")
+        .filter((line) => /own-starter\.mjs|serviceRelayInBox/.test(line))
+        .map((line) => line.slice(0, 260));
+      const seen = [before, reads(), inBuiltInBox("ps -o pid,stat,etime,args | cut -c1-90"), ...host].join("\n");
+      throw new Error(`${String(error)}: ${seen.replace(/\n/g, " | ")}`);
     });
   }
 });
