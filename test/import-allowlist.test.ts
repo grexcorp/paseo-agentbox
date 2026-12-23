@@ -690,6 +690,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Recommendation",
       "failedCheck",
       "hasRoom",
+      "historyOf",
       "modelState",
       "recommend",
       "stateFor",

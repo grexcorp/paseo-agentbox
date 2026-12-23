@@ -553,3 +553,4 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
   (invariant S8).
 - Box mode: a long output of a pull, push or update reaches the app whole. It was cut off after about 64 KB, often before
   the line with the cause.
+- A Claude account named `constructor` no longer keeps the state of all accounts from loading.

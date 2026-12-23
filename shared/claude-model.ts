@@ -344,6 +344,11 @@ function tokenFit(account: ClaudeAccount, now: number): boolean {
 
 export type Histories = Readonly<Record<string, readonly Reading[]>>;
 
+/** The checks of the account `name`, none when it has none: "constructor" is a valid name, and every object inherits it. */
+export function historyOf(histories: Histories, name: string): readonly Reading[] {
+  return Object.hasOwn(histories, name) ? (histories[name] ?? []) : [];
+}
+
 /** The checks made with the model of an agent, per account and model. */
 export type ModelChecks = Readonly<Record<string, Readonly<Record<string, readonly Reading[]>>>>;
 
@@ -420,7 +425,7 @@ export function keepLimitChecks(history: readonly Reading[], length: number): Re
  * check alone.
  */
 export function stateFor(histories: Histories, name: string, now: number, view?: ModelView | null): AccountState {
-  const general = accountState(histories[name] ?? [], now);
+  const general = accountState(historyOf(histories, name), now);
   return view ? modelState(general, view.checks[name]?.[view.model] ?? [], now) : general;
 }
 
@@ -453,7 +458,7 @@ export function limitModel(
   view: ModelView | null,
 ): { model?: string } {
   if (!view) return {};
-  const general = accountState(histories[from] ?? [], now);
+  const general = accountState(historyOf(histories, from), now);
   if (general.kind !== "limited") return { model: view.model };
   const state = stateFor(histories, from, now, view);
   return state.kind === "limited" && state.until > general.until ? { model: view.model } : {};
