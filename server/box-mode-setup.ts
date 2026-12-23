@@ -2,12 +2,11 @@ import { open, readFile, readlink, rm, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
-import type { BuildConsent } from "./build-consent";
 import { daemonUnit, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, hostFilesOld, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { mountable } from "./boxes";
+import { mountable, type BoxImage } from "./boxes";
 import { checkProgram } from "./program-check";
 import { cliFolderFirst } from "./cli-path.mjs";
 import { hostUser, readLoginPath, type HostUser } from "./login-path";
@@ -219,7 +218,7 @@ export interface BoxModeSetupOptions {
   profile: HostProfile;
   command: Pick<BoxCommand, "runHost">;
   /** Notes that the user agreed to the box image's build: the setup's dialog says what that downloads (B38). */
-  consent: Pick<BuildConsent, "give">;
+  consent: Pick<BoxImage["consent"], "give">;
   log: (line: LogText) => void;
   /** The kernel's facts; read from the host by default. */
   kernel?: () => Promise<KernelFacts>;

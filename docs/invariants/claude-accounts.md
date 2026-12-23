@@ -350,7 +350,7 @@ one with the same numbers is not.
 A project is a row of its own only where it has an account of its own; all the others are one row, which opens each.
 The gateway stands first while its address is missing or not usable, says there that no account is checked, and stands
 last else.
-With accounts but none of them active nothing works by itself, so the overview asks for a look and never says *Working*,
+With accounts but none of them active nothing works by itself, so the overview says *Needs a look*,
 also while an agent waits; else it takes the active account's word where that one runs low or is at its limit.
 Of an agent left waiting the tab and the overview promise only what the daemon does (C7): that it goes on by itself
 while switching is on, else once it is on again.

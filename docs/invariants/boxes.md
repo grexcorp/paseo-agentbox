@@ -509,8 +509,9 @@ The box image of the built-in Podman way (`server/box-image.ts`). Its name is `l
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
 characters a tag cannot hold become `-`), so a box is up to date
 exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
-A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, or, once the user
-agreed (B38), for a box (B29, B30). The call answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
+A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and, once the user
+agreed (B38), through *Set Up Again* (B30) and through the making of a box while the image is missing (B29). The call
+answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null

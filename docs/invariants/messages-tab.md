@@ -60,7 +60,7 @@ the schedules line and the fallback project name), which speak to agents under S
 a parsed source check over `client/`, `shared/switchboard/` and `server/switchboard/texts.ts` fails on a literal,
 template or JSX text that names it anywhere else.
 Other tabs offer Open in Messages wherever the job is not done (turned off, starting, refused keys, and while the
-status is read or can't be read), and none once done.
+status can't be read), and none once done; while the status is read, Scheduled runs and Threads say nothing of it.
 A secret can be stored only once done, where the server takes one (`doesTheJob`); elsewhere its button is locked, with
 the phase's one sentence.
 While the status is read or can't be read nothing claims where the job is: other tabs and the tiles say only that, and
@@ -117,10 +117,10 @@ A route works only with messages on, the job here, its one rule, the listener li
 no note (the server's notes on pair rules: a sending or receiving project Paseo no longer lists, a receiving project a
 message does not reach by the request path's own rule, `messageTargets` (SN1): its name listed for another project too,
 or no root path; a provider or model not offered) and, with a messages service chosen, both its projects having it by
-the Agent Vault document (still read or not readable: Checking or Unknown, in both tabs).
+the Agent Vault document (still read or not readable: Checking or Not checked, in both tabs).
 Both tabs count the same routes (`routeRules` in `client/sb-routes.ts`): a route per pair of projects, by its first
 rule, so two rules for one pair are one route, and a rule without a project at one end is none.
-A route Checking or Unknown names the read it waits for or lacks (`unread`: the listener, the notes or the Agent Vault
+A route Checking or Not checked names the read it waits for or lacks (`unread`: the listener, the notes or the Agent Vault
 document, in that order), and both tabs go by one answer to which read keeps the routes from being checked
 (`uncheckedBy` in `client/sb-routes.ts`): the checklist's routes item names that read unless it has a row of its own
 (the listener, where the job is), and when it is the Agent Vault document it leads to Agent Vault, while Connections
