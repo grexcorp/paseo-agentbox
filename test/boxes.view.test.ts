@@ -2518,11 +2518,21 @@ test("the setup while its checks are read: one row that says so, as a project's 
   assert.deepEqual(reading, { text: "Checking…" });
   assert.deepEqual(setupView({ state: "reading" }, LISTED), {
     ...unread,
-    steps: [{ key: "reading", tone: "muted", title: "Setup checks", line: reading, button: null, opens: null }],
+    steps: [{ key: "reading", tone: null, title: "Setup checks", line: reading, button: null, opens: null }],
     next: null,
     summary: T.reading,
     pill: null,
   });
+  // Its text starts where that of the row it most often becomes does: "Everything is set up" has no mark. Beside a step
+  // the box list knows already it has one, as that step does.
+  assert.equal(setupView(setupRead(ALL_GREEN), LISTED).rest?.done, true);
+  assert.deepEqual(
+    setupView({ state: "reading" }, NO_PODMAN).steps.map(({ key, tone }) => [key, tone]),
+    [
+      ["podman", "danger"],
+      ["reading", "muted"],
+    ],
+  );
   const failed = {
     key: "failed",
     tone: "danger",

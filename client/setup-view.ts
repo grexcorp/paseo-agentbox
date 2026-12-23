@@ -54,7 +54,8 @@ export interface SetupButton {
 /** One thing left to do. */
 export interface SetupStepView {
   key: string;
-  tone: LeadTone;
+  /** Its mark; null for a row that has none. */
+  tone: LeadTone | null;
   title: string;
   line: RowLine;
   button: SetupButton | null;
@@ -174,9 +175,11 @@ export function setupView(
     // What the box list says already is said now: without it the projects' rows know no box's state and nothing says why.
     const known = stepsOf(linesFromList(list, sent).filter(isRed), list, sent, unreadBoxes(list));
     const line: RowLine = { text: BOX_TEXTS.checking };
+    // Marked only beside steps that are: alone it most often becomes the last row, which has no mark, and no word moves.
+    const tone = known.length === 0 ? null : "muted";
     const steps: SetupStepView[] = [
       ...known,
-      { key: "reading", tone: "muted", title: words.checks, line, button: null, opens: null },
+      { key: "reading", tone, title: words.checks, line, button: null, opens: null },
     ];
     return { ...UNREAD, steps, next: nextOf(steps), notes: notesOf(sent, steps, null), summary: words.reading };
   }

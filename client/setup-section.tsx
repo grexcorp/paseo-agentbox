@@ -63,7 +63,7 @@ export function SetupSection({
   const rows = view.steps.map(({ key, tone, title, line, button, opens }): ListRow => {
     const row = {
       key,
-      lead: { tone },
+      ...(tone === null ? {} : { lead: { tone } }),
       title,
       line: reading(button) ? { state: { word: BOX_TEXTS.checking, dot: "busy" } as const } : line,
       action: button === null ? null : actionOf(button),
