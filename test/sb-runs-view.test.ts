@@ -174,6 +174,24 @@ test("the time zone in brackets unless it is the device's, UTC without one; not 
   assert.equal(cronWords("5 * * * *", ZONE, "UTC"), "every hour at :05");
 });
 
+test("every hour at a minute names the schedule's time zone where the device's clocks show another minute then", () => {
+  assert.equal(cronWords("5 * * * *", "Asia/Kathmandu", "UTC"), "every hour at :05 (Asia/Kathmandu)");
+  assert.equal(cronWords("5 * * * *", null, "Asia/Kolkata"), "every hour at :05 (UTC)");
+  assert.equal(cronWords("5 * * * *", "Asia/Kathmandu", "Asia/Kathmandu"), "every hour at :05");
+  assert.equal(cronWords("*/15 * * * *", "Asia/Kathmandu", "UTC"), "every 15 minutes");
+  assert.equal(cronWords("5 * * * *", "Not/AZone", "UTC"), "every hour at :05 (Not/AZone)");
+  // Lord Howe's summer time moves its clocks by half an hour: the minute is that of the time shown.
+  const lordHowe = (at: number) =>
+    cadenceInWords(
+      { cron: "5 * * * *", timezone: "Australia/Lord_Howe", everyMs: null },
+      "UTC",
+      undefined,
+      new Date(at),
+    );
+  assert.equal(lordHowe(Date.UTC(2026, 0, 1)), "every hour at :05");
+  assert.equal(lordHowe(Date.UTC(2026, 6, 1)), "every hour at :05 (Australia/Lord_Howe)");
+});
+
 // ---- schedule-rows: a row ------------------------------------------------------------------------------
 
 test("a row: the name, the project (its mark is drawn before the row), the rhythm and the last run with its result; the next run under More", () => {

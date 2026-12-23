@@ -556,3 +556,5 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 - A Claude account named `constructor` no longer keeps the state of all accounts from loading.
 - *Token made on* of a Claude account refuses a day that does not exist, such as February 31. It was taken as a day in
   March, and the token's end was shown for that day.
+- A schedule "every hour at :05" names its time zone where your device's clock shows another minute then, as with
+  `Asia/Kathmandu` on a device in UTC.
