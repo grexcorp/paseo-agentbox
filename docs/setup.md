@@ -267,8 +267,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     goes with *Delete Box* with the chats.
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
-    log line. In box mode they are your values as the daemon's last start found them
-    ([Box mode: the Git identity](#box-mode-the-git-identity)).
+    log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
+    set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
   it also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and
   the worktrees') and its record, which frees the preview port.
@@ -277,7 +277,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
   your Git `user.name` and `user.email`
-  again and sets them inside the box with `git config --global` (a value that is not set is removed there; one Git
+  again and sets them inside the box with `git config --global` (a value that is not set, in box mode not set for the daemon, is removed there; one Git
   cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
   box whose creation failed after the box ran: the step inside the box that lets Paseo read the chat history runs
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
