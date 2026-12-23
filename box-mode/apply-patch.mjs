@@ -94,7 +94,7 @@ function codeFiles(dir) {
 }
 
 /**
- * Paseo's terminal hook, the whole function, as 0.21.6 to 0.22.3 have it. Only where @ARGS@ stands may Paseo append
+ * Paseo's terminal hook, the whole function, as 0.21.6 to 0.22.4 have it. Only where @ARGS@ stands may Paseo append
  * arguments to the hook's call (0.22.3 hands it `origin?.caller`), and only names and their properties: no call, no
  * `await`, nothing that could start a terminal before the hook answers.
  */
@@ -170,7 +170,7 @@ function fitFile(text, { around, file }) {
     return undefined;
   return fit;
 }
-/** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.22.3 have it: the patch relies on it putting the wrap first. */
+/** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.22.4 have it: the patch relies on it putting the wrap first. */
 const LAUNCH_WRAP = `export function applyLaunchWrap(launch, wrap) {
     if (!wrap)
         return launch;
@@ -244,6 +244,33 @@ const PORT_SCRIPT = `async function allocatePortFromScript(options) {
 const PORT_SCRIPT_IMPORTS = `import { execCommand } from "../utils/spawn.js";
 import { applyLaunchWrap } from "../utils/launch-wrap.js";
 import { prepareLifecycleCommand, } from "../utils/worktree.js";`;
+
+/**
+ * How Paseo runs each worktree command behind the wrap `prepareLifecycleCommand` gave: only read, each text as often as
+ * the number says. Without one of them a command could be asked for a wrap and then run without it.
+ */
+const LIFECYCLE_RUN = [
+  [`import { applyLaunchWrap } from "./launch-wrap.js";`, 1],
+  [
+    `function lifecycleCommandInvocation(command, wrap) {
+    const invocation = buildStringCommandShellInvocation({ command });
+    const launch = applyLaunchWrap({ command: invocation.shell, args: invocation.args }, wrap);
+    return { shell: launch.command, args: launch.args };
+}`,
+    1,
+  ],
+  ["applyLaunchWrap", 2],
+  ["const shellInvocation = lifecycleCommandInvocation(options.command, options.wrap);", 1],
+  ["child = spawnProcess(shellInvocation.shell, shellInvocation.args, {", 1],
+  // Setup's run and teardown's (ONLY: no third).
+  [
+    `await execLifecycleCommand({
+            command: cmd,
+            wrap: prepared.wrap,
+`,
+    2,
+  ],
+];
 
 const edits = {
   // The allocator carries the patch's digest (its sha256 stands for the whole patch) and is otherwise only read: the
@@ -353,6 +380,7 @@ const edits = {
     }`,
       ),
     ],
+    ...LIFECYCLE_RUN.map(([text, count]) => [text, text, count]),
   ],
 };
 

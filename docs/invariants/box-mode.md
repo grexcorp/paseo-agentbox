@@ -787,7 +787,7 @@ loaded, a hook that answers without a wrap). That holds for a terminal of the ap
 teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
 reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
 patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
-code. The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
+code, or when Paseo no longer runs a worktree command behind the wrap it got (`LIFECYCLE_RUN`). The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
 `@getpaseo/plugin`, not only those the patch changes (an unpatched file the patched code imports could undo it), and the
 folders above them, as the allocator's (BM14). The patch writes the allocator last, and its one added line carries a
 digest of every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the

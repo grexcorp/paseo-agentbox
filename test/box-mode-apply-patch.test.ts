@@ -324,6 +324,33 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
       "const args = options.args ?? [];",
       "const start = manager.createTerminal.bind(manager);\n            if (options.trusted) return start(options);\n            const args = options.args ?? [];",
     ],
+    // A worktree command that asks for the wrap and then does not run behind it.
+    [
+      "utils/worktree.js",
+      "            wrap: prepared.wrap,\n            cwd: options.worktreePath,",
+      "            cwd: options.worktreePath,",
+    ],
+    [
+      "utils/worktree.js",
+      "            wrap: prepared.wrap,\n            cwd: teardownCwd,",
+      "            cwd: teardownCwd,",
+    ],
+    [
+      "utils/worktree.js",
+      'import { applyLaunchWrap } from "./launch-wrap.js";',
+      "const applyLaunchWrap = (launch) => launch;",
+    ],
+    ["utils/worktree.js", "return { shell: launch.command, args: launch.args };", "return invocation;"],
+    [
+      "utils/worktree.js",
+      "lifecycleCommandInvocation(options.command, options.wrap)",
+      "lifecycleCommandInvocation(options.command)",
+    ],
+    [
+      "utils/worktree.js",
+      "spawnProcess(shellInvocation.shell, shellInvocation.args, {",
+      'spawnProcess("/bin/sh", ["-c", options.command], {',
+    ],
     // The start behind the wrap that drops the wrap, or lets the request's own program win over it.
     ["terminal/terminal-create-hook.js", "env: request.env, ...launch }", "env: request.env }"],
     [
@@ -335,10 +362,12 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   ] as const) {
     const other = server();
     const path = join(other, "dist", "server", file);
-    writeFileSync(path, readFileSync(path, "utf8").replace(from, to));
+    const text = readFileSync(path, "utf8");
+    assert.ok(text.includes(from), `${file} does not hold ${from}`);
+    writeFileSync(path, text.replace(from, to));
     const before = texts(other);
     const r = patch(other);
-    assert.equal(r.status, 1, r.out);
+    assert.equal(r.status, 1, `${from}: ${r.out}`);
     assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`));
     assert.deepEqual(texts(other), before);
   }
