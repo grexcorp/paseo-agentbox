@@ -59,8 +59,9 @@ the daemon user, without a shell, in the folder `/`, and gets only the few varia
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
 (invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
 into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
-B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
-trustworthy as those sources.
+B28). It downloads the base system and the tools from Docker Hub, Debian and npm at build time; the image is only as
+trustworthy as those sources. So the first build on a host runs only after the user agreed in a dialog that names them
+(invariant B38).
 
 <a id="own-files"></a>
 

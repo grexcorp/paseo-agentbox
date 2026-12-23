@@ -1,6 +1,7 @@
 import {
   NO_BOX,
   BUILD_FAILED,
+  BUILD_NOT_ALLOWED,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   OTHER_PROJECTS_DATA,
@@ -24,6 +25,7 @@ import type { BoxCommand, RunFailure } from "./box-command";
 import {
   aloneOnBox,
   CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   endCreating,
@@ -275,6 +277,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   sharedHistoryName: SHARED_HISTORY_NAME,
   linkedFiles: LINKED_FILES,
   imageBuildFailed: BUILD_FAILED,
+  buildNotAllowed: BUILD_NOT_ALLOWED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
   ownRules: OWN_RULES_INVALID,
@@ -291,6 +294,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
 /** The mark a creation that ended as `result`, not done, leaves for its starters: why, where they have a sentence. */
 function missingMark(result: BoxOutcome): MissingMark {
   if (result.kind !== "failed") return CREATE_MISSING;
+  if (result.failure === "buildNotAllowed") return CREATE_NOT_ALLOWED;
   if (result.build === true) return CREATE_IMAGE_FAILED;
   return result.failure === "pastaTooOld" ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
 }

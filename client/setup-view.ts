@@ -165,7 +165,8 @@ function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent:
   return lines.map((line): SetupLine => {
     const found = line.light === "red" && PODMAN_FOUND.has(line.reason);
     if (unread && LISTED_CHECKS.has(line.check) && !found) return { ...line, light: "red", reason: "noBoxOverview" };
-    if (building && line.reason === "imageMissing") return { ...line, reason: "imageBuilding" };
+    if (building && (line.reason === "imageMissing" || line.reason === "imageNotAllowed"))
+      return { ...line, light: "yellow", closes: false, reason: "imageBuilding" };
     if (sent.boxMode && line.check === "boxMode") return { ...line, light: "yellow", reason: "boxModeSettingUp" };
     return line;
   });
@@ -433,17 +434,21 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
   if (list.state !== "read") return [];
   if (boxListState(list) === "none") return [{ check: "podman", closes: false, light: "red", reason: "noBoxOverview" }];
   if (list.value.image === null || list.value.image.present === true) return [];
-  const reason: SetupReason = imageJob(list, sent) === "running" ? "imageBuilding" : "imageMissing";
+  const building = imageJob(list, sent) === "running";
+  if (!building && list.value.image.askFirst)
+    return [{ check: "image", closes: true, light: "red", reason: "imageNotAllowed" }];
+  const reason: SetupReason = building ? "imageBuilding" : "imageMissing";
   return [{ check: "image", closes: false, light: "yellow", reason }];
 }
 
 /**
- * The build dialog: what the build does and about how long it takes, then Cancel or Build Image; with an own
+ * The build dialog: what the build does, about how long it takes, what it downloads from where and that the plugin builds
+ * by itself from then on (B38), then Cancel or Build Image; with an own
  * Containerfile (`own`) also that it builds this computer's additions on top.
  */
 export function imageBuildDialog(own = false): Omit<BoxModeDialog, "back"> {
-  const { title, what, takes, loads, adds, confirm } = BOX_TEXTS.image;
-  return { title, text: what, facts: [takes, loads, ...(own ? [adds] : [])], confirm };
+  const { title, what, takes, loads, later, adds, confirm } = BOX_TEXTS.image;
+  return { title, text: what, facts: [takes, loads, ...(own ? [adds] : []), later], confirm };
 }
 
 /** A page of the docs, with or without a place on it. */
@@ -462,7 +467,7 @@ export interface BoxModeDialog {
   title: string;
   /** What happens, such as what box mode is and that Paseo restarts. */
   text: string;
-  /** What that means, a line each: for box mode what ends, the providers, the service it stops, a failure, the way back. */
+  /** What that means, a line each: for box mode what ends, the providers, what is downloaded, the service it stops, a failure, the way back. */
   facts: Array<{ label: string; value: string }>;
   /** The docs on the way back. */
   back: { label: string; href: string };
@@ -479,6 +484,9 @@ export function boxModeDialog(unit: string | null): BoxModeDialog {
       words.ends,
       words.providers,
       words.folder,
+      words.image,
+      BOX_TEXTS.image.loads,
+      BOX_TEXTS.image.later,
       ...(unit === null ? [] : [words.stops(unit)]),
       words.fails,
       words.back,

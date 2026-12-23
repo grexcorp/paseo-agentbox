@@ -4,7 +4,7 @@ import { posix } from "node:path";
 import { CONTAINER_PREFIX } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import { BOX_IMAGE, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
@@ -570,6 +570,11 @@ export function projectRulesCopyName(box: string, name: string): boolean {
 export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
   if (!boxImageName(image)) throw new Error("not a box image");
   return podman(["image", "exists", image]);
+}
+
+/** Lists the repository of each box image of the plugin, of any version (`BuildConsent`), one a line. Pure. */
+export function podmanPluginImagesArgv(): PodmanArgv {
+  return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}:*`, "--format={{.Repository}}"]);
 }
 
 /** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */

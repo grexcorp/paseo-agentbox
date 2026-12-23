@@ -509,15 +509,15 @@ The box image of the built-in Podman way (`server/box-image.ts`). Its name is `l
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
 characters a tag cannot hold become `-`), so a box is up to date
 exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
-A build starts only through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and
-answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
+A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, or, once the user
+agreed (B38), for a box (B29, B30). The call answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
-both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is
+both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes, what it downloads from where); a failed build is
 told by its fixed reason in plain words in the step's line; while a build runs the line says so with a spinner, its
 button can't be pressed, and the list is read every 2 s.
 
@@ -1168,3 +1168,38 @@ What stays open is in docs/security.md, "Box overview and actions".
   replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open", "B188: a folder with a hard link that is moved while the links
   are replaced, also to where was looked already, gets its copies all the same" (`test/data-dir.test.ts`; the other user is one the
   test names, as it has only its own)
+
+### B38
+
+The plugin downloads software for the box image only after the user of the host agreed once (ticket B191). They agree by the
+confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
+it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
+The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). A box image of any version
+in Podman (`localhost/paseo-agentbox-box`) counts as agreed and is noted then. A note that cannot be read or says something else, and
+a Podman that gives no list, count as no agreement. `setup.sh on` in a terminal is none: it asks nothing and names no
+download.
+Before that `BoxImage.fresh`, the one way a box gets a build, ends as `image build not allowed yet` and starts none, so neither a
+start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. While the image is missing then (the image line's `askFirst`), its
+check is red and closes every start (`imageNotAllowed`), and a start refused for it alone hears `BUILD_IMAGE_FIRST`, which leads to *Build Image*; the neutral box's mark
+says the same to the starts without a hook (OS7). *Create Box…* opens the build dialog.
+Afterwards the plugin builds a missing image by itself, also a new version's.
+
+**Test:**
+
+- "B191: until the user agreed once on this host nothing builds the image but the build dialog, whose confirm is kept in
+  the data folder", "B191: an agreement stands also when the build it was given for fails", "B191: a box image of an
+  earlier version counts as an agreement and is noted, so it holds once that image is gone", "B191: another image, a
+  note that can't be read or says something else, and a Podman that fails are no agreement" (`test/box-image.test.ts`)
+- "B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is
+  built or made; once agreed, starts build as before", "B191: in box mode the plugin's start and its upkeep build nothing
+  before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral
+  box" (`test/launch-wrap.test.ts`)
+- "B191: the image's first build closes starts and sends the user to Build Image; with Podman to be put right first, to
+  Setup" (`test/setup-checklist.test.ts`)
+- "B191: the button notes the agreement to the image build before the setup starts, as its dialog says what is
+  downloaded; a press that is refused notes none" (`test/box-mode-from-app.test.ts`)
+- "B191: a box not made as the user never agreed to the image build refuses the start with the sentence that leads to
+  Build Image" (`test/own-starter.test.ts`)
+- "B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which
+  says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too"
+  (`test/boxes.view.test.ts`)

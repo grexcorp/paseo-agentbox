@@ -177,6 +177,8 @@ Paseo does not remove it when you uninstall the plugin.
   creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes)).
+- `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software
+  ([Setup](setup.md#image-build-allowed)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
   agents moved to another account and the switch log; no text and no token (see

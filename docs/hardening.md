@@ -133,10 +133,10 @@ as root itself gets no rootless Podman, so give it [a user of its own](#simple-o
 
 ### The box image
 
-Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you confirm it
-([Setup](setup.md#built-in-boxes)). A missing image that cannot be built closes every start.
+Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you agreed to it
+once ([Setup](setup.md#image-build-allowed)). A missing image closes every start until then, and while it cannot be built.
 
-**To put it right.** The image can be built once Podman is as above and, where the daemon's environment names an own
+**To put it right.** Press *Build Image…* in the *Boxes* tab. The image can be built once Podman is as above and, where the daemon's environment names an own
 Containerfile, once the daemon can use that file ([own
 Containerfile](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). The daemon log says what is in the way.
 

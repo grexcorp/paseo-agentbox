@@ -1,6 +1,7 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
+import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
 import { BOX_NAME_PATTERN, boxNameOf, PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
@@ -11,6 +12,7 @@ import {
   BUILT_IN_NEW_TIMEOUT_MS,
   containerName,
   CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
@@ -308,6 +310,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
     "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
   imageFailed:
     "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
+  buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
@@ -346,6 +349,7 @@ const NO_NETWORK_FILE = ${JSON.stringify(NO_NETWORK_FILE)};
 const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
 const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
+const CREATE_NOT_ALLOWED = ${JSON.stringify(CREATE_NOT_ALLOWED)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
@@ -519,6 +523,7 @@ const parentGone = () => {
     }
     if (content === CREATE_PASTA_TOO_OLD) fail("pasta");
     if (content === CREATE_IMAGE_FAILED) fail("imageFailed");
+    if (content === CREATE_NOT_ALLOWED) fail("buildNotAllowed");
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
@@ -819,6 +824,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
+  buildNotAllowed: outside(BUILD_IMAGE_FIRST),
   outside: logLine`Agentbox: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   systemdRun: logLine`Agentbox: systemd-run is missing or did not pass the check, so the box would lose its network when Paseo restarts and nothing starts. The daemon log says why.`,
@@ -878,7 +884,7 @@ export class OwnStarter {
    * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
    * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
    * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing, also while the box
-   * is missing because the image build failed (`Boxes.neutralHeld`, B150)
+   * is missing because the user never agreed to the image build (B38) or it failed (`Boxes.neutralHeld`, B150)
    * or its old home could not be copied (`Boxes.takeOverFailed`, B29). One at a time: a call while one runs joins it. Throws as `writeNeutralStart` does.
    */
   keepNeutral(): Promise<void> {

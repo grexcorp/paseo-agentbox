@@ -27,6 +27,7 @@ import {
   LEAST_PODMAN,
   SETUP_ANCHORS,
   SETUP_CHECKS,
+  BUILD_IMAGE_FIRST,
   SETUP_NOT_COMPLETE,
   SETUP_SENTENCES,
   setupCloses,
@@ -60,7 +61,7 @@ function readyHost(): SetupFacts {
       { id: "codex", enabled: true, launchWrap: true, loading: false },
     ],
     podman: { onPath: true, info: { rootless: true, version: "4.9.3" } },
-    image: { present: true, building: false, buildable: true },
+    image: { present: true, askFirst: false, building: false, buildable: true },
     infisical: { configured: true, failed: false, answered: true },
     proxy: { configured: true, failed: false, caReady: true },
     agentTools: { globalOff: true, providersOff: [] },
@@ -153,11 +154,14 @@ async function gateOf(facts: SetupFacts): Promise<{ open: true } | { open: false
     await checklistOf(facts, { logs }).gate("terminal.create.before", NO_DEADLINE, PASEO);
     return { open: true };
   } catch (error) {
-    assert.equal((error as Error).message, SETUP_NOT_COMPLETE);
     const prefix = "terminal.create.before: setup is not complete, nothing starts: ";
     const line = logs.find((l) => l.startsWith(prefix));
     assert.ok(line, logs.join(" | "));
-    return { open: false, closing: line.slice(prefix.length) };
+    const closing = line.slice(prefix.length);
+    // B191: the image's first build alone sends the user to its button.
+    const only = closing === "image (imageNotAllowed)";
+    assert.equal((error as Error).message, only ? BUILD_IMAGE_FIRST : SETUP_NOT_COMPLETE, closing);
+    return { open: false, closing };
   }
 }
 
@@ -320,10 +324,31 @@ test("a Podman version is compared by its numbers; a text without them is too ol
 });
 
 test("the image: there green; building or missing but buildable yellow; missing and not buildable red", async () => {
-  assert.equal((await imageLine({ present: true, building: false, buildable: false })).light, "green");
-  assert.equal((await imageLine({ present: false, building: true, buildable: true })).reason, "imageBuilding");
-  assert.equal((await imageLine({ present: false, building: false, buildable: true })).reason, "imageMissing");
-  assert.equal((await imageLine({ present: null, building: false, buildable: false })).light, "red");
+  assert.equal((await imageLine({ present: true, askFirst: false, building: false, buildable: false })).light, "green");
+  assert.equal(
+    (await imageLine({ present: false, askFirst: false, building: true, buildable: true })).reason,
+    "imageBuilding",
+  );
+  assert.equal(
+    (await imageLine({ present: false, askFirst: false, building: false, buildable: true })).reason,
+    "imageMissing",
+  );
+  // B191: the user has to be asked first, so nothing starts; a build under way, or none that could run, stands above it.
+  const asks = { present: false, askFirst: true, building: false, buildable: true };
+  assert.deepEqual(await imageLine(asks), { light: "red", reason: "imageNotAllowed" });
+  assert.equal((await imageLine({ ...asks, building: true })).reason, "imageBuilding");
+  assert.equal((await imageLine({ ...asks, buildable: false })).reason, "imageNotBuildable");
+  assert.equal((await imageLine({ present: null, askFirst: false, building: false, buildable: false })).light, "red");
+});
+
+test("B191: the image's first build closes starts and sends the user to Build Image; with Podman to be put right first, to Setup", async () => {
+  const facts = { ...readyHost(), image: { present: false, askFirst: true, building: false, buildable: true } };
+  assert.deepEqual(await gateOf(facts), { open: false, closing: "image (imageNotAllowed)" });
+  const more = await gateOf({ ...facts, podman: { onPath: true, info: { rootless: false, version: "4.9.3" } } });
+  assert.ok(
+    !more.open && more.closing === "podman (podmanNotRootless), image (imageNotBuildable)",
+    JSON.stringify(more),
+  );
 });
 
 test("Infisical and the proxy: not set up or failed red, not yet answered yellow", async () => {
@@ -371,13 +396,16 @@ test("a host without Podman closes starts", async () => {
   const noPodman = { ...readyHost(), podman: { onPath: false, info: null } };
   const lines = await setupLines(noPodman);
   assert.deepEqual(light(lines, "podman"), { check: "podman", light: "red", reason: "podmanMissing", closes: true });
-  const noImage = await setupLines({ ...noPodman, image: { present: false, building: false, buildable: true } });
+  const noImage = await setupLines({
+    ...noPodman,
+    image: { present: false, askFirst: false, building: false, buildable: true },
+  });
   assert.equal(light(noImage, "image")?.reason, "imageNotBuildable", "a missing image with no Podman cannot be built");
   assert.ok(setupCloses(lines));
 });
 
 test("a missing image is not buildable while Podman is not green", async () => {
-  const facts = { ...readyHost(), image: { present: false, building: false, buildable: true } };
+  const facts = { ...readyHost(), image: { present: false, askFirst: false, building: false, buildable: true } };
   assert.equal(light(await setupLines(facts), "image")?.light, "yellow");
   const old = { ...facts, podman: { onPath: true, info: { rootless: true, version: "4.0.0" } } };
   assert.deepEqual(light(await setupLines(old), "image"), {
@@ -409,6 +437,7 @@ const factsArb = fc.record<SetupFacts>({
   }),
   image: fc.record({
     present: fc.option(fc.boolean(), { nil: null }),
+    askFirst: fc.boolean(),
     building: fc.boolean(),
     buildable: fc.boolean(),
   }),
@@ -973,8 +1002,8 @@ test("B149: a refused program gives Podman, the image, the Git identity and setp
   assert.deepEqual(await podmanLine({ onPath: true, info: "refused" }), { light: "red", reason: "programRefused" });
   const refusedPodman = { ...readyHost(), podman: { onPath: true, info: "refused" as const } };
   for (const image of [
-    { present: null, building: false, buildable: true },
-    { present: false, building: false, buildable: false },
+    { present: null, askFirst: false, building: false, buildable: true },
+    { present: false, askFirst: false, building: false, buildable: false },
   ]) {
     assert.deepEqual(light(await setupLines({ ...refusedPodman, image }), "image"), {
       check: "image",
@@ -1016,6 +1045,7 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     profile: hostProfile(daemonEnv),
     command,
     image: { read: async () => null, buildable: async () => true } as never,
+    consent: { give: async () => undefined },
     connection: () => ({
       infisical: { configured: true, failed: false, answered: true },
       proxy: { configured: true, failed: false, caReady: true },
@@ -1059,6 +1089,7 @@ test("B153: whichever of box mode's runs the program check refuses, the line say
       daemonEnv,
       profile: hostProfile(daemonEnv),
       log: (line) => logs.push(line),
+      consent: { give: async () => undefined },
       cgroup: async () => "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n",
       command: {
         runHost: async (name, argv) => {

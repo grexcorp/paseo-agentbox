@@ -79,7 +79,8 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
-Only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
+Before the user agreed to the image build no box gets a creation job for an image that is missing (invariant B38).
+After that only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
 a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
 build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
 starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds
@@ -359,7 +360,7 @@ Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSIO
 While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
 starter holds the box shared, says once on its error output that the box is being created
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
-`missing` (the creation failed; `missing: image build failed` and `missing: pasta too old` each with a sentence that
+`missing` (the creation failed; `missing: image build failed`, `missing: image build not allowed yet` and `missing: pasta too old` each with a sentence that
 says so and what to do), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
 as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start

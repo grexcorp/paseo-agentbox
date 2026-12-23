@@ -24,6 +24,7 @@ import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
   CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   NO_NETWORK_FILE,
@@ -60,6 +61,7 @@ import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
 import { netGuardFixture, until, waitAsLongAgain } from "./harness";
+import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
 import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -1287,6 +1289,17 @@ test("B150: a creation whose image build failed refuses the start with the sente
   assert.equal(out.status, 1);
   assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.imageFailed}\n`);
   assert.match(OWN_STARTER_SENTENCES.imageFailed, /could not be built.*press Build Image/);
+  assert.equal(await creationMark(b.state), "missing", "the box still counts as missing");
+  assert.deepEqual(b.runs(), []);
+});
+
+test("B191: a box not made as the user never agreed to the image build refuses the start with the sentence that leads to Build Image", async () => {
+  const b = box();
+  creating(b, CREATE_NOT_ALLOWED);
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `${BUILD_IMAGE_FIRST}\n`);
+  assert.match(BUILD_IMAGE_FIRST, /Open the Boxes tab and press Build Image/);
   assert.equal(await creationMark(b.state), "missing", "the box still counts as missing");
   assert.deepEqual(b.runs(), []);
 });

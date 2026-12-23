@@ -13,14 +13,14 @@ import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BoxCommand } from "../../server/box-command";
-import { BOX_IMAGE } from "../../server/box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORY } from "../../server/box-image";
 import { BoxModeSetup, setupPlan } from "../../server/box-mode-setup";
 import { defaultDataDir } from "../../server/data-dir";
 import { hostProfile } from "../../server/host-profile";
 import { Lifetime } from "../../server/lifetime";
 import { LOGIN_RUN_MS, readLoginPath } from "../../server/login-path";
 import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
-import { BOX_LABEL, containerName } from "../../server/podman-boxes";
+import { BOX_LABEL, containerName, podmanPluginImagesArgv } from "../../server/podman-boxes";
 import { NO_BOX, type HomeChoice } from "../../shared/box-actions";
 import { PREVIEW_PORTS } from "../../shared/box-record";
 import {
@@ -223,6 +223,7 @@ test("B175: with a real systemd the setup's refusal is read from its ended unit,
     daemonEnv: readEnv,
     profile: hostProfile(readEnv),
     command: commandOf(readEnv),
+    consent: { give: async () => undefined },
     log: (line) => void log.push(String(line)),
     hostUser: () => ({ shell: null, home: user }),
   });
@@ -638,6 +639,10 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       `FROM ${NODE_IMAGE}\nUSER 1000:1000\nCMD ["tail", "-f", "/dev/null"]\n`,
     );
     hostPodman("build", "--quiet", `--tag=${BOX_IMAGE}`, build);
+    // B38: the plugin's own list finds it by its name alone, whatever its version, as a consent from before.
+    hostPodman("tag", BOX_IMAGE, `${BOX_IMAGE_REPOSITORY}:0.0.1-earlier`);
+    assert.deepEqual(hostPodman(...podmanPluginImagesArgv()).split("\n"), [BOX_IMAGE_REPOSITORY, BOX_IMAGE_REPOSITORY]);
+    hostPodman("untag", BOX_IMAGE, `${BOX_IMAGE_REPOSITORY}:0.0.1-earlier`);
     // A box from before box mode.
     hostPodman("run", "--detach", `--name=${old}`, `--label=${BOX_LABEL}=before`, BOX_IMAGE);
     // All but the last ports are other boxes', so no test beside this one, which takes the first, meets its boxes.
