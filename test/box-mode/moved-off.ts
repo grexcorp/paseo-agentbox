@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { daemonPids, removeNodeFolder } from "./daemon";
-import { answering, type Host, libSetup, removeHost, runSetup, systemctl } from "./host";
+import { answering, cliFolder, type Host, libSetup, removeHost, runSetup, systemctl } from "./host";
 
 test("box mode moved: setup.sh off brings the old daemon back as the host user, with Paseo as before the patch", async () => {
   const file = process.env.BOX_MODE_MOVE_STATE;
@@ -19,7 +19,7 @@ test("box mode moved: setup.sh off brings the old daemon back as the host user, 
     assert.equal(systemctl("is-active", "paseo-box-daemon.service").stdout.trim(), "inactive");
     assert.equal(systemctl("is-active", host.oldUnit).stdout.trim(), "active");
     assert.equal(statSync(host.paseoHome).uid, process.getuid?.());
-    assert.equal(existsSync(join(host.user, ".local", "bin", "paseo")), false);
+    assert.equal(existsSync(cliFolder(host)), false);
     // No file of the npm -g install holds the patch any more.
     const patched = spawnSync("grep", ["-rl", "BOX-MODE PATCH", join(dirname(dirname(host.paseo)), "lib")], {
       encoding: "utf8",

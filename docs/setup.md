@@ -487,8 +487,17 @@ though, cannot read the local credential in `PASEO_HOME` any more. Run it throug
 
 [Box mode's setup](#box-mode-set-up-and-back) copies the wrapper with its second half and `checks.sh` into a folder
 of yours (`~/.local/lib/paseo-box/box-mode`, never where the plugin is installed: that is in `PASEO_HOME`, which the
-boxes' user may write, and the wrapper's second half runs as you) and links it as `~/.local/bin/paseo`; that folder
-must come before Paseo's own `paseo` on your `PATH`. Going back removes both.
+boxes' user may write, and the wrapper's second half runs as you) and links it as `paseo` in a folder with nothing else in it, `~/.local/lib/paseo-box/cli`. That folder
+must come before every other `paseo` on your `PATH`; put this line into your shell's profile before the setup (the
+folder need not be there yet):
+
+```sh
+export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"
+```
+
+Going back removes the copies, the link and the folder (a file you put there meanwhile stays, and the folder with it). `~/.local/bin/paseo` stays as it is: with npm's prefix `~/.local` it is
+npm's link to Paseo itself. Only a link to the wrapper there, which an older version of the setup made, is removed, by
+`on` and by `off`.
 
 The wrapper enters your rootless user namespace (`podman unshare`) and starts the first `paseo` on your `PATH` that
 is not itself, as the owner of `PASEO_HOME` there, with `setpriv --no-new-privs` and no other groups. Every argument
@@ -784,6 +793,9 @@ Environment=AGENTBOX_BOX_MODE_ROOTS=/srv/projects:/srv/worktrees
 Environment=AGENTBOX_BOX_MODE_BOX_HOMES=/srv/box-homes
 ```
 
+The setup looks at the daemon's `PATH`, not your shell's: in the unit's `Environment=PATH=...` too,
+`%h/.local/lib/paseo-box/cli` must come before the folder of every other `paseo`, or the setup refuses.
+
 The setup runs in a systemd user unit of its own, `agentbox-box-mode-setup.service`
 (`systemd-run --user`, with the daemon's `PATH`), so stopping the daemon's unit does not end it; `systemd-run` must be
 on the daemon's `PATH` and `XDG_RUNTIME_DIR` set. The unit's fixed name keeps a second setup from starting beside the
@@ -803,7 +815,8 @@ root and without other steps. It needs:
   other provider is turned off, and Paseo's agent tools are turned off;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
-- `~/.local/bin` before Paseo's `paseo` on your `PATH`;
+- `~/.local/lib/paseo-box/cli`, the [CLI wrapper's folder](#in-your-terminal-in-box-mode), on your `PATH`, before
+  Paseo's `paseo` and any other;
 - `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME`, so the worktrees stay where `off` leaves
   them; in a data root, so built-in boxes mount it ([Box mode: built-in boxes](#box-mode-built-in-boxes)).
 
@@ -838,7 +851,7 @@ process that left the daemon, such as a tmux server started in one of its termin
 unit's cgroup counts as the daemon's when it, or a process above it in that cgroup, runs a file of Paseo's CLI or
 server, or is the supervisor `PASEO_HOME/paseo.pid` names, or is Paseo's terminal worker: it runs detached from the
 daemon, from its copy in `PASEO_HOME/terminal-worker/`, and counts as the daemon's only while its record there,
-`PASEO_HOME/terminal-worker/<pid>.json`, names it, the record id on its command line and that copy); when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
+`PASEO_HOME/terminal-worker/<pid>.json`, names it, the record id on its command line and that copy); when `~/.local/lib/paseo-box/cli/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
@@ -862,8 +875,8 @@ build reads a file (also a module beside or above the plugin's folder) that, or 
 alone to change;
 when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
 into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
-yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
-`PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
+yours alone or the boxes' user cannot pass it; when `~/.local/lib/paseo-box/cli` is not on your `PATH` or comes after another
+`paseo` there, Paseo's own or a script of yours, naming the line for your shell's profile; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such
 as a bind mount (it resolves every link and compares device and inode; `~` is `PASEO_HOME`, the daemon's `HOME` in
 box mode, and a relative path lies in it too): without it Paseo makes worktrees in `PASEO_HOME`, which `off` moves
@@ -875,7 +888,8 @@ aside.
    (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;
-2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/bin/paseo`;
+2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/lib/paseo-box/cli/paseo`, and removes
+   its link in `~/.local/bin` from an older version;
 3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the files it changes as they were, unless it is patched
    already;
 4. writes the user units into `~/.config/systemd/user`: `paseo-box-daemon.service` (the starter, with the daemon's

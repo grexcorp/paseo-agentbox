@@ -242,6 +242,26 @@ test("paseo cli: linked as paseo first in PATH, it skips itself and runs the pas
   assert.deepEqual((JSON.parse(readFileSync(m.record, "utf8")) as { argv: string[] }).argv, ["ls", "--json"]);
 });
 
+test("paseo cli B158: linked in a folder before npm's ~/.local/bin, it runs the paseo npm's link there leads to", () => {
+  const m = machine();
+  const front = join(m.dir, ".local", "lib", "paseo-box", "cli");
+  const npmBin = join(m.dir, ".local", "bin");
+  for (const folder of [front, npmBin]) mkdirSync(folder, { recursive: true });
+  symlinkSync(WRAPPER, join(front, "paseo"));
+  symlinkSync(join(m.bin, "paseo"), join(npmBin, "paseo"));
+  // The stand-in podman's folder comes last of the three: npm's link is the first paseo after the wrapper.
+  const r = spawnSync("paseo", ["ls", "--json"], {
+    encoding: "utf8",
+    env: {
+      PATH: `${front}:${npmBin}:${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      HOME: m.dir,
+      PASEO_HOME: m.home,
+    },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual((JSON.parse(readFileSync(m.record, "utf8")) as { argv: string[] }).argv, ["ls", "--json"]);
+});
+
 test("paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too", () => {
   const m = machine();
   const front = join(m.dir, "front");
