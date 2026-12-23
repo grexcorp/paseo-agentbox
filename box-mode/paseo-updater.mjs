@@ -372,7 +372,10 @@ async function stageMain(argv) {
   const options = { stage: "", version: "", backup: "", npm: "" };
   for (let i = 0; i < argv.length; i += 2) options[argv[i].slice(2)] = argv[i + 1] ?? "";
   const { version } = options;
-  const late = () => fail(`the download of Paseo ${version} took longer than 10 minutes`);
+  const late = () => fail(`the download of Paseo ${version} was stopped or took longer than 10 minutes`);
+  // npm runs in a process group of its own: a signal to this one ends it too, so it writes nothing after setup is gone.
+  const stopped = new AbortController();
+  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) process.once(signal, () => stopped.abort());
   const made =
     isRelease(version) || isNightly(version)
       ? await stagePaseo({
@@ -381,7 +384,7 @@ async function stageMain(argv) {
           patch: join(HERE, "apply-patch.mjs"),
           allowlist: join(HERE, "allocator-sha256.txt"),
           env: { PATH: `${dirname(options.npm)}:/usr/bin:/bin`, HOME: process.env.HOME ?? "/nonexistent" },
-          signal: AbortSignal.timeout(600_000),
+          signal: AbortSignal.any([AbortSignal.timeout(600_000), stopped.signal]),
           late,
         })
       : { failed: fail(`the installed Paseo names no version box mode knows (${firstLine(version)})`) };

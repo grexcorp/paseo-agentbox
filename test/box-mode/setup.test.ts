@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
@@ -606,6 +606,11 @@ async function pluginRegistry(versions: string[]) {
 
 test("box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting and the running box stay", async () => {
   const [from, to] = ["9.0.0-rc.1", "9.0.0-rc.2"];
+  // npm beside node, as every install of node has it: the test's node is a copy of the program alone.
+  const npmCli = realpathSync(join(dirname(process.execPath), "npm"));
+  writeFileSync(join(nodeFolder(), "npm"), `#!/bin/sh\nexec '${join(nodeFolder(), "node")}' '${npmCli}' "$@"\n`, {
+    mode: 0o755,
+  });
   const registry = await pluginRegistry([from, to]);
   const setupAsync = (script: string, args: string[]) =>
     new Promise<{ status: number | null; out: string }>((resolve) => {

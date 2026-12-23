@@ -3,7 +3,7 @@
 // folder of packages, and a stand-in for Paseo's CLI. With real Podman, systemd and Paseo: test/box-mode/setup.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcessByStdio, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -15,9 +15,11 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { answer, compareExact, exactVersion, plainLine } from "../box-mode/plugin-version.mjs";
 import { PATCHED_FILES } from "./box-mode-install";
 import {
@@ -77,8 +79,16 @@ function publish(m: Machine, version: string, change?: (plugin: string) => void)
 const note = (m: Machine, name: string, text: string) => writeFileSync(join(m.dir, name), text);
 const read = (m: Machine, name: string) => readFileSync(join(m.dir, name), "utf8").trim();
 
-/** Runs `script` with `args`; resolves with its exit code, or 128 + 9 when it was killed. */
-function run(m: Machine, script: string, args: string[], env: NodeJS.ProcessEnv = {}) {
+/**
+ * Runs `script` with `args`; resolves with its exit code, or 128 + 9 when it was killed. `started` gets the process.
+ */
+function run(
+  m: Machine,
+  script: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+  started: (child: ChildProcessByStdio<null, Readable, Readable>) => void = () => {},
+) {
   return new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
     const child = spawn(script, args, {
       env: { ...m.env, ...env },
@@ -89,6 +99,7 @@ function run(m: Machine, script: string, args: string[], env: NodeJS.ProcessEnv 
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    started(child);
     child.on("close", (code) => resolve({ status: code ?? 137, stdout, stderr }));
   });
 }
@@ -140,6 +151,7 @@ outcome=update
 [ "$to" != "$have" ] || outcome=current
 if [ -z "$check" ] && [ $outcome = update ]; then
   [ ! -e '${f("plugin-update-fails")}' ] || { printf '%s\\n' '[{"id":"agentbox","outcome":"error","error":"npm said \\u001b[31mno\\nETARGET"}]'; exit 1; }
+  [ ! -e '${f("plugin-slow")}' ] || { touch '${f("plugin-updating")}'; sleep 1; }
   [ ! -e '${f("plugin-becomes")}' ] || to=$(cat '${f("plugin-becomes")}')
   printf %s "$to" > '${f("plugin-version")}'
   outcome=updated
@@ -161,6 +173,7 @@ case "$1" in
     while [ $# -gt 1 ]; do [ "$1" != --pack-destination ] || to=$2; shift; done
     cp "${f("registry")}/\${1#paseo-agentbox@}.tgz" "$to/" ;;
   install) while [ $# -gt 1 ]; do [ "$1" != --prefix ] || to=$2; shift; done
+    [ ! -e '${f("on-install")}' ] || . '${f("on-install")}'
     cp -R '${f("fresh-paseo")}/.' "$to/" ;;
 esac
 `,
@@ -217,6 +230,7 @@ function hostFiles(m: Machine): Record<string, string> {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (path === join(libDir(m), "state", "home")) continue;
+      if (!entry.isSymbolicLink()) files[`mode of ${path}`] = (statSync(path).mode & 0o7777).toString(8);
       if (entry.isDirectory()) walk(path);
       else if (entry.isFile()) files[path] = sha256(path);
     }
@@ -238,6 +252,26 @@ const changes = (m: Machine, from = 0) =>
     .calls()
     .slice(from)
     .filter((call) => /systemctl --user (start|stop|enable|disable|daemon-reload)|podman (stop|rm)|chown/.test(call));
+
+/**
+ * Makes `m`'s Paseo one that came through its update button, so the files `on` kept fit it no more, and the same Paseo,
+ * unpatched and with the server in the CLI, what npm gives. Returns the CLI's folder.
+ */
+function throughButton(m: Machine): string {
+  const cli = join(dirname(m.server), "cli");
+  const version = "0.24.1";
+  const fresh = join(m.dir, "fresh-paseo", "lib", "node_modules", "@getpaseo", "cli");
+  cpSync(cli, fresh, { recursive: true });
+  const nested = join(fresh, "node_modules", "@getpaseo", "server");
+  cpSync(m.server, nested, { recursive: true });
+  cpSync(join(libDir(m), "state", "patch-backup"), join(nested, "dist", "server"), { recursive: true });
+  for (const dir of [cli, fresh, nested]) {
+    const file = join(dir, "package.json");
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), version }));
+  }
+  appendFileSync(join(m.server, "dist", "server", PATCHED_FILES[1]!), "\n// a newer Paseo\n");
+  return cli;
+}
 
 /** The lanes run side by side, each with a host of its own; the cases of one follow each other. */
 test("setup B170: update", { concurrency: 4 }, async (t) => {
@@ -402,6 +436,28 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
     ],
     ["a daemon that does not run", /paseo-box-daemon\.service does not run/, (m) => note(m, "daemon-fails", "")],
     [
+      "a config the starter would refuse",
+      /box mode would not start again with Paseo's config as it is now.*copilot/,
+      (m) => {
+        const file = join(m.paseoHome, "config.json");
+        const read = JSON.parse(readFileSync(file, "utf8")) as { agents: { providers: Record<string, object> } };
+        read.agents.providers.copilot = { enabled: true };
+        writeFileSync(file, JSON.stringify(read));
+      },
+    ],
+    [
+      "a version that needs a newer Paseo",
+      /version 1\.7\.0-rc\.2 of the plugin needs Paseo 99\.0\.0 or later; update Paseo first/,
+      (m) => {
+        const file = join(m.server, "package.json");
+        writeFileSync(
+          file,
+          JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), version: "0.24.1" }),
+        );
+      },
+      (plugin) => writeFileSync(join(plugin, "paseo-plugin.json"), '{"requirements":{"paseo":">=99.0.0"}}'),
+    ],
+    [
       "a kernel without Landlock",
       /needs Landlock in the kernel/,
       (m) => writeFileSync(join(m.env.BOX_MODE_SYS_ROOT!, "sys/kernel/security/lsm"), "capability\n"),
@@ -507,22 +563,19 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
 
   it("a new patch after Paseo came through its update button: the same Paseo fresh from npm is patched and swapped in, and off works", async () => {
     const m = await checks.fresh((plugin) => newPatch(plugin, unpatched));
-    const scope = dirname(m.server);
-    const cli = join(scope, "cli");
-    // What npm gives: the CLI with the server in it, unpatched, at the installed version.
-    const version = "0.24.1";
-    const fresh = join(m.dir, "fresh-paseo", "lib", "node_modules", "@getpaseo", "cli");
-    cpSync(cli, fresh, { recursive: true });
-    const nested = join(fresh, "node_modules", "@getpaseo", "server");
-    cpSync(m.server, nested, { recursive: true });
-    cpSync(join(libDir(m), "state", "patch-backup"), join(nested, "dist", "server"), { recursive: true });
-    for (const dir of [cli, fresh, nested]) {
-      const file = join(dir, "package.json");
-      writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), version }));
-    }
+    const cli = throughButton(m);
+    const nested = join(
+      m.dir,
+      "fresh-paseo",
+      "lib",
+      "node_modules",
+      "@getpaseo",
+      "cli",
+      "node_modules",
+      "@getpaseo",
+      "server",
+    );
     const original = PATCHED_FILES.map((file) => readFileSync(join(nested, "dist", "server", file), "utf8"));
-    // The update button patched it with the old patch, and the files `on` kept fit no more.
-    appendFileSync(join(m.server, "dist", "server", PATCHED_FILES[1]!), "\n// a newer Paseo\n");
     const r = await update(m);
     assert.equal(r.status, 0, r.stderr);
     const server = join(cli, "node_modules", "@getpaseo", "server");
@@ -535,6 +588,78 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       original,
     );
   });
+
+  it("Paseo's update button pressed while update checks: the newer Paseo stays, and the old version is back", async () => {
+    const m = await checks.fresh((plugin) => newPatch(plugin, unpatched));
+    const cli = throughButton(m);
+    note(
+      m,
+      "on-install",
+      `cp -a '${cli}' '${cli}.new'; touch '${cli}.new/newer'; mv -T --exchange '${cli}.new' '${cli}'; rm -r '${cli}.new'\n`,
+    );
+    const r = await update(m);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /Paseo was updated while update checked; run update again\./);
+    assert.ok(existsSync(join(cli, "newer")));
+    assert.deepEqual(hostVersion(m), [OLD, OLD]);
+    assert.deepEqual(lefts(m), []);
+  });
+
+  it("a Paseo npm cannot give is refused, nothing changed", async () => {
+    const m = await checks.fresh((plugin) => newPatch(plugin, unpatched));
+    throughButton(m);
+    note(m, "on-install", "echo 'npm error network' >&2; exit 1\n");
+    const files = hostFiles(m);
+    const calls = m.calls().length;
+    const r = await update(m);
+    assert.equal(r.status, REFUSED, r.stderr);
+    assert.match(r.stderr, /npm could not install Paseo 0\.24\.1 .*; nothing was changed\.$/m);
+    assert.deepEqual(hostFiles(m), files);
+    assert.deepEqual(changes(m, calls), []);
+    assert.deepEqual(lefts(m), []);
+  });
+
+  it("a plugin the boxes' user wrote into PASEO_HOME neither runs nor names a version", async () => {
+    const m = await checks.fresh();
+    const planted = pluginAt(join(m.paseoHome, "plugins", "agentbox"), "9.9.9");
+    const ran = join(m.dir, "planted-ran");
+    for (const name of ["setup.sh", "setup-update.sh", "checks.sh", "paseo-cli.sh"])
+      writeFileSync(join(planted, "box-mode", name), `touch '${ran}'\n`);
+    writeFileSync(join(m.paseoHome, ".npmrc"), "registry=http://192.0.2.1/\n");
+    const r = await update(m);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(hostVersion(m), [NEW, NEW]);
+    assert.equal(existsSync(ran), false);
+  });
+
+  for (const how of ["SIGTERM", "SIGKILL", "a closed output"] as const)
+    it(`${how} while Paseo updates the plugin: the old version is back${how === "SIGKILL" ? " after the next off" : ""}`, async () => {
+      const m = await checks.fresh();
+      note(m, "plugin-slow", "");
+      // With its output closed, setup meets that at its next line: the one that says the plugin's update failed.
+      if (how === "a closed output") note(m, "plugin-becomes", OLD);
+      const files = hostFiles(m);
+      const r = await run(m, libSetup(m), ["update"], {}, (child) => {
+        const timer = setInterval(() => {
+          if (!existsSync(join(m.dir, "plugin-updating"))) return;
+          clearInterval(timer);
+          if (how !== "a closed output") return void child.kill(how);
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, 20);
+        child.on("exit", () => clearInterval(timer));
+      });
+      assert.notEqual(r.status, 0);
+      if (how === "SIGKILL") {
+        const off = await run(m, libSetup(m), ["off"]);
+        assert.equal(off.status, 0, off.stderr);
+        assert.equal(existsSync(join(libDir(m), "box-mode")), false);
+        return;
+      }
+      assert.deepEqual(hostFiles(m), files);
+      assert.deepEqual(lefts(m), []);
+      assert.match(changes(m).at(-1)!, /enable --now .*paseo-box-daemon\.service$/);
+    });
 
   it("a plugin update that fails puts everything back and says why in one plain line", async () => {
     const m = await checks.fresh();

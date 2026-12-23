@@ -31,6 +31,11 @@ exchange() {
   mv -T --exchange -- "$1" "$2"
 }
 
+# Writes to disk what lies in LIB, the units' folder and beside Paseo, before the journal says it is there or done.
+flush() {
+  sync -f "$work" "$units" ${paseo_live:+"$paseo_live"}
+}
+
 # Removes what an update made beside the files in use.
 clear_update() {
   [ ! -f "$work/stage" ] || rm -rf -- "$(cat -- "$work/stage")"
@@ -88,8 +93,7 @@ update_from() {
 
   trap clear_update EXIT
   clear_update
-  mkdir -p -- "$work/fresh"
-  chmod 700 -- "$work"
+  mkdir -p -- "$work/fresh" && chmod 700 -- "$work" || no "cannot make the folder $work"
 
   # The version: from npm, or for a plugin from Paseo's plugin directory the one the directory offers, as Paseo takes
   # no other there. The daemon's word for that must be an exact version, no older one, and only names what npm gives.
@@ -160,8 +164,7 @@ stage_paseo() {
   stage=$prefix/.box-mode-update
   printf '%s\n' "$stage" >"$work/stage"
   rm -rf -- "$stage"
-  mkdir -- "$stage" || no "cannot make a folder in $prefix"
-  mkdir -- "$work/patch"
+  mkdir -- "$stage" "$work/patch" || no "cannot make a folder in $prefix and $work"
   if [ -d "$state/patch-backup" ] && [ -f "$patched_sums" ] && patched_as_noted; then
     cp -a -- "$server" "$stage/server" && cp -R -- "$state/patch-backup/." "$stage/server/dist/server/" ||
       no "cannot copy Paseo's server into $stage"
@@ -175,7 +178,7 @@ stage_paseo() {
       --npm "$(dirname -- "$node")/npm" 9<&- || exit 78
     paseo_live=$cli paseo_staged=$stage/lib/node_modules/@getpaseo/cli
     staged_server=$paseo_staged/node_modules/@getpaseo/server
-    note_patched "$staged_server" "$work/patch"
+    note_patched "$staged_server" "$work/patch" || no "cannot note the files the patch changed"
     server=$cli/node_modules/@getpaseo/server
   fi
   allocator_allowed "$staged_server" ||
@@ -215,16 +218,25 @@ update_prepare() {
   changed=$(cd -- "$units" && LC_ALL=C sha256sum -c "$state/units.sha256" 2>/dev/null | sed -n 's/: FAILED.*//p' | head -n 1) || :
   [ -z "$changed" ] ||
     no "the unit $units/$changed was changed by hand, and update writes it anew; put your change into a drop-in (systemctl --user edit $changed), which stays, and take it out of the unit"
-  mkdir -p -- "$work/a" "$work/b"
+  # Before anything of Paseo is read or fetched: its update button works on until the daemon stops.
+  cli_id=$(stat -c %d:%i -- "$cli")
+  # What makes the new or the old version refuse to run is found while the daemon still does.
+  needs=$(versions requires "$("$node" -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version' "$server/package.json")" \
+    <"$plugin/paseo-plugin.json") || no "cannot read which Paseo version $version of the plugin needs"
+  [ -z "$needs" ] || no "version $version of the plugin needs Paseo $needs; update Paseo first"
+  # The starter's check of Paseo's config, here as the boxes' user, whose file it is.
+  provider=$(podman unshare setpriv --reuid "$box_uid" --regid "$box_gid" --clear-groups "$node" "$lib/box-mode/paseo-tools.mjs" \
+    "$home/config.json" "$(readlink -f -- "$lib/box-mode")/no-host-start" 2>&1) ||
+    no "box mode would not start again with Paseo's config as it is now: a provider is on without box mode's guard or with Paseo's agent tools ($(printf '%s\n' "$provider" | versions line)); turn it off in Paseo's settings"
+  mkdir -p -- "$work/a" "$work/b" || no "cannot make a folder in $work"
   exchange "$work/a" "$work/b" 2>/dev/null ||
     no "mv cannot swap two folders in $lib (mv --exchange, in GNU coreutils since 9.5)"
   have=$(cat -- "$state/version")
   to=$version
   copy_files "$work/new" || no "cannot copy the new files into $work"
   stage_paseo
-  cli_id=$(stat -c %d:%i -- "$cli")
   # Everything as it is, for put_back.
-  mkdir -p -- "$work/old/units" "$work/old/state" &&
+  mkdir -p -- "$work/old/units" && mkdir -m 700 -- "$work/old/state" &&
     cp -a -- "$lib/box-mode" "$lib/server" "$lib/shared" "$work/old/" || no "cannot copy the files in $lib"
   for unit in $NEW_UNITS; do
     [ ! -f "$units/$unit" ] || cp -a -- "$units/$unit" "$work/old/units/" || no "cannot copy the unit $unit"
@@ -232,6 +244,10 @@ update_prepare() {
   for file in setup.env args version units.sha256 patch-backup patched.sha256; do
     [ ! -e "$state/$file" ] || cp -a -- "$state/$file" "$work/old/state/" || no "cannot copy $state/$file"
   done
+  # Everything large lies there already; what is left to write is small, but going back copies old/ once more.
+  room=$(($(du -s -B1 -- "$work/old" | cut -f1) * 2))
+  [ "$room" -lt "$(df -P -B1 -- "$work" | awk 'NR == 2 { print $4 }')" ] ||
+    no "there is no room left in $lib to go back if a step fails ($room bytes)"
 }
 
 update_to() {
@@ -243,7 +259,7 @@ update_to() {
     printf 'paseo_staged=%s\n' "$paseo_staged"
     printf 'paseo_id=%s\n' "${paseo_staged:+$(stat -c %d:%i -- "$paseo_staged")}"
   } >"$journal.new"
-  sync -f "$work"
+  flush
   mv -- "$journal.new" "$journal"
 
   say "Stopping the daemon; the boxes run on."
@@ -251,7 +267,10 @@ update_to() {
   # shellcheck disable=SC2086
   systemctl --user stop $NEW_UNITS
   step="look for a Paseo updated meanwhile"
-  [ "$(stat -c %d:%i -- "$cli")" = "$cli_id" ]
+  [ "$(stat -c %d:%i -- "$cli")" = "$cli_id" ] || {
+    printf '%s\n' "Box mode setup: Paseo was updated while update checked; run update again." >&2
+    false
+  }
 
   say "Swapping the host's files."
   step="swap the files in $lib"
@@ -276,6 +295,7 @@ update_to() {
     printf '%s\n' "Box mode setup: $why." >&2
     false
   }
+  flush
   rm -f -- "$journal"
 }
 
@@ -307,22 +327,23 @@ put_back() {
   done
   # shellcheck disable=SC2086
   systemctl --user enable --now $START_UNITS || :
-  sync -f "$work"
+  flush
   rm -f -- "$journal"
 }
 
 # The end of apply-update, on every way out.
 on_update_exit() {
   code=$?
+  # Nothing ends the way back: no further signal, and no line the terminal does not take any more.
+  trap '' HUP INT TERM QUIT PIPE
+  set +e
   trap - EXIT
-  trap '' HUP INT TERM
   if [ ! -f "$journal" ]; then
     clear_update
     exit "$code"
   fi
   printf '%s\n' "Box mode setup: the update failed at: $step. Putting everything back." >&2
   # As in on_exit: a subshell of its own, no condition, so set -e holds in it.
-  set +e
   (
     set -e
     put_back
@@ -337,6 +358,8 @@ on_update_exit() {
   else
     printf '%s\n' "Box mode setup: version $have of the host's files is back, but the daemon does not stay up; see journalctl --user -u $DAEMON_UNIT." >&2
   fi
+  [ "$step" != "update the plugin" ] ||
+    printf '%s\n' "Box mode setup: Paseo may have the plugin at $to already; the next update goes on from there." >&2
   [ "$code" -ne 0 ] || code=1
   exit "$code"
 }
@@ -346,7 +369,16 @@ on_update_exit() {
 after_cut_off() {
   if [ -f "$journal" ]; then
     say "An update was cut off; putting everything back as it was before it."
-    put_back
+    # As in on_exit: no condition, so set -e holds in the subshell.
+    set +e
+    (
+      set -e
+      put_back
+    )
+    undone=$?
+    set -e
+    [ "$undone" -eq 0 ] ||
+      refuse "Box mode setup: could not put everything back; remove the cause named above, then run setup.sh $how again."
     clear_update
     exec sh "$lib/box-mode/setup.sh" "$how" "$@"
   fi

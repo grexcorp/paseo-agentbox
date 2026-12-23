@@ -838,7 +838,8 @@ of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, t
 `shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
-missing). An `on` run from the plugin's
+missing). `on` also refuses when the plugin's `package.json`, whose version it notes for `update`, is missing, a link,
+anyone else's to change or without a version. An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
 so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. After `off` the plugin's folder
 in `PASEO_HOME` is the one `on` copied, and `on` runs from it again. **A plugin folder box mode handed over**, in the
@@ -981,7 +982,7 @@ shared box `none` press *Set Up Again* instead.
 starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
 worker's too), and starts the old
-unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update
+unit (enabled again if it was). The files go back only while all of them are as `on` or `update` patched them: after an update
 of Paseo (patched anew by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo
 installed anew, not patched, keeps its files.
 
@@ -1014,12 +1015,13 @@ runs as the boxes' user: run `update` after it too.
   Paseo's plugin directory it is the one the directory offers now, and `--version` is refused, as Paseo takes no other
   there. Never one older than the host's files.
 - **First the checks,** while the daemon runs on: the download from npm (no script of it runs), what `on` checks of the
-  host, a Paseo patched anew where the new version has another patch, and Paseo's own preview of the plugin's update.
+  host, the Paseo the new version needs, the providers in Paseo's config, a Paseo patched anew where the new version
+  has another patch, and Paseo's own preview of the plugin's update.
   A check that fails is one sentence, exit 78, "nothing was changed".
 - **Then the change:** the daemon stops, the files, the units and where needed Paseo are swapped, the daemon starts, and
   Paseo updates the plugin. Drop-ins of the units stay.
 - **A step that fails,** the plugin's too, or a signal, puts the host's files, the units and Paseo back, and the old
-  daemon runs. The plugin itself is Paseo's: when it did get another version, the message names it, and the next
+  daemon runs. The plugin itself is Paseo's: it may have the new version already, the message says so, and the next
   `update` goes on from there. After a power loss the next `update` or `off` puts everything back first.
 - When the network guard's script changed, `update` ends with the `sudo` command that loads it. When a new image comes
   with the version, the *Boxes* tab offers *Set Up Again*.

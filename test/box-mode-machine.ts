@@ -107,6 +107,8 @@ case "$1" in
   --version) echo "setpriv from util-linux 2.41.5"; exit 0 ;;
   --landlock-access) exit 0 ;;
 esac
+# The starter's check of Paseo's config, as the boxes' user: for real.
+case "$*" in *paseo-tools.mjs*) shift 5; exec "$@" ;; esac
 # A check as the boxes' user: passes, unless the test names the path it fails on.
 if [ -n "\${STANDIN_BOX_FAILS:-}" ]; then echo "$STANDIN_BOX_FAILS"; exit 1; fi
 exit 0
@@ -179,7 +181,7 @@ export function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
 export function copyPlugin(to: string): string {
   for (const folder of ["box-mode", "server", "shared"])
     cpSync(join(ROOT, folder), join(to, folder), { recursive: true });
-  cpSync(join(ROOT, "package.json"), join(to, "package.json"));
+  for (const file of ["package.json", "paseo-plugin.json"]) cpSync(join(ROOT, file), join(to, file));
   return to;
 }
 

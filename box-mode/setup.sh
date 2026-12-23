@@ -126,6 +126,8 @@ STAT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 131' QUIT
+  trap 'exit 141' PIPE
 
   [ $# -ge 1 ] || no "say on, update or off"
   how=$1
@@ -352,7 +354,7 @@ STAT
   own_paths=
   providers=
   while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || no "$1 needs a value"
+    [ $# -ge 2 ] && [ -n "$2" ] || no "$1 needs a value"
     case "$1" in
       --home) home=$2 ;;
       --root) roots="$roots $2" ;;
@@ -848,10 +850,12 @@ STAT
   on_exit() {
     code=$?
     [ "$code" -ne 0 ] || return 0
+    # Nothing ends the way back: no further signal, and no line the terminal does not take any more.
+    trap '' HUP INT TERM QUIT PIPE
+    set +e
     trap - EXIT
     printf '%s\n' "Box mode setup failed at: $step. Putting everything back." >&2
     # In a subshell of its own, not as a condition: there `set -e` holds, and the first step of `off` that fails ends it.
-    set +e
     (
       set -e
       do_off

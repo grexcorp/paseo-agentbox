@@ -5,6 +5,7 @@
 //   exact            stdin: `npm view ... version --json`      -> the one version it names
 //   installed        stdin: `paseo plugin ls agentbox --json`  -> `npm|registry|other <version, or ->`
 //   offer            stdin: `paseo plugin update agentbox --check --json` -> `<outcome> <version, or ->`
+//   requires <paseo>  stdin: the plugin's paseo-plugin.json    -> what it needs when <paseo> is older, else nothing
 //   line             stdin: any text                           -> its last line that is not empty
 //   error            stdin: errors and answer of the CLI       -> the reason in them, as such a line
 //   compare <a> <b>                                            -> older, same or newer: what <a> is to <b>
@@ -73,6 +74,12 @@ export function answer(command, input, a, b) {
   }
   const read = JSON.parse(input);
   if (command === "exact") return exactVersion(read);
+  if (command === "requires") {
+    // The plugin names one oldest Paseo; Paseo itself reads any other range when it takes the plugin.
+    const range = read?.requirements?.paseo;
+    const floor = typeof range === "string" ? exactVersion(/^>=\s*(\S+)$/.exec(range)?.[1]) : undefined;
+    return floor && exactVersion(a) && compareExact(a, floor) < 0 ? `${floor} or later` : "";
+  }
   if (command === "package") return read?.name === PACKAGE ? exactVersion(read.version) : undefined;
   const entry = own(read);
   if (!entry) return undefined;
