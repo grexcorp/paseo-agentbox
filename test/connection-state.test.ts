@@ -250,6 +250,12 @@ test("F19: a failed read of the service list says one plain sentence per kind of
       retry,
     ],
     [
+      { kind: "certificate", status: null },
+      "Infisical is not reachable at https://192.0.2.10 (SELF_SIGNED_CERT_IN_CHAIN)",
+      "This host doesn't trust the certificate at app.infisical.com",
+      retry,
+    ],
+    [
       { kind: "unreachable", status: null },
       "Infisical is not reachable at http://192.0.2.10 (ECONNREFUSED)",
       "No Infisical answers at app.infisical.com",

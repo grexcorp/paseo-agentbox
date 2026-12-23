@@ -45,12 +45,12 @@ export const MAX_CATALOG = 1000;
 
 /**
  * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
- * (`unreadReason` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
- * (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
+ * (`unreadReason` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), one whose
+ * certificate this host does not trust (`certificate`), an answer of 500 or more (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
  * of Infisical (`refused`, 400 or more), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
  */
 export const catalogFailureSchema = z.object({
-  kind: z.enum(["unreachable", "unavailable", "denied", "not-granted", "refused", "other"]),
+  kind: z.enum(["unreachable", "certificate", "unavailable", "denied", "not-granted", "refused", "other"]),
   status: z.number().int().nullable(),
 });
 export type CatalogFailure = z.output<typeof catalogFailureSchema>;

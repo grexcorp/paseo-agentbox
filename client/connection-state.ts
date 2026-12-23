@@ -166,14 +166,16 @@ function unreadReason(
   const read: StatusDoes = { kind: "read" };
   const test: StatusDoes = { kind: "test" };
   const code = status === null ? "" : ` (${status})`;
-  const as = (step: string, field: ConnectField) => {
-    const failed = { step, field, cause: null };
+  const as = (step: string, field: ConnectField, cause: TestCause | null = null) => {
+    const failed = { step, field, cause };
     return { reason: stepReason(failed, addresses(settings)), does: fixOf(failed) ?? read };
   };
   switch (kind) {
     case "unreachable":
       // An address that gave the list before is no wrong one.
       return worked ? { reason: OUTAGE, does: read } : as("login", "infisicalUrl");
+    case "certificate":
+      return as("login", "infisicalUrl", "certificate");
     case "unavailable":
       return { reason: `${OUTAGE}${code}`, does: read };
     case "denied":
@@ -224,7 +226,7 @@ function verdictOf(
     const reason = "The plugin didn't answer";
     return {
       is: "wrong",
-      label: "Cannot ask the plugin",
+      label: "Can't ask the plugin",
       reason,
       does: { kind: "read" },
       detail: failed,
@@ -247,7 +249,7 @@ function verdictOf(
   }
   if (cat.error) {
     const why = unreadReason(cat.failure ?? { kind: "other", status: null }, worked, settings);
-    return { is: "wrong", label: "Cannot read the services", ...why, detail: cat.error };
+    return { is: "wrong", label: "Can't read the services", ...why, detail: cat.error };
   }
   if (cat.fetchedAt === null) return { is: "checking", line: "Infisical has not answered yet" };
   const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
