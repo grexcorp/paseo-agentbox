@@ -405,8 +405,8 @@ export function stringsIn(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** The source of one component of the screen (or of another file of `client/`), from its `function` line to the next top-level one. */
-export function component(name: string, file = "connections-screen.tsx"): string {
+/** The source of one component of a file of `client/`, from its `function` line to the next top-level one. */
+export function component(name: string, file: string): string {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", file), "utf8");
   // A generic component too: `function Segments<T extends string>(`.
   const start = screen.search(new RegExp(`function ${name}[(<]`));

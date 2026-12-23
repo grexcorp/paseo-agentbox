@@ -97,11 +97,7 @@ test("one helper writes the device settings: every tab goes through it, it says 
       .sort();
   assert.deepEqual(using(/useSettings\(deviceSettings\)/), ["client/settings-store.ts"]);
   assert.deepEqual(using(/import \{[^}]*\bdeviceSettings\b[^}]*\} from/), ["client/settings-store.ts"]);
-  assert.deepEqual(using(/useDeviceSetting\(/), [
-    "client/boxes-screen.tsx",
-    "client/overview.tsx",
-    "client/settings-store.ts",
-  ]);
+  assert.deepEqual(using(/useDeviceSetting\(/), ["client/boxes-screen.tsx", "client/overview.tsx"]);
   const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
   const start = store.indexOf("export function useDeviceSetting<");
   assert.ok(start >= 0);

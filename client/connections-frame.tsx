@@ -4,11 +4,10 @@ import { HtmlFrame, type HtmlFrameHandle } from "@getpaseo/plugin/client/ui";
 import type { Curve } from "./connections-place";
 
 /*
- * The curves of the Connections page, the one place the plugin draws with SVG and uses Paseo's `HtmlFrame` (the
- * exception of L12, docs/invariants/connections.md). The frame is a picture and nothing else: transparent, behind the
- * cards, never pressed, never read out, with no address it may reach (`csp` is not given). It is handed only numbers
- * and colours (`Curve`), so no name of a project or a service gets into it. Without it the page says the same: every
- * curve ends at a row that says what it is.
+ * The curves of the Connections page, the one place the plugin draws with SVG and uses Paseo's `HtmlFrame` (N12). The
+ * frame is a picture and nothing else: transparent, behind the cards, never pressed, never read out, with no address it
+ * may reach (`csp` is not given). It is handed only numbers and colours (`Curve`), so no name of a project or a service
+ * gets into it. Without it the page says the same: every curve ends at a row that says what it is.
  */
 
 /**

@@ -742,7 +742,7 @@ type LineKind = "strong" | "paseo" | "shared";
 /** The tab screens, each with the line its cards take: Boxes, Connections, Scheduled runs, Messages and the threads screen are made of plugin cards alone. */
 const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
-  "client/connections-screen.tsx": "strong",
+  "client/connections-page.tsx": "strong",
   "client/sb-runs-screen.tsx": "strong",
   "client/sb-messages-screen.tsx": "strong",
   "client/sb-threads-screen.tsx": "strong",
@@ -905,20 +905,20 @@ function cardLineFindings(file: string, source: string, kind: LineKind): string[
 test("L7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it", () => {
   const kinds: Record<string, LineKind> = {
     "boxes-screen.tsx": "strong",
-    "connections-screen.tsx": "strong",
+    "connections-page.tsx": "strong",
     "visuals.tsx": "shared",
   };
   const found = (file: string, body: string) => cardLineFindings(file, body, kinds[file] ?? "paseo").length;
   // A strong tab: its cards name "strong"; "paseo", a name or nothing is found.
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="neutral" />'), 0);
   assert.equal(found("boxes-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="neutral" />'), 1);
-  assert.equal(found("connections-screen.tsx", "<List theme={theme} lines={kind} rows={[]} />"), 1);
-  assert.equal(found("connections-screen.tsx", "<AttentionCard theme={theme}>x</AttentionCard>"), 1);
-  assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 0);
-  assert.equal(found("connections-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "paseo") };'), 1);
+  assert.equal(found("connections-page.tsx", "<List theme={theme} lines={kind} rows={[]} />"), 1);
+  assert.equal(found("connections-page.tsx", "<AttentionCard theme={theme}>x</AttentionCard>"), 1);
+  assert.equal(found("connections-page.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 0);
+  assert.equal(found("connections-page.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "paseo") };'), 1);
   assert.equal(
     found(
-      "connections-screen.tsx",
+      "connections-page.tsx",
       "const a = { borderColor: openCardEdge(theme.colors), b: strongerColors(theme.colors).line };",
     ),
     0,
@@ -992,7 +992,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { s };"), 1);
   assert.equal(found("claude-screen.tsx", "function f() {\n  return strongerColors(theme.colors);\n}"), 1);
   // The edges block counts as the line functions do: its line named in a tab, passed on in a shared file.
-  assert.equal(found("connections-screen.tsx", 'const a = { ...cardEdge(theme, "strong", "node") };'), 0);
+  assert.equal(found("connections-page.tsx", 'const a = { ...cardEdge(theme, "strong", "node") };'), 0);
   assert.equal(found("boxes-screen.tsx", 'const a = cardEdge(theme, "paseo");'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "strong") };'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "paseo") };'), 0);
@@ -1000,7 +1000,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
     found("claude-screen.tsx", 'import { cardEdge as e } from "./edges";\nconst a = { ...e(theme, "strong") };'),
     1,
   );
-  assert.equal(found("connections-screen.tsx", 'const a = { ...openEdge(theme, "node") };'), 0);
+  assert.equal(found("connections-page.tsx", 'const a = { ...openEdge(theme, "node") };'), 0);
   assert.equal(found("overview.tsx", "const a = { ...openEdge(theme) };"), 1);
   assert.equal(found("visuals.tsx", "const a = cardEdge(theme, lines);"), 0);
   assert.equal(found("visuals.tsx", 'const a = cardEdge(theme, "strong");'), 1);
@@ -1095,7 +1095,7 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
 test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import", () => {
   const graph = new Map([
     ...importGraph("client/boxes-screen.tsx"),
-    ...importGraph("client/connections-screen.tsx"),
+    ...importGraph("client/connections-page.tsx"),
     ...importGraph("client/sb-runs-screen.tsx"),
     ...importGraph("client/sb-messages-screen.tsx"),
     ...importGraph("client/sb-threads-screen.tsx"),
@@ -1104,7 +1104,7 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   // Every client file the two screens reach, however deep, not only the screens and the shared pieces.
   for (const file of [
     "client/boxes-screen.tsx",
-    "client/connections-screen.tsx",
+    "client/connections-page.tsx",
     "client/sb-runs-screen.tsx",
     "client/sb-messages-screen.tsx",
     "client/sb-threads-screen.tsx",
