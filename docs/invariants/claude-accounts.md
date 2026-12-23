@@ -337,26 +337,39 @@ in the reader's zone as it is now, and as the locale's own formatting tells it, 
 
 The Claude accounts tab says each thing once, where it is done.
 An account is one row of the list (L26): who uses it, its limits always under it, and a pill only where there is
-something to say (*Active*, *Needs a look*, *At limit*, *Not working*, *Not checked*).
+something to say (*Active*, *Needs a look*, *At limit*, *Not working*, *Not checked*); the active one says *Active* also
+while it is not checked.
 A model at its own limit (C10), what went wrong and the agents that keep an account they would no longer get stand under
 its row, also while it is closed.
+That the usage can't be read is said until it was read again, also after a press on *Check Again* that got no answer.
+A text typed into an opened account stays while the row is closed, and goes once it changes nothing any more or its
+account is off the list.
 The end of an account's token stands in its line only once the shared model warns of it (`tokenExpiry`, from 29 days on).
-A recommendation stands above the accounts only while another one is better than the active one, by the judgment of C4.
+A recommendation stands above the accounts only while another one is better than the active one, by the judgment of C4;
+one with the same numbers is not.
 A project is a row of its own only where it has an account of its own; all the others are one row, which opens each.
-The gateway stands first while its address is missing or not usable, and last else.
-With accounts but none of them active nothing works by itself, so the overview asks for a look and never says *Working*.
+The gateway stands first while its address is missing or not usable, says there that no account is checked, and stands
+last else.
+With accounts but none of them active nothing works by itself, so the overview asks for a look and never says *Working*,
+also while an agent waits; else it takes the active account's word where that one runs low or is at its limit.
+Of an agent left waiting the tab and the overview promise only what the daemon does (C7): that it goes on by itself
+while switching is on, else once it is on again.
 
 **Test:**
 
 - In `test/claude.view.test.ts`: "an account's row says who uses it, has a pill only where there is something to say, and
   names its limits short", "C10: an account's row shows further windows by their short names, a model at its own limit
-  and what went wrong", "agents that keep an account they would no longer get are said on its row", "a token's end stands
+  and what went wrong", "agents that keep an account they would no longer get are said on its row", "a press on Check
+  Again that got no answer is said only until the usage was read again", "typed texts of an account go once they change
+  nothing: saved, typed back, or their account is gone", "a token's end stands
   in its account's line from 29 days on; at 30 days only the opened row says it", "the recommendation stands there only
   for an account better than the active one, with one click to use it", "with a single account nothing is recommended,
   but that none is active is said", "no account to recommend: which one is free first, and that every one is at its limit
   only where it is", "16 projects, one with an account of its own, are two rows, and opened every one can be set", "the
   gateway stands first while its address is missing or not usable, else last, in one line", "accounts with none active:
-  the overview's Claude row asks for a look, never says Working"
+  the overview's Claude row asks for a look, never says Working", "F23: the overview's one Claude row: no accounts is
+  muted; a problem shows first, then agents that wait", "waiting agents: each one's line, and the overview's Claude row
+  says how many wait", "the tab lists the last five switches, the newest first, as the daemon hands them out"
 
 ### C15
 
@@ -364,6 +377,10 @@ What a workspace's panel (`client/panel.tsx`) and the badge on its row (`client/
 `client/claude-view.ts`.
 A workspace from a fork's change request that nobody allowed yet says that it gets no session, never until when one is
 valid, whatever session its project has.
+The panel says *Checking…* only until its status was read or could not be, and then that it can't be read, with why.
+It says that the next start fetches a session only where that start can get one: not after one that failed, while
+services are in conflict or none is granted. The last error stands under the session's row as a whole sentence, and what
+the connection lacks is told from the saved settings (L25).
 The badge stands only on the row of such a workspace, and only where its project has services it would get, so a badge
 always asks for a look; it reads the saved settings and the workspace's own metadata alone, since every row has one.
 A workspace without a project has no services to assign, no session and nothing to revoke: the panel says so and offers
@@ -372,8 +389,11 @@ nothing, and it never writes an assignment under an empty project ID.
 **Test:**
 
 - In `test/panel.test.ts`: "the panel of a blocked workspace says it gets no session, never until when one is valid",
-  "the panel's session in one line, with a pill only where it asks for a look", "the panel says first what has to be
-  done, then the session, then what is wrong with it, one row each", "a workspace's row has a badge only where the
+  "the panel's session in one line, with a pill only where it asks for a look", "the panel promises a session only where
+  the next start can fetch one: not after a failed one, with services in conflict or with none granted", "what went wrong
+  with the panel's session stands under its row in whole sentences: why it can't be read, the last error", "the panel
+  says first what has to be done, then the session, then what is wrong with it, one row each", "a workspace's row has a
+  badge only where the
   workspace is blocked and its project has services it would get", "the badge reads only the saved settings and the
   workspace's own metadata, since every row of the sidebar has one", "the panel of a workspace without a project says so
   and offers nothing: no services to assign, no session, nothing to revoke, and no key of an empty ID to write", "a press

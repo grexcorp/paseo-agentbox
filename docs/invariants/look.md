@@ -53,7 +53,8 @@ of which draws one `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In the Overview that is the head of its one section.
+In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the oldest
+of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
@@ -675,6 +676,8 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words
   while it works, else the state and the tab that says what to do"
+- In `test/panel.test.ts`: "L25: the panel tells what the connection lacks from the saved settings, and that its status
+  can't be read from the read itself"
 
 ### L26
 
@@ -734,12 +737,15 @@ above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup and for the Overview's own; a tab drawn before them is moved to them when it is
 changed.
-The first is also checked for every text of the Claude accounts tab and of the workspace panel.
+Both are also checked for the Claude accounts tab, the first for its row on the Overview and for the workspace panel too.
 
 **Test:**
 
 - In `test/claude.view.test.ts`: "L27: a row of the Claude accounts tab and of the workspace panel is short: its title
-  has at most 40 characters, its quiet line at most 80; one sentence stands without its full stop, two each with it"
+  has at most 40 characters, its quiet line at most 80; one sentence stands without its full stop, two each with it",
+  "L27: the overview's row for the Claude accounts is short: a quiet line of at most 80 characters; one sentence stands
+  without its full stop, two each with it", "L27: a dialog of the Claude accounts tab says what happens in at most two
+  sentences; what stays stands under them"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"

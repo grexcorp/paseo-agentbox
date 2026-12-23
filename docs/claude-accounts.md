@@ -19,11 +19,12 @@ the login of every account and that your agents already reach Claude through. Th
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
   its usage popover. From the last checks the plugin works out the pace: when an account runs out before its
   reset at the recent rate, the tab and the card say when.
-- **Recommendation:** while another account is better than the active one, the tab says so above the list (*Studio has
-  more room*), and *Use* chooses it for new agents. It compares the accounts that can be chosen automatically, and the
-  active one, by their last checks: an account with room (both limits below 70 percent, and neither runs out before its
-  reset) always comes before one that *Needs a look*; within each group the one that lasts longest, then the lower
-  weekly share, then the lower five-hour share. The automatic choices below use the same order.
+- **Recommendation:** while the active account *Needs a look*, is *At limit* or *Not working* and another one is better,
+  the tab says so above the list (*Studio has more room*), and *Use* chooses it for new agents. It compares the accounts
+  that can be chosen automatically, and the active one, by their last checks: an account with room (both limits below 70
+  percent, and neither runs out before its reset) always comes before one that *Needs a look*; within each group the one
+  that lasts longest, then the lower weekly share, then the lower five-hour share. The automatic choices below use the
+  same order.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account
@@ -112,7 +113,7 @@ have room only while the general check finds room.
 The checks run one account after the other, every 10 minutes while *Check the usage every 10 minutes* is on and
 a gateway address is set, and once at start; each round checks every account, also one at its limit, as it may
 have been reset early (a refusal uses up nothing), and with each model agents use now. The head of *Accounts* says when
-they were last checked; the sign beside it checks all of them at once.
+they were last checked; *Check Again* beside it checks all of them at once.
 
 An account at its limit is also checked once 30 seconds after the reset its last check named, so it is known to
 have room again right then and not only at the next round (while the timed checks are on, or while an agent waits
@@ -167,7 +168,7 @@ An account with *Can be chosen automatically* off is never chosen, neither recom
   that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *At the
   limit*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
-  last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
+  last five; 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
   told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
   (a settings change, a message to the agent, closing or archiving it) is only in *Recent switches*: no
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
