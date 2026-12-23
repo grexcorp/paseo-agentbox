@@ -242,6 +242,8 @@ export const boxJobSchema = z.object({
   /** Only with `PREVIEW_PORT_TAKEN`: the box's preview port, from the plugin's own record. */
   port: z.number().int().min(PREVIEW_PORTS.first).max(PREVIEW_PORTS.last).optional(),
   startedAt: z.string(),
+  /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
+  asked: z.literal(true).optional(),
   /** Null while it runs. */
   endedAt: z.string().nullable(),
 });

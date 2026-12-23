@@ -62,7 +62,7 @@ import {
   SHARED_HISTORY_NAME,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
-import { BOX_NAME_PATTERN } from "../shared/boxes";
+import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
   IN_UNIT,
@@ -2274,6 +2274,56 @@ test("B169 box mode: neither choice touches a home while a container of the box 
       else assert.equal(existsSync(w.record("web")), false, label);
     }
   }
+});
+
+test("B169 box mode: a home put aside comes back when no box can be made, is refused once the home is the project's, and takes the history links into it along", async () => {
+  const full = world(undefined, undefined, true);
+  const { before } = keptHome(full);
+  for (let port = PREVIEW_PORTS.first; port <= PREVIEW_PORTS.last; port++) {
+    mkdirSync(dirname(full.record(`x${port}`)), { recursive: true });
+    writeFileSync(full.record(`x${port}`), JSON.stringify({ port, project: `/filler/x${port}`, worktrees: null }));
+  }
+  const none = await full.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
+  assert.deepEqual(
+    [none.state, readdirSync(full.boxHomes), existsSync(full.record("web"))],
+    ["failed", ["web"], false],
+  );
+  assert.deepEqual(treeOf(full.boxHome("web")), before);
+
+  // A Yes that failed only after the record: the home is the project's now, so a No of an old dialog does nothing.
+  const said = world(undefined, undefined, true);
+  const saidBefore = keptHome(said).before;
+  writeFileSync(join(said.run, "podman-fail"), "run\n");
+  assert.equal((await said.act({ action: "new", name: "web", project: "prj_web", home: "takeOver" })).state, "refused");
+  rmSync(join(said.run, "podman-fail"));
+  const no = await said.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
+  assert.deepEqual([no.state, no.reason], ["failed", "could not start"]);
+  assert.deepEqual([readdirSync(said.boxHomes), treeOf(said.boxHome("web"))], [["web"], saidBefore]);
+
+  const linked = world(undefined, undefined, true);
+  keptHome(linked);
+  const other = linked.historyLink("/other/web");
+  mkdirSync(dirname(other), { recursive: true });
+  symlinkSync(join(linked.boxHome("web"), ".claude", "projects", "-other-web"), other);
+  const empty = await linked.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
+  assert.deepEqual([empty.state, isLink(other)], ["done", false]);
+});
+
+test("B169 box mode: without a choice a home that appears while the image is looked at is not taken either, and one that is no folder is not asked about", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  const target = w.image.target.bind(w.image);
+  w.image.target = async (...args) => {
+    mkdirSync(w.boxHome("web"), { recursive: true });
+    return target(...args);
+  };
+  const late = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([late.state, late.reason, existsSync(w.record("web"))], ["failed", KEPT_WITHOUT_RECORD, false]);
+
+  const file = world(undefined, undefined, true);
+  file.project("web");
+  writeFileSync(file.boxHome("web"), "no folder\n");
+  assert.equal((await file.act({ action: "new", name: "web", project: "prj_web" })).reason, "could not start");
 });
 
 test("B169: outside box mode no choice hands a kept home without a record over or moves it, and none is listed", async () => {

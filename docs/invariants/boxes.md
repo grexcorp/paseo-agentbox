@@ -592,8 +592,10 @@ name. Only in box mode, and only for a home without a readable record at `<box h
 it (`home`); nothing else assigns one, and a record of another project refuses with it too. The home has to be a real
 folder, no link, and `container exists paseo-agentbox-<name>` has to end 1 (0 ends the job as the name taken, anything
 else `refused`), else nothing of it changes. `takeOver` leaves it in place, and the record written next makes it this
-project's; `setAside` renames it, before that record, to `<name>.old-<date>`, no box's name, so the box begins empty; the
-plugin removes no renamed home. The boxes answer lists such homes (`homesWithoutRecord`: name, folder, when it last
+project's; `setAside` renames it, before that record, to `<name>.old-<date>`, no box's name, so the box begins empty; no
+history link leads into it after that, it comes back when no record could be written, and once the project's record is there
+`setAside` fails with nothing changed; the plugin removes no renamed home. Without `home` the place is looked at once more
+right before the record, so a home that came meanwhile is not taken; a link or a file there `could not start`. The boxes answer lists such homes (`homesWithoutRecord`: name, folder, when it last
 changed, nothing read in it), and *Create Box…* of that row asks, with nothing chosen, before it sends anything. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
 state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
 record names (`/code/a-b` and `/code/a/b`, both `-code-a-b`), or whose history link points into another box's home,
@@ -752,7 +754,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   chats, and from then on is the project's", "B169 box mode: Create Box told not to take the home puts it aside whole,
   under a name no box has, and the box begins empty", "B169 box mode: neither choice touches a home while a container
   of the box is there or Podman does not say, one that is a link or no folder, or another project's", "B169: outside box
-  mode no choice hands a kept home without a record over or moves it, and none is listed", "B169 box mode: the homes
+  mode no choice hands a kept home without a record over or moves it, and none is listed", "B169 box mode: a home put
+  aside comes back when no box can be made, is refused once the home is the project's, and takes the history links into it
+  along", "B169 box mode: without a choice a home that appears while the image is looked at is not taken either, and one
+  that is no folder is not asked about", "B169 box mode: the homes
   without a record name neither the shared box's, nor a folder put aside, nor a copy under way"
   (`test/built-in-boxes.test.ts`)
 - "B169: where a home without a record is there, Create Box asks whose it is and sends nothing before a choice; other

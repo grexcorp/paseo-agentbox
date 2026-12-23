@@ -466,20 +466,25 @@ interface ModalProps {
 /** Create Box where a home without a record is there: whose it is, chosen here, then Cancel or the verb. */
 function CreateModal({ project, home, theme, close, send }: ModalProps & { project: string; home: HomeWithoutRecord }) {
   const [choice, setChoice] = useState<HomeChoice | null>(null);
-  const { title, text, facts, choices, confirm, request } = createDialog(project, home, choice);
+  const dialog = createDialog(project, home, choice);
+  const confirm = () => {
+    if (dialog.request === null) return;
+    close();
+    send(dialog.request);
+  };
   return (
-    <Dialog title={title} close={close}>
-      <DialogText text={text} theme={theme} />
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
       <View accessibilityRole="radiogroup" style={{ gap: SPACE.xs }}>
-        {choices.map(({ id, label }) => (
+        {dialog.choices.map(({ id, label }) => (
           <Choice key={id} label={label} chosen={choice === id} onChoose={() => setChoice(id)} theme={theme} />
         ))}
       </View>
-      <DialogFacts facts={facts} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
       <DialogButtons
-        confirm={confirm}
-        disabled={request === null}
-        onConfirm={() => (request === null ? undefined : (close(), send(request)))}
+        confirm={dialog.confirm}
+        disabled={dialog.request === null}
+        onConfirm={confirm}
         close={close}
         theme={theme}
       />

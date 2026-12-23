@@ -614,6 +614,10 @@ test("B169: where a home without a record is there, Create Box asks whose it is 
     jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })],
   });
   assert.deepEqual(row(boxesView(PROJECTS, making), "Web shop").button, { label: "Create Box…", act: null });
+  // Also once the home is the project's, or put aside, so no longer listed.
+  const running = job("web-shop", { action: "new", state: "running", endedAt: null, asked: true });
+  const later = boxesView(PROJECTS, answer([], { jobs: [running] }));
+  assert.deepEqual(row(later, "Web shop").button, { label: "Create Box…", act: null });
 
   const asked = createDialog("p-shop", home, null);
   assert.deepEqual([asked.title, asked.confirm, asked.request], ["Create “web-shop”", "Create Box", null]);

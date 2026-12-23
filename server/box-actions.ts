@@ -166,6 +166,7 @@ export class BoxActions {
       data: plan.data,
       state: "running",
       reason: null,
+      ...(plan.home === null ? {} : { asked: true as const }),
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };

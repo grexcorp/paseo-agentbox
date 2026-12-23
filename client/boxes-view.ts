@@ -328,7 +328,7 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
 /**
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
  * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
- * record gives to a project (`home`), *Create Box* asks first (`createDialog`).
+ * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did.
  */
 function nextButton(
   { projectId }: RowBase,
@@ -337,10 +337,13 @@ function nextButton(
   busy: BoxAction | null,
   preview: PreviewLink | null,
   home: HomeWithoutRecord | null,
+  asked: boolean,
 ): RowButton | null {
   const stops = box !== null && boxNoNetwork(box);
   if (busy === "new")
-    return projectId === null ? null : { label: home === null ? BOX_TEXTS.create : BOX_TEXTS.createAsk, act: null };
+    return projectId === null
+      ? null
+      : { label: home !== null || asked ? BOX_TEXTS.createAsk : BOX_TEXTS.create, act: null };
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
   if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
   if (busy !== null) return null;
@@ -376,6 +379,7 @@ function boxRow(
   { busy, notices, error }: Activity,
   previewBase: PreviewBase,
   home: HomeWithoutRecord | null = null,
+  asked = false,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const update = box !== null && boxUpdate(box);
@@ -383,7 +387,7 @@ function boxRow(
   const address = box === null ? null : safePreview(box.preview, previewBase);
   const reported = box === null ? null : boxStateFact(box);
   const preview = running && address !== null ? { address, base: previewBase } : null;
-  const button = nextButton(base, name, box, busy, preview, home);
+  const button = nextButton(base, name, box, busy, preview, home, asked);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
     look: update ? BOX_TEXTS.updateAvailable : null,
@@ -586,7 +590,16 @@ export function boxesView(
     const base = projectBase(projects[index]!);
     if (name === null) return plainRow(base, { text: hint });
     const activity = activityOf(name, read, tab, attachmentsOld, box);
-    return boxRow(base, hint, name, box, activity, list.previewBase, homes.get(name) ?? null);
+    return boxRow(
+      base,
+      hint,
+      name,
+      box,
+      activity,
+      list.previewBase,
+      homes.get(name) ?? null,
+      read.jobs.get(name)?.asked === true,
+    );
   });
   const others = read.others.map((box) =>
     boxRow(
