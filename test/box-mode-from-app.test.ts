@@ -595,7 +595,8 @@ test("B171: in box mode the line says when the host's files are older than the p
   assert.deepEqual(await line(PLUGIN_VERSION), on);
   assert.deepEqual(await line("999.0.0"), on);
   // The final release is newer than its prereleases.
-  for (const version of ["0.0.1", `${PLUGIN_VERSION}-rc.1`]) assert.deepEqual(await line(version), old, version);
+  for (const version of ["0.0.1", `${PLUGIN_VERSION.split("-")[0]}-0`])
+    assert.deepEqual(await line(version), old, version);
   // Set up before the starter passed it on, or a note that names no version.
   for (const version of [undefined, "", "latest"]) assert.deepEqual(await line(version), old, String(version));
   assert.equal((await line("0.0.1", false))?.reason, (await line(undefined, false))?.reason);
