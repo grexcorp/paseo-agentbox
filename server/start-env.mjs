@@ -6,8 +6,9 @@
 // the starter.
 
 const AGENTS = ["claude", "agent"];
-const HOOKED = [...AGENTS, "terminal", "command"];
-const WITH_SHELL = ["terminal", "command"];
+const TERMINALS = ["terminal", "service"];
+const WITH_SHELL = [...TERMINALS, "command"];
+const HOOKED = [...AGENTS, ...WITH_SHELL];
 const EVERY = [...HOOKED, "neutral"];
 
 /** The hosts no proxy stands before, the fixed value of `NO_PROXY` in a box: the box's own. */
@@ -19,15 +20,19 @@ const loopback = (name) => ({
   form: /^127\.0\.0\.1,localhost,::1$/,
 });
 const paseo = (name, starts, why, more = {}) => ({ name, by: "paseo", starts, why, ...more });
+const service = (name, why) => ({ name, by: "request", starts: ["service"], why });
 const omitted = (name, why) => ({ name, by: "paseo", starts: [], why });
 
 /**
  * One row for each name; a `*` in it stands for one or more capitals, digits and underscores.
- * - `starts`: the kinds of start that get it: `claude` (Claude Code), `agent` (another provider), `terminal` (each
- *   source, a service too), `command` (a worktree's setup and teardown command, and a port script, which Paseo
- *   sends through the same hook from 0.22.4 on), `neutral` (a start without the plugin's hook). None: left out on purpose.
+ * - `starts`: the kinds of start that get it: `claude` (Claude Code), `agent` (another provider), `terminal`, `service`
+ *   (the terminal of a service of paseo.json, `isServiceStart`), `command` (a worktree's setup and teardown command,
+ *   and a port script, which Paseo sends through the same hook from 0.22.4 on), `neutral` (a start without the plugin's
+ *   hook). None: left out on purpose.
  * - `by`: `plugin` for what the plugin puts into the request's variables, named only when they hold it; `paseo` for what
- *   Paseo or its Agent SDK sets, mostly after the hook, so it is named whatever they hold.
+ *   Paseo or its Agent SDK sets, mostly after the hook, so it is named whatever they hold; `request` for what Paseo
+ *   sets in the request itself, before the hook, so it is named only when the request holds it and the value is never
+ *   the daemon's.
  * - `form`: the form of the value. The starter passes no other, so a name with a form is named also when the daemon's
  *   environment holds it. A `paseo` name without one is not named then: the starter could not tell the daemon's value.
  * - `workspace`: only a start with a workspace gets it.
@@ -80,11 +85,17 @@ export const START_ENV = Object.freeze([
   paseo("PASEO_BRANCH_NAME", WITH_SHELL, "the worktree's branch"),
   paseo("PASEO_WORKTREE_PORT", WITH_SHELL, "the port Paseo keeps for the worktree"),
   paseo("PASEO_SCRIPTNAME", ["command"], "a port script tells its service by it"),
-  paseo("TERM", ["terminal"], "what Paseo's terminal understands", { form: /^xterm-256color$/ }),
-  paseo("TERM_PROGRAM", ["terminal"], "programs tell by it what the terminal can show", { form: /^kitty$/ }),
-  paseo("COLORFGBG", ["terminal"], "programs tell a light from a dark theme by it", {
+  paseo("TERM", TERMINALS, "what Paseo's terminal understands", { form: /^xterm-256color$/ }),
+  paseo("TERM_PROGRAM", TERMINALS, "programs tell by it what the terminal can show", { form: /^kitty$/ }),
+  paseo("COLORFGBG", TERMINALS, "programs tell a light from a dark theme by it", {
     form: /^\d{1,3}(?:;(?:\d{1,3}|default)){1,2}$/,
   }),
+
+  service("HOST", "the address the service listens on; the starter sets 0.0.0.0 for the box's own preview port"),
+  service("PASEO_PORT", "the port the service listens on, which the starter forwards (invariant OS12)"),
+  service("PASEO_URL", "the service's address"),
+  service("PASEO_SERVICE_*_PORT", "the port of each service of the workspace"),
+  service("PASEO_SERVICE_*_URL", "the address of each service of the workspace"),
 
   omitted("CLAUDE_CODE_ENTRYPOINT", "Paseo takes it out again: Claude has none outside a box either"),
   omitted("PASEO_TERMINAL_ID", "belongs to the terminal's report to the daemon, which no box reaches"),
@@ -93,10 +104,6 @@ export const START_ENV = Object.freeze([
   omitted("PASEO_HOOK_CLI", "a program of the host"),
   omitted("NoDefaultCurrentDirectoryInExePath", "Paseo sets it for itself, for Windows"),
   omitted("PWD", "the shell's in the box"),
-  omitted("HOST", "a service's variable (B160)"),
-  omitted("PASEO_PORT", "a service's variable (B160)"),
-  omitted("PASEO_URL", "a service's variable (B160)"),
-  omitted("PASEO_SERVICE_*", "a service's variable (B160)"),
   omitted("ANTHROPIC_API_KEY", "a key from Paseo's config: the box has its own way to Claude (invariant OS8)"),
   omitted("CLAUDE_CODE_OAUTH_TOKEN", "a token from Paseo's config"),
   omitted("OPENAI_API_KEY", "a key from Paseo's config"),
@@ -115,6 +122,11 @@ function startEnvNames(row, name) {
 /** The table's row for the variable `name`, null when it has none. */
 export function startEnvRow(name) {
   return START_ENV.find((row) => startEnvNames(row, name)) ?? null;
+}
+
+/** Whether a terminal of `source` with the request's variables `env` is a service's: Paseo gives only those a port. */
+export function isServiceStart(source, env) {
+  return source === "script" && env.PASEO_PORT !== undefined;
 }
 
 /** Whether `value` has the form the row asks for; a row without a form takes any. */

@@ -11,10 +11,10 @@ without a row fails, on every pull request and every night against Paseo's newes
 in the table, never a silent loss.
 A value is let in only when it cannot be the host's: by its form, or by the name being absent from the daemon's
 environment.
-Its instances: the files' rewind, chat titles and a worktree's paths (B165); a service's port and address (B160, left out
-in the table until that ticket).
+Its instances: the files' rewind, chat titles and a worktree's paths (B165); a service's port and address (B160).
 
 **Covered by:**
 
+- OS12 (`test/own-starter.test.ts`, `test/launch-wrap.test.ts`, `test/box-mode/own-starter.test.ts`)
 - OS10 (`test/own-starter.test.ts`, `test/launch-wrap.test.ts`, `test/box-mode/own-starter.test.ts`)
 - OS11 (`test/box-mode/start-env.test.ts`)

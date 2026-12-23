@@ -227,6 +227,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/package.json` pins (`collect.sh` prints it for both releases). A new name, a value of another form, a
   name set for another kind of start, or an SDK option Paseo newly uses that sets one is a finding: decide its row (see
   "Keeping it current").
+  A service's port is forwarded into its box by what these files show too (invariant OS12): Paseo starts a service as a
+  terminal of the source `script` with `PASEO_PORT` in the request, and reaches it at that port on `127.0.0.1`. Another
+  source, name or address is a finding.
 - **Paseo, the terminal worker's socket in box mode** (`box-mode/paseo-daemon-ns.sh`, invariant BM31, as of 0.21.6)
   (premise `terminal-socket`: `packages/server/src/terminal/terminal-worker-socket-path.ts`): the worker's socket
   is `tw-<16 hex>-<pid>-<uuid>.sock`, in `eligibleUnixSocketPaths` first in `$PASEO_HOME/terminal-worker/sock`, then in
@@ -536,8 +539,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
    1. **Breaks:** a `RED` install, typecheck, check:rules, tests or build:check. Always `deadline`.
    2. **Surface:** something from "Surface and premises" is removed, renamed or behaves differently, or a fact
       in `docs/infisical-api.md` no longer holds.
-   3. **Security premise:** a premise above changes, also when nothing breaks. Until B174 is resolved, with a new
-      stable Paseo release also the step on `execLifecycleCommand` in "Keeping it current".
+   3. **Security premise:** a premise above changes, also when nothing breaks.
    4. **Dependencies:** a `RED` audit, each high or critical advisory.
    5. **Chance** (replaces own code): a `CHANCE` line of a candidate in "Chances": its item merged or closed, a new
       answer in it, or a new release whose added line holds the signal (read the hunk around it in
@@ -640,24 +642,12 @@ version and the cause in an annotation; a run of this skill on that version then
   `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
   box mode runs that version;
 - a misfit of the terminal hook's anchor (its whole file, `TERMINAL_HOOK` and `TERMINAL_HOOK_FILE` in
-  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function):
-  read the change; only when it starts nothing without the wrap, adapt the anchor;
+  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function),
+  or of a worktree command's run and start (`LIFECYCLE_RUN`): read the change; only when it starts
+  nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.
-
-Until ticket B174 is resolved, no Paseo newer than 0.22.4 counts as checked for box mode, also when that job is green:
-the patch does not hold `execLifecycleCommand` (`utils/worktree.js`) whole, so a run of a worktree command without the
-wrap could pass it, with the allocator's hash unchanged and so already on the allowlist. For each new stable release, a
-run of this skill then:
-
-- reads the change of that function between the two releases in `paseo-worktrees.diff`, also without a line of it in
-  `paseo-hits.txt`; a start in it that does not go behind the wrap is a finding of question 3, with a deadline: Paseo's
-  update button takes the release by itself;
-- never answers `silent`: after the blocks (without a finding after `0 info`) stands the line
-  `B174 open: Paseo <version> does not count as checked for box mode`. The line is no finding and is not filed.
-
-The pull request of B174 removes this step and its sentence in question 3 of "A run".
 
 The same job then measures which variables the release sets for each kind of start (`test/box-mode/start-env.test.ts`,
 invariant OS11), on that Paseo unpatched, so also when the patch misfits. What to do on a red run there:
