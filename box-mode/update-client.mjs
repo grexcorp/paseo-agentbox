@@ -2,6 +2,7 @@
 // and makes its answer, { code, stdout, stderr } as JSON, this process's output and exit code.
 // Usage: node update-client.mjs <socket> <line>
 import { connect } from "node:net";
+import { relayAnswer } from "./socket-answer.mjs";
 
 const [socket, line] = process.argv.slice(2);
 const refuse = (text) => {
@@ -11,19 +12,7 @@ const refuse = (text) => {
 if (!socket || !line) refuse("the npm shim named no updater socket or no request");
 
 const client = connect(socket);
-let reply = "";
-client.setEncoding("utf8");
-client.on("data", (chunk) => (reply += chunk));
-client.on("error", (error) => refuse(`Paseo's updater is not reachable (${error.code ?? error.message})`));
-client.on("end", () => {
-  let answer;
-  try {
-    answer = JSON.parse(reply);
-  } catch {
-    refuse("Paseo's updater gave no answer");
-  }
-  if (typeof answer.stdout === "string") process.stdout.write(answer.stdout);
-  if (typeof answer.stderr === "string") process.stderr.write(answer.stderr);
-  process.exit(Number.isInteger(answer.code) ? answer.code : 1);
-});
+relayAnswer(client, (code) =>
+  refuse(code === null ? "Paseo's updater gave no answer" : `Paseo's updater is not reachable (${code})`),
+);
 client.end(`${line}\n`);
