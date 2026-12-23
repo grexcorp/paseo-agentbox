@@ -120,8 +120,8 @@ account's name without its mark.
 
 On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
 head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
-at the line's right end); no pill stands at a line's right end.
-The row of a list has no pill at any width: it says its state in the line under its name (L26).
+at the line's right end); no pill of these stands at a line's right end.
+The row of a list has its pill at the right at every width, before its button and its chevron (L26).
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
 lines stack, and its list by routes puts the pill at the left of its own line on a phone.
 Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
@@ -661,7 +661,10 @@ for its button of its own. Boxes and its setup are drawn by it; a tab's rows dra
 tab is.
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
-at most one small button, for what comes next. It has no pill: a thing that is fine says so quietly or not at all.
+at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
+pill stands before the button and only where there is something to say: a thing that is fine says so quietly or not at
+all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
+notes and what it opens; it is no part of what a press on the row hits.
 Where the row opens more or leads elsewhere all of it is pressed and a chevron stands at its right end, pointing right
 while closed and where it leads elsewhere, down while open; the button lies beside what is pressed, never in it.
 What a row opens (`RowMore`) says what the row does not: facts, then what there is to explain, then what else can be done
@@ -687,8 +690,9 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 **Test:**
 
 - In `test/look.test.ts`: "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
-  button and its chevron, no pill, and one main button at most, that of the row the list names", "L26: a list's switch stands at the row's end with its full name read aloud, its word once over the
-  column and never read; an explanation stands behind the info sign after a section's title", "L26: the distance check
+  pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
+  stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
+  stands behind the info sign after a section's title", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
