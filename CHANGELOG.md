@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Built-in boxes: a service from `paseo.json` now answers at the port the app shows. It did not get `PASEO_PORT` and its other
+  variables, and only the box's preview port led into the box, so its preview stayed empty. While the service runs, its
+  port on the host's `127.0.0.1` is forwarded into the box; a port that is taken or below 1024 is refused with a
+  sentence. No *Set Up Again* is needed (invariant OS12).
 - Built-in boxes: a start now gets the variables Paseo and Claude's Agent SDK set for it. They were missing in the box, so
   *Rewind* of files failed with "File rewinding is not enabled", Claude wrote no chat titles, and a worktree's setup
   could not use `$PASEO_SOURCE_CHECKOUT_PATH`. With the general proxy, a box also reaches its own servers on `localhost`

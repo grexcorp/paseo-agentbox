@@ -65,7 +65,8 @@ to read the history), `terminal.create.before` (each source, also without a comm
 behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
-(outside box mode), --container-host (in box mode), --]`.
+(outside box mode), --service-port <port> (a service of `paseo.json`, invariant OS12), --container-host (in box mode),
+--]`.
 The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
 start (invariants OS6 and OS10), never a value; the starter file is written anew before each
 start.
@@ -255,6 +256,8 @@ the host.
 The own starter stays the parent and ends the session in the box on any end of its own: on SIGTERM, SIGINT or SIGHUP,
 and once its parent is gone, it sends TERM to the session's process group in the box (`podman exec` of a kill, the
 session's pid noted by the shell in the box), KILL after a grace.
+The terminal of a service gets HUP in place of TERM: an interactive shell ignores TERM, and the service would hold its
+port in the box until the KILL (invariant OS12).
 An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
 session, reading a pipe only the starter holds. When the starter's process ends and its session file still names it,
 the watcher ends the session in the box the same way (its TERM waits up to the grace for the shell in the box to note
@@ -282,7 +285,9 @@ cannot enter), run in the box as its user, never from the host.
 
 ### OS6
 
-The variables a start in a built-in box gets by name are the plugin's own present in its final variables, `TZ`, the
+The variables a start in a built-in box gets by name are the plugin's own present in its final variables, a service's
+that its request holds (`HOST`, `PASEO_PORT`, `PASEO_URL`, `PASEO_SERVICE_<NAME>_PORT` and `_URL`, with `<NAME>` of
+capitals, digits and `_`; no other start gets them, and none from the daemon's environment), `TZ`, the
 Switchboard badge (`SWITCHBOARD_BADGE`), what Paseo sets for its kind of start (invariant OS10), and Git's numbered
 entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is
 in the table (`START_ENV`, `server/start-env.mjs`).
@@ -387,10 +392,11 @@ a network, *Stop*, *Start* and *Set Up Again* take the mark away.
 ### OS10
 
 One table (`START_ENV`, `server/start-env.mjs`) says which variables a start in a built-in box gets: for each name the
-kinds of start that get it (Claude Code, another provider, a terminal, a command, a start without a hook), the form of
+kinds of start that get it (Claude Code, another provider, a terminal, a service's terminal, a command, a start without a hook), the form of
 its value and the reason, also for the names left out on purpose. The plugin names them by it, and the starter, whose
 text holds the file as it is, checks each name and value by it again; a name without a row starts nothing (OS3).
-What Paseo and the Agent SDK set comes after the hook, so it is named whatever the request holds. A value of another form
+What Paseo and the Agent SDK set comes after the hook, so it is named whatever the request holds; a service's variables
+stand in the request itself, so only those it holds are named. A value of another form
 does not go in; a name without a form (a path, an id) is not named while the daemon's environment holds it. So no box
 gets a value of the host but its time zone, and none gets a token, a key or a provider's `env` from Paseo's config.
 Claude's names go only to Claude Code and to a provider of Paseo's config that extends it; `PASEO_WORKSPACE_ID` only to a
@@ -430,3 +436,49 @@ Known limit: a variable the SDK sets only for an option shows once Paseo uses th
   form", "OS11 B165: the measurement sees what the table is for: Claude's file checkpoints, a worktree's paths, a port
   script's names", "OS11 B165: an invented name, and a value the form does not take, are found and named without the
   value" (`test/box-mode/start-env.test.ts`, CI)
+
+### OS12
+
+A service of `paseo.json` in a built-in box is reached on the host at `127.0.0.1` and the port Paseo shows for it, for as
+long as its terminal lives. A service's start is a terminal of the source `script` with a `PASEO_PORT` in its request
+(`isServiceStart`, `server/start-env.mjs`). The own starter listens there before the session starts and hands each
+connection to one helper in the same box (`podman exec -i` as the box's user, `server/service-forward.mjs`), which
+connects to the same port on the box's own loopback, `127.0.0.1` or else `::1`. While the service does not listen, the
+connection ends and the next one tries again; a helper that ended is started again at the next connection.
+The boundary: only the port in this request's `PASEO_PORT`, which the starter compares once more, never the ports of
+other services; only `127.0.0.1`; only 1024 to 65535 (`servicePort`); the target is always the start's own box; at most
+`SERVICE_CONNECTIONS_MAX` connections at once. What the box sends back is not trusted: a frame that breaks the rules
+ends the helper's connections, and what it can make the starter keep is bounded.
+A port outside the range, one that is taken and the preview port of another box, also of a stopped one, start nothing
+in the box, with one sentence that names the port. No port is shared (`SO_REUSEPORT`), taken over or replaced.
+The box's own preview port as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
+as `0.0.0.0`, which that way needs. A box without a preview (`no-preview`) gets no listener; the service gets its
+variables, and its terminal says that it cannot be reached. Both are read from the preview port labels of the boxes
+once the box runs; a list that cannot be read starts nothing.
+At any end of the starter, a SIGKILL too, the port is free and its connections and the helper are gone (the kernel closes
+the listener and the helper's input); at a signal or a lost parent the port is freed first, before the session is ended.
+Known limit: a program in the box that puts itself in `node`'s place answers for the service. It is the box's own code
+either way, and reaches nothing the service could not.
+
+**Test:**
+
+- "OS12 B160: a service gets its own names, by the rule and from its request alone; no other start does", "OS12 B160: a
+  forwarded port is a whole number from 1024 to 65535, and the one in the service's variables", "OS12 B160: connections
+  to the service's port reach the service in the box, many at once and large, each side ending on its own, through one
+  helper", "OS12 B160: HTTP and a connection upgraded to WebSocket go through, both ways", "OS12 B160: while the service
+  does not listen a connection ends and the port stays; once it listens the next goes through, also on ::1 alone, and
+  after its helper was killed", "OS12 B160: a taken port, another box's preview port and an unreadable box list start
+  nothing in the box, and the other listener keeps its connections", "OS12 B160: the box's own preview port is not
+  forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that
+  says so", "OS12 B160: at any end of the starter the port is free, and its connections and its helper are gone; at a
+  signal at once, before the session has ended", "OS12 B160: a helper that breaks the frames' rules loses its
+  connections, never the port or the starter, and connections past the limit are closed", "OS12 B160: the own starter
+  holds server/service-forward.mjs as it is, and defines none of its names again" (`test/own-starter.test.ts`)
+- "OS12 B160: a service of paseo.json gets its variables by name and its port to forward; a port outside the range starts
+  nothing, and no other start gets either" (`test/launch-wrap.test.ts`)
+- "OS12 B160 built-in mode in box mode: two services at once, one on HOST and one on 0.0.0.0, answer at the ports Paseo
+  shows", "OS12 B160 built-in mode in box mode: a service at a portScript's port answers there", "OS12 B160 built-in mode
+  in box mode: a service on HOST with the box's own preview port as its port answers there", "OS12 B160 built-in mode in
+  box mode: a taken port and one below 1024 start nothing in the box, and the other listener keeps its connections",
+  "OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of the starter the port is free and no helper
+  runs in the box, and the service starts again at the same port" (`test/box-mode/own-starter.test.ts`, CI)

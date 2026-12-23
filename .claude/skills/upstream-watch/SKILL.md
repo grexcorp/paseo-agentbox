@@ -219,6 +219,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/package.json` pins (`collect.sh` prints it for both releases). A new name, a value of another form, a
   name set for another kind of start, or an SDK option Paseo newly uses that sets one is a finding: decide its row (see
   "Keeping it current").
+  A service's port is forwarded into its box by what these files show too (invariant OS12): Paseo starts a service as a
+  terminal of the source `script` with `PASEO_PORT` in the request, and reaches it at that port on `127.0.0.1`. Another
+  source, name or address is a finding.
 - **Paseo, the terminal worker's socket in box mode** (`box-mode/paseo-daemon-ns.sh`, invariant BM31, as of 0.21.6)
   (premise `terminal-socket`: `packages/server/src/terminal/terminal-worker-socket-path.ts`): the worker's socket
   is `tw-<16 hex>-<pid>-<uuid>.sock`, in `eligibleUnixSocketPaths` first in `$PASEO_HOME/terminal-worker/sock`, then in

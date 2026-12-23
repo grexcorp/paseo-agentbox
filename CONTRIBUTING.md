@@ -339,9 +339,8 @@ one class meet in a line only when they change the same sentence.
   and docs with the code.
 - [starter-copy-of-plugin-logic](docs/classes/starter-copy-of-plugin-logic.md): logic the plugin and its own starter
   both need, written twice; enforced by one JavaScript module per piece the plugin imports and the starter text holds
-  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`, `server/start-env.mjs`), with OS2's, B129's and
-  OS10's checks
-  (`test/own-starter.test.ts`).
+  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`, `server/start-env.mjs`,
+  `server/service-forward.mjs`), with OS2's, B129's, OS10's and OS12's checks (`test/own-starter.test.ts`).
 - [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
   `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
 - [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;
