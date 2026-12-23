@@ -65,6 +65,9 @@ Paseo plugin "Agentbox".
   after that mark the pull request ready. No second review round.
 - A ticket built in a pull request becomes resolved only after that pull request is merged; until then it stays
   ready-for-agent.
+- Wait for CI and for the merge with one background command each, then end the turn: its end wakes the chat.
+- Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
+  finished, not as waiting.
 - Commit at every green intermediate state.
 - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 
