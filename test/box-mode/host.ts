@@ -83,6 +83,10 @@ function unguardPlugin(user: string, results: string): string {
     join(dir, "index.server.ts"),
     `import { appendFileSync } from "node:fs";
 
+// systemd signals every process of the old unit at a stop. The plugin is required, so its end before the daemon stops
+// it counts as a failure and ends the daemon with 1 (B147): it leaves the signal to the daemon, which ends it.
+process.on("SIGTERM", () => {});
+
 export default function contribute(server: any) {
   server.addHook("agent.open.before", async ({ request }: any) => {
     try {

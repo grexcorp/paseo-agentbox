@@ -264,6 +264,8 @@ Box mode's setup (`box-mode/setup.sh`) checks the same kernel features before it
 sentences ending in "nothing was changed." It moves only a Paseo installed with `npm install -g` as the host user, and
 only a daemon run by a systemd user unit (Paseo ships none, so the unit is named with `--old-unit`); box mode refuses
 every `portScript` without a wrap, which is the plugin's own starter of the built-in boxes. A daemon started another way
-(by hand, or by the app) is not stopped by it; stop that first. After an update of the plugin its copies in
+(by hand, or by the app) is not stopped by it; stop that first. With a plugin marked `required` in Paseo, the old unit
+can stand as `failed` instead of `inactive` after `on`, with no effect on the data: systemd's stop signals the plugin
+too, and Paseo ends with 1 when it ends before the daemon. After an update of the plugin its copies in
 `~/.local/lib/paseo-box` stay as they were until `setup.sh off` and `on` (docs/setup.md, "Box mode: set up and
 back").
