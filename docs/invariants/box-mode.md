@@ -1085,3 +1085,21 @@ plugin's own form in `shared/box-record.ts`), and nothing in a box home is read 
   `test/box-mode-setup.test.ts`
 - "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
   starts again on its home and a project's once its old home is renamed, also after the off of an older version" in `test/box-mode/setup.test.ts`
+
+### BM40
+
+`setup.sh update` leaves the host at the new version whole or at the old one whole, with a daemon running, and changes
+nothing in `PASEO_HOME` but the plugin's version, which Paseo itself changes. Every check comes before the first change,
+while the daemon runs. The files that run as the host user come only from npm, in one exact version not older than the
+one in use; nothing the boxes' user can write is run, read as a path or taken as a version, but for the version Paseo's
+plugin directory offers, which must be an exact one. From the first change to the last a journal lies in
+`LIB/update/changing`: a step that fails and a signal put everything back at once, a hard end the next `update` or
+`off`. `LIB/box-mode` is there at every moment (folders are swapped by `mv --exchange`). One of `on`, `off` and
+`update` runs at a time (`box-mode/setup-update.sh`).
+
+**Test:**
+
+- "setup B170: update" and "setup B170: versions are compared as semver does, and only exact ones are taken" in
+  `test/box-mode-update.test.ts`: the way through, each refusal, and a failure, a signal and a kill at every change
+- "box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting
+  and the running box stay" in `test/box-mode/setup.test.ts`
