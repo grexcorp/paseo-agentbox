@@ -309,6 +309,32 @@ test("a CA file its record does not describe is not used after a restart", async
   assert.equal(again.pathFor("http://a:1"), "", "a CA and a record that do not match are not used");
 });
 
+test("a changed CA whose record cannot be written leaves the file launches use as it was", async (t) => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await store.refresh("http://a:1");
+  const write = DataFolder.prototype.writeTogether;
+  // As on a full disk: a file that does not fit keeps every file of the same call from being moved into place.
+  const full = t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      if (files.some((f) => f.path.endsWith("proxy-ca.json")))
+        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+      return write.call(this, files);
+    },
+  );
+  mock.caPem = CA_B;
+  await assert.rejects(store.refresh("http://a:1"));
+  const fingerprint = () =>
+    `SHA256:${new X509Certificate(readFileSync(store.pathFor("http://a:1"), "utf8")).fingerprint256}`;
+  assert.equal(fingerprint(), store.status("", "http://a:1").fingerprint, "the file is the CA the status names");
+  full.mock.restore();
+  await store.refresh("http://a:1");
+  assert.equal(fingerprint(), store.status("", "http://a:1").fingerprint);
+  assert.ok(store.status("", "http://a:1").changed, "the change is told once it is stored");
+});
+
 test("ci: a stop waits for a CA write under way", async () => {
   const one = start();
   await one.open();

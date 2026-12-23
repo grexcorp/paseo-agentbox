@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaAnswer } from "../shared/rpc";
-import type { DataFolder } from "./data-dir";
+import type { DataFolder, FileWrite } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal, type Registrar } from "./lifetime";
@@ -254,8 +254,6 @@ export class ProxyCaStore {
       if (current !== null && normalize(current) !== url) return;
       const previous = this.state;
       const fetchedAt = new Date(this.now()).toISOString();
-      // Written every time, so a file deleted in the meantime comes back.
-      await this.folder.write(this.pemPath, ca.pem, 0o644);
       let record: StoredCa;
       let message: LogText | null = null;
       if (previous && previous.proxyUrl === url && previous.fingerprint === ca.fingerprint) {
@@ -274,8 +272,9 @@ export class ProxyCaStore {
           ? logLine`the proxy's CA changed from ${outside(previous!.fingerprint)} to ${outside(ca.fingerprint)}`
           : logLine`stored the CA of the proxy at ${outside(url)} (${outside(ca.fingerprint)})`;
       }
-      // Launches get the path only once the record is written, so a restart finds what they use.
-      await this.save(record);
+      // The file is written every time, so one deleted in the meantime comes back; together with its record, so a
+      // full disk leaves both as they were. Launches get the path only after that, so a restart finds what they use.
+      await this.save(record, [{ path: this.pemPath, content: ca.pem, mode: 0o644 }]);
       this.state = record;
       if (message) this.log(message);
       if (this.error?.proxyUrl === url) this.error = null;
@@ -328,8 +327,9 @@ export class ProxyCaStore {
     };
   }
 
-  private async save(state: StoredCa): Promise<void> {
-    await this.folder.write(this.statePath, JSON.stringify(state, null, 2) + "\n", 0o600);
+  private async save(state: StoredCa, before: readonly FileWrite[] = []): Promise<void> {
+    const content = JSON.stringify(state, null, 2) + "\n";
+    await this.folder.writeTogether([...before, { path: this.statePath, content, mode: 0o600 }]);
   }
 
   /** Resolves once every write handed in so far has ended. */
