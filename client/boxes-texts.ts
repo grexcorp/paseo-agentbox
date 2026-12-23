@@ -216,7 +216,7 @@ export const BOX_TEXTS = {
   boxThere: (name: string, shared: boolean) =>
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. Open its row and choose Set Up Again… to fix this.`
-      : `Couldn't create ${quoted(name)}: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
+      : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
   /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
   portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
     `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses below" : ""}, then try again.`,

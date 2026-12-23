@@ -25,6 +25,7 @@ import {
   BUILT_IN_RENEW_TIMEOUT_MS,
 } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
+import { BoxSource } from "../server/box-source";
 import {
   CREATE_IMAGE_FAILED,
   CREATE_MISSING,
@@ -46,8 +47,10 @@ import {
 } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { logLine } from "../server/log-text";
 import { createPlugin } from "../server/plugin";
 import {
+  BOX_LABEL,
   BOX_OPTIONS,
   CA_COPY_FILE,
   COPY_SCRIPT,
@@ -70,6 +73,7 @@ import {
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
+  STOPPED_WITH_PLUGIN,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
@@ -189,6 +193,7 @@ function world(
   });
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: (m) => logs.push(m) }),
     builtIn,
     stateFolder: (name) => boxStateFolder(data, name),
     log: (m) => logs.push(m),
@@ -801,15 +806,21 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   }
 });
 
-test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async () => {
+test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async (t) => {
   const w = world();
+  // Also after a failed assertion: the build that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   writeFileSync(join(w.run, "podman-build"), "gate");
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   const job = join(w.dataDir, "boxes", "web", JOB_FILE);
-  await until(() => existsSync(job), "the job file is written");
-  assert.equal(readFileSync(job, "utf8"), holderOf(process.pid));
+  // The file is there before its text: a starter that reads it empty has its session file there already, and the job
+  // reads those only after its text.
+  await until(
+    () => existsSync(job) && readFileSync(job, "utf8") === holderOf(process.pid),
+    "the job file names the daemon",
+  );
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
@@ -3226,6 +3237,130 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
   assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
+});
+
+/** Podman has the box `name`'s container now, as the plugin made it, or (`foreign`) one without the box's label. */
+function containerThere(run: string, name: string, foreign = false): void {
+  const id = "c".repeat(64);
+  writeFileSync(join(run, "podman-containers"), `${JSON.stringify({ id, name: containerName(name), run: "first" })}\n`);
+  const labels = foreign ? {} : { [BOX_LABEL]: name };
+  const entry = { Names: [containerName(name)], State: "running", Image: BOX_IMAGE, Labels: labels };
+  writeFileSync(join(run, "podman-ps.json"), JSON.stringify([entry]));
+}
+
+for (const boxMode of [false, true]) {
+  const mode = boxMode ? " box mode" : "";
+  test(`B33${mode}: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list can't be read; a foreign container of its name is not the box`, async () => {
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
+    const create = { action: "new", name: "web", project: "prj_web" };
+    assert.equal((await w.act(create)).state, "done");
+    containerThere(w.run, "web");
+    const record = readFileSync(w.record("web"), "utf8");
+    w.podmanRuns();
+
+    const again = await w.act(create);
+    assert.deepEqual([again.state, again.reason], ["failed", BOX_NAME_TAKEN]);
+    assert.equal(existsSync(mark), false, "the box is not marked missing");
+    assert.deepEqual(
+      w.podmanRuns().map((argv) => argv[0]),
+      ["ps"],
+    );
+
+    const other = join(w.root, "code", "other", "web");
+    mkdirSync(other, { recursive: true });
+    w.projects.push({ id: "prj_other_web", rootPath: other });
+    const others = await w.act({ ...create, project: "prj_other_web" });
+    assert.deepEqual([others.state, others.reason], ["failed", OTHER_PROJECTS_DATA]);
+    assert.equal(existsSync(mark), false, "another project's Create Box marks nothing");
+
+    writeFileSync(join(w.run, "podman-ps"), "fail\n");
+    assert.equal((await w.act(create)).state, "failed");
+    assert.equal(existsSync(mark), false, "not known whether the box is there: nothing marked");
+    rmSync(join(w.run, "podman-ps"));
+    const podman = w.command.podman.bind(w.command);
+    w.command.podman = async () => ({ ok: false, kind: "stopped", reason: logLine`planted` });
+    assert.equal((await w.act(create)).reason, STOPPED_WITH_PLUGIN, "the reason of a list that fails stays");
+    w.command.podman = podman;
+    assert.equal(existsSync(mark), false);
+    assert.equal(readFileSync(w.record("web"), "utf8"), record);
+
+    containerThere(w.run, "web", true);
+    const foreign = await w.act(create);
+    assert.deepEqual([foreign.state, foreign.reason], ["failed", BOX_NAME_TAKEN]);
+    assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING, "a foreign container is not the box");
+  });
+}
+
+test("B33: a start that found the box missing just before another start's creation ended goes into that box and makes none, the shared box too; one of another project is refused", async () => {
+  const w = world();
+  w.project("web");
+  for (const [name, project] of [
+    ["web", "prj_web"],
+    [NO_BOX, null],
+  ] as const) {
+    const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
+    assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    containerThere(w.run, name);
+    w.podmanRuns();
+    assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    assert.equal(existsSync(mark), false, name);
+    assert.equal(w.actions.list().find((job) => job.name === name)?.state, "done", name);
+    assert.ok(!w.podmanRuns().some((argv) => argv[0] === "run"), name);
+  }
+  containerThere(w.run, "web");
+  const other = join(w.root, "other", "web");
+  mkdirSync(other, { recursive: true });
+  w.projects.push({ id: "prj_other_web", rootPath: other });
+  const refused = await w.actions.ensure("web", "prj_other_web", async () => w.projects);
+  assert.equal(refused.ok, false);
+  await w.actions.settled();
+  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
+});
+
+test("B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one whose new container is there, or whose old one stays, does not", async () => {
+  const manual = manualClock();
+  const w = world(undefined, undefined, false, { clock: manual.clock });
+  w.project("web");
+  const podman = w.command.podman.bind(w.command);
+  const failure = (kind: "cannotStart" | "timeout") => ({ ok: false as const, kind, reason: logLine`planted` });
+  for (const [name, project] of [
+    ["web", "prj_web"],
+    [NO_BOX, null],
+  ] as const) {
+    const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
+    await w.actions.ensure(name, project, async () => w.projects);
+    await w.actions.settled();
+    /** Set Up Again with the step `step` ending as `kind`, after `before`; whether the box is marked missing then. */
+    const renewed = async (step: "run" | "rm", kind: "cannotStart" | "timeout", before?: () => void) => {
+      rmSync(mark, { force: true });
+      containerThere(w.run, name);
+      w.command.podman = async (argv, limits) => {
+        if (argv[0] !== step) return podman(argv, limits);
+        before?.();
+        // Cut off by the job's own limit.
+        if (kind === "timeout") manual.advance(BUILT_IN_RENEW_TIMEOUT_MS);
+        return failure(kind);
+      };
+      const job = await w.act({ action: "renew", name });
+      w.command.podman = podman;
+      assert.equal(job.state, "failed");
+      return existsSync(mark) && readFileSync(mark, "utf8") === CREATE_MISSING;
+    };
+    const gone = () => writeFileSync(join(w.run, "podman-containers"), "");
+    assert.equal(await renewed("run", "cannotStart"), true, `${name}: Podman did not start`);
+    assert.equal(await renewed("run", "timeout"), true, `${name}: cut off before the new container`);
+    assert.equal(
+      await renewed("run", "timeout", () => containerThere(w.run, name)),
+      false,
+      `${name}: cut off after it`,
+    );
+    assert.equal(await renewed("rm", "timeout", gone), true, `${name}: rm cut off, the container gone`);
+    assert.equal(await renewed("rm", "timeout"), false, `${name}: rm cut off, the container there`);
+  }
 });
 
 test("B33: while another job runs on the box, a start's creation is refused as busy", async () => {

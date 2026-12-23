@@ -153,6 +153,7 @@ export class Boxes {
     });
     this.actions = new BoxActions({
       command,
+      source: this.source,
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
