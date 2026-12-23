@@ -195,12 +195,11 @@ Paseo does not remove it when you uninstall the plugin.
   done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
   cannot be read, messages stay off (invariant SN4).
 
-  Keys that do not belong together are refused at every start: the log says "the stored keys do not belong
-  together", and messages and schedules set by agents stay off until the keys are made anew; while the job is
-  this plugin's and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
-  `switchboard/` folder; the next start makes a new secret. Badges,
-  thread records and the marks of schedules set by agents made with the old secret then no longer verify, and a
-  service token set before has to be set again.
+  Keys that do not belong together are refused at every start: the log says "the stored keys do not belong together",
+  and messages and schedules set by agents stay off until the keys are made anew; while the job is this plugin's,
+  messages are on and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
+  `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks of schedules set by
+  agents made with the old secret then no longer verify, and a service token set before has to be set again.
 
 **Who can read the credentials.** The files belong to the daemon user. Every process of that user can read them,
 and that includes every agent Paseo starts as that user. So storing the credentials here only protects them from
@@ -375,22 +374,17 @@ every line of the plugin that leads to Connections; the settings have no tab for
 project, a service or bundle of Agent Vault, or a Claude account. Around it stands what it is connected to, and beside it
 the list to choose from.
 
-The page reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it through Paseo's
-own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes tab's call
-(`agentbox.boxes`, read as often as the Boxes tab reads it, and shared with it), the service list through the Agent Vault
-tab's call (`agentbox.catalog`, shared with it), the plugin's settings documents `vault`, `claude-accounts` and
-`messages`, and, for the state of the routes, the notes on the pair rules (`agentbox.sb.pair-notes`) and the listener's
-state (`agentbox.sb.listener.status`), the Messages tab's two reads, shared with it and read as often as the box list. It
-changes a project's services, its Claude account and, while the job of messages is here, its routes. What was chosen
-stays while the app runs, also when the theme changes or another tab was open meanwhile; nothing of it is kept on the
-device or the host.
+The page changes a project's services, its Claude account and, while the job of messages is here, its routes and its rules for
+schedules set by agents. What the page reads, and what it never shows: [Security](security.md#connections-page). What
+was chosen stays while the app runs, also when the theme changes or another tab was open meanwhile; nothing of it is
+kept on the device or the host.
 
-- **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they get
-  (the accounts in the settings' order, projects without one last; one list while no account is listed or the accounts
-  are not known), the services and bundles by name, or the accounts. A press puts a thing in the middle; until then the
-  list's first project stands there. A tick marks what is connected to the middle, a sign what needs a look. *Find a
-  project or service* looks in all three at once, ignoring case and spaces around what is typed, and says how many it
-  finds, or that nothing matches.
+- **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they
+  get (the accounts in the settings' order, projects without one last; one list while no account is listed or the
+  accounts are not known), the services and bundles that projects use, by name, or the accounts. A press puts a thing in
+  the middle; until then the list's first project stands there. A tick marks what is connected to the middle, a sign
+  what needs a look. *Find a project or service* looks in all three at once, ignoring case and spaces around what is
+  typed, and says how many it finds, or that nothing matches.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's
   words (a press opens that tab), and its Claude account with how it gets it (such as *The active account*) and
   *Change…*. At its left stands *Can be messaged by*, at its right *Can use* and *Can message*, each with its number. A
@@ -435,10 +429,10 @@ are opened again. *Change…* at *Can message* opens the project's sheet.
 
 ### Changing a project's routes
 
-While the job of messages is here (not turned off), *Change…* at *Can message* opens the project's sheet. It changes only
-what is the project's own in the messages settings, and saves each change right away; a change that can't be made says why
-in one line and changes nothing. While a change is saved, the sheet's controls wait; *Done* and the dialog's own close
-always work.
+While the job of messages is here (not turned off), *Change…* at *Can message* opens the project's sheet. It changes
+only what is the project's own (its part of the messages settings, its messages service, its agent schedules), and saves
+each change right away; a change that can't be made says why in one line and changes nothing. While a change is saved,
+the sheet's controls wait; *Done* and the dialog's own close always work.
 
 - **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
   agents may message that project; ticking gives the route the agent a new route starts
@@ -476,12 +470,10 @@ Settings*, which removes its routes from and to it, its switch within it and its
 one save. The sheet reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
 has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
-While a source is being read, what it gives says *Checking…*. Without a box overview (no Podman, or it failed), or when the
-box list, the Claude accounts or the Agent Vault settings can't be read, what they give says so in its place, and one row
-above the middle says it once and leads to the tab that says what is wrong; the page never reads an unknown state as "no
-accounts" or "no services". The page itself shows names only (project titles, box state words, account names, service and
-bundle names, a route's reason), never an address, a port, a token, a folder path or a credential; the services editor
-behind *Change…*, the Agent Vault tab's own, also shows each service's host.
+While a source is being read, what it gives says *Checking…*. Without a box overview (no Podman, or it failed), or when
+the box list, the Claude accounts or the Agent Vault settings can't be read, what they give says so in its place, and
+one row above the middle says it once and leads to the tab that says what is wrong; the page never reads an unknown
+state as "no accounts" or "no services".
 
 ### Project icons
 

@@ -68,10 +68,10 @@ plugin never sees them ([Tokens stay in the Agent Vault proxy](../hardening.md#t
 **Tokens in the box fit better** when a service cannot be reached through the proxy, or when a token can do so little
 that its loss would not matter. Nothing stops you from putting such a one into a box yourself.
 
-## Why messages are off and routes are drawn by hand
+## Why messages are off and each route is allowed by hand
 
 A message from another project is text that somebody else wrote, perhaps after reading a web page that wants something
-from your agent. So nothing flows until you draw a route, and each direction is a route of its own.
+from your agent. So nothing flows until you allow a route, and each direction is a route of its own.
 
 Paseo has [tools of its own](../limits.md#boxes-what-paseo-runs-on-the-host) with which agents reach each other. They
 are handier when all your projects trust one another. They know no boundary between projects, so they stay off here.

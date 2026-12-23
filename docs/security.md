@@ -299,23 +299,22 @@ log names the path and why (invariant PC8). A `paseo` found nowhere still fails 
 
 ## Scheduled runs
 
-Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label
-`paseo.schedule-id`, which Paseo's scheduler sets on the agent it starts, and archives a silent run with its
-workspace. A run of an agent schedule is bound to its project by the schedule's signed mark (SS2); a run of a
-schedule the owner listed is taken as its label names it, since the part cannot check it against the schedule's own
-runs. Paseo reserves labels starting with `paseo.` only against callers that are agents: its caller policy refuses
-them when the request names a calling agent through `callerAgentId` (Paseo 0.21.6,
-`server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used by the agent tools in
-`server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets the owner's policy,
-which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent (`server/session.js` lines
-3906-3914, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
-Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's rights on the
-daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. An agent in a box gets
-none of these rights: the daemon's socket is not in the box, Paseo's agent tools are off, and the box does not reach the
-host's loopback. The host's other addresses are closed to it only by box mode's network guard, so without the guard keep
-the daemon on loopback or a socket ([Recommended hardening](hardening.md#simple-host-address)). This is a boundary of Paseo, not a check of the plugin; the upstream watch
-checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
-(invariants SR1 to SR11).
+The Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label `paseo.schedule-id`, which
+Paseo's scheduler sets on the agent it starts, and archives a silent run with its workspace. A run of an agent schedule
+is bound to its project by the schedule's signed mark (SS2); a run of a schedule the owner switched *Tidy up* on for is
+taken as its label names it, since the part cannot check it against the schedule's own runs. Paseo reserves labels
+starting with `paseo.` only against callers that are agents: its caller policy refuses them when the request names a
+calling agent through `callerAgentId` (Paseo 0.21.6, `server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used
+by the agent tools in `server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets
+the owner's policy, which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent
+(`server/session.js` lines 3906-3914, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the
+client sends itself. Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's
+rights on the daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. An agent
+in a box gets none of these rights: the daemon's socket is not in the box, Paseo's agent tools are off, and the box does
+not reach the host's loopback. The host's other addresses are closed to it only by box mode's network guard, so without
+the guard keep the daemon on loopback or a socket ([Recommended hardening](hardening.md#simple-host-address)). This is a
+boundary of Paseo, not a check of the plugin; the upstream watch checks it again when Paseo changes its reserved labels
+or how `callerAgentId` is set (invariants SR1 to SR11).
 
 A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first
 `ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon
@@ -323,15 +322,16 @@ or the next turn handler (invariant SR9, which says how much that is).
 
 ## Messages listener
 
-Once the job is this plugin's (MT6) and stage 2 is on, the Switchboard part listens on the
-one address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`,
-so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
-agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
-service token (stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the
-agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a
-request learns nothing of which one failed; the few refusals told apart, and their statuses, are one table
-([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document is
-invalid or cannot be read, and when the job is turned off (invariants SL1 to SL9).
+Once the job is this plugin's (MT6) and messages between projects are on, the Switchboard part listens on the one
+address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`, so the
+listener is reachable only at the address the owner chose; what kind of network that is, the plugin cannot tell ([The
+path to the listener](messages.md#the-path-to-the-listener)). Each agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent
+ID under the part's secret; a request counts only with the service token (stored as its SHA-256 hash, compared in
+constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
+project. Every failed check gets the same 404 body, so a request learns nothing of which one failed; the few refusals
+told apart, and their statuses, are one table ([Messages](messages.md#status-codes), SL8). The listener closes when the
+plugin's stop begins, when the document is invalid or cannot be read, and when the job is turned off (invariants SL1 to
+SL9).
 
 Another program may hold the listen port: the part then does none of the job until the port is its own, and the
 same holds with keys this start refused (invariant TK4). With keys refused, new keys fix it (see the reference,

@@ -41,7 +41,7 @@ session instead of your token.
 | **Messages between projects** | Off until you turn them on. An agent asks an agent of another project, only along routes you allow. |
 | **Scheduled runs that tidy up** | A run with nothing new is archived, a run with news sends you a push. |
 | **Several Claude accounts** | See how much of each account's limits is used, choose an account per project, and let agents move on when one is at its limit. Needs a gateway of your own. |
-| **Clicks, not config files** | Boxes, services, accounts and routes are set in Paseo's settings. The plugin needs no root; only box mode, an optional step up, asks for a command with `sudo`. |
+| **Clicks, not config files** | Boxes, services, accounts and routes are set by clicking in Paseo. The plugin needs no root; only box mode, an optional step up, asks for a command with `sudo`. |
 
 You can start with boxes alone and add the rest when you need it:
 [which setup fits you](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/which-setup.md).

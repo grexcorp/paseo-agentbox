@@ -29,8 +29,8 @@ runs and threads*) gives all three up with *Turn Off*, which keeps your settings
 
 While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's row *Scheduled
 runs* and the *Connections* page show what they read, say in one sentence that the job is off (with *Open in Messages*
-where that tab is the way on) and change nothing. The Overview's row *Messages* says what the job is for, with the pill
-*Off*.
+where that tab is the way on) and change nothing of it; a project's services and account can still be changed on the
+*Connections* page. The Overview's row *Messages* says what the job is for, with the pill *Off*.
 
 ## Scheduled runs
 
@@ -112,9 +112,9 @@ Paseo lets a plugin set labels only on agents it creates, so runs get none. Each
 
 ### What it needs
 
-- [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way to
-  the plugin's listener, with a service for it (the *messages service*) that this plugin hands to the projects that
-  send or answer messages.
+- [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way to the
+  plugin's listener, with a service for it (the *messages service*), which you give to each project whose agents send or
+  answer messages or set schedules.
 - A protected path from Agent Vault's proxy to the listener (next section).
 - Routes: which project may message which, set on the *Connections* page.
 
@@ -160,7 +160,9 @@ project's agents (6 by default), counting every request, messages and schedules 
 token, the badge and the agent passed (a restart starts the count anew); and the language of push texts.
 
 Then on the *Connections* page, with the project in the middle, *Change…* at *Can message* opens its sheet: tick the
-projects it may message under *Routes*. A project without the messages service gets *Add the Service*.
+projects it may message under *Routes*. A project without the messages service gets *Add the Service*. A project that
+holds any bundle counts as having it, since what a bundle holds is not read here: make sure one of its bundles holds the
+service.
 
 ### What the tab shows then
 

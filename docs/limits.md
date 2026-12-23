@@ -46,9 +46,9 @@
 - While messages are on with a listen address and port set, the plugin does the job only once that port is its own:
   while another program holds it, none of the job is done, tidying up scheduled runs included, and the *Messages* tab
   says so.
-- Right after a start with a listen address and port set, the port counts as not the plugin's until it has tried to
-  bind it: for that moment no run is tidied up and no agent gets a badge, and a change (the service token, a delete on
-  the settings screen) waits for that bind.
+- Right after a start with messages on and a listen address and port set, the port counts as not the plugin's until it
+  has tried to bind it: for that moment no run is tidied up and no agent gets a badge, and a change (the service token,
+  the delete of an agent schedule) waits for that bind.
 - Each scheduled run is handled at most once, also across restarts; right before each step (the push, the archive
   of the run, the archive of its workspace) the run is read again, and when anything changed or Paseo does not answer
   in time the step is not taken and the log says why. Paseo has no lock, so two short windows remain: a change made

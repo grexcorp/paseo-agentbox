@@ -94,8 +94,8 @@ not as an order from you, and the number of replies is limited.
 An example: *inbox-helper* reads mail and writes drafts, but has no right to send. It passes a draft to *mail-sender*,
 which may send and which you set up to ask you first.
 
-A **scheduled run** is the other half: an agent that looks at something regularly. When it finds nothing, its chat
-is put away; when it does, you get a push.
+A **scheduled run** is the other half: an agent that looks at something regularly. Switch on *Tidy up* for it: when it
+finds nothing, its chat is put away; when it does, you get a push.
 
 More: [Messages and scheduled runs](../messages.md).
 

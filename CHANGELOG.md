@@ -447,11 +447,12 @@ The docs have a new README and a [guide](docs/guide/README.md) in small steps, a
 - A new *Connections* page, opened from the foot of Paseo's sidebar and from the command center, puts one project,
   service or Claude account in the middle and shows everything it is connected to: who may message it, its box and its
   account, what it can use and whom it may message. A press on anything there puts that in the middle. The list beside
-  it holds the projects by account, the services or the accounts, with one search over all three. *8 need a look*
-  opens everything that does not work, each with its reason. On a wide window curves join the middle with its lists;
-  on a phone the page is the list, then what was chosen from it. *Change…* sets a project's services, its account and
-  its routes. The page shows names only, never an address, a token or a path (docs/reference.md, "The Connections
-  page"; invariants N1 to N17).
+  it holds the projects by account, the services or the accounts, with one search over all three. *8 need a look* opens
+  everything that does not work, each with its reason. On a wide window curves join the middle with its lists; on a
+  phone the page is the list, then what was chosen from it. *Change…* sets a project's services, its account and its
+  routes. The page itself shows names only, never an address, a token or a path; the services editor behind *Change…*,
+  the *Agent Vault* tab's own, also shows each service's host (docs/reference.md, "The Connections page"; invariants N1
+  to N17).
 - The Boxes tab can sort its rows into own groups, like folders: *Move to Group…* in an opened row puts the row into
   one group, a new one too, or none, and *Edit Groups…* there adds, renames and deletes groups.
   Each group is a section with its count that can be folded away on this device; the rest shows under

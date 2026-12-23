@@ -98,11 +98,11 @@ Building it never throws, also when reading the code or the name throws.
 ### SB6
 
 The part's shipped code (`server/switchboard/`, `shared/switchboard/`, `client/sb-*`) and its page (docs/messages.md)
-keep Switchboard's words where they still hold: no project key, workspace for a project,
-effect or gate for a write, badge secret or installation ID for the secret, marker (but in the framing sentence agents
-already receive), reply framing, approved pair, deleted or recorded schedule, or tag for a mark.
-Each rule also finds its own example and leaves a fitting phrase alone.
-The texts of the part that live in the Connections tab's files (`client/connections-texts.ts`) are outside this check.
+keep Switchboard's words where they still hold: no project key, workspace for a project, effect or gate for a write,
+badge secret or installation ID for the secret, marker (but in the framing sentence agents already receive), reply
+framing, approved pair, deleted or recorded schedule, or tag for a mark. Each rule also finds its own example and leaves
+a fitting phrase alone. The texts of the part that live in the Connections page's files (`client/connections-texts.ts`)
+are outside this check.
 
 **Test:**
 
@@ -122,18 +122,17 @@ The texts of the part that live in the Connections tab's files (`client/connecti
 
 ### RW1
 
-The writes of the Connections tab (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`,
+The writes of the Connections page (`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`,
 `setAgentScheduleRules`, `withoutProject` in `shared/switchboard/settings.ts`) are safe on any document: refused (while
 the job is not this plugin's, with the code `NOT_HERE`, which the app words by its phase, MT1; past a cap, with an
 incomplete agent, a limit out of range, an approval the change adds a second time as the schema reads it (`approvalKey`)
 or a project ID the document cannot keep), each gives the same document back with one sentence, or `NOT_HERE`; else a
 document that reads back as written (it parses to itself) and is within every cap, changed only in what belongs to its
-route or project, never with a second rule for a pair, and the same document again for a change already made.
-No state the schema takes is one the writes cannot leave: `setAgentScheduleRules` checks only what the change adds for
-copies (before against after, never the whole list), so from every document the schema takes, approvals given twice or
-with whitespace around them too (SB1), the sheet's *Remove* of each approval (`unapproving`) and its switch off are
-taken.
-In `test/sb-route-writes.test.ts`, over generated documents.
+route or project, never with a second rule for a pair, and the same document again for a change already made. No state
+the schema takes is one the writes cannot leave: `setAgentScheduleRules` checks only what the change adds for copies
+(before against after, never the whole list), so from every document the schema takes, approvals given twice or with
+whitespace around them too (SB1), the sheet's *Remove* of each approval (`unapproving`) and its switch off are taken. In
+`test/sb-route-writes.test.ts`, over generated documents.
 
 **Test:**
 

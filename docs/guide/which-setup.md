@@ -83,7 +83,7 @@ longer runs as you outside a box, and the boxes do not reach the network address
 **For whom:** your projects depend on each other, and today you carry the questions back and forth. Or you want to
 split a job: one project reads, another may act.
 
-**What you get in addition:** agents ask agents of other projects, only along the routes you draw on the *Connections*
+**What you get in addition:** agents ask agents of other projects, only along the routes you allow on the *Connections*
 page. You can also let an agent set up scheduled runs for its own project.
 
 **What you set up:** a service in Agent Vault that leads to the plugin's listener, and a protected path between the two
