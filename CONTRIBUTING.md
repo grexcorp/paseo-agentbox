@@ -194,8 +194,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a
      `hitSlop`, which the web ignores; that room takes none in the layout (L13).
-   - **Saving:** the save line stands only while something typed is not saved, as the last row of the card with its fields
-     (L20).
+   - **Saving:** the save line stands only while something typed is not saved, as the last row of the card with its
+     fields; that it goes says that it was saved (L20).
    - **Colour** always means something: green runs, yellow asks for a look, red does not work, an account's colour is
      that account.
    - **Opening:** the whole row is pressed, and its chevron stands at the right end: pointing right while closed and

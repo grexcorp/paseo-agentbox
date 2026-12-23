@@ -2461,11 +2461,24 @@ test("L28: a section being read shows its title and grey rows, each as high as a
     jsxIn(grey, "AttentionCard").map((c) => c.attributes.get("lines")),
     ["lines"],
   );
-  // The height is a row's own by being one: a list's row with a name and a quiet line, unseen under the grey.
+  // As many as the rows to come.
   assert.deepEqual(
-    jsxIn(functionIn("client/list.tsx", "GreyRow"), "Row").map((r) => r.attributes.get("row")),
-    ["BLANK"],
+    nodesIn(grey)
+      .filter(ts.isCallExpression)
+      .filter((call) => call.expression.getText() === "Array.from")
+      .map((call) => call.arguments.map(printed)),
+    [["{ length: rows }", "(_, index) => (<GreyRow key={index} theme={theme}/>)"]],
   );
+  // The height is a row's own by being one: a list's row with a name and a quiet line, unseen under the grey, which
+  // lies over it and so adds none.
+  const greyRow = functionIn("client/list.tsx", "GreyRow");
+  const [whole] = returnedJsx(greyRow);
+  assert.deepEqual(
+    whole!.elements.map((e) => e.tag),
+    ["Row", "View"],
+  );
+  assert.equal(whole!.elements[0]!.attributes.get("row"), "BLANK");
+  assert.equal(objectOf(whole!.elements[1]!.values.get("style")).get("position"), '"absolute"');
   const file = parseSource("client/list.tsx", readFileSync(join(CLIENT, "list.tsx"), "utf8"));
   const blank = objectOf(initializers(file, "BLANK")[0]);
   assert.deepEqual([blank.get("title"), blank.get("line")], ['"\\u00a0"', '{ text: "\\u00a0" }']);

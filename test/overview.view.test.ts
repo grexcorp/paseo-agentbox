@@ -16,10 +16,20 @@ import {
 } from "../client/overview-view";
 import { setupView } from "../client/setup-view";
 import type { CatalogResult, SetupResult } from "../shared/rpc";
-import type { SetupLine } from "../shared/setup-checklist";
+import type { SetupLine, SetupReason } from "../shared/setup-checklist";
 import { DEFAULT_SETTINGS, type Settings } from "../shared/settings";
 import { answer, box } from "./connections.fixtures";
-import { functionIn, initializers, jsxIn, printed } from "./source-code";
+import { functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
+import ts from "typescript";
+
+/** What the one call of `name` under `node` is given. */
+function called(node: ts.Node, name: string): ts.Expression[] {
+  const calls = nodesIn(node).filter(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && n.expression.getText() === name,
+  );
+  assert.equal(calls.length, 1, name);
+  return [...calls[0]!.arguments];
+}
 
 const part = (line: string): OverviewPart => ({ line, tone: "muted", pill: "Off" });
 const PARTS: Record<OverviewTab, OverviewPart> = {
@@ -75,9 +85,10 @@ const catalog = (patch: Partial<CatalogResult> = {}): CatalogResult => ({
   ...patch,
 });
 
-/** The step the overview names, and the tab its button opens; null for none. */
-function next(vault: ConnectionState, setup: Known<SetupResult>, list = BOXES) {
-  const rows = overviewRows(PARTS, { vault, setup: setupView(setup, list) }).filter((row) => row.next !== null);
+/** The step the overview names, and the tab its button opens; null for none. `vaultNewer`: the service list was read after the setup. */
+function next(vault: ConnectionState, setup: Known<SetupResult>, { list = BOXES, vaultNewer = false } = {}) {
+  const from = { vault, vaultNewer, setup: setupView(setup, list) };
+  const rows = overviewRows(PARTS, from).filter((row) => row.next !== null);
   assert.ok(rows.length <= 1, "one step at most");
   return rows[0] === undefined ? null : { title: rows[0].next!.title, tab: rows[0].tab };
 }
@@ -99,12 +110,46 @@ test("F23: connected, but with starts closed, the overview names the step of the
   // What is only worth doing, or does not close starts, is no next step.
   const open = [...READY, setupLine({ check: "gitIdentity", light: "yellow", reason: "gitIdentityMissing" })];
   assert.equal(next(vault, checks(open)), null);
-  // Nor is one already under way: nothing is to press for it.
-  const building = setupLine({ check: "image", light: "red", reason: "imageBuilding", closes: true });
-  assert.equal(next(vault, checks([...READY, building])), null);
+  // Without a provider no agent starts, though this closes nothing (terminals go on): named after what closes.
+  const none = setupLine({ light: "red", reason: "wrapNoProvider" });
+  assert.deepEqual(next(vault, checks([none])), { title: "Next: install Claude Code or Codex", tab: "boxes" });
+  assert.equal(next(vault, checks([none, ...CLOSED.slice(1)]))?.title, "Next: install Podman");
   // A name keeps its capital letter where the title begins with one.
   const silent = setupLine({ check: "podman", light: "red", reason: "podmanUnreadable", closes: true });
   assert.equal(next(vault, checks([silent]))?.title, "Next: Podman doesn't answer");
+});
+
+const NO_ANSWER = setupLine({ check: "infisical", light: "red", reason: "infisicalFailed", closes: true });
+
+test("F23: the next step's button leads to the tab where the step is done: Agent Vault where Infisical doesn't answer", () => {
+  const vault = connectionState(
+    catalog({ error: "503", failure: { kind: "unavailable", status: 503 } }),
+    null,
+    null,
+    CONNECTED,
+  );
+  for (const vaultNewer of [false, true])
+    assert.deepEqual(next(vault, checks([...READY, NO_ANSWER]), { vaultNewer }), {
+      title: "Next: Infisical doesn't answer",
+      tab: "vault",
+    });
+});
+
+test("F23: the overview names no step that is done already or passes by itself, but what is open beside it", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
+  const podman = { title: "Next: install Podman", tab: "boxes" };
+  // Just connected: the saved settings say so before the setup is read again.
+  const unset = setupLine({ check: "proxy", light: "red", reason: "proxyNotSetUp", closes: true });
+  // Paseo still looks for its providers, as right after the daemon starts: a start waits for it.
+  const looking = setupLine({ check: "agentTools", light: "red", reason: "agentToolsLoading", closes: true });
+  for (const line of [unset, looking])
+    for (const vaultNewer of [false, true]) {
+      assert.equal(next(vault, checks([...READY, line]), { vaultNewer }), null, line.reason);
+      assert.deepEqual(next(vault, checks([...CLOSED, line]), { vaultNewer }), podman, line.reason);
+    }
+  // Infisical answers again: told by whichever was read last, the service list or the setup.
+  assert.equal(next(vault, checks([...READY, NO_ANSWER]), { vaultNewer: true }), null);
+  assert.equal(next(vault, checks([...READY, NO_ANSWER]))?.tab, "vault");
 });
 
 test("F23: with everything there the overview names no next step, also with Claude accounts and Messages off, and no pill for what is fine", () => {
@@ -120,7 +165,7 @@ test("F23: with everything there the overview names no next step, also with Clau
       claude: { ...off, pill: "Not set up" },
       messages: off,
     },
-    { vault, setup },
+    { vault, vaultNewer: false, setup },
   );
   assert.deepEqual(
     rows.map((row) => [row.tab, row.pill, row.next]),
@@ -141,50 +186,122 @@ test("F23: while it is read, or a read fails, the overview names no false next s
   for (const vault of [reading, failed])
     for (const setup of [{ state: "reading" }, { state: "failed" }] as const)
       for (const list of [BOXES, { state: "reading" }, { state: "failed" }] as const)
-        assert.equal(next(vault, setup, list), null);
+        assert.equal(next(vault, setup, { list }), null);
   // A failed read takes no step back that the saved settings still ask for.
   const lacking = connectionState(undefined, "The daemon does not answer", null, NOT_SET_UP);
   assert.equal(next(lacking, { state: "failed" })?.title, "Next: connect Agent Vault");
 });
 
-test("F23: the overview shows its next step above all else as a list's one main button, then its tabs in one section, grey until each has said something first", () => {
+test("F23: the overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in one section", () => {
   const screen = functionIn("client/overview.tsx", "Overview");
-  const lists = jsxIn(screen, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]);
-  assert.deepEqual(lists, [["rows.map(rowOf)", undefined]]);
-  const step = functionIn("client/overview.tsx", "NextStep");
-  assert.deepEqual(
-    jsxIn(step, "List").map((l) => l.attributes.get("next")),
-    ["row.tab"],
-  );
-  // The step first, then the welcome, then the tabs; until the first answers only the grey section stands.
+  // The step, from the first answer that says so, then the welcome, then the tabs.
   const [page] = jsxIn(screen, "View");
   assert.deepEqual(page!.children, [
-    "{reading || step === undefined ? null : <NextStep row={step} theme={theme}/>}",
-    "{reading ? null : <Intro theme={theme}/>}",
+    "{step === undefined ? null : <NextStep row={step} theme={theme}/>}",
+    "{intro.ready && !intro.value && !without ? <Intro onDone={() => intro.change(() => true)} theme={theme}/> : null}",
     "<Section>",
   ]);
+  assert.deepEqual(initializers(screen, "step").map(printed), ["rows.find((row) => row.next !== null)"]);
+  // The step is the row the list names, so its button is the main one; the whole line leads there too, with a chevron.
+  const step = functionIn("client/overview.tsx", "NextStep");
+  assert.deepEqual(
+    jsxIn(step, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]),
+    [["[line]", "row.tab"]],
+  );
+  const line = objectOf(initializers(step, "line")[0]);
+  assert.deepEqual(
+    ["key", "title", "line", "action", "go"].map((name) => line.get(name)),
+    [
+      "row.tab",
+      "row.next.title",
+      "{ text: row.next.why }",
+      "{ label: CONNECTION_TEXTS.openIn(row.tab), onPress: open }",
+      "open",
+    ],
+  );
+  assert.deepEqual(initializers(step, "open").map(printed), ["() => nav.openTab(row.tab)"]);
+  // Each tab's row opens its tab as a whole; no other button is the main one.
   const [section] = page!.elements.filter((e) => e.tag === "Section");
   assert.equal(section!.attributes.get("action"), "readAgainHead(again)");
-  assert.equal(section!.attributes.get("reading"), 'reading ? { rows: rows.length, lines: "paseo" } : null');
-  // Read once, it is not grey again, whatever is read again or fails.
-  assert.deepEqual(initializers(screen, "reading").map(printed), [
-    '!shown && rows.some((row) => row.pill === "Checking")',
+  assert.deepEqual(
+    jsxIn(screen, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]),
+    [["rows.map(rowOf)", undefined]],
+  );
+  const [rowOf] = initializers(screen, "rowOf");
+  assert.ok(rowOf !== undefined && ts.isArrowFunction(rowOf));
+  assert.equal(objectOf(rowOf.body).get("go"), "() => nav.openTab(row.tab)");
+  // Told once the connection's settings or its list were read, by the last answers that could be read and the newer one.
+  const [, from] = called(screen, "overviewRows");
+  assert.ok(from !== undefined && ts.isConditionalExpression(from));
+  assert.deepEqual([from.condition, from.whenFalse].map(printed), ["asked", "null"]);
+  assert.deepEqual(Object.fromEntries(objectOf(from.whenTrue)), {
+    vault: "vault",
+    vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
+    setup: "setupView(setup.last, boxes.last)",
+  });
+  assert.deepEqual(initializers(screen, "asked").map(printed), [
+    "connectionTest.settings !== null || catalog.isFetched",
   ]);
-  // The step goes by the last answers that could be read, so a read that fails moves nothing.
-  assert.match(screen.getText(), /setupView\(setup\.last, boxes\.last\)/);
-  // The row opens its tab as a whole.
-  assert.match(screen.getText(), /go: \(\) => nav\.openTab\(row\.tab\)/);
 });
 
-test("L27: the overview's own texts are short: a quiet line of at most 80 characters, a next step of at most 40", () => {
+test("L28: the overview's rows are grey until each read they go by has answered or failed once, then never again, and the welcome never comes in above rows that stand", () => {
+  const screen = functionIn("client/overview.tsx", "Overview");
+  const [section] = jsxIn(screen, "Section");
+  assert.equal(section!.attributes.get("reading"), 'reading ? { rows: rows.length, lines: "paseo" } : null');
+  // By the reads, not by what a row says: one that answered that it has nothing yet holds nothing back.
+  assert.deepEqual(initializers(screen, "reading").map(printed), [
+    "!readOnce.has(host.id) && (sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched))",
+  ]);
+  assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
+    'claude.status !== "loading" && status.isFetched',
+  ]);
+  const reads = nodesIn(functionIn("client/overview.tsx", "useSbTiles"))
+    .filter(ts.isReturnStatement)
+    .map((r) => objectOf(r.expression).get("reading"));
+  assert.deepEqual(reads, [
+    'messagesDocument.state === "reading"',
+    '!list.isFetched || [status, listener, token, notes, threads].some((read) => read.state === "reading")',
+  ]);
+  // Kept for the host beyond the tab, so opening it anew shows the rows at once.
+  assert.deepEqual(called(screen, "useEffect").map(printed), [
+    "() => { if (!reading) readOnce.add(host.id); }",
+    "[reading, host.id]",
+  ]);
+  assert.deepEqual(
+    nodesIn(screen)
+      .filter(ts.isIfStatement)
+      .map(printed)
+      .filter((said) => said.includes("setWithout")),
+    ["if (!reading && !intro.ready && !without) setWithout(true);"],
+  );
+});
+
+test("L27: the overview's own texts are short: a quiet line of at most 80 characters, a next step of at most 40; one thought stands without its full stop, two sentences each with it", () => {
+  const vault = connectionState(catalog(), null, null, CONNECTED);
   const lines = [
     connectionsPart(0).line,
     connectionsPart(12).line,
     OVERVIEW_TEXTS.vaultNotSetUp,
     OVERVIEW_TEXTS.vaultWhy,
+    vaultPart(vault).line,
+    vaultPart(connectionState(catalog(), "The daemon does not answer", null, CONNECTED)).line,
   ];
-  for (const text of lines) assert.ok(text.length <= 80, `${text.length}: ${text}`);
+  for (const text of lines) {
+    assert.ok(text.length <= 80, `${text.length}: ${text}`);
+    assert.equal(text.endsWith("."), text.includes(". "), text);
+  }
   assert.ok(OVERVIEW_TEXTS.next(OVERVIEW_TEXTS.connectVault).length <= 40);
+  // Whatever can close every start (`setupLines` in server/setup-checklist.ts).
+  const closing: SetupReason[] = [
+    ...(["wrapMissing", "wrapUnknown", "wrapOtherProvider", "podmanMissing", "podmanUnreadable"] as const),
+    ...(["podmanNotRootless", "podmanOld", "programRefused", "imageNotBuildable", "infisicalFailed"] as const),
+    ...(["agentToolsOn", "agentToolsUnknown", "agentToolsLoading", "boxModeNoNetGuard"] as const),
+    "boxModeNetGuardUnknown",
+  ];
+  for (const reason of closing) {
+    const title = next(vault, checks([setupLine({ light: "red", reason, closes: true })]))?.title ?? "";
+    assert.ok(title.length <= 40, `${title.length}: ${title}`);
+  }
 });
 
 test("L25: the Agent Vault row names no control of its tab: it gives the state's own words while it works, else the state and the tab that says what to do", () => {
@@ -192,7 +309,7 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
   const cases: [Partial<ConnectionState>, string][] = [
     [
       { tone: "success", label: "Connected", hint: "3 services in 1 bundle granted to this host, read at 12:05" },
-      "Connected. 3 services in 1 bundle granted to this host, read at 12:05",
+      "Connected. 3 services in 1 bundle granted to this host, read at 12:05.",
     ],
     [
       {

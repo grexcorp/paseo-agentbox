@@ -1,4 +1,5 @@
 import type { BoxesResult } from "../shared/rpc";
+import { SETUP_CLOSED, setupStep } from "../shared/setup-checklist";
 import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
@@ -38,6 +39,8 @@ export interface OverviewRow extends OverviewPart {
 /** What the next step is told from: the connection, and the setup by its last answers that could be read. */
 interface NextFrom {
   vault: ConnectionState;
+  /** Whether the service list, by which the connection says that it works, was read after the setup. */
+  vaultNewer: boolean;
   setup: SetupView;
 }
 
@@ -90,17 +93,39 @@ export function overviewRows(
   });
 }
 
+/** A step of the setup. */
+type Step = SetupView["steps"][number];
+
+/** Without a provider no agent starts, although this closes nothing: terminals and commands go on. */
+const NO_PROVIDER = setupStep({ check: "wrap", reason: "wrapNoProvider" })?.title;
+/** Closes every start only until Paseo has looked, by itself. */
+const PROVIDERS_LOADING = setupStep({ check: "agentTools", reason: "agentToolsLoading" })?.title;
+
+/** Whether a step keeps agents from starting until someone does it; one that closes every start says so. */
+const keepsAgents = ({ title, line }: Step): boolean =>
+  title === NO_PROVIDER || (title !== PROVIDERS_LOADING && (line.text ?? "").includes(SETUP_CLOSED));
+
+/** The tab where a step is done: the one it leads to, else Boxes, which holds the setup. */
+const tabOf = ({ opens }: Step): TabId => (opens !== null && "tab" in opens ? opens.tab : "boxes");
+
 /**
- * What has to be done next, and in which tab: Agent Vault connected first, then the step of the setup that keeps agents
- * from starting (`setupView` puts it first). What is only worth doing or turned off is none, nor what is under way; and
- * while nothing says that something is missing, there is none.
+ * What has to be done next, and in which tab: Agent Vault connected first, then the first step of the setup that keeps
+ * agents from starting (`setupView` puts those that close every start first), in the tab where it is done. What is only
+ * worth doing or turned off is none, nor what passes by itself; and while nothing says that something is missing, there
+ * is none.
+ * The setup's answer can be older than what the connection says of itself: that Agent Vault is not connected is told by
+ * the saved settings alone, and that Infisical doesn't answer no longer once a newer service list was read.
  */
-function nextStep({ vault, setup }: NextFrom): { tab: OverviewTab; step: NextStep } | null {
+function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: NextStep } | null {
   const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
   if (!vault.complete) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
-  const [step] = setup.steps;
-  if (setup.pill?.label !== "Not ready" || step === undefined || step.line.state?.dot === "busy") return null;
-  return { tab: "boxes", step: { title: next(step.title), why: step.line.text ?? null } };
+  const answers = vaultNewer && vault.tone === "success";
+  const step = setup.steps.find(
+    (s) => keepsAgents(s) && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"),
+  );
+  return step === undefined
+    ? null
+    : { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };
 }
 
 /**
@@ -113,7 +138,7 @@ export function vaultPart({ steps, tone, label, hint, pill }: ConnectionState): 
     : tone === "danger"
       ? OVERVIEW_TEXTS.vaultWrong(label)
       : tone === "success"
-        ? `${label}. ${hint}`
+        ? `${label}. ${hint}.`
         : `${label}…`;
   return { line, tone, pill };
 }

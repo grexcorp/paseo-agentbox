@@ -566,9 +566,10 @@ opens them in place (*Details* closed, *Less* open). The words stand once, in `D
 
 Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`), which is there only while something typed is
 not saved: Paseo's settings row saying *Not saved yet* and which fields, with *Discard* as a side button and *Save* as
-the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, and the
-plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in `SAVE_TEXTS` (`client/ui-texts.ts`);
-Agent Vault (each input card) and Claude (Advanced) and the Messages listener card take it.
+the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, which
+says that it is done, and the plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in
+`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and Claude (Advanced) and the Messages listener card
+take it.
 
 **Test:**
 
@@ -735,7 +736,7 @@ changed.
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
-  step of at most 40"
+  step of at most 40; one thought stands without its full stop, two sentences each with it"
 - In `test/look.test.ts`: "L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above
   its value where the window is a phone's: no page around a dialog says so"
 
@@ -745,15 +746,24 @@ What is read for the first time shows where it will stand: a `Section` given `re
 as always and, in its card's place, as many grey rows as will most likely come, each as high as a list's row with a name
 and a quiet line, since an empty one lies under it. A screen reader hears one word for them, *Checking…*. What was read
 once stays shown while it is read again or a read fails; it is never grey again.
-The Overview is drawn so: until each of its rows has said something first, only its grey section stands, without a next
-step, and then what is needed next stands above all else (`overviewRows` in `client/overview-view.ts`): Agent Vault
-connected, then the step of the setup that keeps agents from starting, told from the last answers that could be read.
+The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read they go by has answered or failed
+once for this host, and not again when the tab is opened anew. What has to be done next stands above them from the first
+answer that says so. The welcome never comes in above rows that stand.
+The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone, then
+the first step of the setup that keeps agents from starting: one that closes every start, or that Paseo has no provider,
+by the last answers that could be read. Its line and its button lead to the tab where it is done. No next step is what
+passes by itself (Paseo still looks for its providers), what is done by a newer answer (the service list, read after the
+setup said that Infisical doesn't answer), and what is only worth doing or turned off.
 
 **Test:**
 
 - "L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one
   word instead of them"
-- In `test/overview.view.test.ts`: "F23: with nothing set up the overview says Next: connect Agent Vault, before what
-  else is missing", "F23: connected, but with starts closed, the overview names the step of the setup that closes them",
-  "F23: while it is read, or a read fails, the overview names no false next step", "F23: the overview shows its next step
-  above all else as a list's one main button, then its tabs in one section, grey until each has said something first"
+- In `test/overview.view.test.ts`: "L28: the overview's rows are grey until each read they go by has answered or failed
+  once, then never again, and the welcome never comes in above rows that stand", "F23: with nothing set up the overview
+  says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
+  names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
+  Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,
+  but what is open beside it", "F23: while it is read, or a read fails, the overview names no false next step", "F23: the
+  overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in
+  one section"
