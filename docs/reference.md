@@ -92,7 +92,7 @@ and reading it again, stands in the head of that section.
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
 (`SettingsRow`, such as the *Not working* pill when the Claude account settings cannot be read) stands where Paseo puts it,
-also on a phone: the plugin moves a pill under its line's text on a phone only in its own *More* lines and rows outside a
+also on a phone: the plugin moves a pill under its line's text on a phone only in what a row opens and in rows outside a
 list; a list's row keeps it at the right. And the choice of a project's account on the *Claude accounts* tab
 (`SettingsSelect`) takes plain text only, so it shows no account mark beside an account's name.
 
