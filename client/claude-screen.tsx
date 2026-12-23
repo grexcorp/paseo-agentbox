@@ -374,7 +374,13 @@ function AccountEditor({
   save,
   theme,
   onDone,
-}: Pick<Shared, "values" | "save" | "theme"> & { account: ClaudeAccount; onDone(): void }) {
+}: {
+  account: ClaudeAccount;
+  values: Shared["values"];
+  save: Shared["save"];
+  theme: Shared["theme"];
+  onDone(): void;
+}) {
   const [label, setLabel] = useState(account.label);
   const [tokenCreated, setTokenCreated] = useState(account.tokenCreated);
   const problem = dateProblem(tokenCreated.trim());
