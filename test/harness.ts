@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { randomInt } from "node:crypto";
 import { after, afterEach } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
+import { isPreviewPort } from "../shared/box-record";
 import { boxSettingsDefinition } from "../shared/box-settings";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
@@ -348,4 +351,23 @@ export function openRequest(over: Record<string, unknown> = {}) {
     mcpServers: {},
     ...over,
   };
+}
+
+/** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */
+export const portFree = (port: number) =>
+  new Promise<boolean>((done) => {
+    const server = createServer();
+    server.once("error", () => done(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+  });
+
+/**
+ * A port nothing listens on now for a service of `paseo.json`: below those the kernel gives out by itself, and none of
+ * the previews', where a service does not start (OS12).
+ */
+export async function freeServicePort(): Promise<number> {
+  for (;;) {
+    const port = randomInt(10_000, 32_000);
+    if (!isPreviewPort(port) && (await portFree(port))) return port;
+  }
 }

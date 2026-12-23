@@ -10,10 +10,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, get } from "node:http";
-import { connect, createServer, type AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
@@ -21,7 +20,8 @@ import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
 import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName, PREVIEW_PORT_LABEL } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
-import { until } from "../harness";
+import { isPreviewPort } from "../../shared/box-record";
+import { portFree, freeServicePort, until } from "../harness";
 import { MockInfisical } from "../mock-infisical";
 import {
   NODE_IMAGE,
@@ -645,6 +645,15 @@ async function startService(name: string): Promise<{ port: number; terminalId: s
   return { port, terminalId };
 }
 
+/** The service `name` at a port the kernel chose; one that is a preview port does not start (OS12), so again then. */
+async function startAtAnyPort(name: string): Promise<{ port: number; terminalId: string }> {
+  for (;;) {
+    const started = await startService(name);
+    if (!isPreviewPort(started.port)) return started;
+    await c().stopWorkspaceScript(wsId, name);
+  }
+}
+
 /** What `terminalId` shows, on one line. */
 const shown = (terminalId: string) =>
   c()
@@ -681,22 +690,6 @@ async function page(port: number, terminalId: string): Promise<string> {
   return text;
 }
 
-/** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */
-const portFree = (port: number) =>
-  new Promise<boolean>((done) => {
-    const server = createServer();
-    server.once("error", () => done(false));
-    server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
-  });
-
-/** A port of this host nothing listens on now, for paseo.json's `port`. */
-async function fixedPort(): Promise<number> {
-  for (;;) {
-    const port = randomInt(20_000, 30_000);
-    if (await portFree(port)) return port;
-  }
-}
-
 /** The processes in the box whose arguments `pattern` finds; its first letter stands in brackets, so not this look. */
 const inBoxRunning = (pattern: string) =>
   inBuiltInBox(
@@ -723,7 +716,7 @@ test("OS12 B160 built-in mode in box mode: two services at once, one on HOST and
     onhost: { command: "node serve.mjs onhost" },
     onall: { command: "node serve.mjs onall 0.0.0.0" },
   });
-  const [first, second] = [await startService("onhost"), await startService("onall")];
+  const [first, second] = [await startAtAnyPort("onhost"), await startAtAnyPort("onall")];
   const pages = await Promise.all([page(first.port, first.terminalId), page(second.port, second.terminalId)]);
   assert.deepEqual(pages, [
     `onhost ${first.port} http://localhost:${first.port}`,
@@ -744,7 +737,7 @@ test("OS12 B160 built-in mode in box mode: two services at once, one on HOST and
 });
 
 test("OS12 B160 built-in mode in box mode: a service at a portScript's port answers there", async () => {
-  const port = await fixedPort();
+  const port = await freeServicePort();
   boxWritesServices({ scripted: { command: "node serve.mjs scripted" } }, "./port.sh");
   inBuiltInBox(`cd ${project} && printf '#!/bin/sh\\necho ${port}\\n' > port.sh && chmod +x port.sh`);
   const started = await startService("scripted");
@@ -795,7 +788,7 @@ test("OS12 B160 built-in mode in box mode: a taken port and one below 1024 start
 });
 
 test("OS12 B160 built-in mode in box mode: after a stop, SIGTERM or SIGKILL of the starter the port is free and no helper runs in the box, and the service starts again at the same port", async () => {
-  const port = await fixedPort();
+  const port = await freeServicePort();
   boxWritesServices({ again: { command: "node serve.mjs again", port } });
   const ends: Array<[string, () => unknown]> = [
     ["a stop", () => c().stopWorkspaceScript(wsId, "again")],
