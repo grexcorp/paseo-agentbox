@@ -107,6 +107,17 @@ export const MESSAGES_TEXTS = {
     on: "On. Which project may message which is set in Connections.",
     off: "Off. Leave it off without Agent Vault; your settings stay.",
   },
+  /** The form shown while something messages can't do without is missing. */
+  turnOn: {
+    button: "Turn On",
+    working: "Turning On…",
+    missing: {
+      listenAddress: "The IP address of one interface of this computer, never 0.0.0.0.",
+      listenPort: "The port Agent Vault sends to.",
+      secret: "The secret Agent Vault adds to every request.",
+      messagesService: "The Agent Vault service through which agents send messages.",
+    },
+  },
   checklistTitle: "What it needs",
   check: {
     on: { label: "Switched on", todo: "Turn on Messages between projects above." },

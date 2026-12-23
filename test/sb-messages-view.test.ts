@@ -19,11 +19,15 @@ import {
   afterSave,
   changedFields,
   LISTENER_FIELDS,
+  needsTurnOnForm,
   problemOf,
   saveDraft,
   shownText,
+  turnOnMessages,
+  turnOnProblems,
   withEdit,
   type Draft,
+  type TurnOnForm,
 } from "../client/sb-messages-edits";
 import {
   CHECK_JUMPS,
@@ -2222,4 +2226,103 @@ test("MT8: the reading again of the listener takes only the document's single fi
             listenerPollMs(doc, status, listener, answers),
           );
   }
+});
+
+const FORM: TurnOnForm = {
+  listenAddress: "127.0.0.1",
+  listenPort: "8787",
+  secretTyped: true,
+  messagesService: "messages",
+};
+
+/** A messages document written as the tab writes it, with every state it was saved in. */
+function savedDocs(start: Settings) {
+  const docs = [start];
+  return {
+    docs,
+    write: (change: (doc: Settings) => MessagesChange): Promise<string | null> => {
+      const { values, problem } = change(docs.at(-1)!);
+      if (problem !== null) return Promise.resolve(typeof problem === "string" ? problem : "not here");
+      docs.push(values);
+      return Promise.resolve(null);
+    },
+  };
+}
+
+test("the form to turn messages on shows while the address, the port, the secret or the service is missing, and a secret not read yet is not called missing", () => {
+  const full = { listenAddress: "127.0.0.1", listenPort: 8787, messagesService: "messages" };
+  const token = (set: boolean) => read({ set, usable: true });
+  assert.equal(needsTurnOnForm(full, token(true)), false);
+  assert.equal(needsTurnOnForm(full, token(false)), true);
+  for (const missing of ["listenAddress", "listenPort", "messagesService"])
+    assert.equal(needsTurnOnForm({ ...full, [missing]: null }, token(true)), true, missing);
+  for (const unknown of [{ state: "reading" }, { state: "failed" }, read({ set: false, usable: false })] as const)
+    assert.equal(needsTurnOnForm(full, unknown), false);
+});
+
+test("the form names each field that keeps messages off, and a stored secret need not be typed again", () => {
+  assert.deepEqual(turnOnProblems(FORM, false), {});
+  assert.deepEqual(turnOnProblems({ ...FORM, secretTyped: false }, true), {});
+  const empty = { listenAddress: " ", listenPort: "", secretTyped: false, messagesService: null };
+  assert.deepEqual(Object.keys(turnOnProblems(empty, false)), [
+    "listenAddress",
+    "listenPort",
+    "secret",
+    "messagesService",
+  ]);
+  for (const listenAddress of ["0.0.0.0", "::", "0:0:0:0:0:0:0:0", "localhost", "300.1.1.1", "http://127.0.0.1"])
+    assert.deepEqual(Object.keys(turnOnProblems({ ...FORM, listenAddress }, false)), ["listenAddress"], listenAddress);
+  for (const listenAddress of ["192.0.2.10", "::1", "2001:db8::1"])
+    assert.deepEqual(turnOnProblems({ ...FORM, listenAddress }, false), {}, listenAddress);
+  for (const listenPort of ["0", "65536", "80.5", "x"])
+    assert.deepEqual(Object.keys(turnOnProblems({ ...FORM, listenPort }, false)), ["listenPort"], listenPort);
+});
+
+test("Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document", async () => {
+  for (const activeIn of [null, "not-here", "agentbox"] as const) {
+    const start = settingsSchema.parse({ activeIn });
+    const doc = savedDocs(start);
+    const secret = "typed-secret-value";
+    const sent: { secret: string; on: boolean }[] = [];
+    const answer = await turnOnMessages(FORM, doc.write, () => {
+      sent.push({ secret, on: doc.docs.at(-1)!.stage2Enabled });
+      return Promise.resolve(null);
+    });
+    assert.equal(answer, null);
+    assert.deepEqual(sent, [{ secret, on: false }]);
+    assert.deepEqual(doc.docs.at(-1), {
+      ...start,
+      activeIn: "agentbox",
+      listenAddress: "127.0.0.1",
+      listenPort: 8787,
+      messagesService: "messages",
+      stage2Enabled: true,
+    });
+    assert.ok(!JSON.stringify(doc.docs).includes(secret));
+  }
+});
+
+test("a secret that can't be stored leaves messages off, also where they were on, and says so at its field", async () => {
+  for (const stage2Enabled of [false, true]) {
+    const doc = savedDocs(settingsSchema.parse({ stage2Enabled }));
+    const answer = await turnOnMessages(FORM, doc.write, () => Promise.resolve("not stored"));
+    assert.deepEqual(answer, { field: "secret", said: "not stored" });
+    assert.equal(doc.docs.at(-1)!.stage2Enabled, false);
+  }
+});
+
+test("a first write that fails sends no secret and turns nothing on; a stored secret needs one write alone", async () => {
+  let sent = 0;
+  const failed = await turnOnMessages(
+    FORM,
+    () => Promise.resolve("not saved"),
+    () => {
+      sent += 1;
+      return Promise.resolve(null);
+    },
+  );
+  assert.deepEqual([failed, sent], [{ field: null, said: "not saved" }, 0]);
+  const doc = savedDocs(settingsSchema.parse({}));
+  assert.equal(await turnOnMessages({ ...FORM, secretTyped: false }, doc.write, null), null);
+  assert.deepEqual([doc.docs.length, doc.docs[1]!.stage2Enabled], [2, true]);
 });
