@@ -13,6 +13,7 @@
 #          --server <@getpaseo/server> --worker-copies <folder for the terminal worker's copy>
 #          --box-homes <data root> [--box-containerfile <file>] [--box-claude-settings <file>]
 #          [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>]
+#          [--files-version <the version of box mode's files>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -64,6 +65,7 @@ server=
 worker_copies=
 box_homes=
 preview_base=
+files_version=
 own_vars=
 owner=
 owner_kind=
@@ -81,6 +83,7 @@ while [ $# -gt 0 ]; do
     --worker-copies) worker_copies=$2 ;;
     --box-homes) box_homes=$2 ;;
     --preview-base) preview_base=$2 ;;
+    --files-version) files_version=$2 ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
       case "$2" in
         /*) ;;
@@ -313,6 +316,8 @@ set -- "$@" AGENTBOX_BOX_HOMES="$box_homes"
 # The base of the built-in boxes' preview addresses paseo-daemon.sh checked, as the plugin reads it
 # (server/host-profile.ts, `PREVIEW_BASE_VAR`).
 [ -z "$preview_base" ] || set -- "$@" AGENTBOX_PREVIEW_BASE="$preview_base"
+# The version of box mode's files, which the plugin compares with its own (server/host-profile.ts, `FILES_VERSION_VAR`).
+[ -z "$files_version" ] || set -- "$@" BOX_MODE_FILES_VERSION="$files_version"
 # The host's own Containerfile and agent rules paseo-daemon.sh checked, as the plugin reads them (server/own-files.ts).
 while IFS= read -r own_var; do
   [ -z "$own_var" ] || set -- "$@" "$own_var"

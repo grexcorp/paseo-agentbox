@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { compareExact, exactVersion } from "../shared/exact-version.mjs";
 import { DEFAULT_PREVIEW_BASE, type PreviewBase, previewBase } from "../shared/preview-base";
 import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR } from "../shared/setup-checklist";
 import { mountable } from "./podman-boxes";
@@ -36,6 +37,11 @@ export type OwnFile = keyof typeof OWN_FILE_VARIABLES;
 export const PROJECT_RULES_VARIABLE = "AGENTBOX_BOX_PROJECT_RULES";
 /** The daemon variable box mode's starter names the socket of the app's git commands in (`server/app-git.ts`). */
 export const GIT_SOCKET_VAR = "BOX_MODE_GIT_SOCKET";
+/**
+ * The daemon variable box mode's starter names the version of the host's files in, as `setup.sh` noted it as the host
+ * user (box-mode/paseo-daemon.sh); not set by a starter from before it, or without the note.
+ */
+export const FILES_VERSION_VAR = "BOX_MODE_FILES_VERSION";
 /** The daemon variable that names the Podman socket in box mode, `unix://` and its path. */
 const CONTAINER_HOST = "CONTAINER_HOST";
 
@@ -109,6 +115,8 @@ export interface BoxMode {
   readonly caCopyFolder: string | null;
   /** Where the plugin listens for the git wrapper's fetch, pull and push; null when its starter names no place. */
   readonly gitSocket: string | null;
+  /** The version of box mode's files on the host; null when its starter names no exact one. */
+  readonly filesVersion: string | null;
   readonly settings: BoxSettings;
 }
 
@@ -199,12 +207,22 @@ export function hostProfile(env: Readonly<Record<string, string | undefined>>): 
       : null;
   const named = set(env[GIT_SOCKET_VAR]);
   const gitSocket = named !== null && posix.isAbsolute(named) ? named : null;
-  return { kind: "boxMode", boxHomes, dataRoots, podmanVariables, caCopyFolder, gitSocket, settings };
+  const filesVersion = exactVersion(env[FILES_VERSION_VAR]) ?? null;
+  return { kind: "boxMode", boxHomes, dataRoots, podmanVariables, caCopyFolder, gitSocket, filesVersion, settings };
 }
 
 /** The box homes' folder in box mode, else null. Pure. */
 export function boxHomesOf(profile: HostProfile): string | null {
   return profile.kind === "boxMode" ? profile.boxHomes : null;
+}
+
+/**
+ * Whether box mode's files on the host are older than the plugin at `version`: also when their starter names no version,
+ * as one from before it did. Newer ones are not. Pure.
+ */
+export function hostFilesOld(profile: HostProfile, version: string): boolean {
+  if (profile.kind !== "boxMode") return false;
+  return profile.filesVersion === null || compareExact(profile.filesVersion, version) < 0;
 }
 
 /** Why the plugin refuses box mode: no box homes' folder, or one it cannot use; null when it does not refuse. Pure. */

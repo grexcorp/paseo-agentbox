@@ -1241,7 +1241,7 @@ test("B105: in box mode without its network guard every start is refused as setu
     { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true },
   );
 
-  const guarded = launchesIn(t, { env });
+  const guarded = launchesIn(t, { env: { ...env, BOX_MODE_FILES_VERSION: PLUGIN_VERSION } });
   const out = await guarded.run("terminal.create.before", terminal());
   assert.ok(out?.wrap, "the start goes on with the guard");
   assert.deepEqual(

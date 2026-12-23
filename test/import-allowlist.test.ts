@@ -1347,6 +1347,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/setup-checklist.ts": [
       "BOX_MODE_OFF_COMMAND",
       "BOX_MODE_OFFERED",
+      "BOX_MODE_RUNS",
+      "BOX_MODE_UPDATE_COMMAND",
       "HARDENING_NEXT_URL",
       "HARDENING_PAGE_URL",
       "SETUP_CLOSED",
