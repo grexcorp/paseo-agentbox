@@ -695,13 +695,15 @@ const SETTINGS_WRITERS = {
 const ROUTE_READS = "client/sb-route-reads.ts";
 /** The one read of where the job is (the job's status), shared with the other tabs (MT6). */
 const JOB_STATUS_READS = "client/sb-job-reads.ts";
+/** The one read of the service list, the sheet's Agent Vault catalog, shared with the settings tabs (L25). */
+const SERVICE_LIST = "client/service-list.ts";
 
 /**
- * The one home of the sheet's requests: Paseo's lists while the job is here, and while a sheet is open the agent
- * schedules, the project's instructions, Agent Vault's catalog and the delete of one agent schedule.
+ * The one home of the sheet's other requests: Paseo's lists while the job is here, and while a sheet is open the agent
+ * schedules, the project's instructions and the delete of one agent schedule.
  */
 const SHEET_READS = "client/connections-sheet-reads.ts";
-const SHEET_RPCS = ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "catalogRpc", "deleteAgentScheduleRpc"];
+const SHEET_RPCS = ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "deleteAgentScheduleRpc"];
 
 /** The one place the tab writes: the sheet, through `useSheetWrites` (what it may write: test/connections.sheet.test.ts). */
 const SHEET = "client/connections-sheet.tsx";
@@ -758,6 +760,7 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
         (file === "client/box-list.ts" && arg === "boxesRpc") ||
         (file === ROUTE_READS && (arg === "pairNotesRpc" || arg === "listenerStatusRpc")) ||
         (file === JOB_STATUS_READS && arg === "jobStatusRpc") ||
+        (file === SERVICE_LIST && arg === "catalogRpc") ||
         (file === SHEET_READS && SHEET_RPCS.includes(arg!));
       if (!allowed) problems.push(`${file}: ${call}`);
     }
@@ -766,6 +769,7 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
       file !== "client/box-list.ts" &&
       file !== ROUTE_READS &&
       file !== JOB_STATUS_READS &&
+      file !== SERVICE_LIST &&
       file !== SHEET_READS
     ) {
       problems.push(`${file} runs a query`);
@@ -826,6 +830,7 @@ function readOnlyProblems(override: ReadonlyMap<string, string> = new Map()): st
     ROUTE_READS,
     SHEET,
     SHEET_READS,
+    SERVICE_LIST,
     "client/connections-sheet-view.ts",
   ]) {
     if (!graph.has(file)) problems.push(`${file} is not in the tab's graph`);

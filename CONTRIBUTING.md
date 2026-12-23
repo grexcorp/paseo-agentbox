@@ -29,7 +29,9 @@ are left to CI: on every pull request it runs each part of `npm run check` in on
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
-Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"). `main` takes pull requests
+Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"), `test:box-mode` only
+with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
+puts a stand-in at Tailscale's addresses). `main` takes pull requests
 through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
@@ -151,6 +153,18 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    Look (L1 onward) and Theme colours (T1 onward) invariants of [docs/invariants.md](docs/invariants.md).
 5. Before its pull request, a UI change is checked by screenshots at a phone's width and at a desktop's width, in
    the light and the dark theme. What the box cannot show (Paseo's native phone app) is named in the pull request.
+6. A screen says only what is so, and does nothing a press did not ask for:
+   - Nothing is lost at one press: what takes away something that can't be set again right where it stood (an account, a
+     box, stored credentials, a whole settings document) asks in a dialog that names the thing, says what goes with it
+     and, where agents use it, what running ones keep; only its red button writes. In a settings row that is
+     `RemoveRow` (L13). What is set again in a press or two where it stood (a ticked route, an approval), or is gone
+     already (a schedule Paseo no longer has), goes at once.
+   - What can be read again says how old it is, that it reads while it does, and when not everything could be read:
+     `useReadAgain` (MT2).
+   - One thing has one verdict: two places that show the same state take it from one function, and nothing says
+     *Working* above a step still to do ([state-per-surface](docs/classes/state-per-surface.md)).
+   - What is still missing is named from the settings as saved, never from an answer read before them; an action that
+     can only fail until something else is set names that instead of trying (L25).
 
 ## UI texts
 
@@ -176,6 +190,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   the fields it saves (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
 - A dialog's title is in Title Case, like a label (*New Group*); a name in it stays as written (`quoted`).
+- What opens a screen is named as the screen's title (*Threads* in the sidebar, the command center and on the page).
+- A sentence that sends the reader to another control names it as it is written there, and where it stands from here
+  (*in the schedule's row below*); a row that leads to a tab names the tab, never a control on it (L25).
 
 `test/ui-texts.test.ts` follows every label handed to `Button`, `OutsideLink`, `SettingsAction` (`actionLabel`),
 `Dialog` (its title) and `RowNotice`, and every label of a More line's jump (`FactJump`), back to its text, through

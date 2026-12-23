@@ -182,6 +182,19 @@ export function addAccount(settings: ClaudeSettings, name: string): Changed<Clau
   };
 }
 
+/**
+ * Takes the account `name` off the list: projects that had it as their own follow the active account again, and when it
+ * was the active one, none is active until another is chosen. Applied to the settings as saved by then.
+ */
+export function removeAccount(settings: ClaudeSettings, name: string): ClaudeSettings {
+  return {
+    ...settings,
+    accounts: settings.accounts.filter((a) => a.name !== name),
+    activeAccount: settings.activeAccount === name ? "" : settings.activeAccount,
+    projectAccounts: Object.fromEntries(Object.entries(settings.projectAccounts).filter(([, own]) => own !== name)),
+  };
+}
+
 /** The account's display name: its label, else its name. */
 export function accountLabel(settings: ClaudeSettings, name: string): string {
   return settings.accounts.find((a) => a.name === name)?.label || name;

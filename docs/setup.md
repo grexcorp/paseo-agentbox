@@ -41,10 +41,12 @@ have moved since.
      own instance) and the project ID. Under *Proxy*, enter the proxy URL. Click *Save*.
    - Under *Machine identity*, paste the client ID and secret and click *Store*. Save the Infisical URL first:
      the plugin logs in with the stored credentials right away, at the URL then saved, which the form shows. To
-     move the host to another Infisical, change the URL first, then store that instance's credentials. The
-     plugin then tests the connection: it
+     move the host to another Infisical, change the URL first, then store that instance's credentials.
+   - Once nothing the connection needs is missing, *Store* also tests it (*Test* under *Status* does so again later):
+     the plugin
      checks the settings, the credentials, the login, the project, the granted services and the proxy, fetches
-     a one-minute test session and revokes it right away. The first failing step is marked with what to do.
+     a one-minute test session and revokes it right away. The first failing step is marked with what to do. While
+     something is missing, such as the proxy URL, *Status* and the row of *Store* name it.
    - Once *Status* at the top says *Connected*, click *Edit* next to a project under *Projects* and switch on its
      access bundles, or open a bundle with *Choose* to pick single services. The *Agent Vault* panel of a
      workspace has the same switches. The next agent or terminal you start in that project can use them.
@@ -504,9 +506,9 @@ It prints one sentence, exits 78 and runs nothing when:
 
 ## Box mode: a Paseo patched for it
 
-Paseo runs `worktree.servicePorts.portScript` from a project's `paseo.json` without asking any plugin, and in box mode
-a box can write that file. So box mode runs only a Paseo whose port allocator runs a port script only behind a plugin's
-wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
+Paseo asks the plugins for a wrap before it runs `worktree.servicePorts.portScript` from a project's `paseo.json`, but
+runs it on the host when none gives one, and in box mode a box can write that file. So box mode runs only a Paseo
+patched to refuse a port script without a plugin's wrap ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
 the patch as `box-mode/apply-patch.mjs`:
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
@@ -516,15 +518,16 @@ the patch as `box-mode/apply-patch.mjs`:
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
 3. Restart the daemon through box mode's starter.
 
-The patch changes the allocator and the files that hand it the hook, Paseo's terminal hook, its worktree commands'
-file and where it starts its terminal worker from (`node apply-patch.mjs --files` names them): only from the copy the
-starter makes as you in the folder its `--worker-copies` names (setup: `~/.local/lib/paseo-box/terminal-worker`),
-never from Paseo's own copy in `PASEO_HOME` ([Security](security.md#box-mode-the-daemons-module-search)). It writes
-nothing unless every anchor fits exactly and each place
-it closes is the only one of its kind in the package's code (the allocator names `portScript`, one terminal manager,
-two runs of a worktree command). It writes the allocator last, and the allocator's patched text carries a digest of
-the patch, so its sha256 stands for the whole patch. It
-fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
+The patch changes Paseo's terminal hook, its one step before a worktree command or a port script
+(`prepareLifecycleCommand`), the allocator by one line, and where Paseo starts its terminal worker from
+(`node apply-patch.mjs --files` names them): only from the copy the starter makes as you in the folder its
+`--worker-copies` names (setup: `~/.local/lib/paseo-box/terminal-worker`), never from Paseo's own copy in `PASEO_HOME`
+([Security](security.md#box-mode-the-daemons-module-search)). It writes nothing unless every anchor fits exactly, the
+allocator runs the port script only through that step and behind the wrap (with purpose `port`, as Paseo does since
+getpaseo/paseo#14382), and each place it closes is the only one of its kind in the package's code (the allocator names
+`portScript`, one terminal manager, two runs of a worktree command). It writes the allocator last, and the allocator's
+line carries a digest of the patch, so its sha256 stands for the whole patch. It fits no Paseo without
+getpaseo/paseo#14382, so no release before 0.22.4 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
 the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
 prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
@@ -544,8 +547,8 @@ with the setup that turned it on before you install Paseo anew: the files it kee
 
 ## Box mode: Paseo's update button
 
-Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest`, and in box mode the
-daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
+Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest` (from a
+nightly `@nightly`, which the updater refuses), and in box mode the daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
 (`box-mode/paseo-updater.mjs`), with a user unit and its socket (`box-mode/paseo-box-updater.service` and
 `paseo-box-updater.socket`):
 
@@ -946,8 +949,10 @@ data roots and the box homes stay as they are.
 
 Rootless Podman's network, pasta, relays every connection of a box from the host's own network, as your user. A box
 therefore reaches each address of the host where something listens: the daemon on `0.0.0.0` or on a tailnet address,
-a preview port, sshd, also the address of an interface that is down (such as `docker0`). The guard closes that with an
-nftables rule on the host, which needs root once (invariant BM36; the rest of box mode needs no root):
+a preview port, sshd, also the address of an interface that is down (such as `docker0`). On a
+host with Tailscale it also reaches Tailscale's service addresses, `100.100.100.100` and `fd7a:115c:a1e0::53`: beside
+DNS, the host's web client answers there, which tells the device's name and tailnet without a login. The guard closes both with nftables
+rules on the host, which need root once (invariant BM36; the rest of box mode needs no root):
 
 ```bash
 sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
@@ -958,7 +963,8 @@ sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
 before any user's services start; a drop-in for `nftables.service` loads it again after each start and reload of
 `nftables.service`, whose own ruleset may flush every table. The rule drops every new
 connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
-and IPv6). Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
+and IPv6), and to Tailscale's service addresses except DNS (TCP and UDP port 53), also on a host without Tailscale,
+which may come later. Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
@@ -968,8 +974,8 @@ Codex's command, is closed too until then: the plugin's starter asks the same ch
 and ends with one sentence that names the guard and the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
-processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN
-or tailnet address.
+processes, so your own programs reach this host only over loopback and at Tailscale's service addresses only DNS, and
+boxes reach no service on this host's own LAN or tailnet address.
 
 Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
 covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the

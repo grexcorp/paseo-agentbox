@@ -125,6 +125,5 @@ not checked.
 - "D5: the offer check finds the reviewer's shape, an offer taken with ! where there may be none, and a status compared
   with the literal invalid however written"
 
-Not covered by an automated test: that the settings screen locks its fields while a save runs, and that only
-the latest catalog refresh shows its result (`client/settings-screen.tsx`). D1 relies on the lock: steps run
-one at a time.
+Not covered by an automated test: that the settings screen locks its fields while a save runs
+(`client/settings-screen.tsx`). D1 relies on the lock: steps run one at a time.

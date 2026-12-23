@@ -4,14 +4,12 @@ import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsAction, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
-import { CATALOG_KEY } from "./keys";
+import { CATALOG_KEY, CONNECTION_TEST_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
-import { testPassed, testView } from "./connection-state";
+import { storeView, testBegins, testPassed, testView } from "./connection-state";
 import { useVaultSettings } from "./settings-store";
 import { testedSettings, type Settings } from "../shared/settings";
 import { LearnMore, Prose, StatusPill } from "./visuals";
-
-const TEST_KEY = ["agentbox", "connection-test"];
 
 /**
  * Runs the server's connection test; the last result is shared between screens, with the settings it ran with
@@ -27,9 +25,10 @@ export function useConnectionTest() {
   useEffect(() => {
     latest.current = values;
   }, [values]);
-  const [running, setRunning] = useState(false);
+  // How many run: new credentials are tested at once, also while the test of the ones before still runs.
+  const [running, setRunning] = useState(0);
   const last = useQuery<ConnectionTestResult | null>({
-    queryKey: TEST_KEY,
+    queryKey: CONNECTION_TEST_KEY,
     queryFn: () => null,
     staleTime: Infinity,
     enabled: false,
@@ -39,11 +38,11 @@ export function useConnectionTest() {
   const run = useCallback(async (): Promise<ConnectionTestResult | null> => {
     const started = latest.current;
     if (started === null) return null;
-    setRunning(true);
+    const show = testBegins(queryClient);
+    setRunning((n) => n + 1);
     try {
       const result = await invoke({});
-      queryClient.setQueryData(TEST_KEY, result);
-      if (testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+      if (show(result) && testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
       return result;
     } catch (error) {
       const failed: ConnectionTestResult = {
@@ -53,14 +52,22 @@ export function useConnectionTest() {
         // The saved settings as the call ended, which a save just before the run (the identity form's) has reached.
         ranWith: testedSettings(latest.current ?? started),
       };
-      queryClient.setQueryData(TEST_KEY, failed);
+      show(failed);
       return failed;
     } finally {
-      setRunning(false);
+      setRunning((n) => n - 1);
     }
   }, [invoke, queryClient]);
 
-  return { run, running, result: last.data ?? null, settings: values };
+  /** Tests a client ID and secret just stored, with the settings as saved then, once nothing else the test reads is missing. */
+  const stored = useCallback(
+    (saved: Settings) => {
+      if (storeView(saved, false).tests) void run();
+    },
+    [run],
+  );
+
+  return { run, running: running > 0, stored, result: last.data ?? null, settings: values };
 }
 
 /**
@@ -77,7 +84,7 @@ export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, t
       label="Test the connection"
       hint={view.hint}
       actionLabel={running ? "Testing…" : "Test"}
-      disabled={running || unsaved}
+      disabled={view.disabled}
       onPress={() => void run()}
     />,
     ...view.steps.flatMap((step) => [

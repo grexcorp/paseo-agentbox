@@ -19,6 +19,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import {
   Launches,
+  UNKNOWN_PURPOSE,
   WRAP_CONFLICT,
   WRAP_CONFLICT_REASON,
   type LaunchesOptions,
@@ -189,6 +190,8 @@ const STARTS: Array<[hook: string, request: Record<string, unknown>]> = [
   ["terminal.create.before", terminal()],
   ["command.run.before", command()],
   ["command.run.before", command({ purpose: "teardown", workspaceId: null })],
+  // The port script of `worktree.servicePorts`: Paseo runs it as `[...wrap, command, ...args]`, without a shell.
+  ["command.run.before", command({ purpose: "port", command: "./port.sh", env: { PASEO_SCRIPTNAME: "web" } })],
 ];
 
 const label = (hook: string, request: Record<string, unknown>) =>
@@ -621,6 +624,82 @@ test("LW3: in built-in mode every start with a project runs behind the own start
       assert.ok(names.includes("AGENT_VAULT_PROXY"), `the session's proxy by name: ${label(hook, request)}`);
   }
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
+});
+
+test("LW3: in box mode a command whose purpose the plugin does not know starts nothing and holds no session; outside box mode it goes on as a setup command", async (t) => {
+  // Paseo can add purposes ("Later releases can add values"): in box mode one the plugin has not checked is refused,
+  // never let through; outside box mode it is started as the plugin starts every command.
+  const request = command({ purpose: "later" });
+  const root = tempDir("av-lw-purpose-");
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
+  const boxMode = launchesIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  await assert.rejects(
+    boxMode.run("command.run.before", request),
+    (error: Error) => error.message === UNKNOWN_PURPOSE,
+    label("command.run.before", request),
+  );
+  assert.ok(
+    boxMode.logs.includes('command.run.before: purpose "later" is not known, nothing starts'),
+    boxMode.logs.join(" | "),
+  );
+  assert.deepEqual(boxMode.sessions, [], "no session for a command that never starts");
+
+  const { run, data, sessions } = launchesIn(t);
+  const wrapped = await run("command.run.before", request);
+  assert.equal(wrapped?.wrap?.[1], join(data, "own-starter.mjs"), "in built-in mode it runs behind the own starter");
+  assert.ok(
+    wrapEnvNames(wrapped.env, BUILT_IN_ENV, startOf("command.run.before", request))!.includes("AGENT_VAULT_PROXY"),
+    "with the project's session",
+  );
+  assert.deepEqual(sessions, ["prj-a"]);
+});
+
+test("LW3: in box mode a start in a workspace without a project starts nothing and holds no session; outside box mode it goes into the neutral box without a session", async (t) => {
+  // Paseo 0.22 has workspaces without a project (`projectId` null). Box mode puts each start in its project's box, so
+  // one without a project is refused (fail closed), never put in the neutral box `none`; outside box mode it goes on as
+  // a start without a project does.
+  const loose = (request: Record<string, unknown>): Record<string, unknown> => ({
+    ...request,
+    workspaceId: "ws-loose",
+  });
+  const starts = STARTS.filter(([, r]) => inProject(r)).map(([hook, request]) => [hook, loose(request)] as const);
+  const root = tempDir("av-lw-loose-");
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
+  const boxMode = launchesIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  boxMode.host.workspaces.set("ws-loose", workspace("ws-loose", null, "Loose", { cwd: "/projects/loose" }));
+  for (const [hook, request] of starts) {
+    await assert.rejects(
+      boxMode.run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.noProject,
+      label(hook, request),
+    );
+    assert.ok(
+      boxMode.logs.includes(`${hook}: nothing starts in a built-in box: workspace ws-loose belongs to no project`),
+      boxMode.logs.join(" | "),
+    );
+  }
+  assert.deepEqual(boxMode.sessions, [], "no session for a start that never runs");
+
+  const { host, run, data, sessions, problems } = launchesIn(t);
+  host.workspaces.set("ws-loose", workspace("ws-loose", null, "Loose", { cwd: "/projects/loose" }));
+  for (const [hook, request] of starts) {
+    const out = await run(hook, request);
+    assert.deepEqual(
+      out?.wrap?.slice(4, 8),
+      ["--container", "paseo-agentbox-none", "--state", join(data, "boxes", "none")],
+      label(hook, request),
+    );
+    assert.ok(
+      !wrapEnvNames(out.env ?? request.env, BUILT_IN_ENV, startOf(hook, request))!.includes("AGENT_VAULT_PROXY"),
+      label(hook, request),
+    );
+  }
+  assert.deepEqual(sessions, [], "no project, no session");
+  assert.deepEqual(problems, []);
 });
 
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {

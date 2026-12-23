@@ -17,8 +17,8 @@ import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /** Every text of the screen and of the Messages tab's Threads card, in one place. */
 export const THREADS_TEXTS = {
-  /** The sidebar footer row and the command center entry that open the screen. */
-  entry: "Messages",
+  /** The sidebar footer row and the command center entry that open the screen, named as its title. */
+  entry: "Threads",
   /** The screen's title. */
   title: "Threads",
   intro: `Each message between projects starts a thread. Here are those of the last ${THREAD_DAYS} days.`,

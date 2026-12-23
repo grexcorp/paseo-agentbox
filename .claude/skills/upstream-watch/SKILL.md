@@ -96,6 +96,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
   relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
+- **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.22.4) (premise `cli-home`:
+  `packages/client/src/node/transport.ts`): the CLI asks for the home folder (`homedir()`) whenever it reaches the
+  daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
+  `/nonexistent`, which it only needs as a text. A CLI that reads or writes a file in the home folder for these
+  commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (its `PATH` finds `podman`); the time Paseo gives a plugin
@@ -131,7 +136,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/session.ts`, `packages/server/src/server/plugins/runtime.ts`,
   `packages/server/src/server/plugins/session-attachments.ts`,
   `packages/server/src/server/agent/providers/claude/agent.ts`,
-  `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git, `portScript`,
+  `packages/server/src/server/agent/providers/codex-app-server-agent.ts`): Paseo's own Git,
   `worktree-include`, the provider checks and the draft listings run on the host without a hook (the provider's
   `command` setting replaces the program there). Box mode's guard (`box-mode/no-host-start`, docs/security.md "Box
   mode: what a project names") relies on three facts of these files: every start of Claude Code and Codex, the
@@ -146,7 +151,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   finding. Paseo creates an agent only while its provider's snapshot entry is `ready` (`resolveCreateConfig`,
   `getReadyProvider`), which the model list without a hook decides: the reason starts without a hook go to the
   neutral box instead of being refused. `command.run.before`
-  reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
+  reaches only worktree setup and teardown and the port script (purpose `port`, getpaseo/paseo#14382); the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding. Box mode's git wrapper (`box-mode/bin/git`, docs/security.md "Box mode: Paseo's own Git") relies on two
   facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in
@@ -155,19 +160,22 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   with those two options, is a finding.
   Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
   `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
-  on its text anchors there and in `worktree-bootstrap.ts`, `session/workspace-scripts/workspace-scripts-service.ts`,
-  `session.ts`, `bootstrap.ts` and `command-run-hook.ts` (`paseo-box-mode-patch.diff`), and on `applyLaunchWrap`
-  (`utils/launch-wrap.ts`) putting the wrap first, which it reads but does not change. A new place that runs a port script, a changed anchor
+  on it running the script only through `prepareLifecycleCommand` (`command.run.before`, purpose `port`, as
+  getpaseo/paseo#14382 does) and then behind the wrap (`PORT_SCRIPT`, which the patch reads but does not change), on
+  `session/workspace-scripts/workspace-scripts-service.ts` asking the hook with purpose `port`, on the anchor in
+  `bootstrap.ts`, and on `applyLaunchWrap` (`utils/launch-wrap.ts`) putting the wrap first, which it reads but does not
+  change. A Paseo without that run is a misfit (the changes: `paseo-box-mode-patch.diff`; which versions: `FLOOR` in `box-mode/paseo-updater.mjs`). A new place that runs a port script, a changed anchor
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a
   terminal starts (around the one `startWorkerTerminalManager` call in `bootstrap.ts`) and on
   `prepareLifecycleCommand` in `utils/worktree.ts` coming before each of the two runs of a `worktree.setup` or
-  `worktree.teardown` command (`execLifecycleCommand`): it refuses a start without a wrap there (BM32), a teardown
-  without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) included. Another terminal manager, a third run of a
+  `worktree.teardown` command (`execLifecycleCommand`) and before the port script: it refuses a start without a wrap
+  there (BM32, BM11), a teardown without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) and a port script no
+  plugin was asked for included. Another terminal manager, a third run of a
   worktree command, or a new way to start either without those two functions is a finding. The patched allocator
-  carries a digest of every edit, so its sha256 stands for the whole patch: any change to the patch needs a new
-  hash in `box-mode/allocator-sha256.txt`.
+  carries a digest of every edit (its one added line), so its sha256 stands for the whole patch: any change to the
+  patch or to the allocator needs a new hash in `box-mode/allocator-sha256.txt`.
 - **Paseo, a project's worktrees folder** (`server/paseo-worktrees.ts`, the mount of built-in boxes and the own
   starter's check, docs/setup.md "Built-in boxes", as of 0.21.6) (premise `worktrees-folder`:
   `packages/server/src/utils/worktree.ts`, `packages/server/src/server/config.ts`, `packages/server/src/utils/path.ts`):
@@ -194,12 +202,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, the providers it turns on by itself** (`box-mode/providers.mjs`, invariant BM33, docs/limits.md "Boxes:
-  what Paseo runs on the host", as of 0.21.6) (premise `paseo-providers`:
+  what Paseo runs on the host", as of 0.22.4) (premise `paseo-providers`:
   `packages/protocol/src/provider-manifest.ts`, `packages/protocol/src/provider-config.ts`,
   `packages/server/src/server/agent/provider-registry.ts`,
   `packages/server/src/server/agent/provider-launch-config.ts`, `plugins/antigravity-provider`, `plugins/fx-provider`,
   `plugins/goose-provider`, `plugins/hermes-provider`, `plugins/hoplite-provider`, `plugins/muse-provider`,
-  `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`): Paseo's providers are those of its manifest
+  `plugins/mistral-vibe-provider`, `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`): Paseo's providers are those of its manifest
   (`AGENT_PROVIDER_DEFINITIONS`) and those its built-in plugins register (`PASEO_PROVIDERS` lists them; a test compares
   it with the devDependency); each is on without an entry in `config.json` unless `enabledByDefault` is false, a
   configured one unless `enabled` is false; `agents.providers.<id>.enabled: false` turns any of them off, and Paseo
@@ -484,7 +492,9 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
 
 - `port-script`: `getpaseo/paseo#14382` (our pull request), `getpaseo/paseo#14381` (its issue),
   `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
-  Own part: the port allocator's edits in `box-mode/apply-patch.mjs` and `box-mode/allocator-sha256.txt`.
+  Own part went: the patch no longer edits the allocator for the port script, it only reads that Paseo sends it
+  through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80), first in
+  Paseo 0.22.4-nightly.20261222.4 and the release 0.22.4, which box mode now requires.
 - `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
   `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.
 - `daemon-git`: search `"git.run.before"` (a hook name of the form `"git.<name>.before"` or `.after`). Own part: the

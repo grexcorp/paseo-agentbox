@@ -61,8 +61,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 ### LW3
 
 With `podman` on the daemon's PATH (built-in mode), every start of `agent.open.before` (each reason and purpose, also
-to read the history), `terminal.create.before` (each source, also without a command) and `command.run.before` runs
-behind the own starter:
+to read the history), `terminal.create.before` (each source, also without a command) and `command.run.before` (a
+worktree's setup and teardown and a service's port script, purpose `port`) runs behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --service-port <port> (a service of `paseo.json`, invariant OS12), --container-host (in box mode),
@@ -101,6 +101,14 @@ working folder Claude names as another box's project folder or whose history lin
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
+In box mode a `command.run.before` whose purpose the plugin does not know (Paseo may add purposes) starts nothing:
+the hook throws `UNKNOWN_PURPOSE` (`server/launches.ts`), logs
+`command.run.before: purpose "<purpose>" is not known, nothing starts`, and no session is made. Outside box mode such
+a command is started as a setup command is.
+In box mode a start in a workspace without a project (Paseo 0.22 has them, `projectId` null) starts nothing: the hook
+throws `BUILT_IN_REFUSED.noProject`, logs `<hook>: nothing starts in a built-in box: workspace <id> belongs to no
+project`, and no session is made; it never goes into the neutral box. Outside box mode such a start goes into the
+neutral box, without a session.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
 (`info`, `image exists`). The tab's starter line: invariant LW4.
@@ -123,7 +131,10 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
-  at each read, so a build that ended shows at once", "LW3 B150: in box mode a failed
+  at each read, so a build that ended shows at once", "LW3: in box mode a command whose purpose the plugin does not
+  know starts nothing and holds no session; outside box mode it goes on as a setup command", "LW3: in box mode a start
+  in a workspace without a project starts nothing and holds no session; outside box mode it goes into the neutral box
+  without a session", "LW3 B150: in box mode a failed
   image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from
   the tab the next tick creates the neutral box", "LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again",
   "LW3: in box mode the plugin at its start writes the neutral start

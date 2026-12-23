@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   ExternalLink,
@@ -14,13 +14,12 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc } from "../shared/rpc";
-import { entryLabel } from "../shared/assignment";
 import {
   gitUrlProblem,
   infisicalUrlProblem,
   proxyUrlProblem,
   sessionTtlProblem,
-  setAssignment,
+  withoutAssignments,
   type Settings,
 } from "../shared/settings";
 import {
@@ -40,10 +39,14 @@ import {
 } from "./draft";
 import { connectionTestRows, useConnectionTest } from "./connection-test";
 import { connectionState } from "./connection-state";
+import { useSbLists } from "./connections-sheet-reads";
 import { CredentialsCard, useCredentialStatus } from "./credentials";
-import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
+import { readCatalogAnew } from "./read-again";
+import { useCatalog } from "./service-list";
+import { RemoveRow, type RemoveDialog } from "./remove-row";
+import { goneProjects, removedProjectsView } from "./removed-projects";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { LearnMore, Prose, SaveLine, StatusPill } from "./visuals";
@@ -107,8 +110,16 @@ function keepDraft(hostId: string, state: DraftState | null): void {
  */
 const savesUnderWay = new Map<string, Promise<boolean>>();
 
-/** The number of the latest catalog refresh per host; only that one shows its result. */
-const latestRefresh = new Map<string, number>();
+/** What Reset asks, offered while the saved settings cannot be read. */
+const RESET_SETTINGS: RemoveDialog = {
+  open: "Reset…",
+  title: "Restore the Default Settings?",
+  text: [
+    "The connection to Infisical, the services chosen for each project and the defaults are cleared on this host. The stored client ID and secret stay.",
+    "This host's sessions are revoked, so running agents get no services until the connection is set up again.",
+  ],
+  confirm: "Restore Defaults",
+};
 
 const EMPTY_PATHS = { clientIdFile: "", clientSecretFile: "" } as Settings;
 
@@ -131,7 +142,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
+  const catalog = useCatalog();
   const projectRefs = useProjects({ hosts: [host.id] }) as ReadonlyArray<{ id: string }>;
   const connectionTest = useConnectionTest();
   // The edits and the saved values they started from: a save writes only the fields edited since,
@@ -142,7 +153,6 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const [saving, setSaving] = useState(() => savesUnderWay.has(host.id));
   // Refreshes under way on this page.
   const [refreshing, setRefreshing] = useState(0);
-  const [removing, setRemoving] = useState<string | null>(null);
   // Once set up, the setup sections fold away behind one row; they stay open while not set up.
   const [showSetup, setShowSetup] = useState(false);
   // While not set up, Behavior and Advanced fold away behind a row of their own.
@@ -162,6 +172,13 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   }, [host.id]);
 
   const values = settings.status === "ready" ? (settings.values as Settings) : null;
+  // Which saved projects are gone is for Paseo's own list to say, asked only when the app does not hold one of them.
+  const ownLists = Object.keys(values?.assignments ?? {});
+  const held = new Set(projectRefs.map((r) => r.id));
+  const paseoLists = useSbLists(
+    ownLists.some((id) => !held.has(id)),
+    true,
+  );
   // Settings screens get no "leave anyway?" prompt from Paseo, so unsaved edits are kept when the
   // page closes and put back over the current saved values when it opens again.
   const restored = useRef(false);
@@ -196,22 +213,12 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     [values],
   );
 
-  // Only the latest refresh shows its result, so an older one that ends later, such as one still
-  // reading with the settings before a save, does not cover it.
   const refreshCatalog = useCallback(async () => {
-    const mine = (latestRefresh.get(host.id) ?? 0) + 1;
-    latestRefresh.set(host.id, mine);
-    const latest = () => latestRefresh.get(host.id) === mine;
     setRefreshing((n) => n + 1);
-    try {
-      const next = await getCatalog({ refresh: true });
-      if (latest()) queryClient.setQueryData(CATALOG_KEY, next);
-    } catch (error) {
-      if (latest()) toast.error(messageOf(error));
-    } finally {
-      setRefreshing((n) => n - 1);
-    }
-  }, [getCatalog, queryClient, toast, host.id]);
+    const failed = await readCatalogAnew(queryClient, () => getCatalog({ refresh: true }));
+    setRefreshing((n) => n - 1);
+    if (failed !== null) toast.error(messageOf(failed));
+  }, [getCatalog, queryClient, toast]);
 
   /** Saves the given edited fields, or all of them; other edits stay in the draft. */
   const save = useCallback(
@@ -280,11 +287,12 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
           {resetOffer !== null ? (
-            <SettingsAction
+            <RemoveRow
               label="Restore the default settings"
-              hint="Clears every value of this plugin on this host"
-              actionLabel="Reset"
-              onPress={() => void resetAndSay(resetOffer, toast)}
+              hint="Clears the Agent Vault settings on this host; Claude accounts, messages and groups stay"
+              dialog={RESET_SETTINGS}
+              write={() => resetAndSay(resetOffer, toast)}
+              theme={theme}
             />
           ) : null}
         </SettingsCard>
@@ -310,8 +318,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       />
     );
   };
-  const knownProjects = new Set(projectRefs.map((r) => r.id));
-  const stale = projectRefs.length > 0 ? Object.keys(values.assignments).filter((id) => !knownProjects.has(id)) : [];
+  const stale = goneProjects(ownLists, paseoLists.latest, projectRefs);
   const cat = catalog.data;
   const head = connectionState(
     cat,
@@ -320,7 +327,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     connectionTest.settings,
   );
   // Projects can be listed while the service list fails or is not read yet; the dialog then says why.
-  const ready = !!cat && cat.configProblems.length === 0;
+  const ready = !!cat && head.complete;
   const catalogProblem = cat
     ? (cat.error ?? (cat.fetchedAt ? null : "The service list has not been read yet; refresh it under Status"))
     : null;
@@ -396,22 +403,17 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           info="Projects that no longer exist on this host but still have services assigned"
         >
           <SettingsCard>
-            {stale.map((id) => (
-              <SettingsAction
-                key={id}
-                label={id}
-                hint={values.assignments[id]?.map(entryLabel).join(", ") || "No services"}
-                actionLabel={removing === id ? "Removing…" : "Remove"}
-                disabled={removing !== null}
-                onPress={() => {
-                  setRemoving(id);
-                  void update((v) => setAssignment(v, id, null).values).then((ok) => {
-                    setRemoving(null);
-                    if (!ok) toast.error("Could not remove the assignment");
-                  });
-                }}
-              />
-            ))}
+            <RemoveRow
+              {...removedProjectsView(values, stale)}
+              // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
+              disabled={paseoLists.settled.state !== "read"}
+              write={async () => {
+                const ok = await update((v) => withoutAssignments(v, stale));
+                if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
+                return ok;
+              }}
+              theme={theme}
+            />
           </SettingsCard>
         </SettingsSection>
       ) : null}
@@ -469,9 +471,9 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             theme={theme}
             values={values}
             update={update}
-            afterStore={() => {
+            afterStore={(saved) => {
               setShowSetup(true);
-              void connectionTest.run();
+              connectionTest.stored(saved);
             }}
           />
         </SettingsSection>

@@ -1,14 +1,17 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { bundleGroups } from "../shared/assignment";
-import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
-import type { Settings } from "../shared/settings";
+import type { CatalogResult, CatalogService, ConnectionTestResult } from "../shared/rpc";
+import { connectionProblems, missingConnectionSettings, testProblems, type Settings } from "../shared/settings";
 import { clock } from "./clock";
-import { count } from "./count";
+import { count, listOf } from "./count";
 import type { Tone } from "./colors";
+import { CONNECTION_TEST_KEY } from "./keys";
+import type { Known } from "./known";
 import type { PillWord } from "./ui-texts";
 
 /*
- * The Agent Vault connection's one state: decided here from the service list and the last connection test, and
- * nowhere else. The page's status pill, the Overview's tile (`connectionState`) and the test's rows (`testView`) take
+ * The Agent Vault connection's one state: decided here from the saved settings, the service list and the last
+ * connection test, and nowhere else. The page's status pill, the Overview's tile (`connectionState`) and the test's rows (`testView`) take
  * it from here, so a test that failed never sits under a pill that says Ready (B2).
  */
 
@@ -26,6 +29,8 @@ export interface ConnectionState {
   steps: boolean;
   /** The services could not be read with a complete setup, or the plugin not asked: the page offers Try Again (F19). */
   retry: boolean;
+  /** Nothing the connection needs is missing or wrong, also while the plugin cannot be asked: Projects can be set. */
+  complete: boolean;
 }
 
 /**
@@ -57,9 +62,10 @@ function clockOf(iso: string): string {
 
 /**
  * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
- * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). A
- * test that failed shows its failed step on the pill once the settings are set up, until a test passes again or a
- * setting it read is changed.
+ * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
+ * is still missing is told from those settings, never from the list, which was read before the last save; only while
+ * they are not read yet does the list's own word hold. A test that failed shows its failed step on the pill once the
+ * settings are set up, until a test passes again or a setting it read is changed.
  */
 export function connectionState(
   cat: CatalogResult | undefined,
@@ -67,34 +73,37 @@ export function connectionState(
   last: ConnectionTestResult | null,
   settings: Settings | null,
 ): ConnectionState {
-  const steps = failed === null && cat !== undefined && cat.configProblems.length > 0;
-  const retry = failed !== null || (!steps && !!cat?.error);
-  return { ...stateWords(cat, failed, testFor(last, settings)), steps, retry };
+  const problems = settings === null ? (cat?.configProblems ?? []) : connectionProblems(settings);
+  const complete = problems.length === 0;
+  const steps = failed === null && !complete;
+  const retry = failed !== null || (complete && !!cat?.error);
+  return { ...stateWords(cat, failed, problems, testFor(last, settings)), steps, retry, complete };
 }
 
 /** The connection's words and pill, as `connectionState` gives them. */
 function stateWords(
   cat: CatalogResult | undefined,
   failed: string | null,
+  problems: readonly string[],
   test: ConnectionTestResult | null,
-): Omit<ConnectionState, "steps" | "retry"> {
+): Omit<ConnectionState, "steps" | "retry" | "complete"> {
   if (failed !== null)
     return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error", detail: null };
+  if (problems.length > 0) {
+    return {
+      label: "Not set up yet",
+      hint: `${problems.join(". ")}. The sections below go in order.`,
+      tone: "warning",
+      pill: "Not set up",
+      detail: null,
+    };
+  }
   if (!cat) {
     return {
       label: "Checking the connection",
       hint: "Reading the service list…",
       tone: "muted",
       pill: "Checking",
-      detail: null,
-    };
-  }
-  if (cat.configProblems.length > 0) {
-    return {
-      label: "Not set up yet",
-      hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
-      tone: "warning",
-      pill: "Not set up",
       detail: null,
     };
   }
@@ -121,7 +130,7 @@ function stateWords(
   if (!cat.fetchedAt) {
     return {
       label: "Checking the connection",
-      hint: "Infisical has not answered yet. Refresh the service list in a moment.",
+      hint: "Infisical has not answered yet",
       tone: "muted",
       pill: "Checking",
       detail: null,
@@ -186,15 +195,28 @@ export function stepTrouble(id: string): string {
   return STEP_WORDS[id]?.failed ?? "This step failed.";
 }
 
-/** The test's rows: the Test button's hint, and one row per step of the last run while none runs. */
+/** The test's rows: the Test button's hint and whether it waits, and one row per step of the last run while none runs. */
 export interface TestView {
   hint: string;
+  disabled: boolean;
   steps: TestStepView[];
 }
 
 const ABOUT = "One login and a test session that is revoked right away";
 
-/** The test as its rows show it, from the same last test and settings `connectionState` takes. */
+/** What the test still waits for, as the words after "once"; null when nothing it reads is missing or wrong (`testProblems`). */
+function testWaitsFor(settings: Settings): string | null {
+  if (testProblems(settings).length === 0) return null;
+  const missing = missingConnectionSettings(settings).map((name) => `the ${name}`);
+  if (missing.length === 0) return "the wrong settings are corrected";
+  return `${listOf(missing)} ${missing.length === 1 ? "is" : "are"} set`;
+}
+
+/**
+ * The test as its rows show it, from the same last test and settings `connectionState` takes. While a setting it reads
+ * is missing or wrong it could only fail, so it waits and names that setting itself (`testWaitsFor`): the status row
+ * above it may say something else, such as that the plugin can't be asked.
+ */
 export function testView(
   last: ConnectionTestResult | null,
   settings: Settings | null,
@@ -202,13 +224,16 @@ export function testView(
   unsaved: boolean,
 ): TestView {
   const test = testFor(last, settings);
+  const waits = settings === null ? null : testWaitsFor(settings);
   const hint = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
     : running
       ? "Checking the saved settings…"
       : test
         ? `${test.ok ? "Passed" : "Failed"} at ${clockOf(test.ranAt)}. ${ABOUT}.`
-        : ABOUT;
+        : waits !== null
+          ? `Once ${waits}`
+          : ABOUT;
   const failed = test?.steps.find((step) => step.status === "failed");
   const notChecked =
     failed === undefined
@@ -239,7 +264,7 @@ export function testView(
           return { key, label: step.label, pill: "Not checked", tone: "muted", hint: notChecked, detail: null };
         })
       : [];
-  return { hint, steps };
+  return { hint, disabled: running || unsaved || waits !== null, steps };
 }
 
 /**
@@ -254,7 +279,81 @@ export function testFor(last: ConnectionTestResult | null, settings: Settings | 
   return same ? last : null;
 }
 
+/** The row of Store in the machine identity's form: what a press does, and whether a test follows it. */
+export interface StoreView {
+  label: string;
+  hint: string;
+  tests: boolean;
+}
+
+/**
+ * What Store does with the client ID and secret typed: it stores both, and tests the connection once nothing else that
+ * test reads is missing or wrong (`testProblems`). While something is, it could only fail, so none runs and the row
+ * names what is missing.
+ */
+export function storeView(settings: Settings, replacing: boolean): StoreView {
+  const stored: Settings = { ...settings, clientIdFile: "stored", clientSecretFile: "stored" };
+  const waitsFor = testWaitsFor(stored);
+  const tests = waitsFor === null;
+  const waits = `The connection can be tested once ${waitsFor} too`;
+  if (replacing) {
+    const replaces = "Replaces the stored ones and revokes this host's sessions";
+    return {
+      label: "Store the new credentials",
+      hint: tests ? `${replaces}, then tests the connection` : `${replaces}. ${waits}`,
+      tests,
+    };
+  }
+  return tests
+    ? { label: "Store and test", hint: "Stores both values, then tests the connection", tests }
+    : { label: "Store both values", hint: waits, tests };
+}
+
+/** The number of the latest connection test, per client; the result of one before it is not shown. */
+const latestTest = new WeakMap<QueryClient, number>();
+
+/** Makes every test that has begun one of before; answers the number after them. */
+function nextTest(client: QueryClient): number {
+  const next = (latestTest.get(client) ?? 0) + 1;
+  latestTest.set(client, next);
+  return next;
+}
+
+/**
+ * A connection test begins. Answers what takes its result and shows it in every tab; it answers false and shows
+ * nothing once a newer test began or other credentials were stored meanwhile (`credentialsReplaced`).
+ */
+export function testBegins(client: QueryClient): (result: ConnectionTestResult) => boolean {
+  const mine = nextTest(client);
+  return (result) => {
+    if (latestTest.get(client) !== mine) return false;
+    client.setQueryData(CONNECTION_TEST_KEY, result);
+    return true;
+  };
+}
+
+/**
+ * Another client ID and secret were stored: the last test's result was for the ones before, which the settings do not
+ * show (the files keep their paths), so it goes, and that of a test still running is not shown.
+ */
+export function credentialsReplaced(client: QueryClient): void {
+  nextTest(client);
+  client.setQueryData(CONNECTION_TEST_KEY, null);
+}
+
 /** Whether the last test passed: then the service list is read again. */
 export function testPassed(test: ConnectionTestResult): boolean {
   return test.ok;
+}
+
+/**
+ * The services Infisical gave, from the plugin's answer: not read while Infisical never answered, so nothing takes that
+ * for a list without services and says one is gone. Still read while the first answer is out; can't be read once that
+ * failed, or while the connection is not set up.
+ */
+export function listedServices(cat: Known<CatalogResult>): Known<readonly CatalogService[]> {
+  if (cat.state !== "read") return cat;
+  const { services, fetchedAt, error, configProblems } = cat.value;
+  if (fetchedAt !== null) return { state: "read", value: services };
+  return { state: error === null && configProblems.length === 0 ? "reading" : "failed" };
 }

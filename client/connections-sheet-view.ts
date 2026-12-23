@@ -28,6 +28,7 @@ import { lockedText, PHASE_TEXTS, phaseView } from "./sb-phase";
 import type { Known } from "./known";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { firstBy } from "../shared/first-by";
+import { goneProjects } from "./removed-projects";
 import { lacksService } from "./sb-routes";
 import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
 import { dayClock } from "./clock";
@@ -256,19 +257,15 @@ function firstAgent(lists: Lists): RouteAgent | null {
 
 /**
  * The project IDs the messages document holds settings for (a route from or to it, its switch within it, its rules for
- * agent schedules) that neither Paseo's project list, as read (`listsRpc`, `latest`), nor the tab's projects (Paseo's
- * `useProjects`) hold, sorted; none while that list is not read or its last read failed, so a list still loading, not
- * readable or older than a project made since never makes a project look removed.
+ * agent schedules) that Paseo no longer has (`goneProjects`). The empty ID a document may hold is one too, as
+ * Switchboard listed it, so its settings can be removed.
  */
 export function removedProjects(
   messages: MessagesSettings,
   lists: Known<Lists>,
   projects: readonly TabProject[],
 ): string[] {
-  if (lists.state !== "read") return [];
-  const listed = new Set([...lists.value.projects.map((p) => p.projectId), ...projects.map((p) => p.id)]);
-  // The empty ID a document may hold too, as Switchboard listed it, so its settings can be removed.
-  return [...projectsWithSettings(messages)].filter((id) => !listed.has(id)).sort();
+  return goneProjects(projectsWithSettings(messages), lists, projects);
 }
 
 /**

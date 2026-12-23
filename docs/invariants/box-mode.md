@@ -191,7 +191,8 @@ and a tty, and `podman start` from a terminal starts a stopped box.
 ### BM11
 
 A `worktree.servicePorts.portScript` from `paseo.json` never runs in the daemon, whatever the box writes and whoever
-starts the service: the patched Paseo runs it only behind a plugin's wrap and refuses it without one. That
+starts the service: the patched Paseo runs it only behind a plugin's wrap and refuses it without one (Paseo asks
+`command.run.before` with purpose `port`, the patched step before it refuses a start without a wrap). That
 holds for a program of the project or a worktree, for the shell, `perl`, `python3` or `node` with a file of the box
 named like the service, in the project, a worktree (also of a branch that carries it), a folder of the box opened as a
 project, after the box swapped `paseo.json` (rename, link, hard link, the worktree folder itself, while a worktree is
@@ -287,8 +288,10 @@ or folder; and so are the folder of the `paseo` it is given (it goes on the daem
 sticky) and every folder above it. Otherwise, and when it finds no `@getpaseo/server`, no `@getpaseo/plugin` or no
 allocator for the `paseo` it is given, or cannot read the packages whole, it prints one sentence, exits 78 and starts
 nothing (podman is not called). `setup.sh on` checks the packages the same way. The patch writes nothing unless all its
-anchors fit and the allocator is the only file of the package's code (`dist`, without types and the app's web bundle)
-that names `portScript`.
+anchors fit, the allocator runs the port script only through `prepareLifecycleCommand` and behind the wrap
+(`PORT_SCRIPT`, Paseo since getpaseo/paseo#14382; a Paseo that runs it without the hook is a misfit), Paseo asks the
+hook for it with purpose `port`, and the allocator is the only file of the package's code (`dist`, without types and
+the app's web bundle) that names `portScript`.
 
 **Test:**
 
@@ -322,8 +325,9 @@ that names `portScript`.
   nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
   "apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written",
-  "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
-  `test/box-mode-apply-patch.test.ts`
+  "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written", "apply-patch:
+  a Paseo that runs the port script itself, not through command.run.before with purpose port, is a misfit, nothing
+  written" in `test/box-mode-apply-patch.test.ts`
 - "starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally" in
   `test/box-mode-starter.test.ts` (a patched Paseo starts)
 
@@ -777,15 +781,15 @@ stderr.
 
 ### BM32
 
-No terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon without a
-plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave one (no plugin
+No terminal, no `worktree.setup` or `worktree.teardown` command from `paseo.json` and no port script starts in the
+daemon without a plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave one (no plugin
 loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and a
 teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
 reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
 patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
-code. The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
+code, or when Paseo no longer runs a worktree command behind the wrap it got (`LIFECYCLE_RUN`). The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
 `@getpaseo/plugin`, not only those the patch changes (an unpatched file the patched code imports could undo it), and the
-folders above them, as the allocator's (BM14). The patch writes the allocator last, and its patched text carries a
+folders above them, as the allocator's (BM14). The patch writes the allocator last, and its one added line carries a
 digest of every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the
 patch, does not start.
 
@@ -800,7 +804,9 @@ patch, does not start.
   written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
   "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo",
   "apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing
-  written" in `test/box-mode-apply-patch.test.ts`
+  written", "apply-patch: it fits a terminal hook with or without the caller handed to the hook (0.21.6 had none)",
+  "apply-patch: patched, the port script runs only behind a plugin's wrap, never without one, and its port comes back"
+  in `test/box-mode-apply-patch.test.ts`
 - "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
   would undo the patch, nothing started" (also the patched worktree commands' folder) in
   `test/box-mode-starter.test.ts`
@@ -897,7 +903,10 @@ With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from 
 `host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
 interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
 on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
-outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
+outside, and the host user's own `paseo` still reaches the daemon. At Tailscale's service addresses,
+`100.100.100.100` and `fd7a:115c:a1e0::53`, which are no local address of the host though its Tailscale answers there,
+the guard leaves the host user's processes, and so a box, only DNS (TCP and UDP port 53): neither the web client nor
+Taildrive, for the host user's own programs too. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
 where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
 the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
@@ -913,7 +922,8 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 
 - "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
   host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
-  `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
+  `test/box-mode/network.test.ts`; "BM36 box mode: at Tailscale's service addresses, IPv4 and IPv6, a built-in box and
+  the host user reach DNS on port 53 and nothing else" there (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`

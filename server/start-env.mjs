@@ -26,8 +26,9 @@ const omitted = (name, why) => ({ name, by: "paseo", starts: [], why });
 /**
  * One row for each name; a `*` in it stands for one or more capitals, digits and underscores.
  * - `starts`: the kinds of start that get it: `claude` (Claude Code), `agent` (another provider), `terminal`, `service`
- *   (the terminal of a service of paseo.json, `isServiceStart`), `command` (a worktree's setup and teardown command, and a port script, which box mode's
- *   patch hands to the same hook), `neutral` (a start without the plugin's hook). None: left out on purpose.
+ *   (the terminal of a service of paseo.json, `isServiceStart`), `command` (a worktree's setup and teardown command,
+ *   and a port script, which Paseo sends through the same hook from 0.22.4 on), `neutral` (a start without the plugin's
+ *   hook). None: left out on purpose.
  * - `by`: `plugin` for what the plugin puts into the request's variables, named only when they hold it; `paseo` for what
  *   Paseo or its Agent SDK sets, mostly after the hook, so it is named whatever they hold; `request` for what Paseo
  *   sets in the request itself, before the hook, so it is named only when the request holds it and the value is never

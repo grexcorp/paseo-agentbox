@@ -47,9 +47,9 @@
     "tickets": "node --import tsx scripts/open-tickets.ts"
   },
   "devDependencies": {
-    "@getpaseo/cli": "0.21.6",
-    "@getpaseo/client": "0.21.6",
-    "@getpaseo/plugin": "0.21.6",
+    "@getpaseo/cli": "0.22.4",
+    "@getpaseo/client": "0.22.4",
+    "@getpaseo/plugin": "0.22.4",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",

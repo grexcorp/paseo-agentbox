@@ -210,8 +210,9 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
 
 ### No services from `paseo.json`
 
-A project's `paseo.json` can name services. Their `servicePorts.portScript` runs on the host as the daemon user,
-outside the box, and no plugin hook reaches it ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
+A project's `paseo.json` can name services. Before Paseo 0.22.4 their `servicePorts.portScript` runs on the host as the
+daemon user, outside the box, and no plugin hook reaches it; from 0.22.4 on it runs in the project's box, but still on
+the host while the plugin is off or Podman is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
 write that file, and can start the service itself through Paseo's tool `start_workspace_script`. Do not start such
 services from Paseo. Box mode closes this: its Paseo is patched to run a port script only behind the plugin's wrap
 and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names)).
@@ -255,10 +256,12 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 ### The host's addresses blocked for the boxes
 
 In box mode, its network guard does this ([Box mode: the network guard](setup.md#box-mode-the-network-guard)): an
-nftables rule drops every new connection of your user's processes to an address of the host other than loopback, and
-rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
+nftables rule drops every new connection of your user's processes to an address of the host other than loopback and to
+Tailscale's service addresses except DNS, and rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
 for the daemon user yourself: a rule on `169.254.1.2` alone is not enough, since the packets the host sees come from
-pasta in the host's own network and name the host's real address. Then try from inside a box that a service of the
+pasta in the host's own network and name the host's real address. On a host with Tailscale, block its service addresses
+`100.100.100.100` and `fd7a:115c:a1e0::53` too, except DNS on port 53: they are no address of the host, but its
+Tailscale web client answers there. Then try from inside a box that a service of the
 host no longer answers.
 
 <a id="hardened-token-gateway"></a>

@@ -368,7 +368,7 @@ function readyHost(): Host {
 
 /** The ruleset net-guard.sh writes, for `uid`. */
 const GUARD_RULES = (uid: number) =>
-  `table inet paseo_box_net_guard {\n  chain output {\n    meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n    meta skuid ${uid} ct state new fib daddr type local ip6 daddr != ::1 reject\n  }\n}\n`;
+  `table inet paseo_box_net_guard {\n  chain tailscale {\n    tcp dport 53 return\n    udp dport 53 return\n    reject\n  }\n  chain output {\n    meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n    meta skuid ${uid} ct state new fib daddr type local ip6 daddr != ::1 reject\n    meta skuid ${uid} ct state new ip daddr 100.100.100.100 jump tailscale\n    meta skuid ${uid} ct state new ip6 daddr fd7a:115c:a1e0::53 jump tailscale\n  }\n}\n`;
 
 /** Box mode's network guard as `net-guard.sh on` leaves it, with its rule for `uid`; the namespace maps 0 to 1000. */
 function guardOn(host: Host, uid = 1000): void {

@@ -70,7 +70,7 @@
 ## Boxes: what Paseo runs on the host
 
 Checked in the code of Paseo 0.21.1 (`@getpaseo/server`). A box only covers what Paseo starts through a hook with a
-launch wrap. These run on the host as the daemon user, and no plugin hook reaches them:
+launch wrap. These run on the host as the daemon user, and no plugin hook reaches them, but where an item says so:
 
 - Provider checks. Paseo starts each provider's command on the host: Claude Code and Codex by default, or the
   program the provider's `command` setting names instead (`agents.providers.<id>.command`, which also reaches every
@@ -83,8 +83,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
   docs/security.md, "Box mode: what a project names"). Box mode runs no other provider (the next item).
-- Providers but Claude Code and Codex. Paseo 0.21.6 turns on copilot, opencode, pi and the providers of its built-in
-  plugins (antigravity, fx, goose, hermes, hoplite, muse) by itself and asks each whose program it finds on the
+- Providers but Claude Code and Codex. Paseo 0.22.4 turns on copilot, opencode, pi and the providers
+  of its built-in plugins (antigravity, fx, goose, hermes, hoplite, muse, mistral-vibe) by itself and asks each whose program it finds on the
   daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
   the project folder as its folder, or opencode's shared helper server. An ACP agent also gets file reads and writes
   in the daemon without a check of the path (`readTextFile`, `writeTextFile`; Paseo does not hold it to its own
@@ -114,9 +114,9 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   the folder's owner ("dubious ownership") does not stop it either: Paseo sets `GIT_DIR` itself for some calls, and
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
   (docs/security.md, "Box mode: Paseo's own Git").
-- `paseo.json`. `worktree.servicePorts.portScript` runs as a program, without a hook, each time a service script
-  starts. `command.run.before` reaches only `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go
-  through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
+- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; before
+  Paseo 0.22.4 without a hook, since then (getpaseo/paseo#14382) through `command.run.before` with purpose `port`, which also
+  reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
   `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
   that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
   wrap and are refused without one, so the hooks are not their only cover: without the plugin (turned off, reloading,
@@ -170,10 +170,12 @@ and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's ow
 Paseo's update button works in box mode only through box mode's updater (docs/setup.md, "Box mode: Paseo's update
 button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
 
-- It updates only to `latest` or a release `x.y.z` that the registry names, never below Paseo 0.19.0 (the oldest the
-  box-mode patch fits, `FLOOR` in `box-mode/paseo-updater.mjs`) and never below the installed version. A nightly only
-  with `--allow-nightly` in the unit; Paseo's button asks for `latest`, so a nightly installed by hand refuses the
-  button's update as a downgrade.
+- It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
+  (the oldest the box-mode patch fits: no older Paseo sends the port script through `command.run.before`) and never below the installed version. A nightly only
+  with `--allow-nightly` in the unit and by its number. Paseo's button asks for the channel of the installed version:
+  from a release for `latest`, from a nightly installed by hand for `nightly`, which the updater never takes, so it
+  refuses. The nightlies from 0.22.4-nightly.20261222.4 on move the workspaces into `paseo.db`, and Paseo 0.22.4 does
+  not start on such a `PASEO_HOME`: stay on the nightly until a release has that database.
 - It refuses a version the patch does not fit or whose patched port allocator is not in
   `box-mode/allocator-sha256.txt`: until the plugin follows a new Paseo, the button shows that refusal.
 - One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at
@@ -207,17 +209,20 @@ boxes"). In such a box:
   a recent enough pasta cannot start a built-in box ([Setup](setup.md#built-in-boxes) names the release and what the
   box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
   gateway's address. In box mode with its network guard, no address of the host does: a service on the host is not
-  reachable from a box (invariant BM36, [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
+  reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
+  [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
 
 ## Box mode: what the network guard costs
 
 Box mode's network guard ([Setup](setup.md#box-mode-the-network-guard)) is an nftables rule on the host that drops every
-new connection of the host user's processes to an address of the host other than loopback. The rule matches the host
+new connection of the host user's processes to an address of the host other than loopback, and to Tailscale's service
+addresses `100.100.100.100` and `fd7a:115c:a1e0::53` except DNS on port 53. The rule matches the host
 user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
 user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
 the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet
-address fails, `localhost` and `127.0.0.1` work. The daemon runs as the boxes' user and is not matched; the host user's
+address fails, `localhost` and `127.0.0.1` work. At Tailscale's service addresses they too reach only DNS: neither
+the web client nor Taildrive. The daemon runs as the boxes' user and is not matched; the host user's
 `paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests run under the rule in
 CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address outside. Other machines
 reach the host as before: the rule matches only connections that start on the host. Boxes lose every service of this

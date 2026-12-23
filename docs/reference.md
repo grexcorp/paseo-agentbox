@@ -13,7 +13,7 @@
   of that bundle as single services. Assignments are stored per Paseo project (also for projects without
   Git). Projects without their own list use the host defaults, which are empty out of the box.
 - **Session at launch:** before an agent opens, a terminal starts or a `paseo.json` setup/teardown command
-  runs, the plugin fetches a session for the project's services and passes it as environment variables.
+  or port script (from Paseo 0.22.4 on) runs, the plugin fetches a session for the project's services and passes it as environment variables.
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is reused, launches
   get exactly the same variables, so a plugin reload does not reopen agents for nothing.
@@ -97,8 +97,8 @@ choices, never a secret.
 At most 1000 projects can have their own list of services, and at most 1000 their own Claude account
 (`MAX_PROJECTS` in `shared/settings.ts`). A change that would give one more project its own list or account
 changes nothing and says so in one sentence; changing or removing a project's own list or account works at the
-limit too. A project removed from Paseo still counts: take its list out under *Removed projects*; its own
-account goes when you remove that account.
+limit too. A project removed from Paseo still counts: *Clean Up…* under *Removed projects* on the *Agent Vault* tab
+takes out the lists of all of them, after a dialog that names them; its own account goes when you remove that account.
 A settings document past the limit (written by hand or by another program) does not match the schema and is
 refused before any project is read. The plugin then treats it like any document it cannot read: the daemon logs
 that the document is invalid and keeps the settings it applied last (after a daemon start there are none, so

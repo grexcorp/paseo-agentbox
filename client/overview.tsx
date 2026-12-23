@@ -1,20 +1,21 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
-import { catalogRpc } from "../shared/rpc";
 import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { claudeTile } from "./claude-view";
 import { useBoxList } from "./box-list";
-import { boxesPart, connectionsPart, overviewRows, OVERVIEW_TEXTS } from "./overview-view";
+import { boxesPart, connectionsPart, overviewRows, OVERVIEW_TEXTS, vaultPart } from "./overview-view";
 import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";
 import { useClaudeStatus } from "./claude-screen";
-import { BOXES_KEY, CATALOG_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
-import { useMessagesReads } from "./sb-messages-reads";
+import { BOXES_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
+import { useReadAgain } from "./read-again";
+import { useCatalog } from "./service-list";
+import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { known } from "./sb-route-reads";
 import { loaded } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
@@ -24,6 +25,9 @@ import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
 import { Prose, Tile } from "./visuals";
 import { messageOf } from "../shared/one-line";
+
+/** Every query the rows read, by its key: what Check Again reads again. */
+const OVERVIEW_KEYS = [...MESSAGES_KEYS, SB_SCHEDULES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, BOXES_KEY];
 
 /** The welcome, once per device until hidden. */
 function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
@@ -45,8 +49,7 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
  * The tiles of Scheduled runs and Messages: what each tab would say first, from the messages document, Paseo's schedule
  * list (read as the Scheduled runs tab reads it, so the two share it) and the Messages tab's reads.
  */
-function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
-  const queryClient = useQueryClient();
+function useSbTiles(): SbTile[] {
   const settings = useSettings(messagesDefinition);
   const messagesDocument = loaded(settings);
   const fetchSchedules = useRpc(schedulesRpc);
@@ -59,26 +62,18 @@ function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
     enabled: messagesDocument.state === "read",
   });
   const messages = useMessagesReads(messagesDocument, settings.status === "ready" ? (settings.revision ?? null) : null);
-  const refresh = () => {
-    messages.refresh();
-    void queryClient.invalidateQueries({ queryKey: SB_SCHEDULES_KEY });
-  };
-  if (messagesDocument.state !== "read") return { tiles: unreadTiles(messagesDocument.state), refresh };
-  return {
-    tiles: [
-      runsTile(messagesDocument.value, known(list), messages.reads.status, new Date()),
-      messagesTile(messagesDocument.value, messages.reads),
-    ],
-    refresh,
-  };
+  if (messagesDocument.state !== "read") return unreadTiles(messagesDocument.state);
+  return [
+    runsTile(messagesDocument.value, known(list), messages.reads.status, new Date()),
+    messagesTile(messagesDocument.value, messages.reads),
+  ];
 }
 
 /** The overview tab: the welcome, then one row per tab, each a pill and one short line (F23); and Check Again. */
 export function Overview({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();
-  const queryClient = useQueryClient();
-  const getCatalog = useRpc(catalogRpc);
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
+  const again = useReadAgain(OVERVIEW_KEYS);
+  const catalog = useCatalog();
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
   const connectionTest = useConnectionTest();
@@ -92,19 +87,10 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     connectionTest.settings,
   );
   const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
-  const sb = useSbTiles();
-  const [runs, messages] = sb.tiles;
+  const [runs, messages] = useSbTiles();
   const rows = overviewRows({
     connections: connectionsPart(projects.length),
-    vault: {
-      // The setup hint points at the sections of the Agent Vault tab, which the overview does not show.
-      line:
-        head.tone === "warning"
-          ? "Not set up yet. The Agent Vault tab goes through it step by step."
-          : `${head.label}. ${head.hint}`,
-      tone: head.tone,
-      pill: head.pill,
-    },
+    vault: vaultPart(head),
     claude: claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()),
     boxes: boxesPart(setupView(setup.answer, boxes.answer, false), setup.answer.state, boxes.answer),
     runs: runs!,
@@ -132,14 +118,10 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
       <SettingsCard>
         <SettingsAction
           label={OVERVIEW_TEXTS.readAgain}
-          actionLabel={OVERVIEW_TEXTS.checkAgain}
-          onPress={() => {
-            void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
-            void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
-            void queryClient.invalidateQueries({ queryKey: SETUP_KEY });
-            void queryClient.invalidateQueries({ queryKey: BOXES_KEY });
-            sb.refresh();
-          }}
+          hint={again.hint ?? undefined}
+          actionLabel={again.label}
+          disabled={again.disabled}
+          onPress={again.press}
         />
       </SettingsCard>
     </View>
