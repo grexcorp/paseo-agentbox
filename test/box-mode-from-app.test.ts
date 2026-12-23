@@ -818,8 +818,11 @@ test("B175: no login shell in box mode, nor while anything else is missing", asy
 
 test("B175: no start of an agent starts a login shell", async (t) => {
   const host = readyHost();
+  // Only the stand-ins' folder: without Podman, which the machine may have, the setup is not complete for a start. One
+  // that goes through: test/launch-wrap.test.ts.
+  symlinkSync("/usr/bin/cat", join(host.bin, "cat"));
+  host.env.PATH = host.bin;
   const { h } = start(t, host);
-  // This host's setup is not complete for a start; one that goes through: test/launch-wrap.test.ts.
   await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /setup is not complete/);
   assert.equal(logins(host), 0);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
