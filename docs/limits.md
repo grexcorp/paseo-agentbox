@@ -33,12 +33,11 @@
 
 - Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) when the plugin is
   installed, when it is updated and each time it loads. An install or update that does not fit is refused, and an update
-  leaves the plugin as it was. An installed plugin that no longer fits, after Paseo is downgraded, does not load: outside
-  box mode Paseo then starts agents, terminals and commands on the host, without a box. With the plugin marked as
-  required (`paseo plugin require agentbox`) the daemon does not start instead. An app older than that version does not
-  show the plugin's pages; the daemon's part still runs. The checklist *Setup* checks what the plugin needs, that every
-  enabled provider applies the launch wrap, rather than a version number
-  ([Recommended hardening](hardening.md#standard-paseo-wrap)).
+  leaves the plugin as it was. An installed plugin that no longer fits, after Paseo is downgraded, does not load:
+  outside box mode Paseo then starts agents, terminals and commands on the host, without a box, until Paseo is updated
+  again. An app older than that version does not show the plugin's pages; the daemon's part still runs. The checklist
+  *Setup* checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
+  number ([Recommended hardening](hardening.md#standard-paseo-wrap)).
 - Claude accounts: a limit is seen only after an agent's turn has failed, subagents' limits are not seen on their
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).

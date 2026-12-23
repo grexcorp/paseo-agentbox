@@ -132,7 +132,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-protocol.diff packages/protocol/src || return 1
   diff_to paseo "$from" "$newest" paseo-host.diff packages/server/src/server/plugins || return 1
   diff_to paseo "$from" "$newest" paseo-ids.diff packages/server/src/server/workspace-registry-model.ts || return 1
-  diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json || return 1
+  diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json packages/app/src/plugins/registry.ts || return 1
   diff_to paseo "$from" "$newest" paseo-project-icon.diff packages/app/src/plugins/react-native/project-icon.tsx \
     packages/app/src/components/project-icon-view.tsx || return 1
   diff_to paseo "$from" "$newest" paseo-theme.diff packages/app/src/plugins/theme.ts packages/app/src/styles/theme.ts \
