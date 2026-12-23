@@ -216,7 +216,12 @@ export const SETUP_CLOSED = "Agents can't start until then";
 const LOG_SAYS_WHY = "The daemon log says why";
 const VAULT_SAYS_WHY = "The Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
-const NO_ANSWER: SetupStep = { title: "Podman doesn't answer", why: LOG_SAYS_WHY, act: "again" };
+const noAnswer = (more: string): SetupStep => ({
+  title: "Podman doesn't answer",
+  why: LOG_SAYS_WHY,
+  more,
+  act: "again",
+});
 /** Nothing to do: the check is fine, or it only hardens this computer further, which the tab says apart (LW4). */
 const NO_STEP = null;
 
@@ -240,7 +245,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   podmanReady: NO_STEP,
   podmanMissing: { title: "Install Podman", why: "It isn't on the daemon's PATH", act: "docs" },
-  podmanUnreadable: NO_ANSWER,
+  podmanUnreadable: noAnswer(SETUP_SENTENCES.podmanUnreadable),
   podmanNotRootless: { title: "Run Podman without root", why: "Boxes need rootless Podman", act: "docs" },
   podmanOld: {
     title: "Update Podman",
@@ -262,7 +267,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     act: "build",
   },
   imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },
-  noBoxOverview: NO_ANSWER,
+  noBoxOverview: noAnswer(SETUP_SENTENCES.noBoxOverview),
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
   infisicalFailed: {

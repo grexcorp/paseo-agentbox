@@ -2406,6 +2406,11 @@ test("while the box list has no overview (Podman did not answer), Podman and the
     view.steps.map((s) => [s.tone, s.title, s.line.text, s.button]),
     [["danger", "Podman doesn't answer", "The daemon log says why", AGAIN]],
   );
+  // What can be behind it, one press away, with the docs on Podman.
+  assert.deepEqual(view.steps[0]?.opens, {
+    more: SETUP_SENTENCES.noBoxOverview,
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.podman}`,
+  });
   assert.deepEqual(
     [view.title, setupLeads(setupRead(ALL_GREEN), NO_PODMAN), view.next, view.pill],
     ["Setup · 1 step left", true, "podman", { tone: "danger", label: "Problem" }],
