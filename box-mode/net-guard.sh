@@ -22,8 +22,10 @@
 #
 # on writes the ruleset to RULES (root's, mode 644; the setup checklist reads which uid it names) and the system unit
 # UNIT, which loads it at boot before any user's services, and now; a drop-in for nftables.service loads it again
-# after each start and reload of nftables.service, whose own ruleset may flush every table. Run again, it loads the
-# same ruleset again. off stops and removes the unit, the drop-in, the table and the file. check says in one sentence whether the guard is on: the unit
+# after each start and reload of nftables.service, whose own ruleset may flush every table. Run again, also for another
+# user, it replaces the loaded rules in one transaction and leaves a running unit running: its stop would delete the
+# table, and a connection a box opened before the next start would outlive it (the rules match new ones only). When
+# the load fails, the old rules and their file stay as they were, and on says so. off stops and removes the unit, the drop-in, the table and the file. check says in one sentence whether the guard is on: the unit
 # active and, as root, the table loaded. Every refusal prints one sentence on stderr and exits 78.
 main() {
   set -eu
@@ -72,7 +74,7 @@ on() {
   uid=$(id -u -- "$2" 2> /dev/null) || refuse "there is no user $2; nothing was changed."
   [ "$uid" -ne 0 ] || refuse "the host user must not be root: box mode runs rootless Podman; nothing was changed."
 
-  # The ruleset loads in one go and replaces an older one: `table` makes it when missing, `delete` empties it.
+  # The ruleset loads in one go and replaces an older one: `table` makes it when missing, `delete` removes it.
   ruleset="table inet $table
 delete table inet $table
 table inet $table {
@@ -92,10 +94,10 @@ table inet $table {
   # Checked before anything is written: a kernel or nft without one of these refuses the whole ruleset.
   printf '%s\n' "$ruleset" | "$nft" --check -f - || refuse "nft does not take the rule on this host (see above); nothing was changed."
 
-  mkdir -p "$(dirname "$rules")"
+  # All three files are written beside their places first, so a write that fails changes no rule and no unit.
+  mkdir -p "$(dirname "$rules")" "$(dirname "$drop_in")"
   printf '%s\n' "# Box mode's network guard for user $2 (uid $uid), written by net-guard.sh." "$ruleset" > "$rules.new"
   chmod 644 "$rules.new"
-  mv -f "$rules.new" "$rules"
   cat > "$unit_file.new" << UNIT
 # Box mode's network guard, written by net-guard.sh (docs/setup.md, "Box mode: the network guard").
 [Unit]
@@ -120,9 +122,7 @@ ExecStop=-$nft delete table inet $table
 WantedBy=multi-user.target
 UNIT
   chmod 644 "$unit_file.new"
-  mv -f "$unit_file.new" "$unit_file"
   # A start or reload of nftables.service may flush every table while this unit stays active: load the rule after it.
-  mkdir -p "$(dirname "$drop_in")"
   cat > "$drop_in.new" << DROPIN
 # Box mode's network guard, written by net-guard.sh: its rule again after nftables.service loads its own. A failure
 # (the leading -) never fails nftables.service; the setup checklist reads the guard unit.
@@ -131,10 +131,22 @@ ExecStartPost=-$nft -f $rules
 ExecReload=-$nft -f $rules
 DROPIN
   chmod 644 "$drop_in.new"
+  # Loaded here, not by the unit: a restart would delete the table first, and a reload hides a failure (the leading - of
+  # ExecReload). Before the rules file is in place, which names the user of the rules in force.
+  if ! "$nft" -f "$rules.new"; then
+    rm -f "$rules.new" "$unit_file.new" "$drop_in.new"
+    rmdir "$(dirname "$rules")" "$(dirname "$drop_in")" 2> /dev/null || true
+    refuse "nft did not load the rules (see above); rules loaded before stay in force; nothing was changed."
+  fi
+  mv -f "$rules.new" "$rules"
+  mv -f "$unit_file.new" "$unit_file"
   mv -f "$drop_in.new" "$drop_in"
   systemctl daemon-reload
   systemctl enable --quiet "$unit"
-  systemctl restart "$unit"
+  # Does nothing while the unit is active, so it does not make a runtime folder removed by hand again: the daemon would
+  # take the guard for off. systemd removes the folder at the unit's stop, whoever made it.
+  systemctl start "$unit"
+  [ -d "/run/$name" ] || mkdir "/run/$name"
   check
 }
 
