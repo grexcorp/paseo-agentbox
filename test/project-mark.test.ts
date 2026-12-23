@@ -268,11 +268,9 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   assert.equal(uses.length, PLACES.length + 2, uses.join());
 });
 
-/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More. */
+/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' More, Connections' route lines in More. */
 const NAMED = [
-  { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
-  { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
-  { file: "client/sb-threads-screen.tsx", fn: "Route", projects: ["line.from", "line.to"] },
+  { file: "client/sb-runs-screen.tsx", fn: "RunFacts", projects: ["row.more.project"] },
   {
     file: "client/connections-screen.tsx",
     fn: "RouteValue",
@@ -280,8 +278,23 @@ const NAMED = [
   },
 ] as const;
 
-/** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */
+/** The rows of a list whose quiet line names a project, each with the project whose mark it starts with (`RowLead`). */
+const LED = [
+  { file: "client/sb-runs-screen.tsx", fn: "runRow", lead: '{ project: run.project?.id ?? "", refs }' },
+  { file: "client/sb-runs-screen.tsx", fn: "goneRow", lead: '{ project: "", refs }' },
+  { file: "client/sb-threads-screen.tsx", fn: "threadRow", lead: "{ project: line.to.id, refs }" },
+] as const;
+
+/** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, that these are every use, and that each row of LED starts with its project's mark. */
 function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
+  for (const row of LED)
+    assert.deepEqual(
+      nodesIn(functionIn(row.file, row.fn, code.get(row.file))).flatMap((n) =>
+        ts.isPropertyAssignment(n) && printed(n.name) === "lead" ? [printed(n.initializer)] : [],
+      ),
+      [row.lead],
+      row.fn,
+    );
   for (const place of NAMED) {
     const fn = functionIn(place.file, place.fn, code.get(place.file));
     assert.deepEqual(
@@ -300,17 +313,21 @@ function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
   );
 }
 
-test("L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its mark", () => {
+test("L9: Scheduled runs' More and Connections' routes name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with its project's", () => {
   namedCheck();
-  // A route that writes a name by hand fails it.
-  const file = "client/sb-threads-screen.tsx";
-  const screen = readFileSync(join(ROOT, file), "utf8");
-  const line = "<ProjectName project={line.from} refs={refs} theme={theme} />";
-  assert.ok(screen.includes(line));
-  assert.throws(
-    () => namedCheck(new Map([[file, screen.replace(line, "<Text>{line.from.name}</Text>")]])),
-    assert.AssertionError,
-  );
+  // A line that writes a name by hand fails it, and so does a row without the mark.
+  for (const [file, line, instead] of [
+    [
+      "client/sb-runs-screen.tsx",
+      "<ProjectName project={row.more.project} refs={refs} theme={theme} value />",
+      "<Text>{row.more.project.name}</Text>",
+    ],
+    ["client/sb-threads-screen.tsx", "lead: { project: line.to.id, refs },", 'lead: { icon: "Box" },'],
+  ] as const) {
+    const screen = readFileSync(join(ROOT, file), "utf8");
+    assert.ok(screen.includes(line), line);
+    assert.throws(() => namedCheck(new Map([[file, screen.replace(line, instead)]])), assert.AssertionError, line);
+  }
 });
 
 /** The style a pressable returns from its style function (`({ pressed }) => ({ … })`). */

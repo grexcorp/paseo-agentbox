@@ -574,7 +574,7 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one and 
   );
 });
 
-test("L6: every disclosure toggle says Less while open, checked in each screen: Connections' and Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and its text too", () => {
+test("L6: every disclosure toggle says Less while open, checked in each screen: Connections' More, the Connections sheet's Details and its text too", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
   const lessOnly = Object.fromEntries(
@@ -584,8 +584,6 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-screen.tsx": ["Less"],
     "client/connections-sheet.tsx": ["Less", "Less"],
-    "client/sb-messages-screen.tsx": ["Less", "Less"],
-    "client/sb-runs-screen.tsx": ["Less"],
     "client/settings-screen.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.

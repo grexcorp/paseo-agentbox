@@ -156,7 +156,7 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
       works ? "done" : "todo",
       `the checklist's routes item with the third project named ${third}`,
     );
-    assert.equal(messagesTile(values, { ...reads, threads: read([]) }).pill === "Working", works);
+    assert.equal(messagesTile(values, { ...reads, threads: read([]) }).pill, works ? "Active" : "Needs a look");
     const model = connectionsModel(
       inputs({
         projects: projects.map((p) => ({ id: p.id, rootPath: p.root, title: p.name })),

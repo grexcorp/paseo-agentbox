@@ -1,26 +1,29 @@
 import type { JobRead } from "./sb-job-reads";
 import type { z } from "zod";
+import type { CatalogResult } from "../shared/rpc";
 import type { Settings as VaultSettings } from "../shared/settings";
 import {
   PORT_RETRY_MS,
   type PairNotes,
   type ScheduleListRow,
-  type JobStatus,
   type ThreadRow,
   type tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import {
   agentScheduleRules,
   agentUrl,
+  LISTEN_PORT_MAX,
   RATE_LIMIT_DEFAULT,
-  type PairRule,
   type Settings,
 } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
+import { listedServices } from "./connection-state";
+import { CONNECTION_TEXTS } from "./connections-texts";
 import { count } from "./count";
-import { PHASE_TEXTS, phaseView, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import { PHASE_TEXTS, phaseView, type PhaseKey, type PhaseView } from "./sb-phase";
 import type { Known, KnownState } from "./known";
-import { tabTitle, type TabId } from "./nav";
+import type { LeadTone, RowLine } from "./list";
+import { tabTitle } from "./nav";
 import {
   doubtsFirst,
   RUNS_TEXTS,
@@ -34,23 +37,23 @@ import {
 import { openThread } from "./sb-threads-view";
 import {
   listenerFit,
+  listenerLine,
   listenerTrouble,
   ROUTE_TEXTS,
   routeRules,
   routes,
   uncheckedBy,
   type ListenerStatus,
-  type RouteRead,
   type RouteState,
 } from "./sb-routes";
-import type { PillWord } from "./ui-texts";
+import { SAVE_TEXTS, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
- * without React: Switchboard's messages checklist and its overview tiles, with where the job is, in the plugin's look
- * (what the tab writes, the typed listener fields: client/sb-messages-edits.ts). The first level says what
- * messages need in plain words; the listen address, the port and the token's form stand only behind Advanced, and the
- * token is never shown or sent back, only whether one is stored.
+ * without React: the switch, what messages still need (Switchboard's checklist, of which only the open points show), the
+ * whole job in Settings, and its overview tiles (what the tab writes, the form that turns messages on and the typed
+ * fields: client/sb-messages-edits.ts). An open point says what to do in plain words, never an address; the secret is
+ * never shown or sent back, only whether one is stored.
  */
 
 export type { ListenerStatus };
@@ -59,106 +62,128 @@ export type TokenStatus = z.output<typeof tokenStatusRpc.output>;
 /** How soon the part takes the job once the listen port is free: as often as it tries the port. */
 const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;
 
+const SERVICE_IS = "The Agent Vault service through which agents send messages";
+const SECRET_UNREAD = "Whether one is stored can't be read right now";
+const SECRET_UNUSABLE = "The plugin's private folder can't be used; the plugin log says why";
+const LOG_SAYS_WHY = "The plugin log says why";
+const OTHER_LISTENER = "Set another listen address or port";
+const NO_SECRET_CHECK = "The secret can't be checked";
+const JOB_UNREAD = "Where this job is can't be read";
+/** How many routes work, the same on the tab and on its tile. */
+const routesWork = (working: number, all: number) =>
+  working < all ? `${working} of ${all} routes work` : all === 1 ? "1 route works" : `${all} routes work`;
+
 /** Every text of the tab and of its Overview tiles, in one place. */
 export const MESSAGES_TEXTS = {
   intro:
     "Lets agents in projects that run apart message each other and set up their own schedules, through Agent Vault.",
+  /** The info sign after the list's title, behind which `intro` stands. */
+  about: "What Messages Does",
+  status: "Status",
   unreadSettings:
     "The messages settings can't be read right now. Read them again; if that does not help, the plugin log says why.",
   reload: "Reload",
-  job: {
-    reading: PHASE_TEXTS.reading,
-    unread: PHASE_TEXTS.unread,
-    fresh: {
-      title: "Agentbox can do this job",
-      hint: "Turn it on to receive messages and schedules set by agents here.",
-    },
-    starting: {
-      title: "Agentbox is starting this job",
-      hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
-    },
-    keysRefused: {
-      title: "Agentbox can't use its keys",
-      hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why.",
-    },
-    done: {
-      title: "Agentbox does this job",
-      /** The card's sentence by the switch, and what follows it while its pill is not Working (`MessagesVerdict`). */
-      on: "Messages between projects are on here.",
-      off: "Messages between projects are off here: turn them on below.",
-      left: (n: number) => `${count(n, "step")} left, see below.`,
-      notReceived: "They aren't received, see below.",
-      checking: "Checking the steps below…",
-      unknown: "Not everything below could be checked.",
-      routes: (working: number, all: number) => `${working} of ${all} routes work.`,
-    },
-    actions: {
-      "turn-on": "Turn On",
-      "turn-off": "Turn Off",
-    },
-    more: {
-      turnOff: "Turn off",
-      turnOffText: "Agentbox stops this job; your settings stay.",
-    },
-    switchedToast: "Switched",
-  },
   switch: {
     label: "Messages between projects",
-    on: "On. Which project may message which is set in Connections.",
-    off: "Off. Leave it off without Agent Vault; your settings stay.",
+    on: `${tabTitle("connections")} says which project may message which`,
+    off: "Agents can't message other projects; your settings stay",
+    /** On while the form still asks for something messages can't do without. */
+    unfinished: "On, but not everything is set up",
+    /** While the whole job is turned off, the switch turns on all of it. */
+    jobOff: "Scheduled runs and threads are off too; this turns all of it on",
   },
-  checklistTitle: "What it needs",
+  /** The form shown while something messages can't do without is missing. */
+  turnOn: {
+    title: "Set up messages",
+    /** Beside its button (`turnOnLine`). */
+    does: {
+      messages: "Checks all four, then turns messages on",
+      all: "Checks all four, then turns on messages, scheduled runs and threads",
+      on: "Checks all four, then saves them; messages stay on",
+    },
+    button: "Turn On",
+    working: "Turning On…",
+    missing: {
+      listenAddress: "One IP address of this computer, never 0.0.0.0",
+      listenPort: `A whole number from 1 to ${LISTEN_PORT_MAX}`,
+      secret: "Type the secret Agent Vault adds to every request",
+      messagesService: "Choose the service through which agents send messages",
+    },
+  },
+  /** The whole job, the last row of Settings. */
+  job: {
+    label: "Messages, scheduled runs and threads",
+    on: "Turn Off stops all three; your settings stay",
+    off: "All three are off; your settings stay",
+    unread: JOB_UNREAD,
+    actions: { "turn-on": "Turn On", "turn-off": "Turn Off" },
+  },
+  /** What messages need: what an open point says to do, and the line under it. */
   check: {
-    on: { label: "Switched on", todo: "Turn on Messages between projects above." },
+    job: {
+      unread: { title: JOB_UNREAD, line: LOG_SAYS_WHY },
+      keysRefused: {
+        title: "Agentbox can't use its keys",
+        line: "A restart doesn't help: its keys must be made anew. The plugin log says why.",
+      },
+    },
     listener: {
-      label: "Receives messages",
-      fresh: "Starts once this job is turned on above.",
-      starting: "Starts once the listen port is free; see Advanced.",
-      keysRefused: "Agentbox can't use its keys; see above.",
-      unread: "Whether messages are received can't be read right now.",
-      missing: "Set the listen address and port under Advanced.",
-      refused: "The listen address or port isn't accepted; see Advanced.",
-      bindFailed: "The listen address and port can't be used, for example because the port is taken; see Advanced.",
-      other: "Messages can't be received now; the plugin log says why.",
+      starting: { title: "Free the listen port or set another", line: `Starts ${WITHIN_RETRY} once the port is free` },
+      unread: { title: "Messages can't be checked", line: "Whether they are received can't be read right now" },
+      missing: { title: "Set the listen address and port", line: "Agent Vault sends messages there" },
+      refused: { title: OTHER_LISTENER, line: "The listen address or port isn't accepted" },
+      "bind-failed": {
+        title: OTHER_LISTENER,
+        line: "They can't be used now, for example because the port is taken",
+      },
+      other: { title: "Messages can't be received", line: LOG_SAYS_WHY },
     },
     address: {
-      label: "Agents know where to send",
-      todo: "Set the listen address and port, or an address for agents, under Advanced.",
+      todo: { title: "Set the address for agents", line: "The saved address isn't one agents can send to" },
     },
     token: {
-      label: "Secret shared with Agent Vault",
-      todo: "Store it under Advanced, and give Agent Vault the same one.",
-      unusable: "The plugin's private folder can't be used; the plugin log says why.",
-      unread: "Whether a secret is stored can't be read right now.",
+      todo: { title: "Store the secret", line: "Give Agent Vault the same one for the messages service" },
+      unusable: { title: NO_SECRET_CHECK, line: SECRET_UNUSABLE },
+      unread: { title: NO_SECRET_CHECK, line: SECRET_UNREAD },
     },
     routes: {
-      label: "Every route works",
-      notSwitched: "Checked once Agentbox does this job.",
-      notReceived: "Checked once messages are received.",
-      none: "Allow one project to message another in Connections.",
-      /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
+      none: { title: "Allow one project to message another", line: "No project may message another yet" },
+      some: "Check the routes that don't work",
+      work: routesWork,
+      /** Why the routes can't be checked, by the read that keeps them from it and has no row of its own (`uncheckedBy`). */
       unread: {
-        jobStatus: PHASE_TEXTS.unread,
-        listener: "Whether messages are received can't be read right now, so the routes can't be checked.",
-        notes: "Paseo's projects and providers can't be read right now, so the routes can't be checked.",
-        /** That tab says what is wrong: the item leads there. */
-        services: "The Agent Vault settings can't be read, so the routes can't be checked.",
-      } satisfies Record<RouteRead, string>,
-      all: (n: number) => (n === 1 ? "1 route works." : `${n} routes work.`),
-      some: (working: number, all: number) => `${working} of ${all} routes work.`,
+        title: "The routes can't be checked",
+        notes: "Paseo's projects and providers can't be read right now",
+        /** That tab says what is wrong: the row leads there. */
+        services: "The Agent Vault settings can't be read right now",
+      },
     },
     service: {
-      label: "Messages service chosen",
-      todo: "Choose it under Advanced: the Agent Vault service through which agents send messages.",
-      gone: (name: string) => `${name} isn't among Agent Vault's services anymore; choose another under Advanced.`,
-      unread: "Agent Vault's service list can't be read right now.",
+      todo: { title: "Choose the messages service", line: SERVICE_IS },
+      gone: {
+        title: "Choose another messages service",
+        line: (name: string) => `${name} isn't among Agent Vault's services anymore`,
+      },
+      unread: "The messages service can't be checked",
     },
-    /** While messages are off, what needs them waits with this one sentence. */
-    startsOnceOn: "Starts once Messages between projects is on.",
+    /** One row while nothing is open yet but something is still read. */
+    checking: "What messages need",
+    /** The one row once nothing is open, and what it opens. */
+    works: {
+      title: "Everything works",
+      facts: {
+        listener: "Receives messages",
+        address: "Agents send to",
+        token: "Secret",
+        routes: "Routes",
+        service: "Messages service",
+      },
+    },
+    buttons: { set: "Set…", choose: "Choose…", again: "Try Again" },
   },
   route: ROUTE_TEXTS,
   tile: {
-    checking: "Checking…",
+    checking: SUMMARY_TEXTS.checking,
     unreadSettings: "The messages settings can't be read; the Messages tab says more",
     off: PHASE_TEXTS.optional,
     listUnread: RUNS_TEXTS.unreadSummary,
@@ -175,164 +200,171 @@ export const MESSAGES_TEXTS = {
     nextStep: (step: string, more: number) =>
       `Not finished. Next: ${step}, then ${more} more. No Agent Vault? Turn it off.`,
     step: {
-      on: "switch it on",
       listener: "set where messages are received",
       address: "tell agents where to send messages",
       token: "store the secret Agent Vault sends",
       routes: "allow one project to message another",
       service: "choose the messages service",
     },
-    routes: (working: number, all: number) =>
-      working === all ? (all === 1 ? "1 route works" : `${all} routes work`) : `${working} of ${all} routes work`,
+    routes: routesWork,
     threads: (open: number) => (open === 1 ? "1 open thread" : `${open} open threads`),
     agentSchedules: (projects: number) => `schedules set by agents in ${count(projects, "project")}`,
   },
-  advanced: "Advanced",
-  more: "More",
-  less: "Less",
-  advancedLocked: "Save or discard your changes before you hide them.",
-  readAgain: "Read the state again",
-  listenerTitle: "Listener",
-  listenerStatus: "State",
-  listenerUnread: "The listener's state can't be read right now.",
+  settings: {
+    title: "Settings",
+    line: "Address, port, secret, service and push language",
+    /** Beside the form, which holds the other fields. */
+    rest: "Address for agents, requests per hour and push language",
+    /** While the whole job is off: the other tabs lead here for it. */
+    jobOff: "Scheduled runs and threads are off; turn them on here",
+    listener: "Listener",
+    listenerUnread: "Its state can't be read right now",
+  },
   fields: {
     listenAddress: {
       label: "Listen address",
-      hint: "Where Agent Vault reaches this computer. 127.0.0.1 when its proxy runs here; otherwise an address in an encrypted tunnel, never 0.0.0.0.",
+      hint: "127.0.0.1 if Agent Vault's proxy runs here, else one in an encrypted tunnel",
       placeholder: "e.g. 127.0.0.1",
     },
-    listenPort: { label: "Listen port", hint: "", placeholder: "e.g. 8787" },
+    listenPort: {
+      label: "Listen port",
+      hint: "A free port of this computer; Agent Vault sends messages to it",
+      placeholder: "e.g. 8787",
+    },
     agentAddress: {
       label: "Address for agents",
-      hint: "Where agents send through Agent Vault. Empty: the listen address and port.",
+      hint: "Where agents send through Agent Vault; empty means the listen address and port",
       placeholder: "e.g. http://192.0.2.10:8787",
     },
     rateLimitPerHour: {
       label: "Requests per hour",
-      hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
+      hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default`,
       placeholder: `e.g. ${RATE_LIMIT_DEFAULT}`,
     },
   },
-  savedRefused: (fields: string) => `Not saved, since it isn't valid: ${fields}.`,
-  secretTitle: "Secret",
+  /** The dialogs that an open point's *Set…* opens. */
+  dialogs: { listen: "Set the Listen Address and Port", agents: "Set the Address for Agents" },
   token: {
-    label: "Service token",
-    hint: "A secret Agent Vault adds to every request. Only a fingerprint is kept here; it is never shown again.",
-    stored: "Token stored",
-    words: { set: "Stored", unset: "Not stored" },
-    reading: "Checking…",
-    unread: "Whether a secret is stored can't be read right now.",
-    unusable: "The plugin's private folder can't be used; the plugin log says why.",
-    store: "Store Token",
-    replace: "Replace Token",
-    input: "New token",
-    keep: "Keep the stored token",
-    send: "Store",
-    sendHint: "Sent to the plugin once; it keeps only a fingerprint.",
-    notStored: "The service token could not be stored",
+    label: "Secret",
+    hint: "The one Agent Vault adds to every request. Only a fingerprint is kept here.",
+    /** Where one is stored already and the form needs none. */
+    keep: "Stored. Leave it empty to keep it, or type a new one.",
+    stored: "Stored; only its fingerprint is kept",
+    unset: "Not stored",
+    unread: SECRET_UNREAD,
+    unusable: SECRET_UNUSABLE,
+    set: "Set…",
+    replace: "Replace…",
+    dialog: {
+      set: "Store the Secret",
+      replace: "Replace the Secret",
+      text: "Give Agent Vault the same one for the messages service. Until it has it, every message is refused.",
+      send: "Store",
+      sending: "Storing…",
+    },
+    notStored: "The secret could not be stored.",
   },
-  serviceTitle: "Service and push language",
   service: {
     label: "Messages service",
-    hint: "The Agent Vault service through which agents reach the listener. Connections checks each project with a route for it. Saves right away.",
+    hint: SERVICE_IS,
+    hintSaves: "Agents send messages through it; saves right away",
     none: "None",
     notListed: (name: string) => `${name} (not in the list)`,
+    /** In the choice's place where there is no list to choose from. */
+    notConnected: "Agent Vault isn't connected yet; its services show here once it is",
+    unread: "Agent Vault's service list can't be read right now",
+    empty: "Agent Vault has no services yet",
+    dialog: { title: "Choose the Messages Service", choose: "Choose" },
   },
   language: {
     label: "Language of push texts",
-    hint: "For pushes about scheduled runs and new agent schedules. Saves right away.",
+    hint: "For pushes about scheduled runs and agents' new schedules; saves right away",
     options: { en: "English", de: "Deutsch" },
   },
 } as const;
 
-// ---- where the job is ---------------------------------------------------------------------------------------------
+// ---- the switch, and the whole job ------------------------------------------------------------------------------
 
-/** A button of the card of where the job is: each a write of the document (`switchTo`, `turnOff`). */
-export type JobAction = keyof typeof MESSAGES_TEXTS.job.actions;
-
-export interface JobCardView {
-  /** Null while the status is read or can't be read: then no button. */
-  phase: Phase | null;
-  title: string;
-  hint: string;
-  /** A spinner before the title: the part waits for the listen port. */
-  busy: boolean;
-  /** The card's buttons, in their order; the last is the main one. */
-  actions: JobAction[];
-  /** Once the job is here: Off while messages are off, else the verdict on what they need (`messagesVerdict`). */
-  pill: { tone: Tone; word: PillWord } | null;
-  /** Behind More once the job is here: Turn Off. */
-  more: { action: { label: string; value: string; action: JobAction } } | null;
+/** The switch Messages between projects (`messagesSwitchView`). */
+export interface SwitchView {
+  on: boolean;
+  line: string;
+  /** False while the document turns the job off and where it is is still read or can't be read: nothing is offered then. */
+  usable: boolean;
 }
 
-/** How many projects have schedules set by agents switched on. */
-const agentScheduleProjects = (values: Settings) =>
-  Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
-
-/** The card of where the job is, as the status RPC answers, under the document as saved now. */
-export function jobCardView(values: Settings, reads: MessagesReads): JobCardView {
-  const T = MESSAGES_TEXTS.job;
-  const empty = { busy: false, actions: [], pill: null, more: null };
-  const { key: phase } = phaseView(values, reads.status);
-  if (phase === "reading" || phase === "failed")
-    return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
-  const view = { ...empty, phase };
-  switch (phase) {
-    case "fresh":
-      return { ...view, ...T.fresh, actions: ["turn-on"] };
-    case "starting":
-      return { ...view, ...T.starting, busy: true, actions: ["turn-off"] };
-    case "keys-refused":
-      return { ...view, ...T.keysRefused, actions: ["turn-off"] };
-    case "done": {
-      const verdict = messagesVerdict(values, reads);
-      const rest = verdictSentence(verdict);
-      return {
-        ...view,
-        title: T.done.title,
-        hint: verdict.kind === "off" ? T.done.off : rest === null ? T.done.on : `${T.done.on} ${rest}`,
-        pill: VERDICT_PILLS[verdict.kind],
-        more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } },
-      };
-    }
-  }
-}
-
-/** What the job card says after "on" while messages do not work: what is left or wrong; null once they do. */
-function verdictSentence(verdict: MessagesVerdict): string | null {
-  const T = MESSAGES_TEXTS.job.done;
-  switch (verdict.kind) {
-    case "off":
-    case "working":
-      return null;
-    case "steps":
-      return T.left(verdict.left);
-    case "not-received":
-      return T.notReceived;
-    case "checking":
-      return T.checking;
-    case "unknown":
-      return T.unknown;
-    case "routes":
-      return T.routes(verdict.working, verdict.all);
-  }
-}
-
-/** The switch Messages between projects: on as the document has it, and its hint, or the phase's while locked. */
+/**
+ * The switch Messages between projects: on while the job is here and the document has messages on. Where the job is
+ * turned off it turns on all of it (`switchMessages` in client/sb-messages-edits.ts), and says so; on while something
+ * they can't do without is missing (`lacking`), it says that.
+ */
 export function messagesSwitchView(
   values: Pick<Settings, "activeIn" | "stage2Enabled">,
   status: Known<JobRead>,
-): { on: boolean; hint: string } {
-  const { locked, messagesOn } = phaseView(values, status);
+  lacking = false,
+): SwitchView {
+  const { key, settingsWritable, messagesOn } = phaseView(values, status);
   const S = MESSAGES_TEXTS.switch;
-  return { on: messagesOn, hint: locked ?? (messagesOn ? S.on : S.off) };
+  return {
+    on: settingsWritable && messagesOn,
+    line: !settingsWritable ? S.jobOff : !messagesOn ? S.off : lacking ? S.unfinished : S.on,
+    usable: settingsWritable || key === "fresh",
+  };
+}
+
+/** What a press on the form's Turn On does, said beside it: all that it turns on, and what is on already. */
+export function turnOnLine(values: Pick<Settings, "activeIn" | "stage2Enabled">, status: Known<JobRead>): string {
+  const { settingsWritable, messagesOn } = phaseView(values, status);
+  const { all, messages, on } = MESSAGES_TEXTS.turnOn.does;
+  return !settingsWritable ? all : messagesOn ? on : messages;
+}
+
+/**
+ * The quiet line of the row Settings: that something typed in it is not saved, else that the whole job is off and turned
+ * on in it, else what it holds (`form`: beside the form, which holds the rest).
+ */
+export function settingsLine(
+  values: Pick<Settings, "activeIn" | "stage2Enabled">,
+  status: Known<JobRead>,
+  { unsaved, form }: { unsaved: boolean; form: boolean },
+): RowLine {
+  const S = MESSAGES_TEXTS.settings;
+  const text = form ? S.rest : S.line;
+  if (unsaved) return { look: SAVE_TEXTS.unsaved, text };
+  return phaseView(values, status).key === "fresh" ? { look: S.jobOff } : { text };
+}
+
+/** What the button of the whole job's row does: a write of the document (`switchTo`, `turnOff`). */
+export type JobAction = keyof typeof MESSAGES_TEXTS.job.actions;
+
+/**
+ * The whole job (messages, scheduled runs and threads), the last row of Settings: Turn Off in every phase in which the
+ * document gives the job here, Turn On while it is turned off, and no button while where it is is read or can't be read.
+ */
+export function wholeJobView(
+  values: Pick<Settings, "activeIn" | "stage2Enabled">,
+  status: Known<JobRead>,
+): { line: string; action: JobAction | null } {
+  const J = MESSAGES_TEXTS.job;
+  switch (phaseView(values, status).key) {
+    case "reading":
+      return { line: SUMMARY_TEXTS.checking, action: null };
+    case "failed":
+      return { line: J.unread, action: null };
+    case "fresh":
+      return { line: J.off, action: "turn-on" };
+    case "starting":
+    case "keys-refused":
+    case "done":
+      return { line: J.on, action: "turn-off" };
+  }
 }
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
 export type { RouteState } from "./sb-routes";
 
-// ---- the checklist ---------------------------------------------------------------------------------------------
+// ---- what messages need ------------------------------------------------------------------------------------------
 
 /** What messages between projects read besides the document, each as the tab read it. */
 export interface MessagesReads {
@@ -346,33 +378,82 @@ export interface MessagesReads {
   vault: Known<VaultSettings>;
 }
 
-export type CheckStep = "on" | "listener" | "address" | "token" | "routes" | "service";
-export type CheckState = "done" | "todo" | "waiting" | "checking" | "unknown";
-
-/** The checklist's pill per state: the word says it, the colour only repeats it. */
-export const CHECK_PILLS: Record<CheckState, { tone: Tone; word: PillWord }> = {
-  done: { tone: "success", word: "Done" },
-  todo: { tone: "warning", word: "To do" },
-  waiting: { tone: "muted", word: "Waiting" },
-  checking: { tone: "muted", word: "Checking" },
-  unknown: { tone: "muted", word: "Unknown" },
-};
-/** The checklist's pill words, so the pill's slot is as wide as the widest. */
-export const CHECK_WORDS: readonly PillWord[] = Object.values(CHECK_PILLS).map((pill) => pill.word);
-
-/** One item of the checklist: done, to do, waiting for something else, still read or unknown; what to do; where it leads. */
-export interface CheckItem {
-  step: CheckStep;
-  label: string;
-  state: CheckState;
-  hint: string | null;
-  /** The tab where it is done or says what is wrong, for a jump at the row's right end. */
-  jump: CheckJump | null;
+/** The names of Agent Vault's services from the plugin's answer; not readable while Agent Vault isn't connected, and why. */
+export function serviceNames(catalog: Known<CatalogResult>): Known<readonly string[]> {
+  const listed = listedServices(catalog);
+  if (listed.state === "read") return { state: "read", value: listed.value.map((service) => service.name) };
+  const lacks = catalog.state === "read" && catalog.value.configProblems.length > 0;
+  return listed.state === "failed" && lacks ? { state: "failed", error: MESSAGES_TEXTS.service.notConnected } : listed;
 }
 
-/** Every tab a checklist item can lead to, so the jump's slot is as wide as the widest. */
-export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly TabId[];
-export type CheckJump = (typeof CHECK_JUMPS)[number];
+/** Why there is no list to choose the messages service from, or null: Agent Vault says more (*Open in Agent Vault*). */
+export function noServices(services: Known<readonly string[]>): string | null {
+  if (services.state === "failed") return services.error ?? MESSAGES_TEXTS.service.unread;
+  return services.state === "read" && services.value.length === 0 ? MESSAGES_TEXTS.service.empty : null;
+}
+
+/** What the button of an open point does: a dialog of this tab, another tab, the whole job turned off, or reading again. */
+export type NeedDoes =
+  | { kind: "set"; what: "listen" | "agents" | "secret" | "service" }
+  | { kind: "tab"; tab: "connections" | "vault" }
+  | { kind: "turn-off" }
+  | { kind: "again" };
+
+export interface NeedButton {
+  label: string;
+  does: NeedDoes;
+}
+
+/** An open point: what to do or what can't be told, the line under it, and the one button that does something about it. */
+export interface OpenPoint {
+  tone: LeadTone;
+  title: string;
+  line: string;
+  /** The part is at it by itself: its line starts with a spinner. */
+  busy?: boolean;
+  /** The form that turns messages on asks for it at a field of its own. */
+  inForm?: boolean;
+  button: NeedButton;
+}
+
+export type CheckStep = "listener" | "address" | "token" | "routes" | "service";
+export type CheckState = "done" | "todo" | "waiting" | "checking" | "unknown";
+
+/** One thing messages need: done, to do, waiting for something else, still read or unknown. */
+export interface CheckItem {
+  step: CheckStep;
+  state: CheckState;
+  /** What stands under it: what to do, what can't be told, or how many routes work; never an address. */
+  hint: string | null;
+  /** What the tab shows of it: null while it is done or still read, and where another point or the job's row says why. */
+  open: OpenPoint | null;
+}
+
+const B = MESSAGES_TEXTS.check.buttons;
+const set = (what: Extract<NeedDoes, { kind: "set" }>["what"]): NeedButton => ({
+  label: what === "service" ? B.choose : B.set,
+  does: { kind: "set", what },
+});
+const openTab = (tab: Extract<NeedDoes, { kind: "tab" }>["tab"]): NeedButton => ({
+  label: CONNECTION_TEXTS.openIn(tab),
+  does: { kind: "tab", tab },
+});
+const AGAIN: NeedButton = { label: B.again, does: { kind: "again" } };
+const TURN_OFF: NeedButton = { label: MESSAGES_TEXTS.job.actions["turn-off"], does: { kind: "turn-off" } };
+
+/** What an item is, without which one it is. */
+type Judged = Omit<CheckItem, "step">;
+
+const DONE: Judged = { state: "done", hint: null, open: null };
+const CHECKING: Judged = { state: "checking", hint: null, open: null };
+/** What another point has to be done for first: that one shows. */
+const WAITING: Judged = { state: "waiting", hint: null, open: null };
+/** Something to do, or something not known: with its own point on the tab. */
+const point = (state: "todo" | "unknown", open: Omit<OpenPoint, "tone">, tone: LeadTone = "warning"): Judged => ({
+  state,
+  hint: open.line,
+  open: { tone: state === "unknown" ? "muted" : tone, ...open },
+});
 
 /**
  * The routes' states under `values` and `reads`, from the route module with the inputs Connections hands it too (a
@@ -393,132 +474,200 @@ function phaseFor(values: Settings, status: Known<JobRead>): PhaseKey {
   return settingsWritable ? "done" : key;
 }
 
-/** A checklist item that waits for where the job is, while that is still read or can't be read. */
-const jobUnknown = (phase: PhaseKey): Pick<CheckItem, "state" | "hint"> | null =>
-  phase === "reading"
-    ? { state: "checking", hint: null }
-    : phase === "failed"
-      ? { state: "unknown", hint: PHASE_TEXTS.unread }
-      : null;
+/** What waits for where the job is: while that can't be read the job's own row says so (`jobPoint`). */
+function withoutJob(phase: Exclude<PhaseKey, "done">): Judged {
+  if (phase === "reading") return CHECKING;
+  return phase === "failed" ? { state: "unknown", hint: PHASE_TEXTS.unread, open: null } : WAITING;
+}
 
-/** The listener's line in the checklist while the job is here and messages are on. */
-function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<CheckItem, "state" | "hint"> {
+/** Whether messages are received, while they are on. */
+function listenerItem(values: Settings, phase: PhaseKey, listener: Known<ListenerStatus>): Judged {
   const L = MESSAGES_TEXTS.check.listener;
-  if (listener.state === "reading") return { state: "checking", hint: null };
-  if (listener.state === "failed") return { state: "unknown", hint: L.unread };
-  const status = listener.value;
-  const fit = listenerFit(values, status, true);
-  if (fit === "matches") return { state: "done", hint: null };
-  if (fit === "moving") return { state: "checking", hint: null };
-  const trouble = listenerTrouble(status);
-  const hint =
-    trouble === "missing"
-      ? L.missing
-      : trouble === "refused"
-        ? L.refused
-        : trouble === "bind-failed"
-          ? L.bindFailed
-          : L.other;
-  return { state: "todo", hint };
+  // Waiting, not to do: the part starts by itself once the port is free, unless another program keeps it.
+  if (phase === "starting")
+    return { ...WAITING, open: { tone: "warning", ...L.starting, busy: true, button: set("listen") } };
+  if (phase !== "done") return withoutJob(phase);
+  if (listener.state === "reading") return CHECKING;
+  if (listener.state === "failed") return point("unknown", { ...L.unread, button: AGAIN });
+  const fit = listenerFit(values, listener.value, true);
+  if (fit === "matches") return DONE;
+  if (fit === "moving") return CHECKING;
+  const trouble = listenerTrouble(listener.value) ?? "other";
+  if (trouble === "missing") return point("todo", { ...L.missing, inForm: true, button: set("listen") });
+  return point("todo", { ...L[trouble], button: trouble === "other" ? AGAIN : set("listen") }, "danger");
+}
+
+/** Whether agents know where to send; without an address of their own that is the listen address, the listener's step. */
+function addressItem(values: Settings, listener: Judged): Judged {
+  if (agentUrl(values) !== null) return DONE;
+  if (values.agentAddress === null && listener.state !== "done") return WAITING;
+  return point("todo", { ...MESSAGES_TEXTS.check.address.todo, button: set("agents") });
+}
+
+/** Whether a secret is stored; while the part can't use its keys the job's own row says why it can't be told. */
+function tokenItem(token: Known<TokenStatus>, phase: PhaseKey): Judged {
+  const K = MESSAGES_TEXTS.check.token;
+  if (token.state === "reading") return CHECKING;
+  if (token.state === "failed") return point("unknown", { ...K.unread, button: AGAIN });
+  if (token.value.usable)
+    return token.value.set ? DONE : point("todo", { ...K.todo, inForm: true, button: set("secret") });
+  const unusable = point("unknown", { ...K.unusable, button: AGAIN });
+  return phase === "keys-refused" ? { ...unusable, open: null } : unusable;
+}
+
+/** Whether every route works, while messages are on and the job is here; `listener`: the listener's item. */
+function routesItem(values: Settings, reads: MessagesReads, listener: Judged): Judged {
+  const R = MESSAGES_TEXTS.check.routes;
+  if (routeRules(values).size === 0) return point("todo", { ...R.none, button: openTab("connections") });
+  // No route works while messages are not received: that is the listener's step, not one of the routes.
+  if (listener.state === "todo") return WAITING;
+  const states = routeStates(values, reads);
+  const working = states.filter((s) => s.key === "working").length;
+  const line = R.work(working, states.length);
+  if (working === states.length) return { ...DONE, hint: line };
+  if (states.some((s) => s.key === "checking")) return CHECKING;
+  const unchecked = uncheckedBy(states);
+  if (unchecked === null) return point("todo", { title: R.some, line, button: openTab("connections") });
+  const { title, notes, services } = R.unread;
+  if (unchecked === "notes") return point("unknown", { title, line: notes, button: AGAIN });
+  if (unchecked === "services") return point("unknown", { title, line: services, button: openTab("vault") });
+  // The listener or where the job is can't be read: each has a row of its own.
+  return { state: "unknown", hint: null, open: null };
+}
+
+/** Whether the messages service is chosen and still one of Agent Vault's. */
+function serviceItem(name: string | null, services: Known<readonly string[]>): Judged {
+  const V = MESSAGES_TEXTS.check.service;
+  const inForm = true;
+  if (name === null) return point("todo", { ...V.todo, inForm, button: set("service") });
+  if (services.state === "reading") return CHECKING;
+  const none = noServices(services);
+  if (services.state === "failed") {
+    const line = none ?? MESSAGES_TEXTS.service.unread;
+    return point("unknown", { title: V.unread, line, inForm, button: openTab("vault") });
+  }
+  if (services.value.includes(name)) return DONE;
+  // With nothing to choose from, Agent Vault is where it goes on.
+  const button = none === null ? set("service") : openTab("vault");
+  return point("todo", { title: V.gone.title, line: V.gone.line(name), inForm, button });
 }
 
 /**
- * What messages between projects need, as a checklist: switched on, receiving messages, an address for agents, the
- * service token stored, every route working and the messages service chosen. Each item not done says what to do in
- * plain words, never an address or the token; what needs messages on waits while they are off, and what needs
- * the job here waits while the job is off or not done yet; one still read or unknown never counts as done.
+ * What messages between projects need, as a checklist: receiving messages, an address for agents, the secret stored,
+ * every route working and the messages service chosen. Each item to do says so in plain words, never an address or the
+ * secret; what needs messages on, or the job here, waits while they are not; one still read or unknown never counts as
+ * done.
  */
 export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
-  const C = MESSAGES_TEXTS.check;
   const phase = phaseFor(values, reads.status);
-  const item = (
-    step: CheckStep,
-    label: string,
-    { state, hint }: Pick<CheckItem, "state" | "hint">,
-    jump: CheckJump | null = null,
-  ): CheckItem => ({ step, label, state, hint, jump });
   const on = phaseView(values, reads.status).messagesOn;
-
-  const listener = !on
-    ? { state: "waiting" as const, hint: C.startsOnceOn }
-    : (jobUnknown(phase) ??
-      (phase === "fresh"
-        ? { state: "waiting" as const, hint: C.listener.fresh }
-        : phase === "starting"
-          ? { state: "waiting" as const, hint: C.listener.starting }
-          : phase === "keys-refused"
-            ? { state: "todo" as const, hint: C.listener.keysRefused }
-            : listenerItem(values, reads.listener)));
-
-  const token =
-    reads.token.state === "reading"
-      ? { state: "checking" as const, hint: null }
-      : reads.token.state === "failed"
-        ? { state: "unknown" as const, hint: C.token.unread }
-        : !reads.token.value.usable
-          ? { state: "unknown" as const, hint: C.token.unusable }
-          : reads.token.value.set
-            ? { state: "done" as const, hint: null }
-            : { state: "todo" as const, hint: C.token.todo };
-
-  let routes: Pick<CheckItem, "state" | "hint">;
-  // Where the routes item leads: to Connections for a route that does not work, to Agent Vault when only its settings
-  // keep the routes from being checked.
-  let routesJump: CheckJump | null = null;
-  if (!on) routes = { state: "waiting", hint: C.startsOnceOn };
-  else if (phase !== "done") routes = jobUnknown(phase) ?? { state: "waiting", hint: C.routes.notSwitched };
-  else if (routeRules(values).size === 0) routes = { state: "todo", hint: C.routes.none };
-  // No route works while messages are not received: that is the listener's step above, not one of the routes.
-  else if (listener.state === "todo") routes = { state: "waiting", hint: C.routes.notReceived };
-  else {
-    const states = routeStates(values, reads);
-    const working = states.filter((s) => s.key === "working").length;
-    const unchecked = uncheckedBy(states);
-    routes =
-      working === states.length
-        ? { state: "done", hint: C.routes.all(working) }
-        : states.some((s) => s.key === "checking")
-          ? { state: "checking", hint: null }
-          : unchecked !== null
-            ? { state: "unknown", hint: C.routes.unread[unchecked] }
-            : { state: "todo", hint: C.routes.some(working, states.length) };
-    routesJump =
-      routes.state === "todo" ? "connections" : routes.state === "unknown" && unchecked === "services" ? "vault" : null;
-  }
-
-  const name = values.messagesService;
-  const service =
-    name === null
-      ? { state: "todo" as const, hint: C.service.todo }
-      : reads.services.state === "reading"
-        ? { state: "checking" as const, hint: null }
-        : reads.services.state === "failed"
-          ? { state: "unknown" as const, hint: C.service.unread }
-          : reads.services.value.includes(name)
-            ? { state: "done" as const, hint: null }
-            : { state: "todo" as const, hint: C.service.gone(name) };
-
+  const listener = on ? listenerItem(values, phase, reads.listener) : WAITING;
   return [
-    item("on", C.on.label, on ? { state: "done", hint: null } : { state: "todo", hint: C.on.todo }),
-    item("listener", C.listener.label, listener),
-    item(
-      "address",
-      C.address.label,
-      agentUrl(values) === null ? { state: "todo", hint: C.address.todo } : { state: "done", hint: null },
-    ),
-    item("token", C.token.label, token),
-    item("routes", C.routes.label, routes, routesJump),
-    item("service", C.service.label, service),
+    { step: "listener", ...listener },
+    { step: "address", ...addressItem(values, listener) },
+    { step: "token", ...tokenItem(reads.token, phase) },
+    {
+      step: "routes",
+      ...(!on ? WAITING : phase === "done" ? routesItem(values, reads, listener) : withoutJob(phase)),
+    },
+    { step: "service", ...serviceItem(values.messagesService, reads.services) },
   ];
 }
 
-// ---- whether messages work: one verdict for the tab's card and the Overview's tile -------------------------------
+/** A row under the switch: an open point, that something is still read, or once nothing is open, that everything works. */
+export interface NeedRow {
+  key: string;
+  tone: LeadTone | null;
+  title: string;
+  line: RowLine | null;
+  button: NeedButton | null;
+  /** The form that turns messages on asks for it at a field of its own. */
+  inForm: boolean;
+  /** What the row opens: what works, once everything does. */
+  facts: readonly { label: string; value: string }[] | null;
+}
+
+const openRow = (key: string, { tone, title, line, busy = false, inForm = false, button }: OpenPoint): NeedRow => ({
+  key,
+  tone,
+  title,
+  line: busy ? { state: { word: line, dot: "busy" } } : { text: line },
+  button,
+  inForm,
+  facts: null,
+});
+
+/**
+ * What is wrong with the job itself, or null: where it is can't be read, or the part can't use its keys. It shows in every
+ * state of the tab, also over the form and while messages are off.
+ */
+export function jobPoint(values: Settings, status: Known<JobRead>): NeedRow | null {
+  const J = MESSAGES_TEXTS.check.job;
+  const { key } = phaseView(values, status);
+  if (key === "failed") return openRow("job", { tone: "muted", ...J.unread, button: AGAIN });
+  if (key === "keys-refused") return openRow("job", { tone: "danger", ...J.keysRefused, button: TURN_OFF });
+  return null;
+}
+
+/**
+ * The rows under the switch: the open points alone, each with its button, in the checklist's order; while nothing is open
+ * but something is still read, that; and exactly one row once everything works, which is when the Overview's tile says
+ * Active. Nothing is asked for while messages are off. Over the form stand those of `besideForm`.
+ */
+export function needRows(values: Settings, reads: MessagesReads): NeedRow[] {
+  const { key, messagesOn, settingsWritable } = phaseView(values, reads.status);
+  const job = jobPoint(values, reads.status);
+  const rows = job === null ? [] : [job];
+  // Without its keys the part does nothing of the rest either.
+  if (key === "keys-refused" || !messagesOn || !settingsWritable) return rows;
+  const items = checklist(values, reads);
+  for (const { step, open } of items) if (open !== null) rows.push(openRow(step, open));
+  if (rows.length > 0) return rows;
+  const C = MESSAGES_TEXTS.check;
+  if (key === "done" && items.every((item) => item.state === "done"))
+    return [
+      {
+        key: "works",
+        tone: "success",
+        title: C.works.title,
+        line: null,
+        button: null,
+        inForm: false,
+        facts: worksFacts(values, reads),
+      },
+    ];
+  const line: RowLine = { state: { word: SUMMARY_TEXTS.checking, dot: "busy" } };
+  return [{ key: "checking", tone: null, title: C.checking, line, button: null, inForm: false, facts: null }];
+}
+
+/** Of `needRows`, those that stand over the form: the open points but for those the form asks for itself. */
+export const besideForm = (rows: readonly NeedRow[]): NeedRow[] =>
+  rows.filter(({ button, inForm }) => button !== null && !inForm);
+
+/** The row with the main button: the first that asks for something to be set, here or in another tab. */
+export const nextNeed = (rows: readonly NeedRow[]): string | null =>
+  rows.find(({ button }) => button?.does.kind === "set" || button?.does.kind === "tab")?.key ?? null;
+
+/** What *Everything works* opens: what each of the points stands at. */
+function worksFacts(values: Settings, reads: MessagesReads): NeedRow["facts"] {
+  const F = MESSAGES_TEXTS.check.works.facts;
+  const all = routeRules(values).size;
+  return [
+    { label: F.listener, value: reads.listener.state === "read" ? listenerLine(reads.listener.value) : "" },
+    { label: F.address, value: agentUrl(values) ?? "" },
+    { label: F.token, value: MESSAGES_TEXTS.token.stored },
+    { label: F.routes, value: MESSAGES_TEXTS.check.routes.work(all, all) },
+    { label: F.service, value: values.messagesService ?? "" },
+  ];
+}
+
+// ---- whether messages work: one verdict for the tab and the Overview's tile ---------------------------------------
 
 /**
  * Whether messages between projects work, once the job is here: off; set up but not received; steps left; still
  * checked; not to be checked; routes that do not work; or working, which needs every item of the checklist done. The
- * one judgment of it, so the job card never says Working above a step to do while the Overview says Not finished
- * (docs/classes/state-per-surface.md).
+ * tab's rows (`needRows`) come from the same checklist, so it never says *Everything works* while the Overview says Not
+ * set up (docs/classes/state-per-surface.md).
  */
 export type MessagesVerdict =
   | { kind: "off" | "not-received" | "checking" | "unknown" }
@@ -529,16 +678,13 @@ export type MessagesVerdict =
 /** The verdict's pill: the word says it, the colour only repeats it. */
 const VERDICT_PILLS: Record<MessagesVerdict["kind"], { tone: Tone; word: PillWord }> = {
   off: { tone: "muted", word: "Off" },
-  "not-received": { tone: "danger", word: "Problem" },
-  steps: { tone: "pending", word: "Not finished" },
+  "not-received": { tone: "danger", word: "Not working" },
+  steps: { tone: "pending", word: "Not set up" },
   checking: { tone: "muted", word: "Checking" },
-  unknown: { tone: "danger", word: "Problem" },
+  unknown: { tone: "muted", word: "Not checked" },
   routes: { tone: "warning", word: "Needs a look" },
-  working: { tone: "success", word: "Working" },
+  working: { tone: "success", word: "Active" },
 };
-
-/** The words of the job card's pill, so its slot is as wide as the widest. */
-export const JOB_PILL_WORDS: readonly PillWord[] = [...new Set(Object.values(VERDICT_PILLS).map((pill) => pill.word))];
 
 function messagesVerdict(values: Settings, reads: MessagesReads): MessagesVerdict {
   if (!phaseView(values, reads.status).messagesOn) return { kind: "off" };
@@ -601,7 +747,7 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
     pill,
   });
   if (list.state === "reading") return tile("muted", "Checking", T.checking);
-  if (list.state === "failed" || !list.value.listed) return tile("danger", "Problem", T.listUnread);
+  if (list.state === "failed" || !list.value.listed) return tile("danger", "Not working", T.listUnread);
   const rows: readonly ScheduleListRow[] = list.value.schedules;
   // The document's schedules looked up through one map for the whole tile, not walked per schedule Paseo lists.
   const doc = runsDoc(values);
@@ -624,10 +770,10 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   if (enabled === 0) return tile("muted", "Off", T.noSchedule);
   const waiting = rows.filter((row) => scheduleWaiting(row, doc, list.value.runsRead));
   const [first] = waiting;
-  if (first === undefined) return tile("success", "Working", tidied);
+  if (first === undefined) return tile("success", "Active", tidied);
   return tile(
-    "muted",
-    RUNS_TEXTS.waitsFirstRun,
+    "success",
+    "Active",
     waiting.length === 1 ? T.oneWaits(tidied, first.name ?? first.id) : T.waits(tidied, waiting.length),
   );
 }
@@ -637,13 +783,13 @@ export function unreadTiles(document: Exclude<KnownState, "read">): SbTile[] {
   return (["runs", "messages"] as const).map((id) =>
     document === "reading"
       ? { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.checking, tone: "muted", pill: "Checking" }
-      : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Problem" },
+      : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Not working" },
   );
 }
 
 /**
  * The Messages tile (Switchboard's `overviewTiles`, its messages, agent schedules and threads parts, in one tile): the
- * phase's sentence while this plugin does not do the job, else the verdict the tab's job card gives (`messagesVerdict`),
+ * phase's sentence while this plugin does not do the job, else the verdict (`messagesVerdict`),
  * with the next step of an unfinished setup, and once the routes are checked the open threads and the projects that
  * allow schedules set by agents.
  */
@@ -663,6 +809,10 @@ export function messagesTile(
     pill: word,
   };
 }
+
+/** How many projects have schedules set by agents switched on. */
+const agentScheduleProjects = (values: Settings) =>
+  Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The tile's one line for the verdict. */
 function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<readonly ThreadRow[]>): string {
@@ -684,7 +834,8 @@ function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<
     case "routes":
     case "working": {
       const parts = [T.routes(verdict.working, verdict.all)];
-      if (threads.state === "read") parts.push(T.threads(threads.value.filter(openThread).length));
+      const open = threads.state === "read" ? threads.value.filter(openThread).length : 0;
+      if (open > 0) parts.push(T.threads(open));
       const allowing = agentScheduleProjects(values);
       if (allowing > 0) parts.push(T.agentSchedules(allowing));
       return parts.join(" · ");
@@ -692,32 +843,33 @@ function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<
   }
 }
 
-// ---- the service token ------------------------------------------------------------------------------------------
+// ---- the secret in Settings --------------------------------------------------------------------------------------
 
 /**
- * The service token's row: only whether one is stored (the RPC answers nothing more), a sentence when that can't be
- * told, and the button that opens the write-only form: Store Token, or Replace Token once one is stored. The form can
- * be used only where the phase lets the server take a token (`tokenWritable`); else it is locked, with the phase's
- * one sentence where the controls above do not say it already.
+ * The secret's row in Settings: only whether one is stored (the RPC answers nothing more), or why that can't be told or
+ * no secret can be stored now, and the button that opens the write-only dialog, *Set…* or *Replace…* once one is stored.
+ * The dialog can be used only where the phase lets the server take a secret (`tokenWritable`); else it is locked, with
+ * the phase's one sentence where the controls above do not say it already.
  */
 export function tokenView(
   status: Known<TokenStatus>,
   phase: PhaseView,
 ): {
-  pill: { tone: Tone; word: PillWord } | null;
-  note: string | null;
-  action: typeof MESSAGES_TEXTS.token.store | typeof MESSAGES_TEXTS.token.replace | null;
+  line: string;
+  action: typeof MESSAGES_TEXTS.token.set | typeof MESSAGES_TEXTS.token.replace | null;
   writable: boolean;
 } {
   const K = MESSAGES_TEXTS.token;
   const writable = phase.tokenWritable;
-  if (status.state === "reading") return { pill: null, note: K.reading, action: null, writable };
-  if (status.state === "failed") return { pill: null, note: K.unread, action: null, writable };
-  if (!status.value.usable) return { pill: null, note: K.unusable, action: null, writable };
-  const note = phase.tokenLocked;
-  return status.value.set
-    ? { pill: { tone: "success", word: K.words.set }, note, action: K.replace, writable }
-    : { pill: { tone: "warning", word: K.words.unset }, note, action: K.store, writable };
+  if (status.state === "reading") return { line: SUMMARY_TEXTS.checking, action: null, writable };
+  if (status.state === "failed") return { line: K.unread, action: null, writable };
+  if (!status.value.usable) return { line: K.unusable, action: null, writable };
+  const { set: stored } = status.value;
+  return {
+    line: phase.tokenLocked ?? (stored ? K.stored : K.unset),
+    action: stored ? K.replace : K.set,
+    writable,
+  };
 }
 
 // ---- reading again ---------------------------------------------------------------------------------------------

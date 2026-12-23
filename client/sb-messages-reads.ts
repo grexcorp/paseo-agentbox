@@ -2,9 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
-import { listedServices } from "./connection-state";
 import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_JOB_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
-import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
+import { listenerPollMs, serviceNames, type MessagesReads } from "./sb-messages-view";
 import { loaded, type Known } from "./known";
 import { threadsRead } from "./sb-threads-view";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
@@ -43,7 +42,7 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
   const token = useQuery({ queryKey: SB_TOKEN_KEY, queryFn: () => getToken({}) });
   const notes = usePairNotes(document);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
-  const services = listedServices(known(useCatalog()));
+  const services = serviceNames(known(useCatalog()));
   // The Agent Vault document every connected app gets (no request): whether a route's projects have the messages service.
   const vault = useVaultSettings();
   const reads: MessagesReads & { threads: Known<readonly ThreadRow[]> } = {
@@ -51,16 +50,16 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
     listener: known(listener),
     token: known(token),
     notes: notesRead(notes),
-    services: services.state === "read" ? { state: "read", value: services.value.map((s) => s.name) } : services,
+    services,
     vault: loaded(vault),
     // A read that failed hides the list read before it (`threadsRead`).
     threads: threadsRead(threads),
   };
   return {
     reads,
-    /** The status alone, after a write that moves the job. */
-    refreshStatus: () => void queryClient.invalidateQueries({ queryKey: SB_JOB_KEY }),
-    /** The token's status alone, after a token was stored (every key of it). */
-    refreshToken: () => void queryClient.invalidateQueries({ queryKey: SB_TOKEN_KEY }),
+    /** Reads the status alone again, after a write that moves the job; ends once it has answered or failed. */
+    refreshStatus: () => queryClient.invalidateQueries({ queryKey: SB_JOB_KEY }),
+    /** Reads again whether a secret is stored, after one was sent; ends once that has answered or failed. */
+    refreshToken: () => queryClient.invalidateQueries({ queryKey: SB_TOKEN_KEY }),
   };
 }

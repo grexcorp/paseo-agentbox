@@ -22,8 +22,9 @@ the marks of agent schedules, each described below.
 
 ## Where the job is
 
-The plugin does these jobs from the start. The *Messages* tab's card says *Agentbox does this job*; *Turn Off*
-under *More* there gives the job up and keeps your settings, and *Turn On* takes it again.
+The plugin does these jobs from the start. On the *Messages* tab, the last line of *Settings* (*Messages, scheduled
+runs and threads*) gives all three up with *Turn Off*, which keeps your settings; *Turn On* there, the switch
+*Messages between projects*, or *Turn On* of the form that stands in its place takes them again.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
 While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's rows and
@@ -34,8 +35,8 @@ that tab is the way on) and change nothing.
 
 ### Set up a schedule
 
-The *Scheduled runs* tab lists every schedule Paseo has, by name and project, with its rhythm in words and its last
-run, and a *Tidy up* switch each. *Learn More* under *How to set up a schedule* has the same three steps:
+The *Scheduled runs* tab lists every schedule Paseo has once, by name, with its project, its rhythm in words and its
+last run, and at the right its switch under *Tidy up*. The info sign beside the list's title opens the same three steps:
 
 1. Add this sentence to the schedule's prompt (*Copy the Sentence*): "If there is nothing new since the last run,
    reply with only the word silent." Paseo does not ask a run for `silent`; without the sentence every run is a
@@ -47,11 +48,12 @@ run, and a *Tidy up* switch each. *Learn More* under *How to set up a schedule* 
 A run with nothing new is then archived together with its workspace, when no other agent works there. A worktree
 Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are.
 
-Under a schedule's *More*: its next run, its project, who set it up (*You, in Paseo*, or an agent, with *Open in
+A press on a schedule's row opens its next run, its project, who set it up (*You, in Paseo*, or an agent, with *Open in
 Connections* to delete it; while the plugin's private folder can't be used, a schedule with an agent's mark says that
-this can't be told, and its *Tidy up* stays locked) and, while it is tidied up, *Push for reports* (on by default; off, its runs are tidied up
-without a push). Schedules set by agents are always tidied up, as long as Paseo lists them, also once their project no
-longer allows new ones. The language of push texts (English or German) is on the *Messages* tab under *Advanced*.
+this can't be told, and its *Tidy up* stays locked) and, while it is tidied up, *Push for reports* (on by default; off,
+its runs are tidied up without a push). Schedules set by agents are always tidied up, as long as Paseo lists them, also
+once their project no longer allows new ones. The language of push texts (English or German) is on the *Messages* tab
+under *Settings*.
 
 ### The answer
 
@@ -76,15 +78,17 @@ while a Paseo window used in the last three minutes has that run on screen.
 
 ### What the tab asks
 
-*Needs a look*, above the list, holds the schedules that are tidied up and need you:
+A schedule that is tidied up and needs you stands before the others, with what to do as its second line; its row opens
+the question in full:
 
-- *The last 5 runs all had news*: if one had nothing new, its prompt lacks the sentence. *Hide Question* (under *More*,
-  when the prompt has it) hides the question until a later run is silent, for 35 days at most.
+- *The last 5 runs all had news*: if one had nothing new, its prompt lacks the sentence. *Hide Question* (when the
+  prompt has it) hides the question until a later run is silent, for 35 days at most.
 - *Paseo archived the last run before it was read*: *Archive on finish* is probably still on.
 - *The last run failed*: no push comes for a failed run; open it in Paseo to see why.
 - *A schedule that is gone*: set to tidy up here, but Paseo no longer has it. *Remove* clears it here only.
 
-A schedule that is tidied up and has never run says *Waits for first run*.
+A schedule that has never run says *no run yet*. The list's title counts the schedules tidied up, those of them that
+wait for their first run and those that need a look, each only while there is one.
 
 ### What is never touched
 
@@ -124,35 +128,52 @@ belongs to, so it does not check this.
 
 ### Set it up
 
-On the *Messages* tab:
+As long as one of the four things messages can't do without is missing, the *Messages* tab is one form that asks for
+them:
 
-1. Switch on *Messages between projects*.
-2. Under *Advanced*, *Listener*: the *Listen address* and *Listen port*, and, when agents reach the listener under
-   another address through Agent Vault, the *Address for agents* (empty: the listen address and port). *Requests
-   per hour* limits each project's agents (6 by default), counting every request, messages and schedules alike,
-   refused ones included once the token, the badge and the agent passed; a restart starts the count anew.
-3. Under *Advanced*, *Secret*: *Store Token* stores the service token that Agent Vault adds to every request. Only a
-   fingerprint is kept; the tab shows *Stored* or *Not stored*, never the token. Give Agent Vault the same token for
-   the messages service.
-4. Under *Advanced*, *Service and push language*: the *Messages service*, the Agent Vault service through which agents
-   reach the listener.
+1. *Listen address*: where the listener waits for Agent Vault's proxy (the section before this one says which address).
+2. *Listen port*: a free port of this computer.
+3. *Secret*: the service token that Agent Vault adds to every request. Only a fingerprint is kept; the tab says whether
+   one is stored, never the token. Give Agent Vault the same token for the messages service.
+4. *Messages service*: the Agent Vault service through which agents reach the listener, chosen from Agent Vault's list.
+   While Agent Vault isn't connected, the field says so and leads there with *Open in Agent Vault*.
+
+*Turn On* checks all four, saves them and turns messages on. What is wrong stands at its field, and what you typed
+stays, also while you are in another tab; only the secret has to be typed again then. Messages are turned on only once
+all of it is saved, the secret too. Where this job is turned off as a whole, *Turn On* takes it again first, as the
+secret can only be stored then, so scheduled runs and threads are on from there; the line beside the button says so. For
+those two alone, press *Turn On* in the last line of *Settings*.
+
+Where messages are on already and one of the four is missing, the switch *Messages between projects* stands above the
+form, with what else is open, such as a listen port that another program holds.
+
+*Settings* below the form holds what messages can do without: the *Address for agents*, when agents reach the listener
+under another address through Agent Vault (empty: the listen address and port); *Requests per hour*, which limits each
+project's agents (6 by default), counting every request, messages and schedules alike, refused ones included once the
+token, the badge and the agent passed (a restart starts the count anew); and the language of push texts.
 
 Then in the *Connections* tab, *Change…* below a project's *More* opens its sheet: tick the projects it may message
 under *Routes*. A project without the messages service gets *Add the Service*.
 
-The checklist *What it needs* says what is still missing: *Switched on*, *Receives messages*,
-*Agents know where to send*, *Secret shared with Agent Vault*, *Every route works*, *Messages service chosen*. The card
-above it says *Working* only once all of it is done, else how many steps are left. *Check Again* reads it all again and
-says when that was.
-*Receives messages* is done only while the listener listens on the saved address and port: right after a change it
-says *Checking* until the plugin has applied it, and when the address or port can't be used, *Advanced* shows why.
+### What the tab shows then
+
+First the switch *Messages between projects*. Under it stands only what is still open, each with one button that does it
+or leads to it: *Set…* or *Choose…* for a value, *Open in Connections* for a route, *Open in Agent Vault* for its list
+of services, *Try Again* for what could not be read. Once nothing is open, one row says *Everything works* and opens
+where messages are received, where agents send to, the routes and the service. *Settings* holds the four things of the
+form too. The time in the list's title says how old the oldest answer shown is, and the button beside it reads
+everything again.
+
+Messages count as received only while the listener listens on the saved address and port: right after a change the tab
+says *Checking…* until the plugin has applied it, and when the address or port can't be used, the row asks for another
+one and *Listener* in *Settings* says why.
 
 ### Routes
 
-A route lets agents of one project message another project. Its pill, the same in *Connections* and on the
-*Messages* tab: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages within
-a project turned off, a project without the messages service, messages not received now, or a note on the rule),
-*Off* (messages are off, or the job is), *Checking* or *Unknown*.
+A route lets agents of one project message another project. Its pill in *Connections*: *Working*, *Not working* (with
+why: two rules for one route, a rule left incomplete, messages within a project turned off, a project without the
+messages service, messages not received now, or a note on the rule), *Off* (messages are off, or the job is), *Checking*
+or *Unknown*. The *Messages* tab says how many of the same routes work.
 
 A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
 its first) in plan mode (or its first mode). Under *Details* in the sheet, each route out of the project sets the
@@ -206,12 +227,13 @@ agent stays readable; opened again, it may still reply within the thread's limit
 ### Threads
 
 *Threads* at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) and in the command center opens
-the threads screen, as does *Open Threads* on the *Messages* tab. It lists the threads of the last 7 days, open ones
+the threads screen, as does the row *Threads* on the *Messages* tab. It lists the threads of the last 7 days, open ones
 first (failed ones first among them, then newest first), finished ones folded under *Finished*. A row shows the
-thread's title, the two projects, how long ago it started, the replies left and the state of the agent the message
-started: *Busy* (working on the message or a reply), *Needs a look* (stopped without marking the thread done),
-*Done*, *Failed* (its last turn failed) or *Archived*. Pressing a row opens that agent. The screen never shows a
-message or a reply; a thread list that could not be read whole shows the error, not a part of it.
+thread's title, the two projects, how long ago it started, the replies left and, as its pill, the state of the agent the
+message started: *Busy* (working on the message or a reply), *Needs a look* (stopped without marking the thread done),
+*Not working* (its last turn failed) or *Archived*; a thread that is done says *marked done* and has no pill. Pressing a
+row opens that agent. The screen never shows a message or a reply; a thread list that could not be read whole shows the
+error, not a part of it.
 
 ### Status codes
 
@@ -240,7 +262,7 @@ minutes; *Must end within*, 30 days) and the providers, models and modes *Approv
 project's name, which opens the *Messages* tab.
 
 Switching a project off stops new schedules, not those it has; *Current schedules set by agents* in the sheet lists
-them with *Delete*. Their runs are tidied up on the *Scheduled runs* tab, where *More* switches their push.
+them with *Delete*. Their runs are tidied up on the *Scheduled runs* tab, where the opened row switches their push.
 
 ### Asking an agent
 

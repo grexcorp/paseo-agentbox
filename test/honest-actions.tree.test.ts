@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
-import { functionIn, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { sourcesIn } from "./sources";
 
 /** The words that take something away, as a settings row's button would say them. */
@@ -69,22 +69,27 @@ test("MT2, F23: every Check Again says what it does: Overview and Messages take 
     jsxIn(overview, "Section").map((s) => s.attributes.get("action")),
     ["readAgainHead(again)"],
   );
-  const screen = functionIn("client/sb-messages-screen.tsx", "Messages");
-  const buttons = [...jsxIn(screen, "SettingsAction"), ...jsxIn(screen, "Button")].filter((b) =>
-    /again/i.test(b.attributes.get("onPress") ?? ""),
-  );
-  assert.deepEqual(
-    buttons.map((b) => [
-      b.attributes.get("actionLabel") ?? b.attributes.get("label"),
-      b.attributes.get("disabled"),
-      b.attributes.get("onPress"),
-    ]),
-    [["again.label", "again.disabled", "again.press"]],
-  );
-  assert.ok(
-    nodesIn(screen).some((n) => ts.isPropertyAccessExpression(n) && printed(n) === "again.hint"),
-    "the time stands beside it",
-  );
+  // The three tabs and screens of the messages job: in the head of a section too, and no button beside it does.
+  for (const [file, component] of [
+    ["client/sb-messages-screen.tsx", "Messages"],
+    ["client/sb-runs-screen.tsx", "ScheduledRuns"],
+    ["client/sb-threads-screen.tsx", "Threads"],
+  ] as const) {
+    const screen = functionIn(file, component);
+    assert.deepEqual(
+      [...jsxIn(screen, "SettingsAction"), ...jsxIn(screen, "Button")]
+        .filter((b) => /again/i.test(b.attributes.get("onPress") ?? ""))
+        .map((b) => printed(b.node)),
+      [],
+      file,
+    );
+    assert.deepEqual(
+      jsxIn(screen, "Section").flatMap((e) => (e.attributes.has("action") ? [e.attributes.get("action")] : [])),
+      ["readAgainHead(again)"],
+      file,
+    );
+    assert.match(initializers(screen, "again").map(printed).join(), /^useReadAgain\(\w+\)$/, file);
+  }
   const said = sourcesIn(["client"]).filter(([file, code]) =>
     nodesIn(parseSource(file, code)).some((n) => ts.isStringLiteralLike(n) && n.text === "Check Again"),
   );

@@ -75,7 +75,7 @@ third line, the phone's tile labels, search and title, and the unreadable tile (
 N12's check of the screen and its notice (`test/connections.choice.test.ts`); the check that the tabs and the
 overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); the map node's check, the lines' check
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
-the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the side button,
+the screen never calls `routes` (`test/connections.map.test.ts`); L2's checks of the heads and of the summary line,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
 function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
 and L11's checks of its five places and that no part
@@ -144,16 +144,17 @@ all run by `npm run lint`.
 - "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written", "L10: the
   type size check finds a text size or line height written by hand, however it is written", "L10: the field height
   check finds a text field whose height does not grow with its text, however its style is written", "L2's check reads
-  code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
-  the More check finds a More's lines drawn by hand or handed elsewhere",
+  code, not text: a rule kept only in a comment and replaced fails it, and so does reading again by hand beside a head
+  that does not", "L1: the More check finds a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
   focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
   (`test/look.test.ts`)
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and
-  the threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' More and Connections' routes
+  name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with
+  its project's" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

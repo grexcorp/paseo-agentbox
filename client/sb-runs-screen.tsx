@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -14,55 +14,39 @@ import {
   type MessagesChange,
   type Settings,
 } from "../shared/switchboard/settings";
-import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
+import { List, RowMore, Section, type ListRow, type RowAction, type RowLine } from "./list";
 import { useNav } from "./nav";
+import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
 import { loaded } from "./known";
-import {
-  LOOK_WORDS,
-  RUNS_TEXTS,
-  runsView,
-  TIDY_WORDS,
-  type LookRow,
-  type RunProject,
-  type RunRow,
-} from "./sb-runs-view";
+import { dotsHeld, RUNS_TEXTS, runsView, type LookRow, type RunRow } from "./sb-runs-view";
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
+import { SPACE } from "./shapes";
 import { deviceZone } from "./clock";
+import { SAVE_TEXTS } from "./ui-texts";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { grow, Words } from "./words";
-import {
-  AttentionCard,
-  Button,
-  Facts,
-  FoldingSection,
-  LearnMore,
-  Notice,
-  ProjectName,
-  Prose,
-  StatusPill,
-  SummaryLine,
-  Toggle,
-  usePhone,
-  WordSlot,
-  type Fact,
-} from "./visuals";
+import { Words } from "./words";
+import { AttentionCard, Button, Facts, Notice, ProjectName, Prose, Toggle, type Fact } from "./visuals";
 
 /*
  * The Scheduled runs tab: Switchboard's Schedules tab in the plugin's look. What it shows comes from the view model
  * (`client/sb-runs-view.ts`); every change is a function applied to the messages document as saved by then
  * (`shared/switchboard/settings.ts`), one write at a time, and every control that writes is locked while one runs or
- * while this plugin does not do the job. It acts only on a document that is ready; one that cannot be read is read again.
+ * while this plugin does not do the job. What became of a write stands in the row it was asked for in. It acts only on a
+ * document that is ready; one that cannot be read is read again.
  */
 
 export function SbRunsScreen(props: PluginSurfaceProps) {
   return <ScheduledRuns key={props.host.id} {...props} />;
 }
+
+/** What Check Again reads again: Paseo's schedules, whatever is set to tidy up. */
+const RUNS_KEYS = [SB_SCHEDULES_KEY];
 
 /** What every row of the tab needs. */
 interface Shared {
@@ -70,8 +54,11 @@ interface Shared {
   refs: ProjectRefs;
   /** A write runs, or the job is not here: nothing that writes can be pressed. */
   locked: boolean;
-  write(change: (doc: Settings) => MessagesChange): void;
+  /** Writes a change asked for in the row `key`, which says that it runs and why it failed. */
+  write(key: string, change: (doc: Settings) => MessagesChange): void;
   copy(): void;
+  /** Every schedule ID Paseo lists now, for Hide Question. */
+  listed: readonly string[];
   openConnections(): void;
 }
 
@@ -81,12 +68,17 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const nav = useNav();
   const { refs } = useTabProjects(host.id);
-  const [writing, setWriting] = useState(false);
+  // The row whose write runs, and why the last one asked for in a row failed.
+  const [writing, setWriting] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const running = useRef(false);
+  /** Whether the steps are shown, once someone chose; until then only while Paseo lists no schedule. */
+  const [explained, setExplained] = useState<boolean | null>(null);
+  const again = useReadAgain(RUNS_KEYS);
   const document = loaded(settings);
   const jobStatus = useJobStatus(document, settings.status === "ready" ? (settings.revision ?? null) : null);
   const update = useSettingsUpdater<Settings>(settings);
-  // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
+  // The list is read again when the schedules set to tidy up here change, and on Check Again; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
   const ids = document.state === "read" ? document.value.schedules.map((s) => s.scheduleId).join("\n") : "";
   const list = useQuery({
@@ -99,10 +91,10 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
-      <View style={{ gap: 14, marginBottom: 24 }}>
+      <View style={{ marginBottom: SPACE.xl }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={RUNS_TEXTS.unreadSettings} theme={theme} />
-          <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
+          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingBottom: SPACE.m }}>
             <Button label={RUNS_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
           </View>
         </AttentionCard>
@@ -111,17 +103,27 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   }
   const values = document.value;
 
-  /** Writes one change at a time; says a refusal or a failed write in one toast. */
-  const write = async (change: (doc: Settings) => MessagesChange) => {
+  /** Writes one change at a time; a refusal or a failed write is said under the row `key`. */
+  const write = async (key: string, change: (doc: Settings) => MessagesChange) => {
     if (running.current) return;
     running.current = true;
-    setWriting(true);
+    setWriting(key);
+    setFailed(null);
     // A refusal because the job is not here is said in the phase's words (MT1).
     const said = await updateChanged(update, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved);
     running.current = false;
-    setWriting(false);
-    if (said !== null) toast.error(said);
+    setWriting(null);
+    if (said !== null) setFailed({ key, text: said });
   };
+  /** A row with what becomes of a write asked for in it: that it runs in its line, and under it why it failed. */
+  const answered = (row: ListRow): ListRow => ({
+    ...row,
+    line: writing === row.key ? { state: { word: SAVE_TEXTS.saving, dot: "busy" } } : row.line,
+    notes:
+      failed?.key === row.key
+        ? [{ key: "failed", tone: "danger", text: failed.text, onDismiss: () => setFailed(null) }]
+        : [],
+  });
   const copy = () => {
     copyText(RUNS_TEXTS.sentence).then(
       () => toast.show(RUNS_TEXTS.copied),
@@ -132,7 +134,6 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     values,
     list: list.data ?? null,
     failed: list.isError ? (list.error instanceof Error ? list.error.message : RUNS_TEXTS.unreadSummary) : null,
-    updatedAt: list.dataUpdatedAt > 0 ? list.dataUpdatedAt : null,
     now: new Date(),
     zone: deviceZone(),
     status: jobStatus,
@@ -140,169 +141,141 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const shared: Shared = {
     theme,
     refs,
-    locked: writing || !view.active,
-    write: (change) => void write(change),
+    locked: writing !== null || !view.active,
+    write: (key, change) => void write(key, change),
     copy,
+    listed: view.listed,
     openConnections: () => nav.openTab("connections"),
   };
 
+  const title = [RUNS_TEXTS.listTitle, ...(view.counts === null ? [] : [view.counts])].join(" · ");
+  const rows = view.entries.map((entry) =>
+    answered(entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)),
+  );
+  const says = view.reading ?? view.empty;
   return (
-    <View style={{ gap: 14, marginBottom: 24 }}>
+    <View style={{ marginBottom: SPACE.xl }}>
       {view.phase !== null ? (
-        <AttentionCard theme={theme} lines="strong">
-          <SettingsRow label={view.phase}>
-            {/* The Messages tab is the way on in every phase (`phaseView`). */}
-            <Button
-              label={CONNECTION_TEXTS.openIn("messages")}
-              icon="ChevronRight"
-              onPress={() => nav.openTab("messages")}
-              theme={theme}
-            />
-          </SettingsRow>
-        </AttentionCard>
+        <View style={{ marginBottom: SPACE.xl }}>
+          <AttentionCard theme={theme} lines="strong">
+            <SettingsRow label={view.phase}>
+              {/* The Messages tab is the way on in every phase (`phaseView`). */}
+              <Button
+                label={CONNECTION_TEXTS.openIn("messages")}
+                icon="ChevronRight"
+                onPress={() => nav.openTab("messages")}
+                theme={theme}
+              />
+            </SettingsRow>
+          </AttentionCard>
+        </View>
       ) : null}
-      <Steps
-        lead={view.empty === null ? [RUNS_TEXTS.intro] : [view.empty, RUNS_TEXTS.intro]}
+      <Section
+        title={dotsHeld(title)}
+        action={readAgainHead(again)}
+        info={{
+          label: RUNS_TEXTS.steps.label,
+          open: explained ?? view.empty !== null,
+          onToggle: () => setExplained(!(explained ?? view.empty !== null)),
+          children: <Steps theme={theme} copy={copy} />,
+        }}
         theme={theme}
-        copy={copy}
-      />
-      {view.counts !== null ? (
-        <SummaryLine
-          counts={view.counts}
-          updated={view.updated}
-          refreshing={list.isFetching}
-          onRefresh={() => void list.refetch()}
-          theme={theme}
-        />
-      ) : null}
-      {view.notices.map((notice) => (
-        <AttentionCard key={notice.key} theme={theme} lines="strong">
-          <Notice text={notice.text} theme={theme} />
-        </AttentionCard>
-      ))}
-      {view.looks.length > 0 ? (
-        <Section title={RUNS_TEXTS.looksTitle} count={view.looks.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong">
-            {view.looks.map((look) => (
-              <LookLine key={look.key} look={look} listed={view.listed} {...shared} />
-            ))}
-          </AttentionCard>
-        </Section>
-      ) : null}
-      {view.runs.length > 0 ? (
-        <Section title={RUNS_TEXTS.listTitle} count={view.runs.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong">
-            {view.runs.map((row) => (
-              <RunLine key={row.id} row={row} {...shared} />
-            ))}
-          </AttentionCard>
-        </Section>
-      ) : null}
+      >
+        <View style={{ gap: SPACE.m }}>
+          {view.notices.map((notice) => (
+            <AttentionCard key={notice.key} theme={theme} lines="strong">
+              <Notice text={notice.text} theme={theme} />
+            </AttentionCard>
+          ))}
+          {says !== null ? (
+            <AttentionCard theme={theme} lines="strong">
+              <SettingsRow label={says} />
+            </AttentionCard>
+          ) : null}
+          {rows.length > 0 ? (
+            <List rows={rows} over={view.runs.length > 0 ? RUNS_TEXTS.tidy.word : null} lines="strong" theme={theme} />
+          ) : null}
+        </View>
+      </Section>
     </View>
   );
 }
 
-/** A section of the tab with its count after its title, folded on this page only. */
-function Section({
-  title,
-  count,
-  theme,
-  children,
-}: {
-  title: string;
-  count: number;
-  theme: PluginTheme;
-  children: ReactNode;
-}) {
-  const [collapsed, setCollapsed] = useState(false);
+/** What a row's second line says about what needs a look: red where the last run failed, else yellow. */
+const lookLine = (look: LookRow): RowLine =>
+  look.kind === "error" ? { state: { word: look.advice, dot: "bad" } } : { look: look.advice };
+
+/** One schedule Paseo lists: its switch at the right, and opened its facts and what there is to do about it. */
+function runRow({ run, look }: { run: RunRow; look: LookRow | null }, shared: Shared): ListRow {
+  const { refs, locked, write } = shared;
+  return {
+    key: run.id,
+    lead: { project: run.project?.id ?? "", refs },
+    title: run.name,
+    line: look === null ? { text: dotsHeld(run.hint) } : lookLine(look),
+    toggle: {
+      on: run.tidy.on,
+      label: run.tidy.label,
+      disabled: run.tidy.locked || locked,
+      onChange: (on) => write(run.id, (doc) => setSchedule(doc, run.id, on, new Date())),
+    },
+    more: <RunMore run={run} look={look} shared={shared} />,
+  };
+}
+
+/** A schedule set to tidy up here that Paseo no longer has: only cleared here. */
+function goneRow(look: LookRow, { theme, refs, locked, write }: Shared): ListRow {
+  const remove: RowAction = {
+    label: RUNS_TEXTS.look.remove,
+    disabled: locked,
+    onPress: () => write(look.key, (doc) => removeSchedule(doc, look.scheduleId)),
+  };
+  return {
+    key: look.key,
+    lead: { project: "", refs },
+    title: look.title,
+    line: lookLine(look),
+    action: remove,
+    more: <RowMore notes={[look.text]} actions={[]} theme={theme} />,
+  };
+}
+
+/** What a schedule's row opens: its facts, the question about it in full, and for the one about silent its two ways on. */
+function RunMore({ run, look, shared }: { run: RunRow; look: LookRow | null; shared: Shared }) {
+  const { theme, locked, write, copy, listed } = shared;
+  const silent = look?.silent ?? null;
+  const actions: RowAction[] =
+    silent === null
+      ? []
+      : [
+          { label: RUNS_TEXTS.copy, onPress: copy },
+          {
+            label: RUNS_TEXTS.look.hide,
+            disabled: locked,
+            onPress: () => write(run.id, (doc) => confirmSilent(doc, run.id, silent.lastRunAt, listed)),
+          },
+        ];
+  const notes = look === null ? [] : silent === null ? [look.text] : [look.text, RUNS_TEXTS.look.confirmHint];
   return (
-    <FoldingSection
-      title={title}
-      count={count}
-      collapsed={collapsed}
-      label={RUNS_TEXTS.sectionLabel(title, count)}
-      onToggle={() => setCollapsed(!collapsed)}
-      theme={theme}
-    >
-      {children}
-    </FoldingSection>
+    <RowMore notes={notes} actions={actions} theme={theme}>
+      <RunFacts row={run} sentence={silent !== null} hint={look !== null} {...shared} />
+    </RowMore>
   );
 }
 
-/** A row's second line: its project with its mark, then the rest of the hint. */
-function HintLine({
-  project,
+/** A schedule's facts; its hint is one of them while the row's second line says what needs a look (`hint`). */
+function RunFacts({
+  row,
+  sentence,
   hint,
+  theme,
   refs,
-  theme,
-}: {
-  project: RunProject | null;
-  hint: string;
-  refs: ProjectRefs;
-  theme: PluginTheme;
-}) {
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 6 }}>
-      {project !== null ? <ProjectName project={project} refs={refs} theme={theme} /> : null}
-      <Words theme={theme} size="small" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
-        {project !== null ? `· ${hint}` : hint}
-      </Words>
-    </View>
-  );
-}
-
-/** The More toggle of a row: More while closed, Less while open; `disabled` only as a slot's sizer. */
-function MoreToggle({
-  open,
-  name,
-  theme,
-  disabled = false,
-  onPress,
-}: {
-  open: boolean;
-  name: string;
-  theme: PluginTheme;
-  disabled?: boolean;
-  onPress(): void;
-}) {
-  return (
-    <Button
-      label={open ? RUNS_TEXTS.less : RUNS_TEXTS.more}
-      icon={open ? "ChevronUp" : "ChevronDown"}
-      expanded={open}
-      disabled={disabled}
-      accessibilityLabel={RUNS_TEXTS.moreLabel(name)}
-      onPress={onPress}
-      theme={theme}
-    />
-  );
-}
-
-/**
- * One schedule of Paseo's list: its name, its project and hint; at the right the slot of Waits for first run, the
- * switch's word, the switch and More. On a phone the text across the width, then the slot on a line of its own while
- * it has one (`waitSlot`: kept empty while it never ran, so switching Tidy up does not add or remove the line), then
- * the word, the switch and More at the right end.
- */
-function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & { row: RunRow }) {
-  const phone = usePhone();
-  const [open, setOpen] = useState(false);
-  const scale = grow(theme);
-  const quiet = quietTextColor(theme.colors);
-  const waitPill = <StatusPill tone="muted" label={RUNS_TEXTS.waitsFirstRun} theme={theme} />;
-  const wait = (
-    <WordSlot
-      sizers={[waitPill]}
-      shown={row.wait === "pill" ? waitPill : null}
-      align={phone ? "flex-start" : "flex-end"}
-    />
-  );
-  const word = (text: string) => (
-    <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
-      {text}
-    </Words>
-  );
+  locked,
+  write,
+  openConnections,
+}: Shared & { row: RunRow; sentence: boolean; hint: boolean }) {
   const facts: Fact[] = [
+    ...(hint ? [{ label: RUNS_TEXTS.facts.schedule, value: dotsHeld(row.hint) }] : []),
     { label: RUNS_TEXTS.facts.nextRun, value: row.more.nextRun },
     row.more.project === null
       ? { label: RUNS_TEXTS.facts.project, value: RUNS_TEXTS.noProject }
@@ -332,181 +305,18 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
           label={RUNS_TEXTS.pushLabel}
           disabled={locked}
           theme={theme}
-          onChange={(on) => write((doc) => setPush(doc, { id: row.id, agent: row.agent }, on))}
+          onChange={(on) => write(row.id, (doc) => setPush(doc, { id: row.id, agent: row.agent }, on))}
         />
       ),
     });
   }
-  return (
-    <View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          columnGap: 12,
-          rowGap: 10,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          minHeight: 56,
-        }}
-      >
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(140), gap: 3 }}>
-          <Words
-            theme={theme}
-            size="base"
-            numberOfLines={1}
-            weight="semibold"
-            style={{ color: theme.colors.foreground }}
-          >
-            {row.name}
-          </Words>
-          <HintLine project={row.project} hint={row.hint} refs={refs} theme={theme} />
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            columnGap: 8,
-            rowGap: 8,
-            marginLeft: "auto",
-            ...(phone ? { width: "100%" } : {}),
-          }}
-        >
-          {phone ? row.wait === "none" ? null : <View style={{ width: "100%" }}>{wait}</View> : wait}
-          <WordSlot sizers={TIDY_WORDS.map((w) => word(w))} shown={word(row.tidy.word)} align="flex-end" />
-          <Toggle
-            on={row.tidy.on}
-            label={RUNS_TEXTS.tidy.label(row.name)}
-            disabled={row.tidy.locked || locked}
-            theme={theme}
-            onChange={(on) => write((doc) => setSchedule(doc, row.id, on, new Date()))}
-          />
-          <MoreToggle open={open} name={row.name} theme={theme} onPress={() => setOpen(!open)} />
-        </View>
-      </View>
-      {open ? (
-        <View style={{ paddingBottom: 2 }}>
-          <Facts facts={facts} theme={theme} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-/**
- * One row of Needs a look: its name, its project and last run, the question, and what to do about it (Copy the
- * Sentence, Remove); at the right its pill, in a slot as wide as the widest, and More where the question has more.
- */
-function LookLine({
-  look,
-  listed,
-  theme,
-  refs,
-  locked,
-  write,
-  copy,
-}: Shared & { look: LookRow; listed: readonly string[] }) {
-  const phone = usePhone();
-  const [open, setOpen] = useState(false);
-  const scale = grow(theme);
-  const pill = <StatusPill tone={look.pill.tone} label={look.pill.word} theme={theme} />;
-  const sizers = LOOK_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
-  // The room of More on a row without one: its two words as sizers, which cannot be pressed or focused.
-  const room = (opened: boolean) => (
-    <MoreToggle disabled open={opened} name={look.title} theme={theme} onPress={() => undefined} />
-  );
-  const silent = look.silent;
-  const scheduleId = look.scheduleId;
-  return (
-    <View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "flex-start",
-          columnGap: 12,
-          rowGap: 10,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          minHeight: 56,
-        }}
-      >
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
-          <Words
-            theme={theme}
-            size="base"
-            numberOfLines={1}
-            weight="semibold"
-            style={{ color: theme.colors.foreground }}
-          >
-            {look.title}
-          </Words>
-          {look.hint !== null ? <HintLine project={look.project} hint={look.hint} refs={refs} theme={theme} /> : null}
-          <Words theme={theme} size="small" line="small" style={{ marginTop: 4, color: theme.colors.foreground }}>
-            {look.text}
-          </Words>
-          {silent !== null ? (
-            <View style={{ flexDirection: "row", marginTop: 8 }}>
-              <Button label={RUNS_TEXTS.copy} icon="Copy" onPress={copy} theme={theme} />
-            </View>
-          ) : null}
-          {look.kind === "gone" ? (
-            <View style={{ flexDirection: "row", marginTop: 8 }}>
-              <Button
-                label={RUNS_TEXTS.look.remove}
-                disabled={locked}
-                onPress={() => write((doc) => removeSchedule(doc, scheduleId))}
-                theme={theme}
-              />
-            </View>
-          ) : null}
-        </View>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            marginLeft: "auto",
-            ...(phone ? { width: "100%" } : {}),
-          }}
-        >
-          <View style={phone ? { marginRight: "auto" } : {}}>
-            <WordSlot sizers={sizers} shown={pill} align={phone ? "flex-start" : "flex-end"} />
-          </View>
-          {silent !== null ? (
-            <MoreToggle open={open} name={look.title} theme={theme} onPress={() => setOpen(!open)} />
-          ) : (
-            <WordSlot sizers={[room(false), room(true)]} shown={null} align="flex-end" />
-          )}
-        </View>
-      </View>
-      {open && silent !== null ? (
-        <View style={{ paddingBottom: 2 }}>
-          <Facts
-            facts={[
-              { label: RUNS_TEXTS.facts.sentence, value: <Sentence theme={theme} />, spoken: RUNS_TEXTS.sentence },
-              {
-                label: RUNS_TEXTS.facts.confirm,
-                value: RUNS_TEXTS.look.confirmHint,
-                action: (
-                  <Button
-                    label={RUNS_TEXTS.look.hide}
-                    disabled={locked}
-                    onPress={() => write((doc) => confirmSilent(doc, scheduleId, silent.lastRunAt, listed))}
-                    theme={theme}
-                  />
-                ),
-              },
-            ]}
-            theme={theme}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
+  if (sentence)
+    facts.push({
+      label: RUNS_TEXTS.facts.sentence,
+      value: <Sentence theme={theme} />,
+      spoken: RUNS_TEXTS.sentence,
+    });
+  return <Facts facts={facts} theme={theme} />;
 }
 
 /** The sentence for silent runs, set apart as text to copy. */
@@ -517,8 +327,8 @@ function Sentence({ theme }: { theme: PluginTheme }) {
         flexShrink: 1,
         ...CORNERS.chip,
         backgroundColor: theme.colors.surface2,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
+        paddingHorizontal: SPACE.m,
+        paddingVertical: SPACE.s,
       }}
     >
       <Words theme={theme} size="code" line="code" selectable style={{ color: theme.colors.foreground }}>
@@ -528,27 +338,20 @@ function Sentence({ theme }: { theme: PluginTheme }) {
   );
 }
 
-/** How to set up a schedule: what it is in one line, the three steps and the details behind Details. */
-/**
- * The tab's first card: what the tab does (`lead`, the first sentence of the first card, L18), and that Paseo lists no
- * schedules (F22), then the way to set one up behind Details. The list is read again each time the tab opens.
- */
-function Steps({ lead, theme, copy }: { lead: readonly string[]; theme: PluginTheme; copy(): void }) {
+/** What the tab does, and the three steps of setting up a schedule: behind the info sign of the list's head. */
+function Steps({ theme, copy }: { theme: PluginTheme; copy(): void }) {
   const { steps } = RUNS_TEXTS;
   return (
     <AttentionCard theme={theme} lines="strong">
-      <Prose key="lead" lines={lead} theme={theme} />
-      <SettingsRow label={steps.title} hint={steps.hint} />
-      <LearnMore theme={theme}>
-        <Prose key="step1" title={`1. ${steps.lines[0]}`} lines={[steps.silentNote]} theme={theme}>
-          <Sentence theme={theme} />
-          <View style={{ flexDirection: "row" }}>
-            <Button label={RUNS_TEXTS.copy} icon="Copy" onPress={copy} theme={theme} />
-          </View>
-        </Prose>
-        <Prose key="step2" title={`2. ${steps.lines[1]}`} lines={[steps.archiveNote]} theme={theme} />
-        <Prose key="step3" title={`3. ${steps.lines[2]}`} lines={[RUNS_TEXTS.info]} theme={theme} />
-      </LearnMore>
+      <Prose key="lead" lines={[RUNS_TEXTS.intro]} theme={theme} />
+      <Prose key="step1" title={`1. ${steps.lines[0]}`} lines={[steps.silentNote]} theme={theme}>
+        <Sentence theme={theme} />
+        <View style={{ flexDirection: "row" }}>
+          <Button label={RUNS_TEXTS.copy} icon="Copy" onPress={copy} theme={theme} />
+        </View>
+      </Prose>
+      <Prose key="step2" title={`2. ${steps.lines[1]}`} lines={[steps.archiveNote]} theme={theme} />
+      <Prose key="step3" title={`3. ${steps.lines[2]}`} lines={[RUNS_TEXTS.info]} theme={theme} />
     </AttentionCard>
   );
 }
