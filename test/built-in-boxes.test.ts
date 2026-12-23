@@ -791,15 +791,21 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   }
 });
 
-test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async () => {
+test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async (t) => {
   const w = world();
+  // Also after a failed assertion: the build that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   writeFileSync(join(w.run, "podman-build"), "gate");
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   const job = join(w.dataDir, "boxes", "web", JOB_FILE);
-  await until(() => existsSync(job), "the job file is written");
-  assert.equal(readFileSync(job, "utf8"), holderOf(process.pid));
+  // The file is there before its text: a starter that reads it empty has its session file there already, and the job
+  // reads those only after its text.
+  await until(
+    () => existsSync(job) && readFileSync(job, "utf8") === holderOf(process.pid),
+    "the job file names the daemon",
+  );
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
