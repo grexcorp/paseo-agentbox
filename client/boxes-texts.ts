@@ -154,7 +154,7 @@ export const BOX_TEXTS = {
     reload: "Reload",
     restore: "Restore the default setting",
     restoreHint: "Back to 1 preview address per box; the boxes stay as they are",
-    reset: {
+    resetDialog: {
       open: "Reset…",
       title: "Restore the Default Setting?",
       text: ["The number of preview addresses goes back to 1. Your boxes keep theirs until they are set up again."],

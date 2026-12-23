@@ -1165,14 +1165,14 @@ const previewArgs = (runs: string[][]) =>
 test("B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and all on 127.0.0.1", async () => {
   for (const boxMode of [false, true]) {
     let previews = 1;
-    const base = "https://host.example.com";
-    const env = { AGENTBOX_PREVIEW_BASE: base };
+    const origin = "https://host.example.com";
+    const env = { AGENTBOX_PREVIEW_BASE: origin };
     const w = world(undefined, undefined, boxMode, { previews: () => previews, env });
     w.project("api");
     w.project("web");
     const args = (first: number, more: number[]) => {
       const ports = [first, ...more];
-      const urls = ports.map((port) => `${base}:${port}`);
+      const urls = ports.map((port) => `${origin}:${port}`);
       return [
         `--label=paseo-agentbox.preview-port=${first}`,
         ...(more.length === 0 ? [] : [`--label=paseo-agentbox.more-preview-ports=${more.join(",")}`]),

@@ -1249,11 +1249,13 @@ is not busy (B9). An opened row says when the box has another number than is set
   (`test/boxes.test.ts`)
 - "B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and
   all on 127.0.0.1", "B197: the shared box gets as many preview addresses as set, too", "B197 B27: a further preview port
-  that is taken is named, the box's first one when Podman names none of its own" (`test/built-in-boxes.test.ts`)
+  that is taken is named, the box's first one when Podman names none of its own", "B197: a number that never comes ends
+  Set Up Again as timed out, with the old box as it was" (`test/built-in-boxes.test.ts`)
 - "B197: the setting's number is checked on the daemon: a box gets what is saved and valid, else one preview with a log
   line, and the answer lists them all" (`test/boxes-interface.test.ts`)
 - "B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label"
   (`test/own-files.test.ts`)
 - "B197 B9: every preview of a running box shows as a line of the opened row; the row's button opens the first, one of the
   opened row's each further one", "B197: a box with another number of previews than set says so in its opened row; one
-  without a preview, or while the setting is not read, says nothing" (`test/boxes.view.test.ts`)
+  without a preview, or while the setting is not read, says nothing", "B197: a further preview port that is taken names
+  the other way out, a lower number; the first one does not" (`test/boxes.view.test.ts`)

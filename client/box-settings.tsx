@@ -61,7 +61,7 @@ export function BoxSettingsSection({
           <RemoveRow
             label={T.restore}
             hint={T.restoreHint}
-            dialog={T.reset}
+            dialog={T.resetDialog}
             write={() => resetAndSay(resetOffer, toast)}
             theme={theme}
           />
