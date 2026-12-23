@@ -307,7 +307,7 @@ service token (stored as its SHA-256 hash, compared in constant time), an agent 
 agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a
 request learns nothing of which one failed; the few refusals told apart, and their statuses, are one table
 ([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document is
-invalid or cannot be read, and when the job is turned off (invariants SL1 to SL8).
+invalid or cannot be read, and when the job is turned off (invariants SL1 to SL9).
 
 Another program may hold the listen port: the part then does none of the job until the port is its own, and the
 same holds with keys this start refused (invariant TK4). With keys refused, new keys fix it (see the reference,

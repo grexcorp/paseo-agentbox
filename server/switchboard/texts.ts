@@ -412,7 +412,7 @@ export const stage2Text = {
     logLine`${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
   tokenSet: logLine`${PREFIX} a new service token was set`,
   settingsInvalid: logLine`${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
-  settingsUnread: logLine`${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  settingsUnread: logLine`${PREFIX} the settings could not be read, stage 2 is off until they can be read again; the part keeps trying`,
   unsubscribeFailed: (error: unknown) =>
     logLine`${PREFIX} the settings subscription could not be ended: ${failureOf(error)}`,
   instructionsUnread: (agentId: string, error: unknown) =>
