@@ -65,7 +65,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata/archive`;
   `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive` and `.timeline.refetch`; `paseo.agents.list/create`
-  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.providers.snapshot` (the calls in
+  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
   `projectKey`, the project list's root path, the provider snapshot's models and modes). What of these calls and
@@ -126,7 +126,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   0.21.1; no plugin code yet, the facts decide how built-in boxes are built) (premise `host-runs-unhooked`:
   `packages/server/src/utils/run-git-command.ts`, `packages/server/src/utils/git-repository-discovery.ts`,
   `packages/server/src/server/workspace-git-service.ts`, `packages/server/src/server/workspace-git-fetch.ts`,
-  `packages/server/src/utils/git-quarantined-fetch.ts`,
+  `packages/server/src/utils/git-quarantined-fetch.ts`, `packages/server/src/utils/checkout-git.ts`,
+  `packages/server/src/utils/worktree-base-ref.ts`,
   `packages/server/src/server/workspace-service-port-allocator.ts`, `packages/server/src/server/command-run-hook.ts`,
   `packages/server/src/utils/worktree.ts`, `packages/server/src/terminal/terminal-create-hook.ts`,
   `packages/server/src/terminal/worker-terminal-manager.ts`, `plugins/worktree-include`,
@@ -157,7 +158,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in
   `run-git-command.ts`), and its background fetch is the only `fetch --dry-run --porcelain`
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
-  with those two options, is a finding.
+  with those two options, is a finding. The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
+  before them, that `server/app-git-form.ts` lists (from `checkout-git.ts`, `worktree.ts`, `worktree-base-ref.ts` and
+  `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them before Paseo's time limit for them (120
+  seconds): a new form, a new pair or a shorter limit is a finding.
   Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
   `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
   on it running the script only through `prepareLifecycleCommand` (`command.run.before`, purpose `port`, as

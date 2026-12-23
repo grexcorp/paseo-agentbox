@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: pull and push from the app work, also in worktrees. They run in the project's box with a session of their own,
+  so they have the access of the project's bundles and no more. Paseo's background fetch runs there too, at most every
+  15 minutes per repository and only while the box runs, so the app shows what there is to pull (invariant BM8;
+  docs/security.md, "Box mode: Paseo's own Git").
 - Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
   ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay; the next
   `on` names those of projects, and *Create Box* takes the name again once the old home is renamed (invariant BM39). A box Podman refuses to make now says when its name or its preview

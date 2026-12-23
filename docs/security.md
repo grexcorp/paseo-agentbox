@@ -353,14 +353,25 @@ with what it allows fixed by the starter once at the start, never by a setting:
   `gitdir: <folder outside>`, or a `commondir` that points out of the data roots, makes git fail (the commit, stash or
   worktree action shows its error in the app) instead of writing there.
 - **No transport** (`GIT_ALLOW_PROTOCOL` empty, which the repository's config cannot widen, unlike `protocol.allow`):
-  pull and push from the app show an error such as "transport 'ssh' not allowed", also for `git://`, which needs no
-  program. Agents fetch and push from inside their box. Paseo's other git transports fail the same way in box mode:
-  a worktree that needs a fetch of a remote branch, cloning a repository from the app, installing or updating a
-  plugin from a git source.
-- **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) is
-  answered by the wrapper as "nothing new" without running git, so it never shows as an error in the log. The
-  remote state the app shows (ahead, behind) is therefore not current: it is as fresh as the last fetch the box made
-  itself in the same repository. The starter refuses Git older than 2.41, whose fetch Paseo runs in another form.
+  git reaches no remote from here, also not through `git://`, which needs no program. Cloning a repository from the
+  app, and installing or updating a plugin from a git source, fail in box mode.
+- **Pull, push and fetch** never run here. The wrapper hands them, with their folder and arguments, to the plugin
+  (`server/app-git.ts`) over a Unix socket in the daemon's own `TMPDIR` (mode 700), which no box mounts, and the plugin
+  runs them in the project's box through its own starter:
+  - Only the forms Paseo uses run (`server/app-git-form.ts`), their arguments built anew; anything else is refused.
+  - The project is the one whose folder, or whose worktrees folder, holds the working folder with its links resolved.
+    What `.git` says never counts, so a `gitdir:` into another project reaches neither its box nor its session.
+  - Hooks, credential helpers and `core.sshCommand` of the repository run in the box, as they do for an agent there.
+  - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. Without
+    Infisical it does not start. An untrusted workspace, or a folder Paseo lists no workspace for, gets no session.
+  - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
+    wrapper, an argument, the log or an answer.
+- **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) goes the same
+  way, but the plugin really fetches at most every 15 minutes per repository, only while the box runs and only with a
+  remote `origin`; after failures the pause doubles, up to an hour. Paseo always hears "nothing new", also when
+  the fetch failed (the log says so once), so no text from a box reaches Paseo's plan of refs. The app's ahead and
+  behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
+  another form.
 - Without Landlock at run time setpriv fails and git does not run; the starter refuses a kernel below Landlock ABI 2
   (docs/limits.md, "Box mode: what the kernel must offer"), and a wrapper the box's uid could not run (the `PATH`
   lookup would skip it and find the real git).
@@ -372,6 +383,8 @@ What it does not close:
   that `objects/info/alternates` or `include.path` names.
 - Paseo's own code, not git: for its background fetch Paseo makes and removes a temporary folder in the objects
   folder git names, also when a `gitdir:` file puts that folder outside the data roots.
+- A process left running in a box can read the token of each fetch, pull or push the app runs there, also when no
+  agent runs any more. It gets no more access than an agent of that project has.
 - A `git` Paseo starts other than through `PATH`. The upstream watch keeps this premise (`host-runs-unhooked`).
 
 ## Box mode: Podman socket

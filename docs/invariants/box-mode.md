@@ -1,11 +1,12 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/git-client.mjs`, `box-mode/socket-answer.mjs`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
+`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`, `server/app-git.ts`,
+`server/app-git-form.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -123,8 +124,8 @@ Landlock holds it: the git wrapper lets git execute only git and its loader, and
 
 - "box mode git: status, diff and commits of a repo with a hostile filter, fsmonitor and external diff are right, and
   nothing of it runs", "box mode git: a commit's file diff does not run the loader as textconv on a program the box
-  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: pull and
-  push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
+  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: without
+  the plugin, pull and push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
 - "git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
@@ -144,16 +145,41 @@ repository the same actions, and a branch rename, work.
 
 ### BM8
 
-Paseo's background fetch every 3 minutes shows no error, round after round: the wrapper answers it as "nothing new"
-without running git. Every other fetch, pull and push runs git in the sandbox with no transport allowed, also one the
-repository's config allows, so it fails.
+Paseo's fetch, pull and push never run git on the host: only the forms Paseo uses run, in the box of the project whose
+folder or worktree the call comes from, never in one a link or a `gitdir:` names. Each has a session of its own that
+ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
+client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
+new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote.
 
 **Test:**
 
+- "BM8 B163 built-in mode in box mode: Paseo's own fetch, then pull and push from the app, run in the project's box with
+  a session each, also in a worktree, and nothing the repository names runs on the host", "BM8 B163 built-in mode in box
+  mode: Paseo's kill of a pull ends git in the box and the pull's session", "BM8 B163 built-in mode in box mode: a pull
+  from the app starts the project's stopped box" in `test/box-mode/own-starter.test.ts`
 - "box mode git: Paseo's fetch every 3 minutes shows no error, round after round", "box mode git: a git:// remote the
   repo's config allows is still no transport for the app" in `test/box-mode/git.test.ts`
-- "git wrapper: Paseo's background fetch is answered as nothing new without running git", "git wrapper: any other
-  fetch, pull or push goes to git under the sandbox" in `test/box-mode-git-wrapper.test.ts`
+- "git wrapper: Paseo's background fetch reaches the plugin and is always nothing new, also without the plugin", "git
+  wrapper: a fetch, pull or push never runs git here, and without the plugin it fails with one sentence" in
+  `test/box-mode-git-wrapper.test.ts`
+- "app git form: each form Paseo uses is taken and built again without Paseo's pairs", "app git form: the background
+  fetch becomes a plain fetch without maintenance, as the box's older git takes it", "app git form: every other
+  command, option, config pair, remote or ref is refused", "app git form: of random arguments only a listed form gets
+  through, and none of its words is an option of the input" in `test/app-git-form.test.ts`
+- "the app's pull and push run in the project's box, each with a session of its own that ends with it, also in a
+  worktree", "the app's git: the session's token is only in the starter's variables, never in an argument, the log or
+  an answer", "the app's git: a client that ends or goes away ends git and its session at once", "the app's git: a
+  session that comes after its client has gone is revoked, and git never starts", "the app's git: past its time limit,
+  below Paseo's 120 s, git ends and a click gets a sentence", "the app's git: a click that cannot run says why, and
+  nothing starts", "the app's git: git's failure without access starts with what kept it from it", "the app's git: an
+  untrusted workspace, or a folder without one, gets no session", "the app's git: a folder outside, a link out and a
+  gitdir: into another project never reach that project's box", "the background fetch runs for real at most every 15
+  minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
+  failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts
+  as a failure", "the background fetch starts nothing for a stopped or missing box or a repository without a remote",
+  "one git command of the app at a time per project, a click before the background fetch", "the git client of box
+  mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in
+  `test/app-git.test.ts`
 
 ### BM9
 
