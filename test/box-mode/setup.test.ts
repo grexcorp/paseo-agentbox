@@ -861,7 +861,18 @@ test("box mode setup B170: update brings the host's files and the plugin to a ne
     assert.equal(await boxModeLine(), "boxModeOn");
     const app = await answering();
     try {
-      await app.installPluginSource({ source: `npm:paseo-agentbox@${inApp}` });
+      const previews = await app.previewPluginUpdates({
+        pluginId: "agentbox",
+        target: { kind: "npm", version: inApp },
+      });
+      const proposals = previews.flatMap(({ proposal }) => (proposal ? [proposal] : []));
+      assert.equal(proposals.length, 1, JSON.stringify(previews));
+      const applied = await app.applyPluginUpdates(proposals);
+      assert.equal(
+        (await app.listPlugins()).find(({ id }) => id === "agentbox")?.enabled,
+        true,
+        JSON.stringify(applied),
+      );
     } finally {
       await app.close();
     }
