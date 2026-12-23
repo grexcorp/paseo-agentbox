@@ -669,25 +669,35 @@ STAT
     [ "$path" != / ] || break
     path=$(dirname -- "$path")
   done
-  # The CLI wrapper's link takes the place of nothing of yours.
-  if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
-    [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
-      no "$bin/paseo is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
+  # The CLI wrapper's folder holds its link and nothing of yours.
+  if [ -d "$bin" ]; then
+    other=$(find "$bin" -mindepth 1 -maxdepth 1 ! \( -name paseo -lname "$lib/box-mode/paseo-cli.sh" \) -print -quit)
+    [ -z "$other" ] ||
+      no "$other is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own"
   fi
-  # The CLI wrapper must come before Paseo's own paseo in your PATH.
+  # That folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
+  # from an older `on` does not count: the link step removes it.
   found_bin=0
+  before=
   set -f
   old_ifs=$IFS
   IFS=:
   for dir in $PATH; do
-    [ "$dir" != "$bin" ] || found_bin=1
-    if [ -x "$dir/paseo" ] && [ "$(readlink -f -- "$dir/paseo")" = "$entry" ]; then
-      [ "$found_bin" = 1 ] || no "put $bin before $dir in your PATH, so the CLI wrapper comes before Paseo's paseo (in your shell's profile: export PATH=\"$bin:\$PATH\")"
+    if [ "$dir" = "$bin" ]; then
+      found_bin=1
       break
     fi
+    [ -f "$dir/paseo" ] && [ -x "$dir/paseo" ] || continue
+    [ "$(readlink -- "$dir/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || continue
+    before=$dir
+    break
   done
   IFS=$old_ifs
   set +f
+  where=into
+  [ -z "$before" ] || where="before $before in"
+  [ "$found_bin" = 1 ] ||
+    no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
 
   # ------------------------------------------------------------------------------------------------ on: the steps ---
 

@@ -407,6 +407,8 @@ test("setup B158: on and off remove the wrapper's link an older on left in ~/.lo
   const wrapper = join(libDir(m), "box-mode", "paseo-cli.sh");
   mkdirSync(dirname(old), { recursive: true });
   symlinkSync(wrapper, old);
+  // Before the wrapper's folder in PATH, it is no paseo of the user's: on removes it.
+  m.env.PATH = `${dirname(old)}:${m.env.PATH}`;
   const on = setup(m, onArgs(m));
   assert.equal(on.status, 0, on.stderr);
   assert.equal(isThere(), false, "after on");
@@ -414,6 +416,7 @@ test("setup B158: on and off remove the wrapper's link an older on left in ~/.lo
   symlinkSync(wrapper, old);
   assert.equal(setup(m, ["off"]).status, 0);
   assert.equal(isThere(), false, "after off");
+  m.env.PATH = m.env.PATH.slice(dirname(old).length + 1);
   executable(old, "#!/bin/sh\n# mine\n");
   assert.equal(setup(m, onArgs(m)).status, 0);
   assert.equal(readFileSync(old, "utf8"), "#!/bin/sh\n# mine\n");
@@ -715,8 +718,11 @@ for (const base of ["https://box.example:8080", "http://Box.example", "https://a
     (_m, args) => [...args, "--preview-base", base],
   );
 }
-const PUT_FIRST =
-  /^Box mode setup: put (\S+\/\.local\/lib\/paseo-box\/cli) before \S+ in your PATH, so the CLI wrapper comes before Paseo's paseo \(in your shell's profile: export PATH="\1:\$PATH"\); nothing was changed\.$/m;
+const PROFILE_LINE = String.raw`so paseo runs the CLI wrapper \(in your shell's profile: export PATH="\1:\$PATH"; for the setup from the app, in the PATH of the daemon's unit\); nothing was changed\.$`;
+const PUT_FIRST = new RegExp(
+  String.raw`^Box mode setup: put (\S+/\.local/lib/paseo-box/cli) before \S+ in your PATH, ${PROFILE_LINE}`,
+  "m",
+);
 refuses("a CLI wrapper folder after Paseo's own paseo in PATH", PUT_FIRST, (m) => {
   const [own, ...rest] = (m.env.PATH ?? "").split(":");
   m.env.PATH = [rest[0], own, ...rest.slice(1)].join(":");
@@ -724,6 +730,19 @@ refuses("a CLI wrapper folder after Paseo's own paseo in PATH", PUT_FIRST, (m) =
 refuses("a PATH without the CLI wrapper's folder", PUT_FIRST, (m) => {
   m.env.PATH = (m.env.PATH ?? "").split(":").slice(1).join(":");
 });
+refuses("a paseo of your own before the CLI wrapper's folder in PATH", PUT_FIRST, (m) => {
+  const own = join(m.user, ".local", "bin");
+  mkdirSync(own, { recursive: true });
+  executable(join(own, "paseo"), `#!/bin/sh\nexec '${m.paseo}' "$@"\n`);
+  m.env.PATH = `${own}:${m.env.PATH}`;
+});
+refuses(
+  "a PATH with neither the CLI wrapper's folder nor a paseo",
+  new RegExp(String.raw`^Box mode setup: put (\S+/\.local/lib/paseo-box/cli) into your PATH, ${PROFILE_LINE}`, "m"),
+  (m) => {
+    m.env.PATH = (m.env.PATH ?? "").split(":").slice(2).join(":");
+  },
+);
 
 test("setup: when putting back fails too, it says so and keeps what off needs", () => {
   const m = machine();
@@ -987,6 +1006,14 @@ refuses(
   (m) => {
     mkdirSync(cliFolder(m), { recursive: true });
     executable(join(cliFolder(m), "paseo"), "#!/bin/sh\n");
+  },
+);
+refuses(
+  "another file in the CLI wrapper's folder",
+  /^Box mode setup: \S+\/\.local\/lib\/paseo-box\/cli\/notes\.txt is there and is not box mode's CLI wrapper; move it out of that folder, which is box mode's own; nothing was changed\.$/m,
+  (m) => {
+    mkdirSync(cliFolder(m), { recursive: true });
+    writeFileSync(join(cliFolder(m), "notes.txt"), "mine\n");
   },
 );
 refuses(

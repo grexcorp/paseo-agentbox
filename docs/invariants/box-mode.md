@@ -435,7 +435,8 @@ host user's again, config and settings, Paseo's patched files while all five are
 the CLI link with its folder and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
 `~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
-a link to the wrapper there, from an older version. No provider's command is
+a link to the wrapper there, from an older version. `on` refuses while that folder holds anything else, is not on the
+`PATH` or comes after another `paseo` there; `off` leaves a file put there meanwhile, and the folder with it. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
@@ -487,7 +488,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
   with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
-  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a PATH without the CLI wrapper's folder refuses with its sentence, nothing changed", "setup B158: on and off
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a PATH without the CLI wrapper's folder refuses with its sentence, nothing changed", "setup: a paseo of your own before the CLI wrapper's folder in PATH refuses with its sentence, nothing changed",
+  "setup: a PATH with neither the CLI wrapper's folder nor a paseo refuses with its sentence, nothing changed", "setup:
+  another file in the CLI wrapper's folder refuses with its sentence, nothing changed", "setup B158: on and off
   take a Paseo under npm's prefix ~/.local and leave npm's ~/.local/bin/paseo as it is", "setup B158: on and off remove
   the wrapper's link an older on left in ~/.local/bin, and no other paseo there", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
   "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
