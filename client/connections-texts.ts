@@ -185,7 +185,7 @@ export const CONNECTION_TEXTS = {
     /** Why agents here are told nothing, by the server's reason. */
     toldNone: {
       "messages-off": "Nothing: messages between projects are off.",
-      "no-address": "Nothing: there is no address agents can send to; see Advanced in the Messages tab.",
+      "no-address": "Nothing: there is no address agents can send to; see Settings in the Messages tab.",
       "no-target": "Nothing: none of these routes leads to a project a message can reach by a name agents can use.",
       nothing: "Nothing: no route starts or ends here and agent schedules are off.",
     } satisfies Record<InstructionsNone, string>,
