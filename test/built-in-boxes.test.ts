@@ -421,6 +421,28 @@ test("B188: Create Box goes on past folders of another user that the daemon cann
   assert.ok(named[10]!.includes("2 more"), named[10]);
 });
 
+test("B188 box mode: Set Up Again replaces the hard links in a worktrees folder the box did not mount before; one that cannot be leaves the box as it was", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  const base = join(w.root, "code", ".worktrees");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: base } }));
+  const folder = join(base, worktreesHash(web));
+  const outsideFile = linkedOutside(w.root, join(folder, "one", "tree.js"));
+  execFileSync("mkfifo", [join(w.root, "pipe")]);
+  linkSync(join(w.root, "pipe"), join(folder, "pipe"));
+  const record = readFileSync(w.record("web"), "utf8");
+  w.podmanRuns();
+  const failed = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([failed.state, failed.reason], ["failed", LINKED_FILES]);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "rm"));
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  rmSync(join(folder, "pipe"));
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(w.podmanRuns().some((argv) => argv.includes(`--volume=${folder}:${folder}`)));
+  assert.equal(lstatSync(outsideFile).nlink, 1);
+});
+
 test("B188: Set Up Again gives no folder to the box's user and leaves the project folder's hard links alone", async () => {
   const w = world();
   const web = w.project("web");

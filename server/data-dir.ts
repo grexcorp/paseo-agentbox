@@ -155,11 +155,12 @@ export class DataFolder {
       const piece = Buffer.allocUnsafe(COPY_PIECE);
       for (let pass = 0; pass < OWN_PASSES; pass++) {
         const over: Pass = { goesOn, piece, uid: this.uid, skipped: [] };
-        const root = await openEntry(Buffer.from(path), Buffer.from(path));
+        const root = await openEntry(Buffer.from(path), Buffer.from(path), constants.O_DIRECTORY);
+        if (root === null) throw new NotOwnFile(path, "changed meanwhile");
         try {
           // A folder above it was put aside for a link.
           if ((await readlink(throughFd(root))) !== path) throw new NotOwnFile(path, "changed meanwhile");
-          if ((await ownFilesIn(root, Buffer.from(path), over)) === 0) return over.skipped;
+          if ((await ownFilesIn(root, Buffer.from(path), over, 0)) === 0) return over.skipped;
         } finally {
           await root.close();
         }
@@ -235,6 +236,8 @@ function inTimeOnly(goesOn: () => boolean): void {
 
 /** How often `ownFiles` goes over a folder whose files get new links meanwhile. */
 const OWN_PASSES = 5;
+/** How many folders deep `ownFiles` goes, with each one above open: far more than a project has. */
+const OWN_DEPTH = 200;
 /** How many entries of a folder `ownFiles` looks at at once. */
 const LOOKS_AT_ONCE = 64;
 
@@ -265,28 +268,30 @@ function skipUnreadable(error: unknown, shown: Buffer, st: BigIntStats, over: Pa
 }
 
 /** `error`, met at `shown`, as `NotOwnFile`; the end of the time stays what it is. */
-function notOwn(shown: Buffer, error: unknown): unknown {
+function notOwn(shown: Buffer, error: unknown, doing = ""): unknown {
   const code = (error as NodeJS.ErrnoException | null)?.code;
   if (error instanceof NotOwnFile || code === "ETIMEDOUT") return error;
   // No folder any more, or a link: it was swapped since it was looked at.
   const swapped = code === "ELOOP" || code === "ENOTDIR" || code === "ENOENT";
-  return new NotOwnFile(shown.toString(), swapped ? "changed meanwhile" : (code ?? "unknown"));
+  return new NotOwnFile(shown.toString(), swapped ? "changed meanwhile" : `${doing}${code ?? "unknown"}`);
 }
 
 /** The path through which the open `handle` is reached whatever its own path leads to by now. */
 const throughFd = (handle: FileHandle) => `/proc/self/fd/${handle.fd}`;
 
-/** Opens the folder `path`, or with `flags` a file, to read, never a link; `shown` is its path for a message. */
-async function openEntry(path: Buffer, shown: Buffer, flags = constants.O_DIRECTORY): Promise<FileHandle> {
+/** Opens `path` to read, never a link, with `kind`'s flags too; `shown` is its path for a message. Null when it is gone. */
+async function openEntry(path: Buffer, shown: Buffer, kind: number): Promise<FileHandle | null> {
   try {
-    return await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | flags);
+    return await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | kind);
   } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return null;
     throw notOwn(shown, error);
   }
 }
 
 /** Gives the files in the open `folder`, and in every folder below, copies of their own; how many it made (`ownFiles`). */
-async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass): Promise<number> {
+async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass, depth: number): Promise<number> {
+  if (depth > OWN_DEPTH) throw new NotOwnFile(shown.toString(), "too deep");
   const at = Buffer.from(throughFd(folder));
   const names = await readdir(at, { encoding: "buffer" }).catch((error: unknown) => {
     throw notOwn(shown, error);
@@ -307,26 +312,37 @@ async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass): Promis
       if (!st.isDirectory() && !linked) continue;
       // A socket, pipe or device has no content to copy. A link's own owner opens nothing.
       if (!st.isDirectory() && !st.isFile()) throw new NotOwnFile(entry.toString(), "no regular file");
-      let handle: FileHandle | null = null;
       try {
-        handle = await openEntry(path, entry, st.isDirectory() ? constants.O_DIRECTORY : constants.O_NONBLOCK);
-        if (st.isDirectory()) copies += await ownFilesIn(handle, entry, over);
+        copies += await ownEntry(at, name, entry, st, over, depth);
       } catch (error) {
-        await handle?.close();
-        handle = null;
         skipUnreadable(error, entry, st, over);
-      }
-      if (handle === null) continue;
-      try {
-        if (st.isFile() && (await ownCopy(at, name, handle, st, over))) copies++;
-      } catch (error) {
-        throw notOwn(entry, error);
-      } finally {
-        await handle.close();
       }
     }
   }
   return copies;
+}
+
+/** `ownFilesIn` for the entry `name` of the folder `at`, seen as `st`: a folder, or a file with more than one link. */
+async function ownEntry(
+  at: Buffer,
+  name: Buffer,
+  shown: Buffer,
+  st: BigIntStats,
+  over: Pass,
+  depth: number,
+): Promise<number> {
+  const kind = st.isDirectory() ? constants.O_DIRECTORY : constants.O_NONBLOCK;
+  const handle = await openEntry(below(at, name), shown, kind);
+  if (handle === null) return 0;
+  try {
+    if (st.isDirectory()) return await ownFilesIn(handle, shown, over, depth + 1);
+    return (await ownCopy(at, name, handle, st, over)) ? 1 : 0;
+  } catch (error) {
+    // Read already: what fails now is the copy, so it is never skipped as unreadable.
+    throw st.isDirectory() ? error : notOwn(shown, error, "no copy: ");
+  } finally {
+    await handle.close();
+  }
 }
 
 /** The entry at `path` itself, null when it is gone. */

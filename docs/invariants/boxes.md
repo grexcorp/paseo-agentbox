@@ -1142,7 +1142,10 @@ Anything else that cannot get its copy (no space, no right, a change meanwhile, 
 link, a folder of the daemon's own that its mode locks) ends the job `failed` as `hard links in the project folder could not be checked or replaced`; the log names the file and an
 error's code, never content. That file stays as it was, and nothing of the box is there; copies made before it stay.
 The job's limit and the plugin's stop end it too, at the next entry or piece of a file.
-*Set Up Again* changes no owner and replaces no link.
+A project more than 200 folders deep ends the job too, so no tree a box left can use up the daemon's open files.
+*Set Up Again* changes no owner; in box mode it does the same for a worktrees folder the box did not mount before,
+before the old box goes, and else replaces no link.
+A box's home is not looked at: a box links only within one of its mounts, so its home holds no link of its making to a file outside.
 What stays open is in docs/security.md, "Box overview and actions".
 
 **Test:**
@@ -1151,7 +1154,9 @@ What stays open is in docs/security.md, "Box overview and actions".
   mode: Create Box replaces the hard links in the project folder and in Paseo's worktrees folder, as the box writes
   both as the daemon's user", "B188: a hard link that cannot be replaced ends Create Box before any owner changes, with
   nothing of the box made; once it is gone the next one makes the box", "B188: Create Box goes on past folders of
-  another user that the daemon cannot read, as a rootless database leaves them, and the log names them", "B188: Set Up Again gives no folder to the
+  another user that the daemon cannot read, as a rootless database leaves them, and the log names them", "B188 box mode:
+  Set Up Again replaces the hard links in a worktrees folder the box did not mount before; one that cannot be leaves the
+  box as it was", "B188: Set Up Again gives no folder to the
   box's user and leaves the project folder's hard links alone" (`test/built-in-boxes.test.ts`)
 - "B188: every hard link in a folder becomes a file of its own, with content, mode and times, also two links of one
   file and a name that is no UTF-8; other files and links stay", "B188: whatever is swapped or changed while the links
@@ -1159,5 +1164,6 @@ What stays open is in docs/security.md, "Box overview and actions".
   folder whose files get new links each time it is gone over ends as changed", "B188: a file that cannot get its copy, a
   pipe with two links and a folder that cannot be read say which and why; one out of time ends as ETIMEDOUT; each
   leaves the file as it was", "B188: what another user owns and the daemon cannot read is skipped and named, and the
-  rest still gets its copies; one of the daemon's own is refused" (`test/data-dir.test.ts`; the other user is one the
+  rest still gets its copies; one of the daemon's own is refused", "B188: a folder that goes away while the links are
+  replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open" (`test/data-dir.test.ts`; the other user is one the
   test names, as it has only its own)

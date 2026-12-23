@@ -248,7 +248,7 @@ test("B188: a file that cannot get its copy, a pipe with two links and a folder 
   const why = (path: string, code: string) => (error: unknown) =>
     error instanceof NotOwnFile && error.path === path && error.why === code;
   chmodSync(join(from, "sub"), 0o555);
-  await assert.rejects(data.ownFiles(from, always), why(file, "EACCES"));
+  await assert.rejects(data.ownFiles(from, always), why(file, "no copy: EACCES"));
   chmodSync(join(from, "sub"), 0o000);
   await assert.rejects(data.ownFiles(from, always), why(join(from, "sub"), "EACCES"));
   chmodSync(join(from, "sub"), 0o755);
@@ -295,4 +295,26 @@ test("B188: what another user owns and the daemon cannot read is skipped and nam
   const own = linkedTree();
   chmodSync(own.file, 0o000);
   await assert.rejects(own.data.ownFiles(own.from, always), (error) => error instanceof NotOwnFile);
+});
+
+test("B188: a folder that goes away while the links are replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open", async () => {
+  const { from, file, data } = linkedTree();
+  mkdirSync(join(from, "cache"));
+  let checks = 0;
+  await data.ownFiles(from, () => {
+    if (++checks === 2) rmSync(join(from, "cache"), { recursive: true });
+    return true;
+  });
+  assert.equal(lstatSync(file).nlink, 1);
+  const deep = join(from, ...Array<string>(300).fill("d"));
+  mkdirSync(deep, { recursive: true });
+  let open = 0;
+  await assert.rejects(
+    data.ownFiles(from, () => {
+      open = Math.max(open, readdirSync("/proc/self/fd").length);
+      return true;
+    }),
+    (error) => error instanceof NotOwnFile && error.why === "too deep",
+  );
+  assert.ok(open < 280, String(open));
 });

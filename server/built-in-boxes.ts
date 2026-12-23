@@ -1153,6 +1153,12 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    if (this.boxMode && found !== null && found !== record.worktrees) {
+      const linked = await this.ownFiles(found, left);
+      if (linked !== null) return linked;
+    }
     // The copy of the old home too: one that fails leaves the old box stopped, to start at its next use.
     if (old !== null) {
       const copied = await this.copyOldHome(name, old, true, left);
@@ -1161,7 +1167,6 @@ export class BuiltInBoxes {
     // Paseo's worktrees folder as it is now, checked and written into the record before the old box goes (`claim`), so
     // a box made after this never takes a folder that holds it, also when the new box does not run. The old box's
     // folder counts on until it is gone; a removal that fails leaves the record as it was.
-    const found = project === null ? null : await this.worktreesFolder(name, project);
     const claimed = await this.claim(name, project, found, async (mounted) => {
       if (mounted !== record.worktrees) {
         if (record.worktrees !== null) this.renewing.set(name, record.worktrees);
