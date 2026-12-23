@@ -32,7 +32,12 @@ Changing or removing a project's entry works at the cap, and frees a place for a
 Taking things out touches nothing else: *Clean Up…* the own lists of the projects Paseo no longer has, all at once
 (`withoutAssignments`; which those are is told by Paseo's own list, read, never by the projects the app has loaded so
 far, `goneProjects`, L25), and *Remove…* an account with the projects that had it (`removeAccount`), which then follow
-the active one.
+the active one. *Clean Up…* names every list it forgets, by its services (`removedProjectsView`).
+A project that follows the defaults again (*Use the defaults for new projects*) loses its own list only as confirmed: the
+question names every service that goes, also one not granted right now, and those that come (`ownListLoss` in
+`client/bundle-picker-view.ts`), by the last list of services Infisical gave, or the entries as stored where it gave none;
+the write changes nothing where the list differs from the defaults and is not the one the question was about
+(`followDefaults`).
 Whether a project can be added is checked in one place, `canAddProject`.
 Adding a Claude account (`addAccount`) to any valid document near or at the cap gives a document the schema takes: past
 `MAX_ACCOUNTS` (20), or with a name not valid or in the list already, it leaves the document as it is and says why in
@@ -49,8 +54,14 @@ Whether an account can be added is checked in one place, `canAddAccount`, which 
   says why"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far", "one row
-  for all removed projects; Clean Up asks first and names each with what is forgotten, the rest counted", "Clean Up
-  forgets the lists of the removed projects alone; a project added again follows the defaults"
+  for all removed projects; Clean Up asks first and names all that is forgotten, projects with the same services
+  together", "Clean Up forgets the lists of the removed projects alone; a project added again follows the defaults"
+- In `test/project-services.view.test.ts`: "Use the defaults: a list that differs is never deleted without the
+  confirmation of what goes; it writes nothing and says why", "Use the defaults: the question names the services that go
+  and those that come, and a list changed since it was asked is kept", "Use the defaults: the switch has one way to
+  delete a list, the one that wants what the question named, and only the question's button hands it that", "Use the
+  defaults: the question tells what goes by the last list Infisical gave, also while it can't be read, and names all of
+  it"
 - "removing an account takes it off the list and from the projects that had it; the active one leaves none active,
   another's place stays" (`test/claude.model.test.ts`)
 - "Remove asks first and says who loses the account: its projects go back to the active one, and without an active one

@@ -1,5 +1,5 @@
 // The service list's cache (server/catalog.ts): a failed read keeps its raw text and the kind of the failure, so the
-// app can say a plain sentence per kind (`catalogTrouble` in client/connection-state.ts).
+// app can say a plain sentence per kind (`unreadReason` in client/connection-state.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Catalog } from "../server/catalog";

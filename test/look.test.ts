@@ -438,6 +438,34 @@ test("L2: Boxes says how old it is and reads it again once, in the head of its f
   );
 });
 
+test("L2: Agent Vault says how old its services are and reads them again once, in the head of Status", () => {
+  const file = "client/settings-screen.tsx";
+  const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+  const heads = jsxIn(source, "Section").flatMap((section) => {
+    const action = section.attributes.get("action");
+    return action === undefined ? [] : [[holderOf(section.node), section.attributes.get("title"), action]];
+  });
+  assert.deepEqual(heads, [["Connected", '"Status"', "readAgainHead({ ...again, press: readAll })"]]);
+  // All the tab asks the plugin for, so nothing it could not read stays unread after the press.
+  assert.deepEqual(initializers(source, "again").map(printed), ["useReadAgain(STATUS_KEYS)"]);
+  assert.deepEqual(initializers(source, "STATUS_KEYS").map(printed), ["[CATALOG_KEY, ...TEST_READS]"]);
+  assert.deepEqual(initializers(source, "TEST_READS").map(printed), ["[CREDENTIALS_KEY, PROXY_CA_KEY]"]);
+  // A test that passed reads the services anew too, never the plugin's answer of the last minute: that one still names a
+  // failure that is over, so the row would stay red after a Try Again that worked.
+  assert.deepEqual(
+    nodesIn(functionIn("client/connection-test.tsx", "useConnectionTest"))
+      .filter((n) => ts.isIfStatement(n) && printed(n.expression).includes("testPassed"))
+      .map(printed),
+    [
+      "if (show(result) && testPassed(result)) await readAgain(queryClient, [CATALOG_KEY], () => getCatalog({ refresh: true }));",
+    ],
+  );
+  assert.deepEqual(
+    nodesIn(source).filter((n) => ts.isIdentifier(n) && n.text === "SUMMARY_TEXTS"),
+    [],
+  );
+});
+
 /**
  * What a JSX tag stands for, as `file:Name` of its declaration: followed with the type checker through imports under any
  * name, a namespace's member and a const that holds another component.
@@ -1862,11 +1890,16 @@ test("L11: a section of Connections' list opens and closes softly, the folding s
   assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
 });
 
-test("L11: the Agent Vault tab's Connection settings, and Behavior and Advanced while not set up, open and close as a SoftPart, not at once", () => {
-  const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
-  assert.deepEqual(softParts(source), ["setupOpen", "extrasOpen"]);
-  assert.deepEqual(shownOnlyWhen(source, "setupOpen"), []);
-  assert.deepEqual(shownOnlyWhen(source, "extrasOpen"), []);
+test("L11: the Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", () => {
+  const file = "client/settings-screen.tsx";
+  const source = parseSource(file, readClient(file));
+  // One home for every row of the tab that opens.
+  assert.deepEqual(softParts(source), ["shown"]);
+  assert.deepEqual(softParts(functionIn(file, "openingRow")), ["shown"]);
+  for (const flag of ["shown", "open"]) assert.deepEqual(shownOnlyWhen(source, flag), [], flag);
+  const opening = (fn: string) =>
+    nodesIn(functionIn(file, fn)).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "openingRow");
+  assert.deepEqual([opening("NotConnected").length, opening("Connected").length], [1, 1]);
 });
 
 /** What shows `node`: each conditional it stands in (`flag` or `!flag` by its branch) and each SoftPart's `open`, outermost first. */
@@ -1880,34 +1913,86 @@ function shownUnder(node: ts.Node): string[] {
   return under;
 }
 
-test("F20: the Agent Vault tab's sections stand in the order of the steps, the setup guide first; while not set up only the steps are open: Projects is not shown, Behavior and Advanced fold behind their own row", () => {
-  const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
-  const sections = jsxIn(functionIn("client/settings-screen.tsx", "HostSettings"), "SettingsSection").map((s) => [
-    s.attributes.get("title"),
-    shownUnder(s.node),
+/** What the Agent Vault tab draws in `fn`, in order: each piece with its title and what it is shown under. */
+function vaultPieces(fn: string): string[][] {
+  const pieces = new Set(["ConnectForm", "Section", "SettingsSection", "List", "ProjectsSection", "RemoveRow"]);
+  return jsxIn(functionIn("client/settings-screen.tsx", fn))
+    .filter((e) => pieces.has(e.tag))
+    .map((e) => [e.tag, ...(e.attributes.has("title") ? [e.attributes.get("title")!] : []), ...shownUnder(e.node)]);
+}
+
+test("F20: the Agent Vault tab shows what comes next first: not connected the form and one closed row under it, connected the status, the projects and then the settings, each row closed", () => {
+  const file = "client/settings-screen.tsx";
+  // One view or the other, by what the settings lack alone (`asksToConnect`, test/connection-state.test.ts); it changes
+  // once what is written has ended, never in the middle of it.
+  const host = functionIn(file, "HostSettings");
+  assert.deepEqual(
+    ["NotConnected", "Connected"].map((view) => jsxIn(host, view).map((e) => shownUnder(e.node))),
+    [[["form"]], [["!form"]]],
+  );
+  assert.deepEqual(initializers(host, "asks").map(printed), ["values !== null && asksToConnect(values)"]);
+  assert.deepEqual(
+    nodesIn(host)
+      .filter((n) => ts.isIfStatement(n) && printed(n).includes("setForm"))
+      .map(printed),
+    ["if (!saving && form !== asks) setForm(asks);"],
+  );
+  assert.deepEqual(vaultPieces("NotConnected"), [["ConnectForm"], ["List"]]);
+  assert.deepEqual(vaultPieces("Connected"), [
+    ["Section", '"Status"'],
+    ["List"],
+    ["SettingsSection", '"Projects"'],
+    ["ProjectsSection"],
+    ["RemoveRow", "stale.length > 0"],
+    ["Section", '"Settings"'],
+    ["List"],
   ]);
-  assert.deepEqual(sections, [
-    // The page when the settings cannot be read.
-    ['"Status"', []],
-    ['"Status"', []],
-    ['"Projects"', ["!notSetUp"]],
-    ['"Removed projects"', ["stale.length > 0"]],
-    ['"Setup"', []],
-    ['"Infisical"', ["SoftPart setupOpen"]],
-    ['"Machine identity"', ["SoftPart setupOpen"]],
-    ['"Proxy"', ["SoftPart setupOpen"]],
-    ['"More settings"', ["SoftPart setupOpen", "notSetUp"]],
-    ['"Behavior"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
-    ['"Advanced"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
-  ]);
-  // Not set up: the steps open, Behavior and Advanced closed until asked for (or holding unsaved edits).
-  assert.deepEqual(initializers(source, "notSetUp").map(printed), ["head.steps"]);
-  assert.deepEqual(initializers(source, "setupOpen").map(printed), ["notSetUp || showSetup || unsaved"]);
-  assert.deepEqual(initializers(source, "extrasOpen").map(printed), ["!notSetUp || showExtras || extrasUnsaved"]);
-  // The setup guide is the first row of Setup, before the first step.
-  const setup = jsxIn(source, "SettingsSection").find((s) => s.attributes.get("title") === '"Setup"')!;
-  assert.equal(jsxIn(setup.node, "SettingsRow")[0]?.attributes.get("label"), '"Setup guide"');
-  assert.equal(jsxIn(source, "SettingsRow").filter((r) => r.attributes.get("label") === '"Setup guide"').length, 1);
+  // Closed until asked for; a row that holds something not saved is open whatever was pressed.
+  const states = (fn: string) => nodesIn(functionIn(file, fn)).filter(ts.isVariableDeclaration).map(printed);
+  assert.ok(states("NotConnected").includes("[open, setOpen] = useState(false)"));
+  assert.ok(states("Connected").includes("[opened, setOpened] = useState<ReadonlySet<Part>>(new Set())"));
+  assert.deepEqual(initializers(functionIn(file, "openingRow"), "shown").map(printed), ["open || held !== null"]);
+  // The form asks in the order one finds the values, the setup guide in its head and what a press does as its last line.
+  const [form] = jsxIn(functionIn("client/credentials.tsx", "ConnectForm"), "Section");
+  assert.equal(form!.attributes.get("title"), '"Connect Agent Vault"');
+  assert.deepEqual(
+    [...objectOf(form!.values.get("action"))],
+    [
+      ["label", '"Setup Guide"'],
+      ["icon", '"ExternalLink"'],
+      ["onPress", "openGuide"],
+    ],
+  );
+  assert.deepEqual(
+    jsxIn(form!.node, "AttentionCard").map((card) => card.children),
+    [
+      [
+        '{address("infisicalUrl")}',
+        '{address("projectId")}',
+        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, locked, theme})}',
+        '{address("proxyUrl")}',
+        "<ConnectLine>",
+      ],
+    ],
+  );
+});
+
+test("L13: the Agent Vault tab has one main button at a time: the form's in every state of it, and connected the status row's while something is wrong, or Save while something typed is not saved", () => {
+  const [screen, credentials] = ["client/settings-screen.tsx", "client/credentials.tsx"];
+  const mains = (node: ts.Node) =>
+    jsxIn(node, "Button")
+      .filter((b) => b.attributes.get("kind") === '"main"')
+      .map((b) => [holderOf(b.node), b.attributes.get("label"), ...shownUnder(b.node)]);
+  // Drawn whatever the state, and its word is the view's (`connectRow`); no other button of either file is one.
+  const both = [screen, credentials].flatMap((file) => mains(parseSource(file, readClient(file))));
+  assert.deepEqual(both, [["ConnectForm", "row.button"]]);
+  // A list's main button is that of the row it names.
+  const next = (fn: string) => jsxIn(functionIn(screen, fn), "List").map((l) => l.attributes.get("next"));
+  assert.deepEqual(next("NotConnected"), [undefined]);
+  assert.deepEqual(next("Connected"), ['status.tone === "danger" && !unsaved ? "status" : null', undefined]);
+  // Save is the save line's.
+  const lines = (fn: string) => jsxIn(functionIn(screen, fn), "SaveLine").map((l) => shownUnder(l.node));
+  assert.deepEqual([lines("NotConnected"), lines("Connected")], [[], [["unsaved"]]]);
 });
 
 test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {
@@ -2462,6 +2547,45 @@ test("L26: the distance check finds a padding, a margin, a gap or a least height
     cases.map(([code]) => ownDistances("client/a.tsx", code).length),
     cases.map(([, n]) => n),
   );
+});
+
+/**
+ * The texts `file` writes under these names, as a property or an attribute (`hint: "…"`, `label={open ? "…" : "…"}`),
+ * each with the code between a template's texts as "…"; not those of a list (a dialog's sentences) or inside a call.
+ */
+function textsUnder(file: string, names: readonly string[]): string[] {
+  const texts = (node: ts.Expression): string[] => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+    if (ts.isTemplateExpression(node))
+      return [[node.head, ...node.templateSpans.map((s) => s.literal)].map((t) => t.text).join("…")];
+    if (ts.isParenthesizedExpression(node)) return texts(node.expression);
+    if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue), ...texts(node.whenFalse)];
+    return [];
+  };
+  return nodesIn(parseSource(file, readClient(file))).flatMap((node) => {
+    if (!(ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) || node.initializer === undefined) return [];
+    if (!names.includes(propertyName(node.name) ?? "")) return [];
+    const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
+    return value === undefined || ts.isJsxElement(value) ? [] : texts(value as ts.Expression);
+  });
+}
+
+test("L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet line at most 80; one thought stands without its full stop, two sentences each with it", () => {
+  // Each file with the names its quiet lines go by: a view model's, a typed value's, a row's while it is held open.
+  const files: Record<string, string[]> = {
+    "client/settings-screen.tsx": ["hint", "text", "held"],
+    "client/credentials.tsx": ["hint"],
+    "client/connection-state.ts": ["line", "text", "reason"],
+    "client/removed-projects.ts": ["hint"],
+  };
+  const names = Object.keys(files).flatMap((file) => textsUnder(file, ["title", "label"]));
+  const lines = Object.entries(files).flatMap(([file, under]) => textsUnder(file, under));
+  assert.ok(names.length > 50 && lines.length > 30, `${names.length}, ${lines.length}`);
+  for (const name of names) assert.ok(name.length <= 40, `${name}: ${name.length}`);
+  for (const line of lines) {
+    assert.ok(line.length <= 80, `${line}: ${line.length}`);
+    assert.equal(/\.$/.test(line), /[.!?] /.test(line), line);
+  }
 });
 
 test("L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one word instead of them", () => {

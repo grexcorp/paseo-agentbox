@@ -41,11 +41,11 @@ the row's line (*Update available*) and the opened row both take; the switch Mes
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
 card never says on beside the pill Off; whether messages work while on is one verdict, `messagesVerdict` in
 `client/sb-messages-view.ts`, which the Messages tab's card and the Overview's tile both word (the card said Working for
-the switch alone, above steps to do that the tile counted); the Agent Vault connection's state is `connectionState` in
-`client/connection-state.ts`, from the saved settings, the service list and the last connection test, which the page's
-status pill and the Overview's row take beside the test's rows (`testView`), so a failed test turns the pill to Test
-failed, the step in its hint, and what is missing follows the settings as saved, never the service list read before
-them; and while
+the switch alone, above steps to do that the tile counted); the Agent Vault connection's state is one verdict in
+`client/connection-state.ts`, from the saved settings, the service list and the last connection test, which the tab's
+status row (`statusRow`) and the Overview's row (`connectionState`) both word, so a failed test shows in both with the
+same reason until the services read since show that what failed works again, and what is missing follows the settings as
+saved, never the service list read before them; and while
 the box list can't be read or has no overview (`boxListState` in `client/box-state.ts`; a project's row then says that
 its box's state is not known), `setupView` says why in a red step: Podman didn't answer, one step of the checks Podman and
 Box image, neither fine from the daemon's earlier read (`noBoxOverview` in the setup's sentences, or what the daemon
@@ -89,10 +89,12 @@ whose pill says At limit or Not working, or one that needs a look while another 
   say the same, for every document's switch and place of the job and every job status", "MS1: the job card says Working
   only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is
   counted" (`test/sb-messages-view.test.ts`)
-- "one state of the Agent Vault connection: for any settings, service list and last test, the status pill never says
-  Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", "the
-  status names what the saved settings lack, not what the service list read before them says: with the client ID and
-  secret stored only the proxy URL is left, and with that saved too it is set up" (`test/connection-state.test.ts`)
+- "one state of the Agent Vault connection: for any settings, service list and last test, the Overview's pill and the
+  tab's status row agree, and neither says it works after a failed test", "a failed test is over once the services were
+  read after it, as far as that read proves it: an outage, the project, the identity's services; never the client ID and
+  secret, as the plugin reads with the login it holds, nor the proxy or a session", "the status names what the saved
+  settings lack, not what the service list read before them says: with the client ID and secret stored only the proxy URL
+  is left, and with that saved too it is set up" (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
   yet" (`test/box-state.test.ts`)

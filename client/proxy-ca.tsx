@@ -2,25 +2,42 @@ import { useCallback, useState, type ReactElement } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, useToast } from "@getpaseo/plugin/client/ui";
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
-import { date as dateOf } from "./clock";
-import { LearnMore, Prose, StatusPill } from "./visuals";
+import { dayOf, proxyCaLine } from "./connection-state";
+import { RowMore, type RowLine, type RowNote } from "./list";
+import { Button, Facts, type Fact } from "./visuals";
 
-const caKey = (proxyUrl: string, caFile: string) => ["agentbox", "proxy-ca", proxyUrl, caFile];
+/** The proxy's CA as the plugin holds it, for what reads it again. */
+export const PROXY_CA_KEY = ["agentbox", "proxy-ca"];
+const caKey = (proxyUrl: string, caFile: string) => [...PROXY_CA_KEY, proxyUrl, caFile];
 
-function date(iso: string | null): string {
-  return iso ? dateOf(Date.parse(iso)) : "unknown";
+/** Fetched without TLS, the CA is as open to a swap on the way as the session token. */
+const PLAIN_HTTP =
+  "Fetched over http://, so it can be swapped in transit, like the session token. Use this only in a private network.";
+
+/** The Proxy CA's row in the settings list: its quiet line, what happened to it, and what it opens. */
+export interface ProxyCaRow {
+  line: RowLine;
+  notes: RowNote[];
+  part: ReactElement;
+}
+
+export interface ProxyCaView {
+  /** The proxy at this address has answered before: the plugin holds the CA it gave. */
+  worked: boolean;
+  /** Why the plugin's last check of the proxy failed; null where it did not, or none is made. */
+  error: string | null;
+  /** `said`: the status row says already that the proxy does not answer (`proxyCaLine`). */
+  row(said: boolean): ProxyCaRow;
 }
 
 /**
- * Rows for the proxy CA: where launches get it from, its fingerprint and expiry, and changes.
- * Returned as a list for the caller's card, so the card draws its dividers between them.
- * `locked` holds the actions back, such as while the settings are saved. A failed fetch is a sentence with a pill, its
- * raw message behind Details, as the page's other failures are.
+ * The proxy CA for its row: where launches get it from, its fingerprint and expiry as label and value, and fetching it
+ * again. `locked` holds the actions back, such as while the settings are saved.
  */
-export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTheme, locked = false): ReactElement[] {
+export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTheme, locked: boolean): ProxyCaView {
   const invoke = useRpc(proxyCaRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -37,9 +54,8 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
     async (input: { refresh?: boolean; dismissChange?: boolean }) => {
       setBusy(true);
       try {
-        const next = await invoke(input);
-        queryClient.setQueryData(caKey(proxyUrl, caFile), next);
-        if (input.refresh && next.error) toast.error(next.error);
+        // What became of it stands in the row, also a check that failed.
+        queryClient.setQueryData(caKey(proxyUrl, caFile), await invoke(input));
       } catch (error) {
         toast.error(messageOf(error));
       } finally {
@@ -49,65 +65,74 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
     [invoke, queryClient, toast, proxyUrl, caFile],
   );
 
-  if (!proxyUrl) return [];
-  const s: ProxyCaStatus | undefined = status.data;
-  if (!s) return [<SettingsRow key="ca" label="Proxy CA" hint="Loading…" />];
-  if (s.mode === "configured") {
-    return [<SettingsRow key="ca" label="Proxy CA" hint={`Launches get the file set under Advanced: ${s.path}`} />];
+  const ca = status.data;
+  const fetched = ca?.mode === "fetched";
+  const row = (said: boolean): ProxyCaRow => {
+    const read = ca ?? (status.isError ? null : undefined);
+    const explained = [...(ca?.plainHttp ? [PLAIN_HTTP] : []), ...(ca?.error && !said ? [ca.error] : [])];
+    return {
+      line: busy ? { state: { word: "Fetching…", dot: "busy" } } : proxyCaLine(read, said),
+      notes: ca?.changed
+        ? [
+            {
+              key: "changed",
+              tone: "warning",
+              text: `The proxy's CA changed on ${dayOf(ca.changed.at)}. If nobody renewed the proxy's certificate, check the proxy before you trust it. Before: ${ca.changed.previous}`,
+              onDismiss: () => void call({ dismissChange: true }),
+            },
+          ]
+        : [],
+      part: (
+        <RowMore
+          notes={explained}
+          actions={
+            ca === undefined || ca.mode === "configured"
+              ? []
+              : [
+                  {
+                    label: fetched ? "Fetch Again" : "Fetch",
+                    disabled: busy || locked,
+                    onPress: () => void call({ refresh: true }),
+                  },
+                ]
+          }
+          theme={theme}
+        >
+          <Facts facts={ca === undefined ? [] : caFacts(ca, copyFingerprint, theme)} theme={theme} />
+        </RowMore>
+      ),
+    };
+  };
+  return { worked: fetched, error: ca?.error ?? null, row };
+
+  function copyFingerprint(fingerprint: string) {
+    void copyText(fingerprint).then(
+      () => toast.show("Fingerprint copied"),
+      () => toast.error("The fingerprint couldn't be copied. Select it instead."),
+    );
   }
-  const plain = s.plainHttp
-    ? " Fetched over http://, so it can be swapped in transit, like the session token. Use this only in a private network."
-    : "";
+}
+
+/** What is known of the CA, each as its label and its value; what is not known has no line. */
+function caFacts(ca: ProxyCaStatus, copy: (fingerprint: string) => void, theme: PluginTheme): Fact[] {
+  const { fingerprint, path } = ca;
+  const fetched = ca.mode === "fetched";
   return [
-    s.mode === "fetched" ? (
-      <SettingsAction
-        key="ca"
-        label="Proxy CA"
-        hint={`Fetched from the proxy, valid until ${date(s.validTo)}, checked ${date(s.fetchedAt)}.${plain}\n${s.fingerprint}\n${s.path}`}
-        actionLabel={busy ? "Fetching…" : "Fetch Again"}
-        disabled={busy || locked}
-        onPress={() => void call({ refresh: true })}
-      />
-    ) : (
-      <SettingsAction
-        key="ca"
-        label="Proxy CA"
-        hint={`Not fetched yet. Launches get no CA file until it is.${plain}`}
-        actionLabel={busy ? "Fetching…" : "Fetch"}
-        disabled={busy || locked}
-        onPress={() => void call({ refresh: true })}
-      />
-    ),
-    ...(s.error
+    ...(fetched
       ? [
-          <SettingsRow
-            key="ca-failed"
-            label="The proxy gave no CA"
-            hint={
-              s.mode === "fetched"
-                ? "The last check failed. Launches keep the CA fetched before; check the proxy URL."
-                : "Check the proxy URL, then fetch it again."
-            }
-          >
-            <StatusPill tone="danger" label="Failed" theme={theme} />
-          </SettingsRow>,
-          <LearnMore key="ca-failed-details" theme={theme}>
-            <Prose lines={[s.error]} theme={theme} />
-          </LearnMore>,
+          { label: "Valid until", value: dayOf(ca.validTo) },
+          { label: "Checked", value: dayOf(ca.fetchedAt) },
         ]
       : []),
-    ...(s.changed
-      ? [
-          <SettingsAction
-            key="ca-changed"
-            label="The proxy's CA changed"
-            hint={`On ${date(s.changed.at)}. Before: ${s.changed.previous}. If nobody renewed the proxy's certificate, check the proxy before you trust it.`}
-            error="New CA"
-            actionLabel="Dismiss"
-            disabled={busy || locked}
-            onPress={() => void call({ dismissChange: true })}
-          />,
-        ]
-      : []),
+    ...(fingerprint === null
+      ? []
+      : [
+          {
+            label: "Fingerprint",
+            value: fingerprint,
+            action: <Button size="small" label="Copy" icon="Copy" onPress={() => copy(fingerprint)} theme={theme} />,
+          },
+        ]),
+    ...(path === null ? [] : [{ label: "File", value: path }]),
   ];
 }

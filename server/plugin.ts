@@ -41,7 +41,7 @@ import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
-import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
+import { EnteredValueError, runConnectionTest, type ConnectionTestDeps, withEntered } from "./connection-test";
 import { CredentialStore } from "./credential-store";
 import { DataFolder, defaultDataDir } from "./data-dir";
 import { InfisicalClient } from "./infisical";
@@ -56,7 +56,7 @@ import { Boxes, type ProjectFolder, type WrappedRunner } from "./boxes";
 import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
-import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
+import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { AppGit } from "./app-git";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import type { HostUser } from "./login-path";
@@ -748,6 +748,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
+    // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
+    // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
+    if (refresh)
+      await stop
+        .within(hookBudget, changes.idle(), timeout(logLine`the settings were not applied within 10 s`))
+        .catch(() => undefined);
     const vault = connection?.vault;
     if (vault) {
       try {
@@ -823,25 +829,47 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { ok: true };
   });
 
+  /** The client ID and secret entered in the app, checked as a save checks them; says which of the two looks wrong. */
+  function enteredPair({ clientId, clientSecret }: { clientId: string; clientSecret: string }) {
+    try {
+      // A secret that passes, so only the client ID can be refused here.
+      credentials.check(clientId, "x");
+    } catch (error) {
+      throw new EnteredValueError("clientId", errorText(error));
+    }
+    try {
+      return credentials.check(clientId, clientSecret);
+    } catch (error) {
+      throw new EnteredValueError("clientSecret", errorText(error));
+    }
+  }
+
   // A second click while a test runs gets the same result, not a second login, unless the settings
-  // or the stored credentials changed since that run began.
+  // or the stored credentials changed since that run began, or it tests other values entered in the app.
   let testRun: { key: string; promise: Promise<ConnectionTestAnswer> } | null = null;
-  host.handle(testConnectionRpc, async () => {
+  host.handle(testConnectionRpc, async ({ entered }) => {
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();
-    const key = JSON.stringify([state.revision, credentialGeneration]);
+    const key = JSON.stringify([state.revision, credentialGeneration, entered ?? null]);
     if (testRun?.key !== key) {
       const promise: Promise<ConnectionTestAnswer> = (async () => {
         if (state.status !== "ready")
           throw new RpcError(logLine`The settings document is invalid; fix or reset it first`);
-        const values = state.values as Settings;
+        const saved = state.values as Settings;
+        const values = entered === undefined ? saved : withEntered(saved, entered);
+        const identity = entered?.identity;
         const result = await runConnectionTest(values, {
+          entered: entered !== undefined,
           hostId: manager.hostId,
           lifetime: stop,
-          // The CA the test fetched is as good as one fetched in the background.
-          onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
-          readCredentials: (settings) => credentials.read(settings),
+          // The CA the test fetched is as good as one fetched in the background; one of an address not saved is not kept.
+          onCa:
+            values.caFile || entered !== undefined
+              ? undefined
+              : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
+          readCredentials: async (settings) =>
+            identity !== undefined && "clientId" in identity ? enteredPair(identity) : credentials.read(settings),
           ...deps.connectionTest,
         });
         const failed = result.steps.find((s) => s.status === "failed");
@@ -965,12 +993,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  host.handle(saveCredentialsRpc, ({ clientId, clientSecret }) =>
+  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, besideOwnFiles }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
-      if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
+      const own = state.status === "ready" && credentials.setByHand(state.values as Settings);
+      if (own && besideOwnFiles !== true) {
         throw new RpcError(
-          logLine`The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.`,
+          logLine`The credential files are set by hand. Clear both of their paths in the settings to store the credentials here.`,
         );
       }
       // Refused values change nothing: checked before the old client is set aside.
@@ -983,8 +1012,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         log(logLine`stored new client credentials in ${outside(credentials.dir)}`);
         return { ...stored, unrevoked };
       } finally {
-        // Also after a failed write when the old client was set aside.
-        if (saved || setAside) await reconnect();
+        // Also after a failed write when the old client was set aside. Beside files of the user's own nothing changes
+        // for the connection until the settings name the stored ones, which connects anew as any change of them does.
+        if (setAside || (saved && !own)) await reconnect();
       }
     }),
   );
