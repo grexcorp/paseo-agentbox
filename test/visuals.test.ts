@@ -590,7 +590,7 @@ test("L20: the save line stands only while something is not saved, with Save and
   );
 });
 
-test("L13: what a press hits of the switch and of a folding section's head is padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout", () => {
+test("L13: what a press hits of the switch and of a section's head is room of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, takes none in the layout and lies above the card under it", () => {
   const visuals = parseSource("client/visuals.tsx", readFileSync(join(CLIENT, "visuals.tsx"), "utf8"));
   assert.deepEqual(
     nodesIn(visuals)
@@ -625,6 +625,19 @@ test("L13: what a press hits of the switch and of a folding section's head is pa
   // Touch-sized it reaches 2 px over the card under it, 12 px away: there it stands above the card, so they are its own.
   assert.equal(head.get("zIndex"), "1");
   assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(16\)/);
+  // The head of a list's section, for what folds it and what it does (Check Again): the whole head stands above the card.
+  const section = functionIn("client/list.tsx", "Section");
+  const line = jsxIn(section, "View")[0]!.elements[0]!;
+  assert.equal(objectOf(line.values.get("style")).get("zIndex"), "1");
+  assert.equal(jsxIn(line.node, "Pressable").length, 2, "both presses stand in it");
+  assert.equal(jsxIn(section, "Pressable").length, 2);
+  const [target] = initializers(section, "target");
+  assert.ok(target !== undefined && ts.isAsExpression(target));
+  const room = objectOf(target.expression);
+  assert.deepEqual(
+    [room.get("minHeight"), room.get("marginVertical")],
+    ["TARGET[sizing]", "(scale.px(ROW.chevron) - TARGET[sizing]) / 2"],
+  );
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
