@@ -367,9 +367,23 @@ test("updater: a second request while an install runs is refused; the first comp
   assert.equal(installs(m).length, 1);
 });
 
-test("updater: an install past the deadline is stopped, npm killed, the install unchanged, no stage left", async () => {
-  const m = machine({ installSleep: 3 });
-  const reply = await ask(await updater(m, { limits: { requestMs: 500 } }), "install latest");
+test("updater: an install past the deadline is stopped, npm killed, the install unchanged, no stage left", async (t) => {
+  const m = machine({ installSleep: 30 });
+  // The deadline's timer, told by its length, runs out once the install is under way, however long npm takes to start.
+  const requestMs = 1_234;
+  const real = globalThis.setTimeout;
+  let runOut: (() => void) | undefined;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    if (ms !== requestMs) return real(run, ms);
+    runOut = run;
+    return real(() => undefined, 0);
+  }) as typeof setTimeout);
+  const asked = ask(await updater(m, { limits: { requestMs } }), "install latest");
+  // Its pid whole: the file is there before its text is.
+  await until(() => existsSync(m.pid) && readFileSync(m.pid, "utf8") !== "", "the install is under way");
+  assert.ok(runOut, "the request has its deadline");
+  runOut();
+  const reply = await asked;
   assert.equal(reply.code, 1);
   assert.match(reply.stderr, /the update took longer than 1 s/);
   assert.equal(version(m), INSTALLED);
