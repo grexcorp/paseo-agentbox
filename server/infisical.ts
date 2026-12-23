@@ -152,7 +152,7 @@ export class InfisicalClient {
     // Its access token still counts, but what it was made from was replaced or deleted (S8).
     if (this.retired) {
       throw new InfisicalError(
-        "The Infisical connection was replaced; no session until the new one is in use",
+        "The Infisical connection was replaced; no session until the new one is connected",
         null,
         CONNECTION_REPLACED,
       );

@@ -116,7 +116,9 @@ read and offers *Reload* and *Reset*. When reading the settings failed instead (
 *Reload*; a reset is made only while the document does not match, so one read again meanwhile is not reset. The
 Claude accounts screen does the same with its document. When the Agent Vault or Claude account settings cannot
 be read, the plugin keeps the settings it applied last and reads them again every 10 seconds until it can; after a daemon
-start there are none yet, so agents start without a session and without an account until then. While the messages settings cannot be read, nothing listens and no
+start there are none yet, so agents start without a session and without an account until then. When that read was the
+one for a change of the connection or of the stored credentials, the old connection gives no more sessions: agents get
+none until the new one is in use. While the messages settings cannot be read, nothing listens and no
 agent gets a badge; the plugin reads them again every 10 seconds until it can.
 
 ## What a launch gets

@@ -270,7 +270,8 @@ That holds for each read a connection is made from, also the one after the old c
 client set aside there is never taken up again, also when the change is taken back.
 The settings applied last going on does not cover that client: from the moment it is set aside (a connection change, or
 credentials stored anew or deleted) it makes no session, whatever its access token still allows. Starts get none, or are
-refused where the settings say so, until the new connection is in use.
+refused where the settings say so, until the new connection is in use. When the settings turn out invalid once they can
+be read, that is a new connection from the settings applied last.
 A retry never undoes a saved change: a read of it that a change came after counts as one that failed, whichever of its
 reads it is, and applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
@@ -283,5 +284,7 @@ reads it is, and applies nothing. The stop ends the retries.
   connection change taken back after its read failed connects anew, not with the client it set aside", "S8: after the
   stored credentials were deleted while the settings cannot be read, no start gets a session", "S8: after new credentials
   were stored while the settings cannot be read, starts wait for the new connection", "S8: after a connection change whose
-  last read fails, no start gets a session of the client set aside", "S8: a retry whose
-  read still answers from before a change does not undo that change, whichever of its reads it is", "S8, C16: while the settings reads go on failing, each document says it once in the log, and the stop ends the retries"
+  last read fails, no start gets a session of the client set aside", "S8: settings that are invalid once they can be read
+  again connect anew with the settings applied last", "S8: a retry whose read still answers from before a change does not
+  undo that change, whichever of its reads it is", "S8, C16: while the settings reads go on failing, each document says it
+  once in the log, and the stop ends the retries"

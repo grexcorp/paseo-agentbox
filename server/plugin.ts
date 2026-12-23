@@ -645,7 +645,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           if (stop.begun) return;
           const state = await readToApply(retry);
           if (state.status === "ready") await apply(state.values as Settings, retry);
-          else log(logLine`the settings document is invalid; fix it in the plugin settings`);
+          else {
+            log(logLine`the settings document is invalid; fix it in the plugin settings`);
+            // The settings applied last go on, but not with a client set aside: they connect anew (S8).
+            if (connection?.key === "") await apply(connection.settings, retry);
+          }
           // Only now every read of this turn has answered.
           retries.readEnded(false);
         })
