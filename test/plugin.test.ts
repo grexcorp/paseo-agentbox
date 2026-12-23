@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
+import { DataFolder } from "../server/data-dir";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
@@ -990,6 +991,43 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
     sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
     "allowed again",
   );
+  await again();
+});
+
+test("a workspace whose allowing could not be written stays blocked, and allowing it again holds after a restart", async (t) => {
+  const first = start({ defaultServices: ["test-b"] });
+  await settle();
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
+  await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
+  const write = DataFolder.prototype.writeTogether;
+  const full = t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      if (files.some((f) => f.path.endsWith("untrusted.json")))
+        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+      return write.call(this, files);
+    },
+  );
+  const open = async () =>
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) }));
+  await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  assert.equal(await open(), undefined, "still blocked, as the app was told");
+  full.mock.restore();
+  await first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  assert.ok(await open(), "allowed");
+  await first.stop();
+
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
+  await settle();
+  assert.ok(await open(), "still allowed after the restart");
   await again();
 });
 
