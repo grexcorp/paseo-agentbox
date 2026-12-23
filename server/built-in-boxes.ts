@@ -48,6 +48,7 @@ import {
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
+import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { readCertificates, type CaFile } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
@@ -272,6 +273,8 @@ const historyTaken: Failed = {
   failure: "sharedHistoryName",
   reason: outside("another box's project folder has the project folder's chat history name"),
 };
+/** The ends of a Podman step that was cut off, so what it did until then is not known. */
+const CUT_OFF: ReadonlySet<RunFailure> = new Set<RunFailure>(["timeout", "signal", "tooMuchOutput", "stopped"]);
 /** A container of the box's name is there already, as an action's outcome. */
 const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
 /** What lies at the place of the box's home is a link or a file, as an action's outcome. */
@@ -680,6 +683,43 @@ export class BuiltInBoxes {
   }
 
   /**
+   * How a creation of the box `name` for the project `projectId` ends when the box is there already, before anything of
+   * it is marked or changed: null when it is not (no record, or no container Podman's list gives as the box; one that
+   * only has its name is not the box; `source` is the one reader of that list). `nameTaken` for the box's own
+   * project, `otherProjectData` for another, and
+   * failed when the list or the project cannot be told. Never throws.
+   */
+  async alreadyThere(
+    name: string,
+    projectId: string | null,
+    projects: () => Promise<readonly ProjectFolder[]>,
+    source: Pick<BoxSource, "read">,
+  ): Promise<Failed | null> {
+    if (!(await this.hasRecord(name))) return null;
+    const list = await source.read();
+    if (!list.available) {
+      // The list does not say why: a stop, a refused Podman (B16, B26) or none there ends the next step alike.
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+      const why = await this.containerThere(name, left);
+      left.release();
+      if (typeof why !== "boolean" && why.kind === "failed") return why;
+      return { kind: "failed", failure: "cannotStart", reason: outside("the box list could not be read") };
+    }
+    if (!list.boxes.some((box) => box.name === name)) return null;
+    let project: string | null = null;
+    if (projectId !== null) {
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+      const all = await left.run(left.ms, projects).catch(() => []);
+      left.release();
+      const found = all.find((p) => p.id === projectId);
+      if (found === undefined) return noFolder("no such project");
+      project = found.rootPath;
+    }
+    const own = await this.ofProject(name, project);
+    return "notThis" in own ? { kind: "failed", failure: "otherProjectData", reason: outside(own.why) } : nameTaken;
+  }
+
+  /**
    * Creates the box `name` for the Paseo project `projectId`, which `projects` lists, with `choice` for a home no record
    * gives to a project (`keptHome`); with `projectId` null the
    * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
@@ -858,6 +898,19 @@ export class BuiltInBoxes {
     const code = await this.exit(podmanContainerExistsArgv(name), left);
     if (typeof code !== "number") return code;
     return code === 0 || code === 1 ? code === 0 : refused("stop", code);
+  }
+
+  /**
+   * Whether Podman says, after a step of the box `name` that failed, that no container of the box is there; false when
+   * it does not say. With a limit of its own, as the job's may have passed.
+   */
+  private async containerGone(name: string): Promise<boolean> {
+    const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+    try {
+      return (await this.containerThere(name, left)) === false;
+    } finally {
+      left.release();
+    }
   }
 
   /**
@@ -1209,6 +1262,8 @@ export class BuiltInBoxes {
     if (rm !== null) {
       if (old !== null) await this.dropHomeCopy(name);
       if (worktrees !== record.worktrees) await this.writeRecord(name, record);
+      // Podman may have removed the box all the same, as when the step was cut off after that.
+      if (await this.containerGone(name)) await markMissing(boxStateFolder(this.options.data, name));
       return rm;
     }
     this.renewing.delete(name);
@@ -1238,11 +1293,11 @@ export class BuiltInBoxes {
     );
     if (run !== null) {
       // The old box went before the run, and the container of a refused run goes too (`runStep`): the box is missing,
-      // so its next start makes it; for pasta too old its starts say why.
+      // so its next start makes it; for pasta too old its starts say why. A run cut off may have made the new one.
       const state = boxStateFolder(this.options.data, name);
       const failure = run.kind === "failed" ? run.failure : null;
       if (failure === "pastaTooOld") await markMissing(state, CREATE_PASTA_TOO_OLD);
-      else if (run.kind === "refused" || failure === "nameTaken" || failure === "portTaken") await markMissing(state);
+      else if (failure === null || !CUT_OFF.has(failure) || (await this.containerGone(name))) await markMissing(state);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);

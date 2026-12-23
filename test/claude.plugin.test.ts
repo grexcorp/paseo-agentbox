@@ -285,6 +285,86 @@ test("checks leave no listener on the plugin's stop signal", async () => {
   assert.equal(getEventListeners(stopping.signal, "abort").length, 0);
 });
 
+test("C1: a check counts only for the gateway address it ran for: with another one set meanwhile, that one is checked and the old answer is dropped", async () => {
+  const asked: string[] = [];
+  let answerOld!: () => void;
+  const old = new Promise<void>((resolve) => (answerOld = resolve));
+  const run = start(
+    { gatewayUrl: "https://old.example.com/{account}" },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url) => {
+            asked.push(url);
+            if (!url.startsWith("https://old.")) return { status: 200, headers: {} };
+            await old;
+            return { status: 404, headers: {} };
+          },
+        }),
+    },
+  );
+  const check = () => run.h.rpc("agentbox.claude.check", { account: "a" });
+  try {
+    const first = check();
+    await until(() => asked.length === 1, "the old gateway is asked");
+    run.h.setClaudeSettings({
+      gatewayUrl: "https://new.example.com/{account}",
+      accounts: [{ name: "a", label: "Personal", tokenCreated: "", autoSelect: true }],
+    });
+    const listed = async () => Object.keys((await run.h.rpc("agentbox.claude.status", {})).histories);
+    await until(async () => (await listed()).length === 1, "the change is applied");
+    const second = check();
+    await until(() => asked.length === 2, "the new gateway is asked");
+    answerOld();
+    for (const { histories } of [await second, await first]) {
+      assert.ok(histories.a.length > 0, "each check has an answer of the new gateway");
+      assert.ok(
+        histories.a.every((reading: { status?: number }) => reading.status !== 404),
+        "the old gateway's is dropped",
+      );
+    }
+    assert.equal(asked.filter((url) => url.startsWith("https://old.")).length, 1);
+  } finally {
+    answerOld();
+    await run.stop();
+  }
+});
+
+test("C1: a gateway address set while the check after a failed turn runs does not leave the agent at its limit", async () => {
+  let hold = false;
+  const held: Array<() => void> = [];
+  const run = start(
+    { autoSwitch: true },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url, signal) => {
+            if (hold) await new Promise<void>((resolve) => held.push(resolve));
+            return probe(url.replace("https://new.example.com", gateway.url), signal);
+          },
+        }),
+    },
+  );
+  try {
+    await run.h.rpc("agentbox.claude.check", {});
+    await run.h.runHook("agent.open.before", { request: claudeOpen() });
+    gateway.answers.a = usage(1, 0.7, 429);
+    hold = true;
+    const turn = run.h.runHook("agent.turn.after", failedTurn());
+    await until(() => held.length > 0, "the account is checked after the turn");
+    hold = false;
+    await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
+    held.forEach((answer) => answer());
+    await turn;
+    await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
+  } finally {
+    held.forEach((answer) => answer());
+    await run.stop();
+  }
+});
+
 test("C1: no gateway address, no check; a redirect is not followed", async () => {
   const { h, stop } = start({ gatewayUrl: "" });
   await h.rpc("agentbox.claude.check", {});

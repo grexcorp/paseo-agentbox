@@ -213,19 +213,23 @@ export class AppGit {
     if (paseo === null) return refused(APP_GIT_REFUSED.starting);
     const late = { reject: () => new Error(NOT_MADE) };
     const real = await realpath(cwd).catch(() => null);
+    // Before the project is looked for, which reads every project's box record: nothing to fetch, nothing to look for.
+    const fetches = form.kind === "background" && real !== null;
+    const repo = fetches ? await this.lifetime.wait(boxes.command.repoWithOrigin(real), limit, late) : null;
+    if (fetches && repo === null) return { ok: true, answer: EMPTY };
     const at =
       real === null
         ? null
         : await this.lifetime.wait(async () => boxes.projectAt(real, await projects(paseo)), limit, late);
     if (real === null || at === null) return refused(APP_GIT_REFUSED.noProject);
     const turns = this.turnsOf(at.project.id, at.box);
-    if (form.kind === "background") {
+    if (repo !== null) {
       if (turns.count > 0) return { ok: true, answer: EMPTY };
       const mine = new AbortController();
       const ends = anySignal([limit.signal(Infinity), mine.signal]);
       const own = this.lifetime.deadline(APP_GIT_MS, ends.signal);
       const cut = () => gone.aborted || mine.signal.aborted;
-      const { turn, answer } = this.inTurn(turns, own, () => this.background(paseo, real, at, form, own, cut));
+      const { turn, answer } = this.inTurn(turns, own, () => this.background(paseo, real, repo, at, form, own, cut));
       const background = { cut: mine, over: turn.catch(() => undefined) };
       turns.background = background;
       this.lifetime.background(async () => {
@@ -278,10 +282,11 @@ export class AppGit {
     return { turn, answer: this.lifetime.wait(turn, limit, late) };
   }
 
-  /** Paseo's own fetch: real only in a running box, for a repository with a remote, and when its pause is over. */
+  /** Paseo's own fetch in the repository `repo`: real only in a running box, and when its pause is over. */
   private async background(
     paseo: PaseoCalls,
     real: string,
+    repo: string,
     at: { project: ProjectFolder; box: string; cwd: string },
     form: AppGitForm,
     limit: Deadline,
@@ -290,8 +295,6 @@ export class AppGit {
   ): Promise<Outcome> {
     const { boxes, log } = this.options;
     const idle: Outcome = { ok: true, answer: EMPTY };
-    const repo = await boxes.command.repoWithOrigin(real);
-    if (repo === null) return idle;
     const key = `${at.box}\n${repo}`;
     const now = this.lifetime.time.now();
     const pace = this.paces.get(key) ?? { next: now, pause: FETCH_EVERY_MS, said: false };

@@ -22,7 +22,10 @@ after(() => {
 async function updater(name: string, reply: string) {
   const socket = join(dir, `${name}.sock`);
   const got: string[] = [];
+  let gone = () => {};
+  const closed = new Promise<void>((resolve) => (gone = resolve));
   const server = createServer((conn) => {
+    conn.on("close", gone);
     let buffer = "";
     conn.setEncoding("utf8");
     conn.on("data", (chunk: string) => {
@@ -35,7 +38,7 @@ async function updater(name: string, reply: string) {
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(socket, resolve));
-  return { socket, got };
+  return { socket, got, closed };
 }
 
 function client(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
@@ -88,4 +91,33 @@ test("update-client.mjs: a broken answer, a missing socket or a missing argument
       stderr: "Box mode: the npm shim named no updater socket or no request; nothing was changed.\n",
     });
   }
+});
+
+test("update-client.mjs: a long answer comes whole, also when its reader begins late", async () => {
+  const stderr = `${"x".repeat(900_000)}FINAL\n`;
+  const u = await updater("long", JSON.stringify({ code: 1, stdout: "y".repeat(200_000), stderr }));
+  const child = spawn(process.execPath, [SCRIPT, u.socket, "ls"], { stdio: ["ignore", "pipe", "pipe"] });
+  const ended = new Promise((resolve) => child.on("close", resolve));
+  // The client has the whole answer once it lets go of the connection; only then its output is read.
+  await u.closed;
+  const texts = [child.stdout, child.stderr].map(async (stream) => {
+    let text = "";
+    for await (const chunk of stream) text += String(chunk);
+    return text;
+  });
+  const [out, err] = await Promise.all(texts);
+  assert.equal(out?.length, 200_000);
+  assert.equal(err?.length, stderr.length);
+  assert.ok(err?.endsWith("FINAL\n"));
+  assert.equal(await ended, 1);
+});
+
+test("update-client.mjs: a reader that is gone ends it with the answer's exit code and no error of its own", async () => {
+  const u = await updater("gone", JSON.stringify({ code: 3, stdout: "y".repeat(200_000), stderr: "err\n" }));
+  const child = spawn(process.execPath, [SCRIPT, u.socket, "ls"], { stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.destroy();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += String(chunk)));
+  assert.equal(await new Promise((resolve) => child.on("close", resolve)), 3);
+  assert.equal(stderr, "err\n");
 });

@@ -527,6 +527,103 @@ test("catalog rpc lists only http and mcp services", async () => {
   await stop();
 });
 
+test("Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and says so when that gets no answer", async () => {
+  const { clock, advance } = manualClock();
+  const gates: Array<() => void> = [];
+  const revokes: Array<() => void> = [];
+  let holdRevokes = false;
+  class Held extends InfisicalClient {
+    override async listServices(signal?: AbortSignal) {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return super.listServices(signal);
+    }
+    override async revokeSession(id: string, signal?: AbortSignal) {
+      if (holdRevokes) await new Promise<void>((resolve) => revokes.push(resolve));
+      return super.revokeSession(id, signal);
+    }
+  }
+  const { h, stop } = start(
+    { defaultServices: ["test-new"] },
+    {
+      time: clock,
+      createApi: (s: any) =>
+        new Held({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
+    },
+  );
+  /** Check Again, whose read (the `nth`) Infisical does not answer for `ms`. */
+  const heldFor = async (nth: number, ms: number) => {
+    const asked = h.rpc("agentbox.catalog", { refresh: true });
+    asked.catch(() => undefined);
+    await until(() => gates.length === nth, "Infisical is asked");
+    advance(ms);
+    return { asked };
+  };
+  const first = await heldFor(1, 0);
+  gates[0]!();
+  await first.asked;
+  mock.services = [{ name: "test-new", hostPattern: "new.example" }];
+  const late = await heldFor(2, 11_000);
+  gates[1]!();
+  const answer = await late.asked;
+  assert.deepEqual([answer.services.map((s: { name: string }) => s.name), answer.error], [["test-new"], null]);
+  const unanswered = await (await heldFor(3, 20_000)).asked;
+  assert.deepEqual(
+    [unanswered.services.map((s: { name: string }) => s.name), unanswered.error, unanswered.failure],
+    [["test-new"], "Infisical did not answer in time", { kind: "unreachable", status: null }],
+  );
+  gates[2]!();
+
+  // A changed connection whose old sessions are still being revoked: the old one's list is not the new one's either.
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })));
+  holdRevokes = true;
+  h.setSettings({ projectId: "another-project" });
+  await until(() => revokes.length === 1, "the old session is revoked");
+  const changing = h.rpc("agentbox.catalog", { refresh: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(20_000);
+  assert.equal((await changing).error, "Infisical did not answer in time");
+  holdRevokes = false;
+  revokes.forEach((go) => go());
+  await stopOnManualClock(stop, advance);
+});
+
+test("a refresh that waited for a connection replaced meanwhile lays no error on the list the new one has read", async () => {
+  let made = 0;
+  let failFirst: ((error: Error) => void) | null = null;
+  class FirstHeld extends InfisicalClient {
+    private readonly first = ++made === 1;
+    override async listServices(signal?: AbortSignal) {
+      if (this.first) await new Promise<void>((_resolve, reject) => (failFirst = reject));
+      return super.listServices(signal);
+    }
+  }
+  const { h, stop } = start(
+    { projectId: "another-project" },
+    {
+      createApi: (s: any) =>
+        new FirstHeld({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
+    },
+  );
+  const asked = h.rpc("agentbox.catalog", { refresh: true });
+  await until(() => failFirst !== null, "the first connection is asked");
+  h.setSettings({ projectId: PROJECT_ID });
+  await until(() => made === 2, "the connection is replaced");
+  await until(async () => (await h.rpc("agentbox.catalog", {})).fetchedAt !== null, "the new connection's list");
+  failFirst!(new Error("no answer"));
+  const answer = await asked;
+  assert.ok(answer.fetchedAt !== null);
+  assert.deepEqual([answer.error, answer.failure], [null, null]);
+  await stop();
+});
+
 test("no token in logs, status or settings", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await settle();

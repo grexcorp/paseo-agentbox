@@ -141,6 +141,7 @@ function jobsWith(
   const state = tempDir("av-box-state-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn,
     stateFolder: (name) => join(state, name),
     log: (m) => logs.push(m),
@@ -541,6 +542,7 @@ function heldJobs(options: { now?: () => number; limit?: number; kept?: number; 
   const stateRoot = tempDir("av-box-held-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn: builtInBoxesFor(command, {}),
     stateFolder: (name) => join(stateRoot, name),
     log: () => undefined,

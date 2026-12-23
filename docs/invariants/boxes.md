@@ -925,7 +925,9 @@ folder) and which goes once that `exec` ends 0, at creation or here; then a miss
 it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
-(a refused `run` as B29 says; the box is then marked missing, so its next start makes it); a Git identity
+(a refused `run` as B29 says; the box is then marked missing, so its next start makes it, as after a `run` that did
+not start; after a `run` that was cut off, or an `rm` that failed, only once `container exists` ends 1, which the
+plugin's stop leaves unasked: then the box stays unmarked); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -943,6 +945,8 @@ built-in mode only, that the image is built anew first and about how long that t
   fails ends it refused" (`test/built-in-boxes.test.ts`)
 - "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next
   start makes it" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one
+  whose new container is there, or whose old one stays, does not" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
@@ -1023,7 +1027,10 @@ whose process is gone or whose pid another process has now) counts as `missing`,
 creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
-makes up for. *Delete Box* without data marks the box `missing` too (the
+makes up for. A creation of a box that is there marks and changes nothing: with a record, no mark and Podman's list (B27's) naming the
+box, it ends `failed` as `a container of the box's name is already there` (for another project as another project's box
+data), for a start of its project done; a list that fails ends it failed too. A container that only has the box's
+name is not the box. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
 folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
@@ -1039,7 +1046,11 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
   a start's creation is refused as busy", "B33: a start never joins
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
-  of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
+  of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark",
+  "B33 box mode: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list
+  can't be read; a foreign container of its name is not the box" (also outside box mode), "B33: a start that found the box
+  missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
+  another project is refused"
   (`test/built-in-boxes.test.ts`)
 
 ### B34

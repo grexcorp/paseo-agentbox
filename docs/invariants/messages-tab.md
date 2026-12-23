@@ -184,7 +184,8 @@ daemon's copy of the last minute, and only the latest such read is shown.
   how old the oldest answer shown is", "Check Again is done once every answer is there, also one that failed, and the
   time said is the oldest answer's", "Check Again reads the service list anew from Infisical, not the daemon's answer of
   the last minute; when that fails its row says so", "only the latest read of the service list is shown: one asked for
-  before and answered after it is dropped, with its error", "the time said follows every answer, also the first one and
+  before and answered after it is dropped, with its error", "a tab's own read of the service list that began before Check
+  Again does not take the place of what that read anew", "the time said follows every answer, also the first one and
   one that brings the same as before", "the service list is as old as Infisical's answer, not as the plugin's, which
   hands out the list it keeps; before the first there is no time, and one not set up was asked just now"
 - "MT2, F23: every Check Again says what it does: Overview and Messages take its label, its lock, its press and the time

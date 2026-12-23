@@ -659,7 +659,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.",
+      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.",
     ],
   ]);
   assert.deepEqual(outcome({ action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [

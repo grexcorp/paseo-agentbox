@@ -31,7 +31,8 @@ A serial queue runs one item at a time, in order, and goes on after a failure.
 
 **Test:**
 
-- "serial queue: one item at a time, in order, failures do not stop it"
+- "serial queue: one item at a time, in order, failures do not stop it", "serial queue: what the last item gave stays
+  with its caller, the queue keeps nothing of it"
 
 ### H4
 

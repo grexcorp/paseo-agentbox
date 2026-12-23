@@ -551,6 +551,10 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
   agent told to go on after a limit is not told again after a restart of the plugin (invariant C7); a changed proxy CA is
   handed to new starts only together with the notice of the change; and a workspace whose *Allow* failed stays blocked
   until it is allowed again, which then holds after a restart (invariant S4).
+- An older answer no longer takes the place of a newer one. Of two quick changes of the Claude accounts the last one saved
+  counts. A check of an account counts only for the gateway address it ran for. *Check Again* on the service list keeps
+  what it read when an earlier read answers late; it waits longer for Infisical, and says so when no answer came,
+  instead of showing the old list as new (invariants C1, C16).
 - Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
   without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
   (invariants S8, C16).
@@ -561,3 +565,8 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 - After the Infisical credentials were deleted or replaced, or the connection was changed, while the settings could not
   be read, new agents still got sessions of the old connection. Now they get none until the new connection is in use
   (invariant S8).
+- Box mode: a long output of a pull, push or update reaches the app whole. It was cut off after about 64 KB, often before
+  the line with the cause.
+- A Claude account named `constructor` no longer keeps the state of all accounts from loading.
+- *Token made on* of a Claude account refuses a day that does not exist, such as February 31. It was taken as a day in
+  March, and the token's end was shown for that day.

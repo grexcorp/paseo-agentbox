@@ -211,6 +211,37 @@ test("only the latest read of the service list is shown: one asked for before an
   client.clear();
 });
 
+test("a tab's own read of the service list that began before Check Again does not take the place of what that read anew", async () => {
+  const client = new QueryClient();
+  const answers: ((value: CatalogResult) => void)[] = [];
+  const observer = new QueryObserver(client, {
+    queryKey: CATALOG_KEY,
+    retry: false,
+    queryFn: () => new Promise<CatalogResult>((resolve) => answers.push(resolve)),
+  });
+  /** Every list the tab showed, one after another. */
+  const lists: string[] = [];
+  const close = observer.subscribe(({ data }) => {
+    if (data && data.hostId !== lists.at(-1)) lists.push(data.hostId);
+  });
+  const shownHost = () => observer.getCurrentResult().data?.hostId;
+  // Once with nothing shown yet, once with a list shown that the tab reads again.
+  for (const name of ["first", "second"]) {
+    if (name === "second") void observer.refetch();
+    await readAgain(client, [CATALOG_KEY], async () => list(name));
+    assert.equal(shownHost(), name);
+    answers.at(-1)!(list("older"));
+    await until(() => observer.getCurrentResult().fetchStatus === "idle", "no read under way");
+  }
+  // The tab goes on reading by itself.
+  void observer.refetch();
+  answers.at(-1)!(list("later"));
+  await until(() => shownHost() === "later", "the tab's next read");
+  assert.deepEqual(lists, ["first", "second", "later"], "the older answers were never shown");
+  close();
+  client.clear();
+});
+
 test("the service list is asked for again while Infisical has not answered yet, as its first read can take longer than the plugin waits for it; not once it is there, failed or can't be read", () => {
   const listed = list("host-a");
   const waiting = askAgainMs({ ...listed, fetchedAt: null });
