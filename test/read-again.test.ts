@@ -16,7 +16,7 @@ import {
 } from "../client/read-again";
 import { askAgainMs } from "../client/service-list";
 import type { CatalogResult } from "../shared/rpc";
-import { until } from "./harness";
+import { settle, until } from "./harness";
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0);
 const list = (hostId: string): CatalogResult => ({
@@ -208,6 +208,34 @@ test("only the latest read of the service list is shown: one asked for before an
   answers[3]!.reject(new Error("Infisical did not answer"));
   assert.equal(((await failed) as Error).message, "Infisical did not answer");
   assert.equal(client.getQueryData<CatalogResult>(CATALOG_KEY)?.hostId, "last");
+  client.clear();
+});
+
+test("a tab's own read of the service list that began before Check Again does not take the place of what that read anew", async () => {
+  const client = new QueryClient();
+  const answers: ((value: CatalogResult) => void)[] = [];
+  const observer = new QueryObserver(client, {
+    queryKey: CATALOG_KEY,
+    retry: false,
+    queryFn: () => new Promise<CatalogResult>((resolve) => answers.push(resolve)),
+  });
+  const close = observer.subscribe(() => undefined);
+  const shownHost = () => observer.getCurrentResult().data?.hostId;
+  // Once with nothing shown yet, once with a list shown that the tab reads again.
+  for (const name of ["first", "second"]) {
+    if (name === "second") void observer.refetch();
+    await readAgain(client, [CATALOG_KEY], async () => list(name));
+    assert.equal(shownHost(), name);
+    answers.at(-1)!(list("older"));
+    await settle();
+    assert.equal(shownHost(), name, "the older answer is dropped");
+    assert.equal(observer.getCurrentResult().fetchStatus, "idle");
+  }
+  // The tab goes on reading by itself.
+  void observer.refetch();
+  answers.at(-1)!(list("later"));
+  await until(() => shownHost() === "later", "the tab's next read");
+  close();
   client.clear();
 });
 

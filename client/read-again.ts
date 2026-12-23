@@ -111,6 +111,8 @@ export async function readCatalogAnew(client: QueryClient, read: () => Promise<C
   const latest = () => latestCatalog.get(client) === mine;
   try {
     const next = await read();
+    // A tab's own read still under way began earlier: its answer would take the place of this one.
+    if (latest()) await client.cancelQueries({ queryKey: CATALOG_KEY });
     if (latest()) client.setQueryData(CATALOG_KEY, next);
     return null;
   } catch (error) {
