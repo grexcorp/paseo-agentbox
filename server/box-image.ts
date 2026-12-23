@@ -321,6 +321,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   nameTaken: "could not start",
   portTaken: "could not start",
   sharedHistoryName: "could not start",
+  linkedFiles: "could not start",
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,

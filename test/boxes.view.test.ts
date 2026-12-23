@@ -61,6 +61,7 @@ import {
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  LINKED_FILES,
   OTHER_PROJECTS_DATA,
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
@@ -565,6 +566,14 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
       "Couldn't create “research-notes”: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.",
     ],
   ]);
+  // B188: a hard link that could not be replaced: why, and where the file is named.
+  assert.deepEqual(outcome({ action: "new", state: "failed", reason: LINKED_FILES }), [
+    [
+      "danger",
+      "Couldn't create “research-notes”: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.",
+    ],
+  ]);
+  assert.match(outcome({ action: "renew", state: "failed", reason: LINKED_FILES })[0]![1]!, /^Couldn't set up “/);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
   // to do, so there is no reason apart either.
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: KEPT_WITHOUT_RECORD }), [

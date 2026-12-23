@@ -176,6 +176,12 @@ export const PREVIEW_PORT_TAKEN = "the box's preview port is taken";
 export const SHARED_HISTORY_NAME = "chat history name of another box's project";
 
 /**
+ * Built-in way: *Create Box* met a file in the project folder, or in box mode in its worktrees folder, that is a hard
+ * link and could not get a copy of its own, or one it could not check (B188); no box was made. The box could else change the file's other links.
+ */
+export const LINKED_FILES = "hard links in the project folder could not be checked or replaced";
+
+/**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
  * of pasta that takes it.
  */
@@ -228,6 +234,7 @@ export const BOX_JOB_FAILURES = [
   BOX_NAME_TAKEN,
   PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
+  LINKED_FILES,
   ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
 

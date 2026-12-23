@@ -41,7 +41,7 @@ import {
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
-import type { DataFolder } from "./data-dir";
+import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
@@ -80,7 +80,8 @@ import { wallMs } from "./time";
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
  * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman
  * unshare chown`): the home and the project folder each only while it is the daemon user's, and only after the image
- * check; after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
+ * check and once no file in the project folder is a hard link any more (`ownFiles`, also in box mode; invariant B37);
+ * after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
  * through the box sets itself.
  *
  * Box mode (the host profile, `server/host-profile.ts`; docs/setup.md, "Box mode: built-in boxes") differs where the
@@ -187,6 +188,8 @@ export const ATTACHMENTS_FILE = "attachments.json";
 const OLD_HOME = "home";
 /** Where *Delete Box* with data puts `OLD_HOME` before it removes it: one cut off leaves nothing to take over. */
 const REMOVED_HOME = "home-removed";
+/** How many folders and files skipped by `ownFiles` the log names, a line each. */
+const SKIPPED_NAMED = 10;
 /** How long the plugin's stop may wait for a copy to be cleaned up, in ms; the next try removes the rest. */
 const STOP_CLEAN_MS = 500;
 
@@ -807,6 +810,32 @@ export class BuiltInBoxes {
     }
   }
 
+  /**
+   * Replaces each hard link in the `folder` a new box gets with a copy (`DataFolder.ownFiles`, B188): the box could else
+   * write the file's other links, in another project or a package store. What another user owns and the daemon cannot read
+   * is not checked, and the log names it. Null when done, else how the job ends.
+   */
+  private async ownFiles(folder: string, left: Deadline): Promise<Failed | null> {
+    const { command, data, log } = this.options;
+    try {
+      const skipped = await data.ownFiles(folder, () => !left.passed && !command.stopping);
+      for (const path of skipped.slice(0, SKIPPED_NAMED))
+        log(logLine`box: not checked for hard links, as another user's and not readable: ${outside(path)}`);
+      if (skipped.length > SKIPPED_NAMED)
+        log(logLine`box: not checked for hard links either: ${outside(skipped.length - SKIPPED_NAMED)} more`);
+      return null;
+    } catch (error) {
+      if (command.stopping) return { kind: "failed", failure: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+      if (left.passed) return timedOut(left);
+      const { path, why } = error instanceof NotOwnFile ? error : { path: folder, why: errorCode(error) };
+      return {
+        kind: "failed",
+        failure: "linkedFiles",
+        reason: logLine`no copy of its own for ${outside(path)}: ${outside(why)}`,
+      };
+    }
+  }
+
   /** Whether Podman has a container of the box `name`, running or not; else how a job ends that has to know. */
   private async containerThere(name: string, left: Deadline): Promise<boolean | BoxOutcome> {
     const code = await this.exit(podmanContainerExistsArgv(name), left);
@@ -938,11 +967,18 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
+    // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
+    const writable = this.boxMode ? [project, found] : [ownedByDaemon ? project : null];
+    for (const folder of writable) {
+      const linked = folder === null ? null : await this.ownFiles(folder, left);
+      if (linked !== null) return linked;
+    }
     // Before the record is written: from then on the home at its place is the project's.
     const kept = own.record === null && project !== null ? await this.keptHome(name, choice, left) : { aside: null };
     if ("kind" in kept) return kept;
 
-    const found = project === null ? null : await this.worktreesFolder(name, project);
     const chosen = await this.port(own, found);
     if ("kind" in chosen) {
       // No record was written: the home comes back, so the next *Create Box* asks again.
@@ -1117,6 +1153,12 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    if (this.boxMode && found !== null && found !== record.worktrees) {
+      const linked = await this.ownFiles(found, left);
+      if (linked !== null) return linked;
+    }
     // The copy of the old home too: one that fails leaves the old box stopped, to start at its next use.
     if (old !== null) {
       const copied = await this.copyOldHome(name, old, true, left);
@@ -1125,7 +1167,6 @@ export class BuiltInBoxes {
     // Paseo's worktrees folder as it is now, checked and written into the record before the old box goes (`claim`), so
     // a box made after this never takes a folder that holds it, also when the new box does not run. The old box's
     // folder counts on until it is gone; a removal that fails leaves the record as it was.
-    const found = project === null ? null : await this.worktreesFolder(name, project);
     const claimed = await this.claim(name, project, found, async (mounted) => {
       if (mounted !== record.worktrees) {
         if (record.worktrees !== null) this.renewing.set(name, record.worktrees);

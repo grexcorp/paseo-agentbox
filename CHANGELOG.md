@@ -38,6 +38,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   before a merge conflict. After a restart of the plugin, pull and push work as soon as the app is connected, without
   opening the Boxes tab first, and a background fetch that meets a busy box is made up for in the next round
   (invariant BM8).
+- Built-in boxes: *Create Box* no longer gives a box files outside its project. A project file that was a hard link, as
+  pnpm and a local `git clone` make them, is the same file in another folder, and the box could then change it there.
+  Each such file now becomes a copy of its own first; if that fails, no box is made and the daemon log names the file.
+  A box made before keeps what it was given (docs/security.md, "Box overview and actions"; invariant B37).
 - Box mode: `net-guard.sh on`, run again while the network guard is on, replaces its rules in one step. It stopped and
   started the guard's unit, so for a moment the host had no guard, and a connection a box opened then stayed open. If
   the new rules cannot be loaded, the old ones stay in force and `on` ends with an error (invariant BM36).

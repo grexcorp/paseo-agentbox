@@ -5,6 +5,7 @@ import {
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  LINKED_FILES,
   OTHER_PROJECTS_DATA,
   PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
@@ -263,6 +264,8 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
       return BOX_TEXTS.portTaken(BOX_TEXTS.verbs[action], called(name), port ?? null);
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
+    case LINKED_FILES:
+      return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
     default:
       return null;
   }
