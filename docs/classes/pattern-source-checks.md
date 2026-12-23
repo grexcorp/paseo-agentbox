@@ -32,7 +32,7 @@ P5's check of the stop path is gone: the stop is built so it can only wait throu
 ([stop-await-without-deadline](stop-await-without-deadline.md)).
 Parsing now: OT2's check of every regex in the shipped code and the
 scripts (`test/regex-source.test.ts`); N7's import graph and its settings writes, each with the top-level declaration
-it lies in (`test/connections.page.test.ts`); "D4: every save or reset of a settings document in client/ goes through
+it lies in (`test/connections-page.test.ts`); "D4: every save or reset of a settings document in client/ goes through
 updateDocument or resetDocument" and "one home per text: the failed settings save and reset are each written once, in
 client/settings-update.ts", and with the type checker "D4: no screen acts on a write's answer itself: no function in
 client/*.tsx both writes and closes its dialog or empties a field" (a write by the type of its answer, by the Boxes
@@ -69,7 +69,7 @@ waits in the tests (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line and its check that a More line
 is read as `spokenLine` words it, worked out once for the wide and the stacked line (`test/look.test.ts`); N8's check
 that the Connections page is divided by one call, N12's checks of the frame behind its cards and the check of what its
-two dialogs write (`test/connections.page.test.ts`); the check that the tabs and the
+two dialogs write (`test/connections-page.test.ts`); the check that the tabs and the
 overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's check of the summary line and the side button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
 function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
@@ -82,7 +82,7 @@ consts, props and call sites (`test/look.test.ts`); L19's and L20's word checks 
 the screens that take `SaveLine`, and L21's placeholder check, with the type checker (`test/ui-texts.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): N8's check of the page's division and the check
-of a route's two reads (`test/connections.page.test.ts`), L2's check (`test/look.test.ts`), and TH3's check of the
+of a route's two reads (`test/connections-page.test.ts`), L2's check (`test/look.test.ts`), and TH3's check of the
 registration (`test/sb-threads-view.test.ts`).
 L1's checks of More's panel and lines, L9's checks of the mark and its places, and the checks of a jump line and of a
 More line's spoken value read their functions by `functionIn` from the file as it is; the checks with the type checker
@@ -90,7 +90,7 @@ More line's spoken value read their functions by `functionIn` from the file as i
 check, which reads every client file through the program) and the others read whole files or the program; where one is
 shown to fail on code of its own, that test is named in the last column.
 Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
-links and settings documents (`test/connections.page.test.ts`), "one home
+links and settings documents (`test/connections-page.test.ts`), "one home
 per text: Add an account, the Claude accounts title and Services are each written once"
 (`test/client.tree.test.ts`) and the checks of the search field and of the switch, which read the piece's code
 (`component` in `test/connections.fixtures.ts`; `test/look.test.ts`); the ban on SVG outside its one file in `client/` (`test/client.tree.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
@@ -117,7 +117,7 @@ all run by `npm run lint`.
 - "N7: the check of what the page may do fails on a request, a reload or a write planted anywhere it could be missed",
   "N7: the check of what the page may do fails on a settings write anywhere in its graph, not only in its own modules",
   "N8: the page is divided by one call, from its measured width and Paseo's Interface size, and every column's width is
-  what that says" (`test/connections.page.test.ts`)
+  what that says" (`test/connections-page.test.ts`)
 - "D4: the save and reset check finds a save or reset however it is reached", "D4: the write and act check finds a
   function that writes and then closes or empties a field itself: origin/main's Add, Done, Move and Clear, the shapes
   a data-flow check let pass, an act beside the hook, and one chained on a write", "D5: the offer check finds the

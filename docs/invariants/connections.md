@@ -30,9 +30,9 @@ account and by service (`projectIndex`). What the page shows of it is worked out
 the middle and what needs a look in `client/connections-focus.ts` (`focusView`), the sentences above the picture in
 `client/connections-list.ts` (`noticesOf`), where everything stands and the curves in `client/connections-place.ts`.
 Property tests of the model in `test/connections.model.test.ts`, of the view and the places in
-`test/connections.focus.test.ts`, over generated hosts from `test/connections.fixtures.ts` with an address, a
+`test/connections-focus.test.ts`, over generated hosts from `test/connections.fixtures.ts` with an address, a
 token-like value or a path in every field of the settings and the box list that is not a name; what the page may do, its
-dialogs, its frame and the ways to it in `test/connections.page.test.ts`.
+dialogs, its frame and the ways to it in `test/connections-page.test.ts`.
 
 ### N1
 
@@ -64,7 +64,7 @@ nowhere, since nothing of that project can stand in the middle.
 - "N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown
   past their caps, every second one shared by all, each list given twice, each project with an account of its own out of
   20, each with a token date"
-- in `test/connections.focus.test.ts`: "N1 for the page: for each project the middle has exactly the model's
+- in `test/connections-focus.test.ts`: "N1 for the page: for each project the middle has exactly the model's
   connections, each once", "N1 for the page: for each service and each account the middle has exactly the projects that
   use it", "what the middle shows of the example host: who may message it and whom it may message, each with why it
   doesn't work, that first, and messages within it last", "a route to a project Paseo no longer lists is a row that
@@ -81,7 +81,7 @@ used, and a route's note is the fixed text the server sends.
 
 - "N2: names only: no string of the model holds an address, a token-like value or a path of the settings or the box
   list"
-- in `test/connections.focus.test.ts`: "N2 for the page: no address, token-like value or path of the settings or the box
+- in `test/connections-focus.test.ts`: "N2 for the page: no address, token-like value or path of the settings or the box
   list reaches it, whatever is in the middle"
 
 ### N3
@@ -126,7 +126,7 @@ whoever comes back from a tab goes on where they were.
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "N4 for the page: each list has every thing of its kind once, one is in the
+- in `test/connections-focus.test.ts`: "N4 for the page: each list has every thing of its kind once, one is in the
   middle, and a tick is on exactly what is connected to it", "N4 for the page: the projects stand under the account they
   get, the accounts in the settings' order, those without one last; in one list while there is no account", "N4 for the
   page: a search shows exactly the projects, services and accounts whose name holds it, whichever list was chosen,
@@ -135,7 +135,7 @@ whoever comes back from a tab goes on where they were.
   without projects the page says so", "a press beside the list turns it to the kind of what was pressed; one in the list
   leaves it as it is", "a list scrolls to its chosen line only where it is not all in sight, and then it is", "N4 for
   the page: opened again it stands as it was left on that host, the search aside; another host's begins anew"
-- in `test/connections.page.test.ts`: "a line of the list is a button that says its name with its signs, and that it is
+- in `test/connections-page.test.ts`: "a line of the list is a button that says its name with its signs, and that it is
   the one in the middle", "N4: the page opens as it was left on its host, and every change of what is chosen is left
   behind for the next time"
 
@@ -152,11 +152,11 @@ The number after a title is that of the lines under it; without any there is non
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "the head's number is that of the entries it opens, and the list has a sign at
+- in `test/connections-focus.test.ts`: "the head's number is that of the entries it opens, and the list has a sign at
   exactly their projects and services", "what needs a look: a box that does not work, a service Agent Vault no longer has
   and a route that does not work, each with its reason", "the search finds projects, services and accounts at once, says
   how many, and says so where it finds none"
-- in `test/connections.page.test.ts`: "N5: the number after a title is that of the lines under it, for a group of the
+- in `test/connections-page.test.ts`: "N5: the number after a title is that of the lines under it, for a group of the
   list and a list of the picture alike; without any there is none"
 
 ### N6
@@ -167,7 +167,7 @@ In every Paseo theme the letter reads at 4.5:1 or more on its fill and the fill 
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "N6 for the page: an account's mark is placed by its position in the settings, the
+- in `test/connections-focus.test.ts`: "N6 for the page: an account's mark is placed by its position in the settings, the
   same wherever it stands; its name is always written beside it"
 - in `test/visuals.test.ts`: "an account's mark: in every Paseo theme its letter reads at 4.5:1 or more on its fill, and
   the fill stands out from the page and a card at 3:1 or more", "an account's mark: each of the first six accounts has a
@@ -212,7 +212,7 @@ dialog (another function, another project's route or entry, another `id`, the de
 
 **Test:**
 
-- in `test/connections.page.test.ts`: "N7: the Connections page reads, and writes only from its sheet and its two
+- in `test/connections-page.test.ts`: "N7: the Connections page reads, and writes only from its sheet and its two
   dialogs: no module it imports, however deep, sends another request, reads another settings document, asks for an answer
   again on its own, opens a link, writes elsewhere or is daemon code", "N7: the check of what the page may do fails on a
   request, a reload or a write planted anywhere it could be missed", "N7: the check of what the page may do fails on a
@@ -241,10 +241,10 @@ page for its ID, whatever screen asks.
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "the page is divided by its width: 600, 820 and 1340 px each begin another
+- in `test/connections-focus.test.ts`: "the page is divided by its width: 600, 820 and 1340 px each begin another
   division, with curves from 820 px on", "a larger Interface size divides the page as a narrower one, each of its columns
   that much wider"
-- in `test/connections.page.test.ts`: "N8: the page is divided by one call, from its measured width and Paseo's Interface
+- in `test/connections-page.test.ts`: "N8: the page is divided by one call, from its measured width and Paseo's Interface
   size, and every column's width is what that says", "every way to Connections opens the page: whatever opened its tab
   before goes through openTab, which opens the page for it and the settings tab for any other"
 
@@ -259,9 +259,9 @@ why; its lists then say *Can't be read right now*, where loading shows *Checking
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "N9 for the page: an unknown state never reads as none: while a document loads or
+- in `test/connections-focus.test.ts`: "N9 for the page: an unknown state never reads as none: while a document loads or
   can't be read, nothing says there is no account, no service or no project to message"
-- in `test/connections.page.test.ts`: "several documents not readable at once: one sentence each, boxes first, each with
+- in `test/connections-page.test.ts`: "several documents not readable at once: one sentence each, boxes first, each with
   the tab that says why"
 - in `test/connections.model.test.ts`: "the model while a settings document loads or cannot be read: unknown, never
   none", "the model without Claude accounts listed: none, and each project says so"
@@ -277,7 +277,7 @@ five routes past their cap.
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects with 50
+- in `test/connections-focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects with 50
   services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap,
   with each kind of thing in the middle, in every list, with and without a search" (`linearOnLongList` in
   `test/linear-cost.ts`)
@@ -300,7 +300,7 @@ the warning's (`routeLineColor`): no curve says what its row does not.
 
 **Test:**
 
-- in `test/connections.focus.test.ts`: "no two curves cross, and each runs from its row to the card or from the card to
+- in `test/connections-focus.test.ts`: "no two curves cross, and each runs from its row to the card or from the card to
   its row", "where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside
   it", "N11: the curves are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the
   card, in no order" (`linearOnLongList` in `test/linear-cost.ts`)
@@ -322,7 +322,7 @@ a row that says what it is.
 
 **Test:**
 
-- in `test/connections.page.test.ts`: "N12: no name of a project or a service gets into the frame: its page is a fixed
+- in `test/connections-page.test.ts`: "N12: no name of a project or a service gets into the frame: its page is a fixed
   text, and all it is sent are the curves, which hold numbers and theme colours", "N12: the frame is a picture and
   nothing else: behind the cards, never pressed, never read out or reached by the keyboard, with no address it may
   reach", "the frame draws each picture it is sent whole: a line per curve in its colour, with the arrow of a message or
@@ -364,7 +364,7 @@ In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WOR
   rule, with the project that lacks the messages service by its title", "routes while the messages document loads or cannot
   be read: unknown, never none", "N1 for routes: every route once, exactly the distinct pairs of projects the rules
   name, each in its projects' lists"
-- in `test/connections.page.test.ts`: "while messages are off or the routes can't be checked, one sentence says so once
+- in `test/connections-page.test.ts`: "while messages are off or the routes can't be checked, one sentence says so once
   above the picture, with the Messages tab", "inactive-safe: while the job is not here, one sentence of its phase says so
   above the picture, with routes or none, messages on or off, and every route has the phase's word", "a route's pill in
   the sheet stands in a slot as wide as the widest of the route words"

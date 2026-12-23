@@ -277,8 +277,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   as `html` is loaded once and gets what `postMessage` of the frame's ref sends, `onLoad` says when it can; without
   `csp` the frame may reach no address; it is drawn transparent; an app without `HtmlFrame` gives `undefined`, and the
   page then draws no curve. What it draws them from is `measureLayout` of a view within another (`useSpots`,
-  `client/connections-spots.ts`), which React Native Web answers with the place in the frame, scrolled or not. It also
-  relies on React Native Web turning
+  `client/connections-spots.ts`), which React Native Web answers with the place in the frame, scrolled or not; the page's
+  width and its list's height come from `onLayout`. The frame's holder gets the attribute `inert` through its ref, so
+  the Tab key does not stop there. It also relies on React Native Web turning
   the `role` and `aria-*` props (`aria-current`, `aria-selected`, `aria-hidden`) into the same DOM attributes, which
   the lines of its list and the choice above them rely on (the React Native and React Native Web versions in
   `packages/app/package.json`); and on the client bundle's externals in Paseo's plugin compiler

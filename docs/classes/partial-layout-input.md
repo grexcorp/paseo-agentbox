@@ -15,6 +15,6 @@ picture's columns read its result.
 - N8
 - "the page is divided by its width: 600, 820 and 1340 px each begin another division, with curves from 820 px on" and
   "a larger Interface size divides the page as a narrower one, each of its columns that much wider"
-  (`test/connections.focus.test.ts`)
+  (`test/connections-focus.test.ts`)
 - "N8: the page is divided by one call, from its measured width and Paseo's Interface size, and every column's width is
-  what that says" (`test/connections.page.test.ts`)
+  what that says" (`test/connections-page.test.ts`)

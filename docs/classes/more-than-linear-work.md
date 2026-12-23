@@ -137,7 +137,7 @@ entry to another):
 - SN7 in `test/sb-pair-notes.test.ts`: "SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and
   100000 rules, as many projects, each listed twice, and as many models" (`linearOnLongList` in `test/linear-cost.ts`)
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` and `linearOnLongList` in `test/linear-cost.ts`)
-- N10 in `test/connections.focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects
+- N10 in `test/connections-focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects
   with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their
   cap, with each kind of thing in the middle, in every list, with and without a search", and for N11 "N11: the curves
   are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the card, in no order"

@@ -35,10 +35,10 @@ addEventListener("message",({data})=>{
 const Frame = HtmlFrame as typeof HtmlFrame | undefined;
 
 /** On the web a view is an element of the page. */
-type WebView = View & { setAttribute?(name: string, value: string): void };
+type DomView = View & { setAttribute?(name: string, value: string): void };
 
 /** On the web nothing in the view can take the focus: a browser stops at a frame with the Tab key, also at a hidden one. */
-const inert = (view: WebView | null) => view?.setAttribute?.("inert", "");
+const inert = (view: DomView | null) => view?.setAttribute?.("inert", "");
 
 export function CurvesFrame({ curves }: { curves: readonly Curve[] }) {
   const frame = useRef<HtmlFrameHandle>(null);
