@@ -19,17 +19,17 @@ the login of every account and that your agents already reach Claude through. Th
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
   its usage popover. From the last checks the plugin works out the pace: when an account runs out before its
   reset at the recent rate, the tab and the card say when.
-- **Recommendation:** with two or more accounts that can be chosen, the tab names the one that lasts longest and
-  chooses it for new agents with one click. An account whose pill says *Has room* (both limits below 70 percent, and
-  neither runs out before its reset) always comes before one *Running low*; within each group the one that lasts
-  longest, then the lower weekly share, then the lower five-hour share. The automatic choices below use the same
-  order.
+- **Recommendation:** while another account is better than the active one, the tab says so above the list (*Studio has
+  more room*), and *Use* chooses it for new agents. It needs two or more accounts that can be chosen and compares them
+  by their last checks: an account with room (both limits below 70 percent, and neither runs out before its reset)
+  always comes before one that *Needs a look*; within each group the one that lasts longest, then the lower weekly
+  share, then the lower five-hour share. The automatic choices below use the same order.
 - **Automatic switching** (off by default), described below.
-- **Clear errors:** a failed check shows what went wrong and the next step on the account's card and in Paseo's
+- **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account
   within 30 minutes). A check that fails tells nothing of the limits: a 5-hour or weekly limit found before it
   still holds until its reset, however many failed checks follow, and the account is checked again just after
-  that reset. While the failed check is recent (30 minutes), the card says *Problem* with the limit, when it is free
+  that reset. While the failed check is recent (30 minutes), the row says *Not working* with the limit, when it is free
   again and what went wrong; Paseo's usage card says the same, with how long the limit lasts.
 
 ![Settings, Claude accounts tab: each account with its 5-hour and weekly limit, one at its limit](../assets/screenshot-claude.png)
@@ -40,9 +40,10 @@ the login of every account and that your agents already reach Claude through. Th
 
 The plugin assumes this of the gateway; nothing of it is configured in the plugin except the address.
 
-- **One address per account** of the form `<gateway>/<path>/{account}`, set under *Advanced → Gateway address*
-  with `{account}` where the name goes, such as `http://gateway.example.com:8080/account/{account}`. The plugin
-  appends `/v1/messages` and sends its checks only there. It does not follow redirects.
+- **One address per account** of the form `<gateway>/<path>/{account}`, set as the *Gateway address* with `{account}`
+  where the name goes, such as `http://gateway.example.com:8080/account/{account}`. *Gateway* is the last part of the
+  tab, and the first while the address is missing. The plugin appends `/v1/messages` and sends its checks only there.
+  It does not follow redirects.
 - **Anthropic's API behind it:** a request to that address reaches Anthropic's Messages API with the account's
   token. The plugin sends `Authorization: Bearer placeholder`; the gateway replaces it.
 - **An unknown account:** status 404 without any `anthropic-*`, `request-id` or `x-agent-vault-*` header.
@@ -105,13 +106,13 @@ general limit, a model's limit holds until its reset also while the general chec
 failed; at both a general limit and a model's own, the one that ends later counts for that model. A waiting
 agent keeps its model on disk and a move made at a model's own limit names it, so after a restart the accounts are
 still checked with that model and judged for it. Further windows show as meters on the tab and in Paseo's usage
-list, and a model at its own limit as a line on the account's card, which says that agents with other models still
+list, and a model at its own limit as a line under the account's row, which says that agents with other models still
 have room only while the general check finds room.
 
 The checks run one account after the other, every 10 minutes while *Check the usage every 10 minutes* is on and
 a gateway address is set, and once at start; each round checks every account, also one at its limit, as it may
-have been reset early (a refusal uses up nothing), and with each model agents use now. *Check* on an account's
-card or under *Advanced* checks at once.
+have been reset early (a refusal uses up nothing), and with each model agents use now. The head of *Accounts* says when
+they were last checked; the sign beside it checks all of them at once.
 
 An account at its limit is also checked once 30 seconds after the reset its last check named, so it is known to
 have room again right then and not only at the next round (while the timed checks are on, or while an agent waits
@@ -134,8 +135,8 @@ older than 10 minutes, so opening the list now and then adds no checks while the
 
 ## Automatic switching
 
-Off by default; *Automatic switching* on the tab switches it on for all accounts. An account with *Can be chosen
-automatically* off is never chosen, neither recommended nor switched to.
+Off by default; *Switch to another account on its own*, under *At the limit* on the tab, switches it on for all accounts.
+An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **A new agent** whose account is at its limit (for its model, see [the check](#the-check)) gets the account
@@ -163,8 +164,8 @@ automatically* off is never chosen, neither recommended nor switched to.
   failed one, also right after a restart) or archiving it ends the wait. A waiting agent leaves the list once it
   was told to go on, or once opening it again or the message failed (the notification above); one whose message
   fails after a settings change or as the plugin stops keeps waiting; when the plugin stops before Paseo answers
-  that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *Automatic
-  switching*.
+  that message, the next start finds it still waiting and may send `Continue.` once more. The tab lists the waiting agents under *At the
+  limit*.
 - **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
   last 100 are kept): when, which agent and project, from which account to which, and whether the agent could be
   told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
@@ -205,8 +206,8 @@ plain JSON sent to every client.
 - **The first answer after a move takes longer:** Claude's prompt cache belongs to an account, so the new account
   reads the conversation in full once.
 - **A check starts an idle account's 5-hour window,** and three accounts take about 430 tiny checks a day. Switch
-  the timer off under *Advanced* if that matters; the plugin then checks only when you press *Check* or open
-  Paseo's usage list.
+  the timer off under *Gateway* if that matters; the plugin then checks only when you ask for it in the head of
+  *Accounts* or open Paseo's usage list.
 - **The pace** is a straight line through the checks of the last hour (5-hour limit) or six hours (weekly
   limit); a sudden burst shows only at the next check.
 - **Untrusted workspaces** get no account, like they get no session.

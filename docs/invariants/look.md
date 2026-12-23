@@ -100,17 +100,18 @@ stays beside the allowlist: an import list cannot refuse a radius written as a n
 
 ### L4
 
-Wherever an account's name stands it is the account piece (`AccountPiece`): its mark, its name, then how it is used in
-quiet text: the Claude accounts card head, the Boxes fact *Claude account*, the Connections rows, More and map.
+Wherever an account's name stands its mark stands before it: as the mark of its row on the Claude accounts tab (L26), and
+else as the account piece (`AccountPiece`): its mark, its name, then how it is used in quiet text: the Boxes fact
+*Claude account*, the Connections rows, More and map.
 Its mark is the one the Connections tab draws; no piece in `client/` is drawn with `mark` left out, null or undefined (a
 piece without an account gets a null mark only from its data, as *No account*).
 Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
-account's name without its mark.
+account's name without its mark; so does a row's quiet line, which is text alone (*Always Studio*).
 
 **Test:**
 
-- "L4: an account's name stands as the account piece, with its mark: the Claude accounts card head, the Boxes fact
-  Claude account and Connections' More"
+- "L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in
+  the Boxes fact Claude account and Connections' More"
 - in `test/claude.view.test.ts`: "L4: each account's mark is the one the Connections tab draws: its title's initial, on
   the colour of its place in the list"
 - in `test/boxes.view.test.ts`: "a project's Claude account: its own or the active one, with the latest 5-hour and
@@ -118,8 +119,8 @@ account's name without its mark.
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
-head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel and a tile put the text across the width,
+then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill of these stands at a line's right end.
 The row of a list has its pill at the right at every width, before its button and its chevron (L26).
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
@@ -128,8 +129,8 @@ Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which 
 
 **Test:**
 
-- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
-  the action, never at the right end"
+- "L5: on a phone a More line and a tile put the pill at the left, under the text and before the action, never at the
+  right end"
 
 ### L6
 
@@ -552,8 +553,8 @@ opens them in place (*Details* closed, *Less* open). The words stand once, in `D
 
 Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`): Paseo's settings row saying *Saved* or
 *Not saved yet*, with *Discard* as a side button and *Save* as the main one, at the end of the fields it saves, never
-between other cards. Its words stand once, in `SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and
-Claude (Advanced) and the Messages listener card take it.
+between other cards. Its words stand once, in `SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card),
+Claude accounts (an opened account and the gateway) and the Messages listener card take it.
 
 **Test:**
 
@@ -582,6 +583,8 @@ place through the code: up its JSX parents, through a const that holds it, throu
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`), and a toggle such as Messages' *Advanced* is a line of a
 card. What a press does for a whole section of lists stands in that section's head, which is no `Button` (L26).
+One head is Paseo's own (`Part` in `client/claude-screen.tsx`), for its info sign, which the list's `Section` has not:
+there it is a small `Button` at the head's right end (`trailing`), and the check lets it through in that head alone.
 
 **Test:**
 
@@ -657,8 +660,8 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
-for its button of its own. Boxes and its setup are drawn by it; a tab's rows drawn before it are moved to it when the
-tab is.
+for its button of its own. Boxes and its setup, the Claude accounts tab and the workspace panel are drawn by it; a tab's
+rows drawn before it are moved to it when the tab is.
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
@@ -711,9 +714,12 @@ above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup; a tab drawn before them is moved to them when it is
 changed.
+The first is also checked for every text of the Claude accounts tab and of the workspace panel.
 
 **Test:**
 
+- In `test/claude.view.test.ts`: "L27: a row of the Claude accounts tab and of the workspace panel is short: its title
+  has at most 40 characters, its quiet line at most 80; one sentence stands without its full stop, two each with it"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"

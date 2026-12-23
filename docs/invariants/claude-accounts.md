@@ -1,6 +1,6 @@
 # Claude accounts
 
-Code: `shared/claude-model.ts`, `server/claude-accounts.ts`
+Code: `shared/claude-model.ts`, `server/claude-accounts.ts`, `client/claude-view.ts`
 
 Property tests in `test/claude.model.test.ts`; the plugin tests in `test/claude.plugin.test.ts` run the real
 request against a stand-in gateway (a local HTTP server). See [Claude accounts](../claude-accounts.md).
@@ -42,17 +42,17 @@ provider, a history view or an untrusted workspace.
 ### C4
 
 The recommendation, and with it every automatic choice, never picks an account that is flagged, at its limit, failing,
-unchecked for 30 minutes or within 7 days of its token's end. Among the rest, it never passes over an account whose
-pill says *Has room* for one *Running low*: one rule decides both (`hasRoom` in `shared/claude-model.ts`).
+unchecked for 30 minutes or within 7 days of its token's end. Among the rest, it never passes over an account with
+room for one that *Needs a look*: one rule decides both (`hasRoom` in `shared/claude-model.ts`).
 
 **Test:**
 
 - "C4: the recommendation never picks an account that is flagged, full, failing, unchecked or about to lose its token"
 - "C4: a flagged account is never switched to; with no account left, nothing moves and the notice says which is free
   first"
-- "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
-  recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks
-  and checks with a model" (`test/claude-account.test.ts`)
+- "one standing per Claude account on every tab: the accounts tab's row, the overview's tile, Boxes; and no account is
+  recommended whose pill says At limit or Not working, nor one that needs a look while another has room, nor one worse
+  than the active one, over random checks and checks with a model" (`test/claude-account.test.ts`)
 - "the recommendation passes over no account with room: one at 70 percent of its five hours runs low, whatever its
   week"
 
@@ -137,8 +137,9 @@ many follow: one rule for the general checks and those with an agent's model (`l
 (`keepLimitChecks`); the account is still checked just after that limit's reset, with the model for a model's limit.
 Only after the limit's end does a failed general check make the account count as failing.
 While the limit holds, the newest failed check is still told where a failed check is told, and as long (a check older
-than 30 minutes says nothing, with or without the limit): the card says *Problem* with the limit, when it is free again
-and the failure, Paseo's usage card the limit, how long it lasts and the failure, and an agent's open warns of it.
+than 30 minutes says nothing, with or without the limit): the account's row says *Not working* with the limit, when it
+is free again and the failure, Paseo's usage card the limit, how long it lasts and the failure, and an agent's open
+warns of it.
 For a model, once its limit has ended, the account has no room for that model until a check with it finds some.
 
 **Test:**
@@ -194,8 +195,8 @@ place (`modelFor` in `server/claude-accounts.ts`), and lint rules keep any other
 for a model, an account has room only when the general check finds room and the newest check with that model that told
 its limit (numbers or a refusal; a failed check tells nothing) found room, or none did; a limit found with a model holds
 until its reset, as a general one does, also while the general check is stale or failed; at both a general limit and the
-model's own, the one that ends later counts; a card says that agents with other models still have room only while the
-general check finds room; opening, moving and resuming an agent only pick accounts with room for its model, and before
+model's own, the one that ends later counts; a card or a row says that agents with other models still have room only
+while the general check finds room; opening, moving and resuming an agent only pick accounts with room for its model, and before
 moving an agent after a failed turn the accounts it may move to are checked with its model, as at an open.
 
 **Test:**
@@ -316,7 +317,7 @@ The stop's begin does not undo a record already decided (P2).
 The Claude accounts tab and its overview tiles are linear in the lists they read, of which only the accounts have a cap
 (`MAX_ACCOUNTS`): each account's checks, the models it was checked with and their checks, the agents, the switches
 and the waiting agents.
-An account's card works out its general state once and judges each model it was checked with from it (`modelState`
+An account's row works out its general state once and judges each model it was checked with from it (`modelState`
 in `shared/claude-model.ts`, which `stateFor` judges by too), never by working the general state out again per model;
 a line of the switch log or of the waiting agents walks only the capped accounts.
 A clock time is told without making a format per call (`clock` and `dayClock` in `client/clock.ts`, which say why),
@@ -324,10 +325,57 @@ in the reader's zone as it is now, and as the locale's own formatting tells it, 
 
 **Test:**
 
-- "C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in
+- "C13: the Claude tab's rows, recommendation, account choices and overview tiles at the schema's limits are made in
   linear time: 100, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and
   projects at their caps" and "C13: the switch log's and the waiting agents' lines at the schema's limits are made
   in linear time: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their
   cap" (`linearOnLongList` in `test/linear-cost.ts`)
 - "C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says,
   in the reader's zone as it is now, and for a time no date holds" (`test/claude.view.test.ts`)
+
+### C14
+
+The Claude accounts tab says each thing once, where it is done.
+An account is one row of the list (L26): who uses it, its limits always under it, and a pill only where there is
+something to say (*Active*, *Needs a look*, *At limit*, *Not working*, *Not checked*).
+A model at its own limit (C10), what went wrong and the agents that keep an account they would no longer get stand under
+its row, also while it is closed.
+The end of an account's token stands in its line only once the shared model warns of it (`tokenExpiry`, from 29 days on).
+A recommendation stands above the accounts only while another one is better than the active one, by the judgment of C4.
+A project is a row of its own only where it has an account of its own; all the others are one row, which opens each.
+The gateway stands first while its address is missing or not usable, and last else.
+With accounts but none of them active nothing works by itself, so the overview asks for a look and never says *Working*.
+
+**Test:**
+
+- In `test/claude.view.test.ts`: "an account's row says who uses it, has a pill only where there is something to say, and
+  names its limits short", "C10: an account's row shows further windows by their short names, a model at its own limit
+  and what went wrong", "agents that keep an account they would no longer get are said on its row", "a token's end stands
+  in its account's line from 29 days on; at 30 days only the opened row says it", "the recommendation stands there only
+  for an account better than the active one, with one click to use it", "with one account that can be chosen nothing is
+  recommended, but an account none has made active is said", "no account to recommend: which one is free first, and that
+  every one is at its limit only where it is", "16 projects, one with an account of its own, are two rows, and opened
+  every one can be set", "the gateway stands first while its address is missing or not usable, else last, in one line",
+  "accounts with none active: the overview's Claude row asks for a look, never says Working"
+
+### C15
+
+What a workspace's panel (`client/panel.tsx`) and the badge on its row (`client/badge.tsx`) say is worked out in
+`client/claude-view.ts`.
+A workspace from a fork's change request that nobody allowed yet says that it gets no session, never until when one is
+valid, whatever session its project has.
+The badge stands only on the row of such a workspace, and only where its project has services it would get, so a badge
+always asks for a look; it reads the saved settings and the workspace's own metadata alone, since every row has one.
+A workspace without a project has no services to assign, no session and nothing to revoke: the panel says so and offers
+nothing, and it never writes an assignment under an empty project ID.
+
+**Test:**
+
+- In `test/panel.test.ts`: "the panel of a blocked workspace says it gets no session, never until when one is valid",
+  "the panel's session in one line, with a pill only where it asks for a look", "the panel says first what has to be
+  done, then the session, then what is wrong with it, one row each", "a workspace's row has a badge only where the
+  workspace is blocked and its project has services it would get", "the badge reads only the saved settings and the
+  workspace's own metadata, since every row of the sidebar has one", "the panel of a workspace without a project says so
+  and offers nothing: no services to assign, no session, nothing to revoke, and no key of an empty ID to write", "a press
+  in the panel says what became of it under the row it was made in, or under the session's once that row is gone, and
+  nothing says it in a toast"
