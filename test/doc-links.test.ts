@@ -12,7 +12,7 @@ const ADDRESS = new RegExp(
   `(?:github\\.com/${REPOSITORY}/(?:blob|tree|raw|edit|blame|commits)|raw\\.githubusercontent\\.com/${REPOSITORY})/[^\\s"'\`<>()\\[\\]]*`,
   "gi",
 );
-const ON_MAIN = /\/paseo-agentbox\/(?:(?:blob|tree|raw|edit|blame|commits)\/)?main(?:[/?#]|$)/i;
+const ON_MAIN = /\/paseo-agentbox\/(?:(?:blob|tree|raw|edit|blame|commits)\/)?main(?![\w-]|\.\w)/i;
 
 /** The addresses in `text` that lead into this repository at another branch, tag or commit than `main`. */
 const offMain = (text: string) =>
@@ -21,7 +21,12 @@ const offMain = (text: string) =>
 test("a link into this repository on another branch than main is found, one on main is not", () => {
   const page = `https://github.com/${REPOSITORY}`;
   const raw = `https://raw.githubusercontent.com/${REPOSITORY}`;
-  const good = [`${page}/blob/main/docs/setup.md#boxes`, `${page}/tree/main`, `${raw}/main/assets/icon.png`];
+  const good = [
+    `${page}/blob/main/docs/setup.md#boxes`,
+    `${page}/tree/main`,
+    `${page}/tree/main.`,
+    `${raw}/main/assets/icon.png`,
+  ];
   const bad = [`${page}/blob/some-topic/docs/setup.md`, `${page}/tree/main-2`, `${raw}/some-topic/assets/icon.png`];
   assert.deepEqual(offMain(good.map((a) => `[a](${a}) <img src="${a}">`).join("\n")), []);
   assert.deepEqual(
@@ -30,7 +35,7 @@ test("a link into this repository on another branch than main is found, one on m
   );
 });
 
-test("every link of the docs, the manifests and the shipped code into this repository on GitHub names main", () => {
+test("every link of the docs, the manifests and the plugin's scripts into this repository on GitHub names main", () => {
   const pages = readdirSync(ROOT).filter((name) => /\.(?:md|json)$/.test(name));
   const docs = readdirSync(join(ROOT, "docs"), { recursive: true, encoding: "utf8" })
     .filter((name) => /\.(?:md|svg)$/.test(name))
