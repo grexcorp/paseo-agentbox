@@ -28,6 +28,23 @@ credential files you manage it empties them once the settings name the new ones;
 A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
 one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
 
+Every connected app can change the Infisical URL and the paths of credential files in the settings. What it gets by that:
+
+- **The pair stored in the app: nothing.** It counts only for the Infisical it was entered for (scheme, host and port).
+  With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works again.
+  A pair stored by an earlier version is bound to the address set at the first start after the update; when the settings
+  can't be read at that start, or don't use the pair, you enter it again.
+- **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
+  form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
+  another Paseo home's. A backup of that folder somewhere else counts as a file of yours. It cannot
+  tell which address your files are meant for, so a connected app can have a pair in files the daemon can read sent to a server
+  of its choice, and so also a UUID and 64 hex digits that are something else. If that matters to you, enter the pair in
+  the app instead of naming files, and set the identity's
+  [trusted IPs](hardening.md#simple-host-identity), so a stolen pair logs in from nowhere else.
+- **The proxy's address: session tokens.** The proxy never gets the client ID or secret. But a start after a change of
+  the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
+  the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
+
 ## Harden the host identity
 
 Moved to [Recommended hardening](hardening.md#simple-host-identity).

@@ -490,6 +490,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
+- **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and
+  secret"; `machine-identities/ce/models/universal-auth.ts` and `client-secret.ts`): `randomUUID()` and
+  `randomBytes(32)` in hex. Another form, or one a caller chooses, is refused in credential files the user manages: a
+  finding.
 - **Proxy** (`Infisical/cli`): proxy credentials, the `X-Agent-Vault-*` headers, `session_invalid`, how fast a
   revoked session is refused, the CA.
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,

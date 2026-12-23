@@ -211,7 +211,7 @@ test("S8: a connection change taken back after its read failed connects anew, no
 async function startStoredUnread() {
   const run = start({ failing: false });
   const { h } = run;
-  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, infisicalUrl: mock.url };
   const stored = (await h.rpc("agentbox.credentials.save", { ...pair, besideOwnFiles: true })) as {
     clientIdFile: string;
     clientSecretFile: string;
