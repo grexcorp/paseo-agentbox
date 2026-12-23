@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -307,6 +307,91 @@ test("a CA file its record does not describe is not used after a restart", async
   });
   await again.load();
   assert.equal(again.pathFor("http://a:1"), "", "a CA and a record that do not match are not used");
+});
+
+test("a changed CA whose record cannot be written leaves the file launches use as it was", async (t) => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await store.refresh("http://a:1");
+  const write = DataFolder.prototype.writeTogether;
+  // As on a full disk: a file that does not fit keeps every file of the same call from being moved into place.
+  const full = t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      if (files.some((f) => f.path.endsWith("proxy-ca.json")))
+        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+      return write.call(this, files);
+    },
+  );
+  mock.caPem = CA_B;
+  await assert.rejects(store.refresh("http://a:1"));
+  const fingerprint = () =>
+    `SHA256:${new X509Certificate(readFileSync(store.pathFor("http://a:1"), "utf8")).fingerprint256}`;
+  assert.equal(fingerprint(), store.status("", "http://a:1").fingerprint, "the file is the CA the status names");
+  full.mock.restore();
+  await store.refresh("http://a:1");
+  assert.equal(fingerprint(), store.status("", "http://a:1").fingerprint);
+  assert.ok(store.status("", "http://a:1").changed, "the change is told once it is stored");
+});
+
+test("a CA whose write failed, also one of the connection test, is fetched again after a few minutes", async (t) => {
+  const dir = join(tempDir("av-ca-"), "store");
+  let now = Date.now();
+  const store = new ProxyCaStore(
+    folder(dir),
+    new Lifetime(),
+    () => fetchProxyCa(mock.url),
+    () => now,
+  );
+  await store.refresh("http://a:1");
+  mock.caPem = CA_B;
+  const tested = await fetchProxyCa(mock.url);
+  const full = t.mock.method(DataFolder.prototype, "writeTogether", () =>
+    Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" })),
+  );
+  await assert.rejects(store.store("http://a:1", tested));
+  full.mock.restore();
+  now += 6 * 60_000;
+  assert.equal(store.due("http://a:1"), true);
+});
+
+test("a changed CA whose record cannot be moved into place leaves the file launches use as it was", async () => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await store.refresh("http://a:1");
+  // Nothing can be renamed over a folder.
+  rmSync(join(dir, "proxy-ca.json"));
+  mkdirSync(join(dir, "proxy-ca.json"));
+  mock.caPem = CA_B;
+  await assert.rejects(store.refresh("http://a:1"));
+  const { fingerprint256 } = new X509Certificate(readFileSync(store.pathFor("http://a:1"), "utf8"));
+  assert.equal(`SHA256:${fingerprint256}`, store.status("", "http://a:1").fingerprint);
+});
+
+test("a changed CA whose file could not be moved into place is still told as changed after a restart", async () => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const pem = join(dir, "proxy-ca.pem");
+  const first = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await first.refresh("http://a:1");
+  const before = first.status("", "http://a:1").fingerprint;
+  // Nothing can be renamed over a folder: the file's move fails, its record's does not.
+  renameSync(pem, `${pem}.a`);
+  mkdirSync(pem);
+  mock.caPem = CA_B;
+  await assert.rejects(first.refresh("http://a:1"));
+  rmSync(pem, { recursive: true });
+  renameSync(`${pem}.a`, pem);
+
+  const again = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  await again.load();
+  assert.equal(
+    again.status("", "http://a:1").fingerprint,
+    before,
+    "the file and its record are both the CA from before",
+  );
+  await again.refresh("http://a:1");
+  assert.equal(again.status("", "http://a:1").changed?.previous, before, "the change is told");
 });
 
 test("ci: a stop waits for a CA write under way", async () => {
