@@ -1,0 +1,23 @@
+// Makes one built-in box as the plugin does in box mode (`BuiltInBoxes.create`) and prints how that ended, for
+// test/box-mode/setup.test.ts, which runs it as the boxes' user in a daemon's environment (its test host runs no
+// agentbox plugin). Usage: make-box.ts <box name> [<project folder>], without a folder the neutral box. Prints one JSON
+// line: the outcome, and what the plugin logged.
+import { BoxCommand } from "../../server/box-command";
+import { BoxImage } from "../../server/box-image";
+import { BuiltInBoxes } from "../../server/built-in-boxes";
+import { DataFolder, defaultDataDir } from "../../server/data-dir";
+import { hostProfile } from "../../server/host-profile";
+import { Lifetime } from "../../server/lifetime";
+
+const [name = "", project] = process.argv.slice(2);
+const daemonEnv = process.env;
+const profile = hostProfile(daemonEnv);
+const logs: string[] = [];
+const log = (line: string) => void logs.push(line);
+const command = new BoxCommand({ daemonEnv, profile, lifetime: new Lifetime({}) });
+const data = new DataFolder(defaultDataDir(daemonEnv), { land: (write) => write() });
+const image = new BoxImage({ command, data, log });
+const boxes = new BuiltInBoxes({ command, data, image, daemonEnv, profile, caFile: async () => "", log });
+const projects = project === undefined ? [] : [{ id: "prj", rootPath: project }];
+const outcome = await boxes.create(name, project === undefined ? null : "prj", async () => projects, 120_000);
+process.stdout.write(`${JSON.stringify({ outcome, logs })}\n`, () => process.exit(0));

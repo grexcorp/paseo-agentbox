@@ -28,7 +28,8 @@ const npm = join(dirname(process.execPath), "npm");
 const VERSION = (
   JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> }
 ).devDependencies["@getpaseo/cli"]!;
-const unitDir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user");
+/** The folder of the test user's own units. */
+export const unitDir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user");
 /** How long a daemon may take to answer after its unit started, a fresh CI machine included. */
 const ANSWER_MS = 90_000;
 export const BOX = `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`;

@@ -46,6 +46,7 @@ import {
   containerName,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
+  RUN_LABEL,
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
@@ -971,7 +972,7 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
 });
 
 const PORT_IN_USE =
-  "Error: pasta failed with exit code 1:\nFailed to bind port 47100 (Address already in use) for option '-t 127.0.0.1/47100-47100:47100-47100', exiting";
+  "Error: pasta failed with exit code 1:\nFailed to bind port 47100 (Address already in use) for option (-t 127.0.0.1/47100-47100:47100-47100)";
 
 test("B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the box's own record, and nothing Podman printed reaches job or log", async () => {
   const w = world();
@@ -2132,10 +2133,16 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
 
   const job = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([job.state, job.reason], ["done", null]);
-  assert.deepEqual(w.podmanRuns(), [
+  // The same argv but for the label of the one run (B27), which each run has its own of.
+  const runs = w.podmanRuns();
+  const label = (argv: string[] | undefined) => argv?.find((arg) => arg.startsWith(`--label=${RUN_LABEL}=`)) ?? "";
+  const again = label(runs[2]);
+  assert.match(again, /=[0-9a-f-]{36}$/);
+  assert.notEqual(again, label(created));
+  assert.deepEqual(runs, [
     buildArgv(w.dataDir),
     ["rm", "--force", "--ignore", containerName("web")],
-    created,
+    created.map((arg) => (arg === label(created) ? again : arg)),
     gitIdentityExec("web", "name", 'Ada "the" Example', "email", ""),
   ]);
   // Port, record, link and the home's files stay as they were; the plugin wrote nothing into the home.
@@ -2194,8 +2201,9 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
+    // The refused run's container is looked for (B27); it left none.
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "rm", "run"],
+    ["build", "rm", "run", "ps"],
   );
 });
 

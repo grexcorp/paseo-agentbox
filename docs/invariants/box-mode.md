@@ -1046,3 +1046,5 @@ those setup itself noted in `~/.local/lib/paseo-box/handed`; no box mounts one, 
   boxes, removes them and gives each box home back to its project", "setup B168: a box home goes to no project where the
   records aside do not agree, are unreadable or are gone, also not to the one a box outside box mode has; a record in
   the home counts for nothing" in `test/box-mode-setup.test.ts`
+- "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
+  and a project's start again on their homes, also after the off of an older version" in `test/box-mode/setup.test.ts`

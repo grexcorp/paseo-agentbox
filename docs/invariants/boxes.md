@@ -471,6 +471,8 @@ without a log line and an action fails as *could not start*.
   box's own record, and nothing Podman printed reaches job or log"
 - "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
   taken name are not known"
+- "B27 with a real Podman, the host user's and its socket: a taken name and a taken preview port are known by its words,
+  and only what the refused run made goes" (`test/box-mode/run-refusal.test.ts`)
 - "B27: busy and full hold for Podman's jobs, and the plugin's stop ends them"
 - "B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job"
 

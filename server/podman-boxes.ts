@@ -158,7 +158,7 @@ export function pastaTooOld(stderr: string): boolean {
  * Why Podman refused a box's `run`, where its error output says one of the reasons the plugin knows; else null.
  * `pastaTooOld`: see there. `nameTaken`: a container of the name is there already ("the container name "..." is already
  * in use by ..."). `portTaken`: pasta could not bind the published port ("Failed to bind port 47100 (Address already in
- * use) for option ..."). The words are Podman 5's and pasta's own, checked with a real Podman in
+ * use) for option (...)"). The words are Podman 5's and pasta's own (5.4.2), checked with a real Podman in
  * test/box-mode/run-refusal.test.ts. Only searched, never passed on. Pure.
  */
 export function runRefusal(stderr: string): "pastaTooOld" | "nameTaken" | "portTaken" | null {
