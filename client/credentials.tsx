@@ -1,4 +1,13 @@
-import { Children, isValidElement, useCallback, useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { openExternalUrl, useRpc } from "@getpaseo/plugin/client";
@@ -314,6 +323,11 @@ export function usePair(values: Settings, paths: CredentialFiles): Pair {
     setRound((n) => n + 1);
     setReplacing(on);
   }, []);
+  // Files named since take the fields away, and with them what was typed: nothing is kept or used out of sight.
+  const hidden = typing && source === "files";
+  useEffect(() => {
+    if (hidden) replace(false);
+  }, [hidden, replace]);
   return {
     source,
     status,

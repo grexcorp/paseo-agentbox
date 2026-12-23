@@ -15,6 +15,7 @@ import {
   type DraftState,
   type Field,
 } from "../client/draft";
+import { pairSource } from "../client/connection-state";
 import { DEFAULT_SETTINGS } from "../shared/settings";
 import ts from "typescript";
 import { propertyOptions } from "./property";
@@ -167,4 +168,30 @@ test("D1: each typed field of the Agent Vault tab stands in one row, which is he
     /^changed\.some\(\(field\) => MORE_FIELDS\.includes\(field\)\) \|\| /,
   );
   assert.match(printed(held(form)[0]!), /^held: unsaved \? "/);
+});
+
+test("D1: a client ID and secret typed in the Agent Vault tab go with their fields: files named since take both away, so nothing typed is used or kept unseen", () => {
+  const file = "client/credentials.tsx";
+  // The fields are drawn exactly where the pair is typed, and stored ones are never shown over a typed one.
+  const drawn = initializers(functionIn(file, "pairLines"), "typing").map(printed);
+  assert.deepEqual(drawn, ['source === "typed"']);
+  const files = { clientIdFile: "/data/client-id", clientSecretFile: "/data/client-secret" };
+  const status = { ...files, dir: "/data", storedAt: "2026-12-21T10:00:00.000Z", inUse: true, setByHand: false };
+  for (const paths of [
+    files,
+    { clientIdFile: "", clientSecretFile: "" },
+    { ...files, clientIdFile: "/run/secrets/id" },
+  ])
+    assert.notEqual(pairSource(paths, status, true), "stored", JSON.stringify(paths));
+  // Where files are named instead, what was typed is dropped.
+  const hook = functionIn(file, "usePair");
+  const value = (name: string) => initializers(hook, name).map(printed);
+  assert.deepEqual(value("typing"), ["replacing || filled.clientId || filled.clientSecret"]);
+  assert.deepEqual(value("source"), ["pairSource(paths, status ?? undefined, typing)"]);
+  assert.deepEqual(value("hidden"), ['typing && source === "files"']);
+  const effects = nodesIn(hook).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useEffect");
+  assert.deepEqual(
+    effects.map((n) => printed(n).replace(/\s+/g, " ")),
+    ["useEffect(() => { if (hidden) replace(false); }, [hidden, replace])"],
+  );
 });

@@ -397,7 +397,8 @@ function Connected(tab: Tab) {
       case "read":
         return again.press();
       case "credentials":
-        pair.replace(true);
+        // Pressed again it only leads there: what is typed by then stays.
+        if (pair.source !== "typed") pair.replace(true);
         return open("credentials", true);
       case "change":
         setAsked((was) => ({ field: what.field, round: (was?.round ?? 0) + 1 }));
