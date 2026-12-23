@@ -283,7 +283,7 @@ export const BOX_TEXTS = {
     reading: "Checking the setup",
     failed: "The setup couldn't be checked. Refresh to try again.",
     ready: "Everything is set up.",
-    check: "Worth a look: the lines marked Check.",
+    check: "Worth a look: the lines marked Check or Problem.",
     closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",

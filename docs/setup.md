@@ -184,7 +184,8 @@ sentence; the setup checklist does not check pasta.
   `localhost/paseo-agentbox-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image. With an own Containerfile (below) it is the own image of
   its text now.
-- **Agents in the box:** Claude Code and Codex are tested; other providers are untested. Claude Code's own sandbox
+- **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
+  too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. While an agent, terminal or command runs in the box, *Stop*, *Set Up Again* and *Delete* answer
@@ -295,9 +296,19 @@ or later), the box image (with the build button), Infisical, the Agent Vault pro
 daemon user without admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*,
 [Box mode: set up from the app](#box-mode-set-up-from-the-app)). A provider counts in
 these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
-pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
-daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
-loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
+pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off).
+
+**Install Claude Code or Codex on the host too.** Paseo looks for each provider's program (`claude`, `codex`) on the
+daemon's `PATH` and offers no agent of a provider without it, also when the agent runs in a box. The host's program
+does not run the agent of a built-in box, the image's own does; what Paseo runs with the host's is in
+[Limits](limits.md#boxes-what-paseo-runs-on-the-host). For a provider with a `command` of its own in Paseo's config
+Paseo looks for that command's first word instead; in box mode that is the guard the setup puts there. While no
+provider counts as on, the line "Paseo can wrap starts" is red and says what to do (`wrapNoProvider` in
+`shared/setup-checklist.ts`); this closes no start, so terminals and commands go on. Paseo keeps what it found: after
+the install, refresh its providers or restart the daemon, or the line stays red until Paseo looks again by itself.
+
+Right after the daemon starts, Paseo still looks for its providers' programs: while a provider that would get the
+agent tools is still loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
 starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)). In box
 mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while its state
 cannot be read.
@@ -308,7 +319,7 @@ identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so
 write ([umask 002](#boxes)). Neither the line nor the report names the folder; the daemon log does.
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
+what is missing.", for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these lines anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy

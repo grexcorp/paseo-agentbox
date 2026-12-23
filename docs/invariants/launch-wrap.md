@@ -28,6 +28,9 @@ session is made; so too when the lines cannot be read within the hook's bound. S
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
 is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built
 (an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
+While no provider of Paseo is on (each turned off or its program not found), the line "Paseo can wrap" is red too
+(`wrapNoProvider`) but closes nothing: no agent starts then, and terminals and commands still start behind the wrap
+(B151).
 The tab's Infisical line says it closes starts only where *Block on failure* then refuses one (a failed read of
 Infisical), never for a connection that is not set up. Every hook's session is held to the hook's own bound, after the
 setup check too. While the only line that closes is a provider still loading in Paseo's snapshot with the agent tools
@@ -41,7 +44,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
-  setup checklist refuses every start", "LW2: the setup checklist refuses
+  setup checklist refuses every start", "LW2: while Paseo finds no provider's program, terminals and commands still
+  start, behind the own starter", "LW2: the setup checklist refuses
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
   "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
@@ -50,7 +54,9 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot
   start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the wait closes
   the start, and the log names loading", "LW2: a start another line closes is refused at once, without waiting for a
-  provider still loading" (`test/setup-checklist.test.ts`)
+  provider still loading", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
+  to install, but closes no start", "B151: a wrap missing, a provider list unread and another provider in box mode still
+  close every start" (`test/setup-checklist.test.ts`)
 
 ### LW3
 

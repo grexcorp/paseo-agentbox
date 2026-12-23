@@ -163,8 +163,9 @@ test("every check names an anchor that the page Recommended hardening has, each 
 
 test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", async () => {
   assert.equal((await wrapLine([{ id: "a", enabled: true, launchWrap: true, loading: false }], false)).light, "green");
+  const off = { id: "b", enabled: false, launchWrap: false, loading: false };
   assert.equal(
-    (await wrapLine([{ id: "a", enabled: false, launchWrap: false, loading: false }], false)).light,
+    (await wrapLine([{ id: "a", enabled: true, launchWrap: true, loading: false }, off], false)).light,
     "green",
   );
   assert.deepEqual(await wrapLine([{ id: "a", enabled: true, launchWrap: false, loading: false }], false), {
@@ -201,6 +202,61 @@ test("BM33: in box mode Paseo can wrap only while no provider but claude and cod
     closes: true,
   });
   assert.deepEqual(await gateOf(facts), { open: false, closing: "wrap (wrapOtherProvider)" });
+});
+
+test("B151: with every provider off or its program not found, Paseo can wrap is red and says what to install, but closes no start", async () => {
+  const p = (provider: string, status: string, enabled = true) => ({ provider, enabled, launchWrap: true, status });
+  const none = [
+    [],
+    [p("claude", "unavailable"), p("codex", "unavailable"), p("pi", "unavailable")],
+    [p("claude", "ready", false), p("codex", "unavailable")],
+  ];
+  for (const inBoxMode of [true, false]) {
+    for (const entries of none) {
+      const facts = { ...readyHost(), inBoxMode, providers: providerFacts(entries) };
+      const about = JSON.stringify({ inBoxMode, entries });
+      assert.deepEqual(
+        light(await setupLines(facts), "wrap"),
+        { check: "wrap", light: "red", reason: "wrapNoProvider", closes: false },
+        about,
+      );
+      assert.deepEqual(await gateOf(facts), { open: true }, about);
+    }
+    // Claude or Codex found, or Paseo still looking for it, counts as on.
+    for (const status of ["ready", "loading"]) {
+      for (const [on, off] of [
+        ["claude", "codex"],
+        ["codex", "claude"],
+      ] as const) {
+        assert.deepEqual(
+          await wrapLine(providerFacts([p(on, status), p(off, "unavailable")]), inBoxMode),
+          { light: "green", reason: "wrapReady" },
+          `${on} ${status}, box mode ${inBoxMode}`,
+        );
+      }
+    }
+  }
+  // In box mode another provider on, without Claude and Codex, stays its own reason.
+  const other = providerFacts([p("claude", "unavailable"), p("codex", "unavailable"), p("pi", "ready")]);
+  assert.deepEqual(await wrapLine(other, true), { light: "red", reason: "wrapOtherProvider" });
+  // Both causes have their fix, and the step after it: Paseo keeps its list until it is refreshed.
+  assert.match(SETUP_SENTENCES.wrapNoProvider, /install Claude Code or Codex on the host.* or turn it on .* refresh/);
+});
+
+test("B151: a wrap missing, a provider list unread and another provider in box mode still close every start", async () => {
+  const p = (id: string, launchWrap = true) => ({ id, enabled: true, launchWrap, loading: false });
+  const cases: Array<[reason: string, over: Partial<SetupFacts>]> = [
+    ["wrapMissing", { providers: [p("claude", false)] }],
+    ["wrapMissing", { providers: [p("claude"), p("codex", false)], inBoxMode: false }],
+    ["wrapUnknown", { providers: null }],
+    ["wrapOtherProvider", { providers: [p("pi")] }],
+  ];
+  for (const [reason, over] of cases) {
+    const facts = { ...readyHost(), ...over };
+    assert.deepEqual(light(await setupLines(facts), "wrap"), { check: "wrap", light: "red", reason, closes: true });
+    const gate = await gateOf(facts);
+    assert.ok(!gate.open && gate.closing.startsWith(`wrap (${reason})`), JSON.stringify(gate));
+  }
 });
 
 test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", async () => {
@@ -352,7 +408,7 @@ const factsArb = fc.record<SetupFacts>({
   ),
 });
 
-test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); Infisical and proxy only with block on failure, where it refuses a start", async () => {
+test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); no provider on never (B151); Infisical and proxy only with block on failure, where it refuses a start", async () => {
   await fc.assert(
     fc.asyncProperty(factsArb, async (facts) => {
       for (const l of await setupLines(facts)) {
@@ -368,7 +424,12 @@ test("only a red line closes; admin group and Git identity never, box mode only 
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
         if (l.check === "proxy")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && !facts.proxy.configured);
-        if (l.check === "wrap" || l.check === "agentTools") assert.equal(l.closes, l.light === "red");
+        if (l.check === "agentTools") assert.equal(l.closes, l.light === "red");
+        // No provider on is red as a hint only (B151); every other red of the line closes.
+        if (l.check === "wrap") {
+          const none = facts.providers !== null && facts.providers.every((p) => !p.enabled);
+          assert.equal(l.light === "red" && !l.closes, none, JSON.stringify(facts.providers));
+        }
       }
     }),
     propertyOptions({ seed: 20261221, numRuns: 400 }),
