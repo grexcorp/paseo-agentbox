@@ -9,6 +9,11 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: its setup takes a Paseo installed with npm's prefix `~/.local`. It refused one, as npm's link to Paseo lies
+  where the setup linked its CLI wrapper, `~/.local/bin/paseo`. The wrapper now has a folder of its own, which comes
+  first on your `PATH`: `export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"` in your shell's profile, and for the setup
+  from the app in the daemon's unit too. `on` refuses without it and names the line. A host set up before: `off`
+  and `on` remove the old link (invariant BM21).
 - Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
   ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay; the next
   `on` names those of projects, and *Create Box* takes the name again once the old home is renamed (invariant BM39). A box Podman refuses to make now says when its name or its preview
