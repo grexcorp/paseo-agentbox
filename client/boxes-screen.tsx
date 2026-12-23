@@ -4,7 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ExternalLink, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
+import type { BoxAction, BoxActionAnswer, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
   EMPTY_GROUPS,
@@ -15,7 +15,7 @@ import {
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { messageOf } from "../shared/one-line";
-import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc } from "../shared/rpc";
+import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc, type HomeWithoutRecord } from "../shared/rpc";
 import {
   clearGroupsDialog,
   draftsOver,
@@ -32,6 +32,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
   claudeProjectView,
+  createDialog,
   deleteDialog,
   dialogShown,
   NO_TAB_STATE,
@@ -101,7 +102,7 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "setUp" | "delete" | "move" | "clearGroups" }>
+  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "clearGroups" }>
   | { kind: "groups" }
   /** The box image's build, asked before it starts. */
   | { kind: "image" }
@@ -117,6 +118,7 @@ const ROW_BUTTONS = [
   { label: BOX_TEXTS.start },
   { label: BOX_TEXTS.stop },
   { label: BOX_TEXTS.create },
+  { label: BOX_TEXTS.createAsk },
   { label: BOX_TEXTS.preview, outside: true },
 ];
 
@@ -344,6 +346,16 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
+      {dialog?.kind === "create" ? (
+        <CreateModal
+          key={dialog.home.name}
+          project={dialog.project}
+          home={dialog.home}
+          theme={theme}
+          close={close}
+          send={(r) => void send(r)}
+        />
+      ) : null}
       {dialog?.kind === "setUp" ? (
         <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}
@@ -449,6 +461,30 @@ interface ModalProps {
   theme: PluginTheme;
   close(): void;
   send(request: TabRequest): void;
+}
+
+/** Create Box where a home without a record is there: whose it is, chosen here, then Cancel or the verb. */
+function CreateModal({ project, home, theme, close, send }: ModalProps & { project: string; home: HomeWithoutRecord }) {
+  const [choice, setChoice] = useState<HomeChoice | null>(null);
+  const { title, text, facts, choices, confirm, request } = createDialog(project, home, choice);
+  return (
+    <Dialog title={title} close={close}>
+      <DialogText text={text} theme={theme} />
+      <View accessibilityRole="radiogroup" style={{ gap: SPACE.xs }}>
+        {choices.map(({ id, label }) => (
+          <Choice key={id} label={label} chosen={choice === id} onChoose={() => setChoice(id)} theme={theme} />
+        ))}
+      </View>
+      <DialogFacts facts={facts} theme={theme} />
+      <DialogButtons
+        confirm={confirm}
+        disabled={request === null}
+        onConfirm={() => (request === null ? undefined : (close(), send(request)))}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
 }
 
 /** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */

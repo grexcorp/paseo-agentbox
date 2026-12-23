@@ -62,6 +62,7 @@ import {
   SHARED_HISTORY_NAME,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
+import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
   IN_UNIT,
@@ -2176,6 +2177,124 @@ test("B166 box mode: a copy of the neutral box's old home that failed says so, f
   chmodSync(closed, 0o600);
   assert.equal(await create(), "done");
   assert.equal(w.builtIn.takeOverFailed(NO_BOX), false);
+});
+
+/**
+ * In the box mode world `w`, the home of a box of an earlier round of box mode at the place of the box `web`: a login and a
+ * chat of the project's, no record. Returns the project folder and what the home holds.
+ */
+function keptHome(w: ReturnType<typeof world>): { web: string; before: string[] } {
+  const web = w.project("web");
+  const chats = join(w.boxHome("web"), ".claude", "projects", transcriptsSlug(web));
+  mkdirSync(chats, { recursive: true });
+  writeFileSync(join(chats, "a.jsonl"), "the chat\n");
+  writeFileSync(join(w.boxHome("web"), ".claude", ".credentials.json"), "the login\n", { mode: 0o600 });
+  return { web, before: treeOf(w.boxHome("web")) };
+}
+
+test("B169 box mode: a home without a record becomes the project's box's only when Create Box says so, with its login and chats, and from then on is the project's", async () => {
+  const w = world(undefined, undefined, true);
+  const { web, before } = keptHome(w);
+  const [found, ...more] = await w.builtIn.homesWithoutRecord();
+  assert.deepEqual([found?.name, found?.folder, more], ["web", w.boxHome("web"), []]);
+  assert.equal(found?.changedAt, lstatSync(w.boxHome("web")).mtime.toISOString());
+
+  // Without the choice: nothing run, made or changed.
+  const asked = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([asked.state, asked.reason], ["failed", KEPT_WITHOUT_RECORD]);
+  assert.deepEqual([w.podmanRuns(), treeOf(w.boxHome("web")), existsSync(w.record("web"))], [[], before, false]);
+
+  const job = await w.act({ action: "new", name: "web", project: "prj_web", home: "takeOver" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(treeOf(w.boxHome("web")), before);
+  assert.deepEqual(readdirSync(w.boxHomes), ["web"]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).project, web);
+  assert.equal(readFileSync(join(w.historyLink(web), "a.jsonl"), "utf8"), "the chat\n");
+  assert.ok(w.podmanRuns().some((argv) => argv.includes(`--volume=${w.boxHome("web")}:/home/node`)));
+  assert.deepEqual(await w.builtIn.homesWithoutRecord(), []);
+  // Now it is the project's, without a question.
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(treeOf(w.boxHome("web")), before);
+});
+
+test("B169 box mode: Create Box told not to take the home puts it aside whole, under a name no box has, and the box begins empty", async () => {
+  const w = world(undefined, undefined, true);
+  const { before } = keptHome(w);
+  const job = await w.act({ action: "new", name: "web", project: "prj_web", home: "setAside" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(readdirSync(w.boxHome("web")), [".gitconfig"]);
+  const [aside, ...more] = readdirSync(w.boxHomes).filter((name) => name !== "web");
+  assert.match(aside ?? "", /^web\.old-\d{4}-\d\d-\d\d-\d{6}$/);
+  assert.doesNotMatch(aside ?? "", BOX_NAME_PATTERN);
+  assert.deepEqual([treeOf(join(w.boxHomes, aside!)), more], [before, []]);
+  // Deleting the new box with its data leaves it, and nothing offers it again.
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.deepEqual([readdirSync(w.boxHomes), await w.builtIn.homesWithoutRecord()], [[aside], []]);
+});
+
+test("B169 box mode: neither choice touches a home while a container of the box is there or Podman does not say, one that is a link or no folder, or another project's", async () => {
+  for (const home of ["takeOver", "setAside"] as const) {
+    for (const there of ["container", "look fails", "link", "file", "other project"] as const) {
+      const label = `${home}, ${there}`;
+      const w = world(undefined, undefined, true);
+      const { before } = keptHome(w);
+      const at = w.boxHome("web");
+      const real = join(w.root, "elsewhere");
+      if (there === "container") {
+        const container = { id: "c".repeat(64), name: containerName("web"), run: "none" };
+        writeFileSync(join(w.run, "podman-containers"), `${JSON.stringify(container)}\n`);
+      }
+      if (there === "look fails") writeFileSync(join(w.run, "podman-fail"), "container\n");
+      if (there === "link" || there === "file") {
+        renameSync(at, real);
+        if (there === "link") symlinkSync(real, at);
+        else writeFileSync(at, "no folder\n");
+        assert.deepEqual(await w.builtIn.homesWithoutRecord(), [], label);
+      }
+      const record = JSON.stringify({ port: 47150, project: join(w.root, "other", "web"), worktrees: null });
+      if (there === "other project") {
+        mkdirSync(dirname(w.record("web")), { recursive: true });
+        writeFileSync(w.record("web"), record);
+        assert.deepEqual(await w.builtIn.homesWithoutRecord(), [], label);
+      }
+      const job = await w.act({ action: "new", name: "web", project: "prj_web", home });
+      const ends = {
+        container: ["failed", BOX_NAME_TAKEN],
+        "look fails": ["refused", PODMAN_STEP_REFUSED.stop],
+        link: ["failed", "could not start"],
+        file: ["failed", "could not start"],
+        "other project": ["failed", OTHER_PROJECTS_DATA],
+      }[there];
+      assert.deepEqual([job.state, job.reason], ends, label);
+      assert.deepEqual(readdirSync(w.boxHomes), ["web"], label);
+      if (there !== "file") assert.deepEqual(treeOf(there === "link" ? real : at), before, label);
+      assert.ok(!steps(w).some((step) => step === "run" || step === "stop" || step === "rm"), label);
+      if (there === "other project") assert.equal(readFileSync(w.record("web"), "utf8"), record, label);
+      else assert.equal(existsSync(w.record("web")), false, label);
+    }
+  }
+});
+
+test("B169: outside box mode no choice hands a kept home without a record over or moves it, and none is listed", async () => {
+  for (const home of ["takeOver", "setAside"] as const) {
+    const w = world();
+    const { before } = keptHome(w);
+    assert.deepEqual(await w.builtIn.homesWithoutRecord(), []);
+    const job = await w.act({ action: "new", name: "web", project: "prj_web", home });
+    assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], home);
+    assert.deepEqual([w.podmanRuns(), treeOf(w.boxHome("web"))], [[], before], home);
+  }
+});
+
+test("B169 box mode: the homes without a record name neither the shared box's, nor a folder put aside, nor a copy under way", async () => {
+  const w = world(undefined, undefined, true);
+  keptHome(w);
+  for (const name of [NO_BOX, "web.old-1", ".taking-over-web", "a b"]) mkdirSync(join(w.boxHomes, name));
+  assert.deepEqual(
+    (await w.builtIn.homesWithoutRecord()).map(({ name }) => name),
+    ["web"],
+  );
 });
 
 test("B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's data folder too, and every history link into it", async () => {

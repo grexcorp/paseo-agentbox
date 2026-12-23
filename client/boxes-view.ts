@@ -1,6 +1,7 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
   boxActionPlan,
+  HOME_CHOICES,
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
@@ -11,16 +12,18 @@ import {
   type BoxActionAnswer,
   type BoxActionInput,
   type BoxJob,
+  type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
-import type { BoxesResult, ProjectStatus } from "../shared/rpc";
+import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
+import { yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
@@ -116,6 +119,7 @@ export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
   | { kind: "setUp" | "delete"; name: string }
+  | { kind: "create"; project: string; home: HomeWithoutRecord }
   | { kind: "move"; group: string; title: string }
   | { kind: "clearGroups" }
   | { kind: "readGroups" };
@@ -323,7 +327,8 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
 
 /**
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
- * pressed, so nothing jumps; while something else is, the row has none.
+ * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
+ * record gives to a project (`home`), *Create Box* asks first (`createDialog`).
  */
 function nextButton(
   { projectId }: RowBase,
@@ -331,13 +336,17 @@ function nextButton(
   box: Box | null,
   busy: BoxAction | null,
   preview: PreviewLink | null,
+  home: HomeWithoutRecord | null,
 ): RowButton | null {
   const stops = box !== null && boxNoNetwork(box);
-  if (busy === "new") return projectId === null ? null : { label: BOX_TEXTS.create, act: null };
+  if (busy === "new")
+    return projectId === null ? null : { label: home === null ? BOX_TEXTS.create : BOX_TEXTS.createAsk, act: null };
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
   if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
   if (busy !== null) return null;
   // The project by its id: the plugin makes the box for exactly this project's folder.
+  if (box === null && projectId !== null && home !== null)
+    return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
   if (box === null)
     return projectId === null ? null : sends({ label: BOX_TEXTS.create }, { action: "new", name, project: projectId });
   if (stops) return sends({ label: BOX_TEXTS.stop }, { action: "stop", name });
@@ -366,6 +375,7 @@ function boxRow(
   box: Box | null,
   { busy, notices, error }: Activity,
   previewBase: PreviewBase,
+  home: HomeWithoutRecord | null = null,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const update = box !== null && boxUpdate(box);
@@ -373,7 +383,7 @@ function boxRow(
   const address = box === null ? null : safePreview(box.preview, previewBase);
   const reported = box === null ? null : boxStateFact(box);
   const preview = running && address !== null ? { address, base: previewBase } : null;
-  const button = nextButton(base, name, box, busy, preview);
+  const button = nextButton(base, name, box, busy, preview, home);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
     look: update ? BOX_TEXTS.updateAvailable : null,
@@ -571,10 +581,12 @@ export function boxesView(
   const list = answer.value;
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
+  const homes = new Map(list.homesWithoutRecord.map((home) => [home.name, home]));
   const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
     const base = projectBase(projects[index]!);
     if (name === null) return plainRow(base, { text: hint });
-    return boxRow(base, hint, name, box, activityOf(name, read, tab, attachmentsOld, box), list.previewBase);
+    const activity = activityOf(name, read, tab, attachmentsOld, box);
+    return boxRow(base, hint, name, box, activity, list.previewBase, homes.get(name) ?? null);
   });
   const others = read.others.map((box) =>
     boxRow(
@@ -628,6 +640,40 @@ export function setUpDialog(name: string): ConfirmDialog | null {
     facts: BOX_TEXTS.setUpFacts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
+  };
+}
+
+export interface CreateDialog {
+  title: string;
+  text: string;
+  /** The folder found and when it last changed, then what each choice means. */
+  facts: ReadonlyArray<{ label: string; value: string }>;
+  choices: ReadonlyArray<{ id: HomeChoice; label: string }>;
+  confirm: string;
+  /** Null (the button disabled) until one is chosen. */
+  request: TabRequest | null;
+}
+
+/**
+ * The dialog of *Create Box* for the project `project` where the box home `home` is there that no record gives to a
+ * project (B29): the user says whether it is this project's, and nothing is chosen for them (`choice` null).
+ */
+export function createDialog(project: string, home: HomeWithoutRecord, choice: HomeChoice | null): CreateDialog {
+  const { name, folder, changedAt } = home;
+  return {
+    title: BOX_TEXTS.createTitle(name),
+    text: BOX_TEXTS.createWhat,
+    facts: [
+      { label: BOX_TEXTS.createFolder, value: folder },
+      {
+        label: BOX_TEXTS.createChanged,
+        value: changedAt === null ? BOX_TEXTS.createChangedUnknown : yearClock(Date.parse(changedAt)),
+      },
+      ...BOX_TEXTS.createFacts,
+    ],
+    choices: HOME_CHOICES.map((id) => ({ id, label: BOX_TEXTS.createChoices[id] })),
+    confirm: BOX_TEXTS.create,
+    request: choice === null ? null : request({ action: "new", name, project, home: choice }),
   };
 }
 

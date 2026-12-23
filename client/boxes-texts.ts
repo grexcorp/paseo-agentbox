@@ -5,6 +5,7 @@ import {
   STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxActionAnswer,
+  type HomeChoice,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
@@ -180,9 +181,9 @@ export const BOX_TEXTS = {
   /** *Create Box* found files a deleted box of this name kept, not known as this project's (B29): nothing is handed over. */
   otherProjectsData: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
-  /** In box mode, *Create Box* found files of a box of this name that no record gives to a project (B29). */
+  /** In box mode, *Create Box* found files of a box of this name that no record gives to a project (B29), before the tab knew. */
   keptWithoutRecord: (name: string) =>
-    `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder ${quoted(name)} among the box homes to ${quoted(`${name}.old`)}, then choose Create Box. The old chats stay in the renamed folder.`,
+    `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there. Choose Create Box… in its row to say whether they are this project's.`,
   /** Podman has a container of the box's name already; the shared box can't be deleted, but set up again. */
   boxThere: (name: string, shared: boolean) =>
     shared
@@ -200,6 +201,24 @@ export const BOX_TEXTS = {
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Open its row and choose Set Up Again… to fix this.`,
+
+  /** *Create Box* where a home of this name is there that no record gives to a project (B29): asked first, nothing chosen. */
+  createAsk: "Create Box…",
+  createTitle: (name: string) => `Create ${quoted(name)}`,
+  createWhat:
+    "An earlier box of this name left its files here, with its login and chats. Do they belong to this project?",
+  createFolder: "Folder",
+  createChanged: "Last changed",
+  createChangedUnknown: "Not known",
+  createChoices: {
+    takeOver: "Yes, use them in the new box",
+    setAside: "No, start with an empty box",
+  } satisfies Record<HomeChoice, string>,
+  /** What each choice means, a line each. */
+  createFacts: [
+    { label: "Yes", value: "Every agent of this project can then read the login and the chats in it" },
+    { label: "No", value: "The old folder gets another name and stays; nothing is deleted" },
+  ],
 
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,
   setUpConfirm: "Set Up Again",

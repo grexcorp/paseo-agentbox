@@ -151,6 +151,7 @@ export class Boxes {
     const starter = builtIn && list.available;
     // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
     const attachmentsOld = starter ? await this.builtIn.attachmentsOld(list.boxes.map((b) => b.name)) : [];
+    const homesWithoutRecord = await this.builtIn.homesWithoutRecord();
     // A box the own starter found without a network (server/box-lock.ts), while it runs.
     const boxes = await Promise.all(
       list.boxes.map(async (box) =>
@@ -159,7 +160,7 @@ export class Boxes {
           : box,
       ),
     );
-    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld };
+    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld, homesWithoutRecord };
   }
 
   /**

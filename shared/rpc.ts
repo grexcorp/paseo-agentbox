@@ -209,6 +209,14 @@ export const deleteCredentialsRpc = defineRpc({
 /** A preview base as `previewBase` takes it (`shared/preview-base.ts`). */
 const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !== null);
 
+/** A box home no record gives to a project: its box name, its folder and when that last changed, null when unknown. */
+const homeWithoutRecordSchema = z.object({
+  name: z.string().regex(BOX_NAME_PATTERN),
+  folder: z.string(),
+  changedAt: z.string().nullable(),
+});
+export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
+
 /**
  * The built-in boxes Podman lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no Podman on the PATH, or
@@ -219,6 +227,8 @@ const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !=
  * Podman there.
  * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
+ * `homesWithoutRecord` lists, in box mode, the box homes no record gives to a project: *Create Box* of such a name asks
+ * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -236,6 +246,7 @@ export const boxesRpc = defineRpc({
       starter: z.boolean(),
       image: boxImageSchema.nullable(),
       attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
+      homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),

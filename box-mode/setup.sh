@@ -24,7 +24,8 @@
 # PATH. It is only checked: no program is looked up on it, and neither a unit nor LIB/state holds it.
 # With BOX_MODE_SETUP_RESULT set to a file (setup-from-app.sh), an `on` that fails at a step writes there `back` or
 # `left` (everything put back, or not) and the step.
-# The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
+# The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known, until
+# the user says in the app whose it is (Create Box).
 # off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
 # go (their homes in --box-homes stay), the copy of PASEO_HOME
 # comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
@@ -980,10 +981,8 @@ $2
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
-  # The new name holds a dot, which no box name does: under a box's name the home would be that box's. mv -T moves it into
-  # no folder that is there.
   [ -z "$no_owner" ] ||
-    printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Where Create Box refuses such a name, rename the home (podman unshare mv -T -- $box_homes/<name> $box_homes/<name>.old-$(date +%Y-%m-%d-%H%M%S)), then choose Create Box."
+    printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Create Box in a project of such a name asks whether that home is the project's."
   if ! sh "$lib/box-mode/net-guard.sh" check > /dev/null 2>&1; then
     net_guard_hint "Its network guard is off, so a box can reach the daemon over an address of the host"
   fi

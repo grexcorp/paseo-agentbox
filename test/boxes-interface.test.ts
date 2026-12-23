@@ -219,6 +219,8 @@ const fieldsArb = fc.record(
     action: actionArb,
     name: nameArb,
     data: dataArb,
+    project: fc.constantFrom("prj_a", ""),
+    home: fc.constantFrom("takeOver", "setAside", "", "keep", true, null),
     extra: fc.oneof(fc.string(), fc.constant(["--data"])),
     program: fc.constantFrom("/bin/sh", "/usr/bin/env"),
   },
@@ -256,11 +258,15 @@ test("B11: a plan is the request's own action, name and data (data only for rm),
       assert.ok(typeof name === "string");
       assert.match(name, BOX_NAME_PATTERN);
       assert.ok(data !== true || action === "rm");
-      // Nothing beyond the fields the input allows (`project` only with new).
+      // Nothing beyond the fields the input allows (`project` and `home` only with new).
       assert.deepEqual(
-        Object.keys(input as object).filter((k) => !["action", "name", "data", "project"].includes(k)),
+        Object.keys(input as object).filter((k) => !["action", "name", "data", "project", "home"].includes(k)),
         [],
       );
+      // What becomes of a home without a record is only what the input says itself, and only for a new box.
+      const home = own(input, "home");
+      assert.ok(home === undefined || (action === "new" && (home === "takeOver" || home === "setAside")));
+      assert.equal(out.home, home ?? null);
       assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
     }),
     params,
@@ -1228,6 +1234,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       starter: false,
       image: null,
       attachmentsOld: [],
+      homesWithoutRecord: [],
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

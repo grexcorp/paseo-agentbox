@@ -65,7 +65,7 @@ export type RunFailure =
    * mode its kept home has no readable record (B29).
    */
   | "otherProjectData"
-  /** Box mode, a new box: its kept home has no readable record (B29). */
+  /** Box mode, a new box: its kept home has no readable record (B29), and the request does not say what becomes of it. */
   | "keptWithoutRecord"
   /** Built-in way: Podman has a container of the box's name already (`runRefusal` in `server/podman-boxes.ts`). */
   | "nameTaken"
