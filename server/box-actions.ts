@@ -33,6 +33,7 @@ import {
   markCreating,
   type MissingMark,
 } from "./box-lock";
+import type { BoxSource } from "./box-source";
 import type { BoxOutcome, BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
@@ -65,6 +66,8 @@ export const BOX_JOBS_KEPT = 50;
 export interface BoxActionsOptions {
   /** The one runner of Podman, shared with the list; it holds the stop check. */
   command: BoxCommand;
+  /** The box list, by which a creation knows a box that is there. */
+  source: Pick<BoxSource, "read">;
   /** Creating, setting up again and deleting a box: the built-in steps. */
   builtIn: BuiltInBoxes;
   /**
@@ -96,7 +99,7 @@ export interface BoxActionsOptions {
 export class BoxActions {
   /**
    * The latest job of each box, under way or finished; finished ones in the order they ended. `marked`: for a creation
-   * in built-in mode, once its creation mark is written (null) or could not be (why).
+   * in built-in mode, once its creation mark is written or the box is there without one (null), or why neither.
    */
   private readonly jobs = new Map<
     string,
@@ -120,7 +123,7 @@ export class BoxActions {
    * For a start in built-in mode whose box `name` is missing (spec S5, "Own starter", Nachtrag 2026-12-20): the same
    * creation job as *Create Box*, for the Paseo project `projectId`, or for none the neutral box (`NO_BOX`). The job
    * per box is the lock: a creation of the box under way is joined, never a second one started. Resolves once the
-   * job's creation mark is written (server/box-lock.ts), so the own starter that comes next waits for the job; `busy`
+   * job's creation mark is written (server/box-lock.ts) or the box is found there, which needs none, so the own starter that comes next waits for the job; `busy`
    * while another job runs on the box, and why else no job could start. Never throws.
    */
   async ensure(
@@ -242,7 +245,7 @@ export class BoxActions {
     forStart: boolean,
   ): Promise<BoxOutcome | null> {
     if ((await creationMark(this.options.stateFolder(name))) !== "none") return null;
-    const end = await this.options.builtIn.alreadyThere(name, project, projects);
+    const end = await this.options.builtIn.alreadyThere(name, project, projects, this.options.source);
     return forStart && end?.failure === "nameTaken" ? { kind: "done" } : end;
   }
 

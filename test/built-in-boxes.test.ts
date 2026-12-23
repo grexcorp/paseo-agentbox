@@ -25,6 +25,7 @@ import {
   BUILT_IN_RENEW_TIMEOUT_MS,
 } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
+import { BoxSource } from "../server/box-source";
 import {
   CREATE_IMAGE_FAILED,
   CREATE_MISSING,
@@ -179,6 +180,7 @@ function world(
   });
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: (m) => logs.push(m) }),
     builtIn,
     stateFolder: (name) => boxStateFolder(data, name),
     log: (m) => logs.push(m),

@@ -925,7 +925,8 @@ it, and a thing at its place that is no link to the box stays; each link it cann
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
 (a refused `run` as B29 says; the box is then marked missing, so its next start makes it, as after a `run` that did
-not start; after a `run`, or the `rm`, that was cut off only once `container exists` ends 1); a Git identity
+not start; after a `run` that was cut off, or an `rm` that failed, only once `container exists` ends 1, which the
+plugin's stop leaves unasked: then the box stays unmarked); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -1045,8 +1046,8 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   a start's creation is refused as busy", "B33: a start never joins
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
   of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark",
-  "B33: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list
-  can't be read; a foreign container of its name is not the box" (also in box mode), "B33: a start that found the box
+  "B33 box mode: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list
+  can't be read; a foreign container of its name is not the box" (also outside box mode), "B33: a start that found the box
   missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
   another project is refused"
   (`test/built-in-boxes.test.ts`)

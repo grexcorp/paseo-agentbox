@@ -41,7 +41,7 @@ import {
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
-import { BOX_TIMEOUT_MS, MAX_BOX_OUTPUT_BYTES } from "./box-source";
+import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { readCertificates, type CaFile } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
@@ -52,8 +52,6 @@ import { OWN_FILES, OwnFiles } from "./own-files";
 import { ProjectRules } from "./project-rules";
 import {
   BOX_HOME,
-  boxListFromPodman,
-  PODMAN_LIST_ARGV,
   podmanStateArgv,
   CA_COPY_FILE,
   podmanCopyArgv,
@@ -677,30 +675,23 @@ export class BuiltInBoxes {
   /**
    * How a creation of the box `name` for the project `projectId` ends when the box is there already, before anything of
    * it is marked or changed: null when it is not (no record, or no container Podman's list gives as the box; one that
-   * only has its name is not the box). `nameTaken` for the box's own project, `otherProjectData` for another, and
+   * only has its name is not the box; `source` is the one reader of that list). `nameTaken` for the box's own project, `otherProjectData` for another, and
    * failed when the list or the project cannot be told. Never throws.
    */
   async alreadyThere(
     name: string,
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
+    source: Pick<BoxSource, "read">,
   ): Promise<Failed | null> {
     if (!(await this.hasRecord(name))) return null;
-    const { command } = this.options;
-    const limits: RunLimits = {
-      timeoutMs: BOX_TIMEOUT_MS,
-      maxBytes: MAX_BOX_OUTPUT_BYTES,
-      whenOver: "fail",
-      stderr: false,
-    };
-    const run = await command.podman(PODMAN_LIST_ARGV, limits);
-    if (!run.ok) return failedRun(run);
-    const list = run.code === 0 ? boxListFromPodman(run.stdout, command.previewBase()) : null;
-    if (!list?.ok) return { kind: "failed", failure: "cannotStart", reason: outside("the box list could not be read") };
+    const list = await source.read();
+    if (!list.available)
+      return { kind: "failed", failure: "cannotStart", reason: outside("the box list could not be read") };
     if (!list.boxes.some((box) => box.name === name)) return null;
     let project: string | null = null;
     if (projectId !== null) {
-      const left = command.deadline(BOX_TIMEOUT_MS);
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
       const all = await left.run(left.ms, projects).catch(() => []);
       left.release();
       const found = all.find((p) => p.id === projectId);
@@ -1249,7 +1240,7 @@ export class BuiltInBoxes {
     if (rm !== null) {
       if (old !== null) await this.dropHomeCopy(name);
       if (worktrees !== record.worktrees) await this.writeRecord(name, record);
-      // Podman may have removed the box before the step was cut off.
+      // Podman may have removed the box all the same, as when the step was cut off after that.
       if (await this.containerGone(name)) await markMissing(boxStateFolder(this.options.data, name));
       return rm;
     }

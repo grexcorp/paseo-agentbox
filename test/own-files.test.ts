@@ -107,7 +107,13 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     log,
     own: ownFiles,
   });
-  const actions = new BoxActions({ command, builtIn, stateFolder: (name) => boxStateFolder(data, name), log });
+  const actions = new BoxActions({
+    command,
+    source: new BoxSource({ command, log }),
+    builtIn,
+    stateFolder: (name) => boxStateFolder(data, name),
+    log,
+  });
   const projects: ProjectFolder[] = [];
   const project = (name: string): string => {
     const folder = join(root, "code", name);

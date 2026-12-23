@@ -140,6 +140,7 @@ export class Boxes {
     this.builtIn = new BuiltInBoxes({ command, data, image: this.image, daemonEnv, profile, caFile, log, own });
     this.actions = new BoxActions({
       command,
+      source: this.source,
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,

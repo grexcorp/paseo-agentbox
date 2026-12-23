@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { join } from "node:path";
 import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
+import { BoxSource } from "../server/box-source";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
@@ -141,6 +142,7 @@ function jobsWith(
   const state = tempDir("av-box-state-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn,
     stateFolder: (name) => join(state, name),
     log: (m) => logs.push(m),
@@ -541,6 +543,7 @@ function heldJobs(options: { now?: () => number; limit?: number; kept?: number; 
   const stateRoot = tempDir("av-box-held-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn: builtInBoxesFor(command, {}),
     stateFolder: (name) => join(stateRoot, name),
     log: () => undefined,
