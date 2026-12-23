@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
+  command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
+  fails puts the old version back. It works for a plugin from npm or Paseo's plugin directory, not from a Git source. A
+  host set up before: this once `off`, install the plugin anew, `on` (docs/setup.md, "Box mode: update"; invariant BM40).
 - Box mode: pull and push from the app work, also in worktrees. They run in the project's box with a session of their own,
   so they have the access of the project's bundles and no more. Paseo's background fetch runs there too, at most every
   15 minutes per repository and only while the box runs, so the app shows what there is to pull (invariant BM8;
