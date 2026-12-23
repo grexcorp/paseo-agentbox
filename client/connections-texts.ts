@@ -145,7 +145,7 @@ export const CONNECTION_TEXTS = {
     askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
     askText: "Agents here can't message it any more. Ticking it again doesn't bring these settings back.",
     /** The same for the route within the project, which a switch removes. */
-    askWithin: titleCase("Remove the route within this project?"),
+    askWithin: titleCase("Remove the Route Within This Project?"),
     askWithinText:
       "Agents here can't message each other any more. Switching it on again doesn't bring these settings back.",
     askRemove: titleCase("Remove Route"),
