@@ -35,20 +35,20 @@ test("L13: a settings row that takes something away for good asks first: no Sett
   assert.deepEqual(jsxIn(jsxIn(ask, "Dialog")[0]!.node, "Button"), []);
   assert.deepEqual(
     jsxIn(jsxIn(ask, "Dialog")[0]!.node, "DialogButtons").map((b) =>
-      ["kind", "disabled", "onConfirm", "close"].map((name) => b.attributes.get(name)),
+      ["kind", "work", "onConfirm", "close"].map((name) => b.attributes.get(name)),
     ),
-    [['"delete"', "busy", "() => send(write)", "close"]],
+    [['"delete"', "{ word: dialog.working, now: busy }", "() => send(write)", "close"]],
   );
   // The dialog's end, every dialog's: Cancel only closes and is never disabled, the other button confirms.
   assert.deepEqual(
     jsxIn(functionIn("client/visuals.tsx", "DialogButtons"), "Button").map((b) =>
-      ["kind", "disabled", "onPress"].map((name) => b.attributes.get(name)),
+      ["kind", "work", "disabled", "onPress"].map((name) => b.attributes.get(name)),
     ),
     [
-      [undefined, "aside.disabled", "aside.onPress"],
-      [undefined, undefined, "close"],
-      ['"delete"', "disabled", "onConfirm"],
-      ['"main"', "disabled", "onConfirm"],
+      [undefined, undefined, "aside.disabled", "aside.onPress"],
+      [undefined, undefined, undefined, "close"],
+      ['"delete"', "work", "disabled", "onConfirm"],
+      ['"main"', "work", "disabled", "onConfirm"],
     ],
   );
   assert.equal(jsxIn(ask, "Dialog")[0]!.attributes.get("close"), "close");

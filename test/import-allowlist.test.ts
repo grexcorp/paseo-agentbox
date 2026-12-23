@@ -758,6 +758,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
       "clearGroupsDialog",
+      "draftsOver",
       "editGroupsDialog",
       "groupDrafts",
       "moveCheck",
@@ -1293,6 +1294,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/setup-checklist.ts": [
       "BOX_MODE_OFFERED",
       "HARDENING_NEXT_URL",
+      "HARDENING_PAGE_URL",
       "SETUP_CLOSED",
       "SETUP_SENTENCES",
       "SETUP_TITLES",

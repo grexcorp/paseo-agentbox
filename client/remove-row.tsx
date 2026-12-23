@@ -22,6 +22,8 @@ export interface RemoveDialog {
   items?: readonly string[];
   /** The red button: the verb and the thing. */
   confirm: string;
+  /** What it says while it does it ("Removing…"). */
+  working: string;
 }
 
 export function RemoveRow({
@@ -79,7 +81,7 @@ function RemoveAsk({
       <DialogButtons
         kind="delete"
         confirm={dialog.confirm}
-        disabled={busy}
+        work={{ word: dialog.working, now: busy }}
         onConfirm={() => send(write)}
         close={close}
         theme={theme}

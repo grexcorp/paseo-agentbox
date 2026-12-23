@@ -20,10 +20,11 @@ const LABEL_PROPS: Record<string, readonly string[]> = {
 };
 
 /**
- * The properties of a type that carry a label handed over in an object, not a prop: a More line's jump, which names the
- * tab it opens, a button of a list's row and what a section's head does.
+ * The properties of a type that carry a label handed over in an object, not a prop: what a button says while it works, a
+ * More line's jump, which names the tab it opens, a button of a list's row and what a section's head does.
  */
 const LABEL_FIELDS: Record<string, readonly string[]> = {
+  ButtonWork: ["word"],
   FactJump: ["label"],
   HeadAction: ["label"],
   RowAction: ["label"],

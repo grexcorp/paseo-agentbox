@@ -18,6 +18,7 @@ import { messageOf } from "../shared/one-line";
 import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc } from "../shared/rpc";
 import {
   clearGroupsDialog,
+  draftsOver,
   editGroupsDialog,
   groupDrafts,
   moveCheck,
@@ -131,6 +132,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const setUpBoxMode = useRpc(boxModeSetupRpc);
   /** The setup's own requests: whether a call is under way, so its row says so until an answer does, and its refusal. */
   const [asked, setAsked] = useState<SetupSent>({ build: false, boxMode: false });
+  /** Whether the groups are being read again, so their row says so until then. */
+  const [groupsAgain, setGroupsAgain] = useState(false);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -159,6 +162,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const clearOffer = resetOffered(groupSettings);
   const groups: GroupsState = {
     saved: savedGroups,
+    again: groupsAgain,
     clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
@@ -222,13 +226,17 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     noteAsked("boxMode", false, refusal);
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
+  const readGroups = async () => {
+    setGroupsAgain(true);
+    await groupSettings.reload().catch(() => undefined);
+    setGroupsAgain(false);
+  };
   /**
-   * Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing.
-   * Answers true once it is written, so a dialog keeps its input until then.
+   * Writes a change of the groups a dialog showed (`shown`) to the groups as saved by then; says so when it could not, or
+   * changed nothing. Answers true once it is written, so a dialog keeps its input until then.
    */
-  const changeGroups = async (change: GroupsChange): Promise<boolean> => {
-    if (saved === null) return false;
-    const message = await writeGroups(saved, change, updateGroups);
+  const changeGroups = async (shown: BoxGroups, change: GroupsChange): Promise<boolean> => {
+    const message = await writeGroups(shown, change, updateGroups);
     if (message !== null) toast.error(message);
     return message === null;
   };
@@ -249,7 +257,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   /** What a press on a button of a row does. */
   const press = (does: RowAct) => {
     if (does.kind === "send") return void send(does.request);
-    if (does.kind === "readGroups") return void groupSettings.reload();
+    if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview")
       return void openPreview(does.link, openExternalUrl)?.catch(() => toast.error(BOX_TEXTS.previewFailed));
     return setDialog(does);
@@ -260,11 +268,11 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     disabled: does === null,
     onPress: () => (does === null ? undefined : press(does)),
   });
-  const saidRow = ({ key, tone, title, text, button }: SaidRow): ListRow => ({
+  const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
     key,
     ...(tone === null ? {} : { lead: { tone } }),
     title,
-    line: { text },
+    line,
     action: button === null ? null : actionOf(button),
   });
   const boxRow = (row: BoxRow): ListRow => ({
@@ -564,7 +572,7 @@ function ClearGroupsModal({
       <DialogButtons
         kind="delete"
         confirm={dialog.confirm}
-        disabled={busy}
+        work={{ word: dialog.working, now: busy }}
         onConfirm={() => submit(() => clear(offer))}
         close={close}
         theme={theme}
@@ -577,8 +585,11 @@ interface GroupsModalProps {
   saved: BoxGroups;
   theme: PluginTheme;
   close(): void;
-  /** Writes a change to the groups as saved by then; answers true once it is written (D4: the input stays until then, `useDialogWrite`). */
-  apply(change: GroupsChange): Promise<boolean>;
+  /**
+   * Writes a change of the groups the dialog checked it against (`shown`) to the groups as saved by then; answers true
+   * once it is written (D4: the input stays until then, `useDialogWrite`).
+   */
+  apply(shown: BoxGroups, change: GroupsChange): Promise<boolean>;
 }
 
 /**
@@ -604,7 +615,7 @@ function MoveModal({
     const check = moveCheck(saved, group, picked);
     if (check.change === null) return setError(check.error);
     const change = check.change;
-    submit(() => apply(change));
+    submit(() => apply(saved, change));
   };
   return (
     <Dialog title={dialog.title} close={close}>
@@ -647,7 +658,7 @@ function MoveModal({
       <DialogButtons
         aside={dialog.edit === null ? null : { label: dialog.edit, disabled: busy, onPress: onEdit }}
         confirm={dialog.confirm}
-        disabled={busy}
+        work={{ word: dialog.working, now: busy }}
         onConfirm={move}
         close={close}
         theme={theme}
@@ -658,22 +669,30 @@ function MoveModal({
 
 /**
  * Edit Groups: rename, delete and add in the dialog alone; *Save* writes all of it at once, *Cancel* drops it. What
- * Save takes away stands under the list before it is pressed.
+ * Save takes away stands under the list before it is pressed. When another app changes the groups meanwhile, the list
+ * follows and keeps what was changed here (`draftsOver`), so Save never writes over what is not shown.
  */
 function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
-  // The groups as they were when the dialog opened: only what was changed here is written, over what is saved by then.
-  const [opened] = useState(saved);
+  // The groups the drafts started from: only what was changed here is written, over what is saved by then.
+  const [opened, setOpened] = useState(saved);
   const [drafts, setDrafts] = useState(() => groupDrafts(opened));
   const added = useRef(0);
   const [error, setError] = useState<{ text: string; field: string | null } | null>(null);
   const { busy, send: submit } = useDialogWrite(close);
   const dialog = editGroupsDialog(opened, drafts);
   const edit = (next: typeof drafts) => (setDrafts(next), setError(null));
+  // Not while its own save runs, which brings the change it wrote and then closes it.
+  const followed = busy ? null : draftsOver(saved, opened, drafts);
+  if (followed !== null) {
+    setOpened(saved);
+    setDrafts(followed);
+    setError({ text: BOX_TEXTS.groupsChangedElsewhere, field: null });
+  }
   const save = () => {
     const check = saveCheck(opened, drafts);
     if (check.change === null) return setError({ text: check.error ?? "", field: check.field });
     const change = check.change;
-    submit(() => apply(change));
+    submit(() => apply(opened, change));
   };
   return (
     <Dialog title={dialog.title} close={close}>
@@ -717,7 +736,13 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
       </View>
       {error !== null ? <DialogText text={error.text} tone="wrong" theme={theme} /> : null}
       {dialog.goes === null ? null : <DialogText text={dialog.goes} tone="quiet" theme={theme} />}
-      <DialogButtons confirm={dialog.confirm} disabled={busy} onConfirm={save} close={close} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        work={{ word: dialog.working, now: busy }}
+        onConfirm={save}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }

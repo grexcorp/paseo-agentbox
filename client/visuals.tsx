@@ -190,13 +190,21 @@ export function Toggle({
   );
 }
 
+/** What a button says in its label's place while what it does is under way, and whether it is now. */
+export interface ButtonWork {
+  /** In Title Case, as the label is: "Saving…". */
+  word: string;
+  now: boolean;
+}
+
 /**
  * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
  * its kind (`buttonColors`), with an optional icon after the label, in one of Paseo's two sizes (`BUTTON`,
  * `BUTTON_HEIGHT`): `small` in the row of a list and in what a row opens, else as high as Paseo's `SettingsAction`. A
  * finger hits at least `TARGET` of it, also where the button drawn is lower; that room takes none in the layout. With
  * `outside` it opens something outside Paseo: it carries Paseo's ↗ and is read as a link. Disabled, it takes the
- * disabled colours (`buttonColors`) and does nothing.
+ * disabled colours (`buttonColors`) and does nothing. With `work` it says itself that it works, where no row does: it
+ * can't be pressed then, and is as wide as the longer of its two words at all times, so nothing moves.
  * Paseo's `SettingsAction` is the button wherever a whole settings row fits (Overview, Agent Vault, Claude accounts);
  * this one stands where none does (in a row, a card's head, a More line, a dialog), since Paseo hands plugins no bare
  * button.
@@ -207,7 +215,8 @@ export function Button({
   size = "normal",
   icon,
   outside = false,
-  disabled = false,
+  disabled: off = false,
+  work = null,
   expanded,
   accessibilityLabel,
   onPress,
@@ -220,12 +229,15 @@ export function Button({
   /** Opens outside Paseo, such as a box's preview in the browser. */
   outside?: boolean;
   disabled?: boolean;
+  work?: ButtonWork | null;
   /** For a button that shows or hides something: whether it is shown. */
   expanded?: boolean;
   accessibilityLabel?: string;
   onPress(): void;
   theme: PluginTheme;
 }) {
+  const working = work?.now === true;
+  const disabled = off || working;
   const colors = buttonColors(kind, theme.colors, disabled);
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
@@ -233,11 +245,24 @@ export function Button({
   const height = BUTTON_HEIGHT[size][sizing];
   const target = Math.max(height, TARGET[sizing]);
   const drawn = outside ? "ExternalLink" : icon;
+  const words = (text: string) => (
+    <Text
+      key={text}
+      numberOfLines={1}
+      style={{
+        color: colors.text,
+        fontWeight: WEIGHTS.medium,
+        ...(size === "small" ? textOf("small", "small", scale) : textOf("base", "base", scale)),
+      }}
+    >
+      {text}
+    </Text>
+  );
   return (
     <Pressable
       accessibilityRole={outside ? "link" : "button"}
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled, ...(expanded === undefined ? {} : { expanded }) }}
+      accessibilityLabel={working ? work.word : (accessibilityLabel ?? label)}
+      accessibilityState={{ disabled, busy: working, ...(expanded === undefined ? {} : { expanded }) }}
       disabled={disabled}
       onPress={onPress}
       style={{ minHeight: target, marginVertical: (height - target) / 2, justifyContent: "center" }}
@@ -258,16 +283,15 @@ export function Button({
             opacity: pressed && !disabled ? 0.85 : 1,
           }}
         >
-          <Text
-            numberOfLines={1}
-            style={{
-              color: colors.text,
-              fontWeight: WEIGHTS.medium,
-              ...(size === "small" ? textOf("small", "small", scale) : textOf("base", "base", scale)),
-            }}
-          >
-            {label}
-          </Text>
+          {work === null ? (
+            words(label)
+          ) : (
+            <WordSlot
+              sizers={[words(label), words(work.word)]}
+              shown={words(working ? work.word : label)}
+              align="center"
+            />
+          )}
           {drawn === undefined ? null : <Icon name={drawn} size={scale.px(shape.icon)} color={colors.text} />}
         </View>
       )}
@@ -454,7 +478,7 @@ export function WordSlot({
 }: {
   sizers: readonly ReactNode[];
   shown: ReactNode | null;
-  align: "flex-start" | "flex-end" | "stretch";
+  align: "flex-start" | "center" | "flex-end" | "stretch";
 }) {
   const hidden = {
     accessibilityElementsHidden: true,
@@ -821,8 +845,9 @@ export function SaveLine({
         ) : null}
         <Button
           kind="main"
-          label={saving ? SAVE_TEXTS.saving : SAVE_TEXTS.saveButton}
-          disabled={unsaved === null || saving || locked}
+          label={SAVE_TEXTS.saveButton}
+          work={{ word: SAVE_TEXTS.saving, now: saving }}
+          disabled={unsaved === null || locked}
           onPress={onSave}
           theme={theme}
         />
@@ -878,12 +903,14 @@ export function DialogText({
 
 /**
  * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, green or, where
- * something goes for good, red. `aside` is a way to another dialog, at the left.
+ * something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a way
+ * to another dialog, at the left.
  */
 export function DialogButtons({
   confirm,
   kind = "main",
   disabled = false,
+  work = null,
   onConfirm,
   close,
   aside = null,
@@ -892,6 +919,7 @@ export function DialogButtons({
   confirm: string;
   kind?: "main" | "delete";
   disabled?: boolean;
+  work?: ButtonWork | null;
   onConfirm(): void;
   close(): void;
   aside?: { label: string; disabled: boolean; onPress(): void } | null;
@@ -905,9 +933,9 @@ export function DialogButtons({
       <View style={{ flexDirection: "row", gap: SPACE.s, marginLeft: "auto" }}>
         <Button label={DIALOG_TEXTS.cancel} onPress={close} theme={theme} />
         {kind === "delete" ? (
-          <Button kind="delete" label={confirm} disabled={disabled} onPress={onConfirm} theme={theme} />
+          <Button kind="delete" label={confirm} work={work} disabled={disabled} onPress={onConfirm} theme={theme} />
         ) : (
-          <Button kind="main" label={confirm} disabled={disabled} onPress={onConfirm} theme={theme} />
+          <Button kind="main" label={confirm} work={work} disabled={disabled} onPress={onConfirm} theme={theme} />
         )}
       </View>
     </View>

@@ -1,6 +1,7 @@
 import {
   BOX_MODE_OFFERED,
   HARDENING_NEXT_URL,
+  HARDENING_PAGE_URL,
   setupCloses,
   setupLineWord,
   setupLink,
@@ -183,7 +184,7 @@ export function setupView(
     const line: RowLine = list.state === "failed" ? { text: words.boxesFailedToo } : {};
     // The image can be built all the same: its step comes from the box list.
     const steps: SetupStepView[] = [
-      { key: "failed", tone: "danger", title: words.failed, line, button: BUTTONS.again, opens: null },
+      { key: "failed", tone: "danger", title: words.failed, line, button: buttonOf("again"), opens: null },
       ...stepsOf(linesFromList(list, sent), list, sent),
     ];
     const notes = notesOf(sent, steps, null);
@@ -290,30 +291,26 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
     tone: TONES[line.light],
     title: step.title,
     line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
-    button:
-      step.act === null || step.act === "look"
-        ? null
-        : {
-            ...(step.act === "docs" ? docsButton(BOX_TEXTS.setup.show, link) : BUTTONS[step.act]),
-            disabled: step.busy !== undefined,
-          },
+    button: step.act === null || step.act === "look" ? null : buttonOf(step.act, step.busy !== undefined, link),
     opens: step.act === "look" ? { tab: VAULT_TAB } : step.more === undefined ? null : { more: step.more, link },
   };
 }
 
-/** The buttons that do the same wherever they stand. */
-const BUTTONS: Readonly<Record<Exclude<SetupStepAct, "docs" | "look">, SetupButton>> = {
-  connect: { label: BOX_TEXTS.setup.connect, does: { kind: "tab", tab: VAULT_TAB }, disabled: false },
-  build: { label: BOX_TEXTS.image.build, does: { kind: "build" }, disabled: false },
-  boxMode: { label: BOX_TEXTS.setup.boxMode.button, does: { kind: "boxMode" }, disabled: false },
-  again: { label: BOX_TEXTS.setup.again, does: { kind: "again" }, disabled: false },
+/** The word of each button of a step, by what it does (`SetupStepAct`). */
+const LABELS: Readonly<Record<Exclude<SetupStepAct, "look">, string>> = {
+  docs: BOX_TEXTS.setup.show,
+  connect: BOX_TEXTS.setup.connect,
+  build: BOX_TEXTS.image.build,
+  boxMode: BOX_TEXTS.setup.boxMode.button,
+  again: BOX_TEXTS.setup.again,
 };
 
-const docsButton = (label: string, link: string): SetupButton => ({
-  label,
-  does: { kind: "docs", link },
-  disabled: false,
-});
+/** A button of the setup; `link` is where one that opens the docs leads. */
+function buttonOf(act: keyof typeof LABELS, disabled = false, link: string = HARDENING_PAGE_URL): SetupButton {
+  const does: SetupDoes =
+    act === "docs" ? { kind: "docs", link } : act === "connect" ? { kind: "tab", tab: VAULT_TAB } : { kind: act };
+  return { label: LABELS[act], does, disabled };
+}
 
 /** The step of a box list the app itself could not read: the daemon's checks stand, only the boxes are not known. */
 const unreadBoxes = (list: Known<BoxesResult>): SetupStepView[] =>
@@ -325,7 +322,7 @@ const unreadBoxes = (list: Known<BoxesResult>): SetupStepView[] =>
           tone: "danger",
           title: BOX_TEXTS.setup.boxesFailed,
           line: {},
-          button: BUTTONS.again,
+          button: buttonOf("again"),
           opens: null,
         },
       ];
@@ -346,6 +343,11 @@ function restOf(
   const job = imageJob(list, sent);
   const built = quiet.some((line) => line.reason === "imageReady");
   const own = list.state === "read" && list.value.image?.own === true;
+  const goBack: SetupButton = {
+    label: words.goBack,
+    does: { kind: "docs", link: BOX_MODE_BACK_URL },
+    disabled: false,
+  };
   const offered = boxMode !== undefined && BOX_MODE_OFFERED.includes(boxMode.reason) && !open.includes(boxMode);
   return {
     key: "rest",
@@ -368,10 +370,10 @@ function restOf(
       ].join(" "),
     })),
     buttons: [
-      ...(boxMode?.reason === "boxModeOn" ? [docsButton(words.goBack, BOX_MODE_BACK_URL)] : []),
-      ...(offered ? [BUTTONS.boxMode] : []),
+      ...(boxMode?.reason === "boxModeOn" ? [goBack] : []),
+      ...(offered ? [buttonOf("boxMode")] : []),
       // Also once built, so the image can be built anew without setting a box up again (F13).
-      ...(built ? [{ ...BUTTONS.build, disabled: job === "running" }] : []),
+      ...(built ? [buttonOf("build", job === "running")] : []),
     ],
   };
 }

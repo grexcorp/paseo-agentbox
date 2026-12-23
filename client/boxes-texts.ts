@@ -221,8 +221,11 @@ export const BOX_TEXTS = {
   clearGroupsWhat:
     "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
+  clearingGroups: "Clearing…",
   groupsNotSaved: "The groups weren't saved. Try again.",
   groupsChangedMeanwhile: "The groups changed meanwhile. Check and try again.",
+  /** In Edit Groups, once its list followed a change another app saved. */
+  groupsChangedElsewhere: "Another app changed the groups. Check the list, then save.",
   /** The opened row's button: where the row is, or "Move to Group…" when it is in none. */
   inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
   moveTitle: (title: string) => `Move ${quoted(title)}`,
@@ -231,6 +234,7 @@ export const BOX_TEXTS = {
   newGroupName: "e.g. Clients",
   moveHint: "Groups only sort this list. The box itself doesn't change.",
   move: "Move",
+  moving: "Moving…",
   editGroups: "Edit Groups…",
   groupsTitle: "Edit Groups",
   groupsWhat: "Groups sort this list, like folders. The boxes themselves don't change.",
@@ -238,9 +242,9 @@ export const BOX_TEXTS = {
   deleteGroup: "Delete",
   deleteGroupLabel: (name: string) => `Delete the group ${quoted(name)}`,
   addGroup: "Add Group",
-  /** What Save takes away: the groups deleted in the dialog, by name. */
+  /** What Save takes away: the groups deleted in the dialog, by name; where their boxes then stand depends on the rest. */
   groupsGo: (names: readonly string[]) =>
-    `Save deletes ${listOf(names.map(quoted))}. ${names.length === 1 ? "Its" : "Their"} boxes move to ${quoted("Other")}.`,
+    `Save deletes ${listOf(names.map(quoted))}. ${names.length === 1 ? "Its" : "Their"} boxes stay.`,
   /** Why a group name is not taken, one sentence. */
   groupNameProblems: {
     empty: "Give the group a name.",

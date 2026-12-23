@@ -23,6 +23,7 @@ const DELETE_CREDENTIALS: RemoveDialog = {
     "Agents get no services until new credentials are stored.",
   ],
   confirm: "Delete Credentials",
+  working: "Deleting…",
 };
 
 function when(iso: string): string {

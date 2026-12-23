@@ -141,7 +141,7 @@ export interface SaidRow {
   key: string;
   tone: "warning" | null;
   title: string;
-  text: string | null;
+  line: RowLine;
   button: RowButton | null;
 }
 
@@ -164,12 +164,19 @@ export interface GroupsState {
    * failed (the groups may be fine and are read again, never cleared).
    */
   saved: Known<BoxGroups>;
+  /** Whether they are being read again after *Try Again*: their row stays and says so until then. */
+  again: boolean;
   /** The offer to clear the saved groups (`resetOffered`: only while they are invalid), else null; opaque here. */
   clear: ResetOffer | null;
   collapsed: ReadonlySet<string>;
 }
 
-export const NO_GROUPS_STATE: GroupsState = { saved: { state: "reading" }, clear: null, collapsed: new Set() };
+export const NO_GROUPS_STATE: GroupsState = {
+  saved: { state: "reading" },
+  again: false,
+  clear: null,
+  collapsed: new Set(),
+};
 
 /**
  * The dialog the tab keeps open: the Clear Groups dialog only while the offer to clear the groups holds, so once it
@@ -443,21 +450,32 @@ function sectionsOf(
 
 /** What the list says before its projects: that the saved groups can't be read, with the one way out, and that there are none. */
 function saidFirst(projects: readonly TabProject[], groups: GroupsState): SaidRow[] {
-  const unread = (title: string, button: RowButton): SaidRow => ({
+  const missing: RowLine = { text: BOX_TEXTS.groupsMissing };
+  const unread = (title: string, button: RowButton, line = missing): SaidRow => ({
     key: "groups",
     tone: "warning",
     title,
-    text: BOX_TEXTS.groupsMissing,
+    line,
     button,
   });
-  const none = { key: "none", tone: null, title: BOX_TEXTS.noProjects, text: BOX_TEXTS.noProjectsHint, button: null };
+  const none: SaidRow = {
+    key: "none",
+    tone: null,
+    title: BOX_TEXTS.noProjects,
+    line: { text: BOX_TEXTS.noProjectsHint },
+    button: null,
+  };
+  const { saved, again } = groups;
+  const checking: RowLine = { state: { word: BOX_TEXTS.checking, dot: "busy" } };
   return [
     // Only invalid groups are cleared; a read that failed is tried again, as the groups may be fine (D5).
     ...(groups.clear !== null
       ? [unread(BOX_TEXTS.groupsUnreadable, { label: BOX_TEXTS.clearGroups, act: { kind: "clearGroups" } })]
-      : groups.saved.state === "failed"
-        ? [unread(BOX_TEXTS.groupsUnread, { label: BOX_TEXTS.readGroupsAgain, act: { kind: "readGroups" } })]
-        : []),
+      : again && saved.state !== "read"
+        ? [unread(BOX_TEXTS.groupsUnread, { label: BOX_TEXTS.readGroupsAgain, act: null }, checking)]
+        : saved.state === "failed"
+          ? [unread(BOX_TEXTS.groupsUnread, { label: BOX_TEXTS.readGroupsAgain, act: { kind: "readGroups" } })]
+          : []),
     ...(projects.length === 0 ? [none] : []),
   ];
 }
@@ -552,7 +570,7 @@ export function boxesView(
     key: "skipped",
     tone: "warning",
     title: BOX_TEXTS.skipped(list.skipped),
-    text: null,
+    line: {},
     button: null,
   };
   return finish(rows, others, list.skipped === 0 ? [] : [left]);

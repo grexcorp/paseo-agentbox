@@ -711,8 +711,8 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     paseo: /paseo isn't on the daemon's PATH/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
-    ownFile: /own file or a rules folder .* not an absolute path a box can mount/,
-    previewBase: /preview base box mode does not take/,
+    ownFile: /own file or a rules folder .* isn't an absolute path a box can mount/,
+    previewBase: /preview base box mode doesn't take/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
     const judged = await boxModeLine(off({ missing }));

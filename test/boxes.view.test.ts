@@ -26,6 +26,7 @@ import {
 } from "../client/boxes-view";
 import {
   clearGroupsDialog,
+  draftsOver,
   editGroupsDialog,
   groupDrafts,
   moveCheck,
@@ -1060,6 +1061,7 @@ const groups = (
   clear: ResetOffer | null = null,
 ): GroupsState => ({
   saved: typeof saved === "string" ? { state: saved } : { state: "read", value: saved },
+  again: false,
   clear,
   collapsed: new Set(collapsed),
 });
@@ -1104,7 +1106,7 @@ test("without groups the tab has two sections, the projects and the other boxes,
   const none = boxesView([], answer([]), NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.deepEqual(sectionsOf(none), [["Projects", false, []]]);
   assert.deepEqual(
-    none.sections[0]!.said.map((r) => [r.tone, r.title, r.text, r.button]),
+    none.sections[0]!.said.map((r) => [r.tone, r.title, r.line.text, r.button]),
     [[null, "No projects on this host yet", "Open a folder as a project in Paseo; it shows up here.", null]],
   );
   // No other boxes: no section for them. While the groups load: no Move.
@@ -1202,7 +1204,7 @@ test("with groups: a section per group that holds a row, in the order made, with
 });
 
 /** What the tab says above its rows about the groups: tone, title, line and button. */
-const saidOf = (view: BoxesView) => view.sections[0]!.said.map((r) => [r.tone, r.title, r.text, r.button]);
+const saidOf = (view: BoxesView) => view.sections[0]!.said.map((r) => [r.tone, r.title, r.line.text, r.button]);
 
 test("G6: saved groups that cannot be read show as no groups with one plain row; the one way out is to clear them", () => {
   // Invalid groups: the screen has no groups and an offer to clear them.
@@ -1227,6 +1229,7 @@ test("G6: saved groups that cannot be read show as no groups with one plain row;
     title: "Clear Groups?",
     text: "The saved groups can't be read and are deleted; the list starts with none. The boxes themselves don't change.",
     confirm: "Clear Groups",
+    working: "Clearing…",
   });
   assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
   // Readable groups: no such row; groups that load: none either. Clear Groups comes from the offer alone.
@@ -1260,6 +1263,20 @@ test("G6: saved groups whose read failed (not invalid) show as no groups with on
   ]);
   assert.deepEqual([...view.projects, ...view.others].map(moveOf), [null, null, null]);
   assert.deepEqual(saidOf(boxesView(PROJECTS, FAILED, NO_TAB_STATE, groups("failed"))), saidOf(view));
+  // While they are read again the row stays and says so, whatever Paseo's document says of itself meanwhile.
+  for (const meanwhile of ["failed", "reading"] as const) {
+    const again = { ...groups(meanwhile), again: true };
+    const [row] = boxesView(PROJECTS, answer([]), NO_TAB_STATE, again).sections[0]!.said;
+    assert.deepEqual(
+      [row?.title, row?.line, row?.button],
+      [
+        "The saved groups couldn't be read just now",
+        { state: { word: "Checking…", dot: "busy" } },
+        { label: "Try Again", act: null },
+      ],
+    );
+  }
+  assert.deepEqual(saidOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, { ...groups(EMPTY_GROUPS), again: true })), []);
 });
 
 const anyGroups: fc.Arbitrary<GroupsState> = fc
@@ -1372,6 +1389,11 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   // The groups themselves are edited from here, once there are any.
   assert.equal(dialog.edit, "Edit Groups…");
   assert.equal(moveDialog(EMPTY_GROUPS, { title: "Web shop", group: "box:web-shop" }).edit, null);
+  // A group picked here and deleted in another app before Move is pressed: said, never closed as if moved.
+  assert.deepEqual(moveCheck(saved, "box:web-shop", { kind: "group", id: "g9" }), {
+    error: "The groups changed meanwhile. Check and try again.",
+    change: null,
+  });
   const moved = moveCheck(saved, "box:web-shop", { kind: "group", id: "g1" });
   assert.equal(moved.error, null);
   assert.deepEqual(moved.change!(saved).memberOf, { "box:web-shop": "g1" });
@@ -1450,11 +1472,12 @@ test("Edit Groups: groups to rename, delete and add, all of it only in the dialo
     canAdd: true,
     goes: null,
     confirm: "Save",
+    working: "Saving…",
   });
   const goes = (...gone: string[]) => editGroupsDialog(saved, drafted(saved, { gone, add: ["Lab"] })).goes;
   assert.equal(goes(), null);
-  assert.equal(goes("g1"), "Save deletes “Clients”. Its boxes move to “Other”.");
-  assert.equal(goes("g1", "g2"), "Save deletes “Clients” and “Personal”. Their boxes move to “Other”.");
+  assert.equal(goes("g1"), "Save deletes “Clients”. Its boxes stay.");
+  assert.equal(goes("g1", "g2"), "Save deletes “Clients” and “Personal”. Their boxes stay.");
   const after = (edits: Parameters<typeof drafted>[1]) => {
     const { error, change } = saves(saved, edits);
     assert.equal(error, null);
@@ -1500,6 +1523,73 @@ test("Edit Groups: Save checks every name against those the groups end with, and
   assert.deepEqual([fits({}), fits({ gone: ["g3"] }), fits({ gone: ["g3"], add: [""] })], [false, true, false]);
   assert.equal(saves(full, { add: ["One more"] }).error, "At most 50 groups.");
   assert.equal(saves(full, { gone: ["g3"], add: ["One more"] }).error, null);
+});
+
+test("Edit Groups: when another app changes the groups meanwhile, its list follows and keeps what was changed here, so Save writes exactly what is shown", () => {
+  const before = groupDoc([
+    ["g1", "Work"],
+    ["g2", "Home"],
+    ["g3", "Old"],
+  ]);
+  // Here: Work renamed, Old deleted, Lab added.
+  const drafts = drafted(before, { names: { g1: "Office" }, gone: ["g3"], add: ["Lab"] });
+  const over = (...groups: Array<[string, string]>) => draftsOver(groupDoc(groups), before, drafts);
+  const names = (list: ReturnType<typeof over>) => list?.map((d) => [d.id, d.name]);
+  assert.equal(draftsOver(structuredClone(before), before, drafts), null, "nothing changed");
+  // There: Home renamed, Garden made. The name not changed here follows, the group made there comes in.
+  const there = over(["g1", "Work"], ["g2", "House"], ["g3", "Old"], ["g4", "Garden"]);
+  assert.deepEqual(names(there), [
+    ["g1", "Office"],
+    ["g2", "House"],
+    ["g4", "Garden"],
+    [null, "Lab"],
+  ]);
+  // Renamed there too: the name typed here stays. Deleted there: it goes, also when it was renamed here.
+  assert.deepEqual(names(over(["g1", "Job"], ["g2", "Home"], ["g3", "Old"])?.slice(0, 1) ?? null), [["g1", "Office"]]);
+  assert.deepEqual(names(over(["g2", "Home"], ["g3", "Old"])), [
+    ["g2", "Home"],
+    [null, "Lab"],
+  ]);
+  // A name both made: Save names the clash at the field that has it, and writes nothing.
+  const both = groupDoc([
+    ["g1", "Work"],
+    ["g2", "Home"],
+    ["g7", "Lab"],
+  ]);
+  const clash = saveCheck(both, draftsOver(both, before, drafts)!);
+  assert.deepEqual(
+    [clash.error, clash.field, clash.change],
+    ["A group with this name already exists.", "added-0", null],
+  );
+  // For any change here and there: saved over the list that followed, the groups are those shown, and none made there
+  // is deleted.
+  const name = fc.constantFrom("Work", "Home", "Old", "Lab", "Garden");
+  const edits = fc.record({
+    names: fc.dictionary(fc.constantFrom("g1", "g2", "g3"), name, { maxKeys: 3 }),
+    gone: fc.uniqueArray(fc.constantFrom("g1", "g2", "g3")),
+    add: fc.uniqueArray(fc.constantFrom("Shop", "Attic"), { maxLength: 2 }),
+  });
+  const changed = fc
+    .uniqueArray(fc.tuple(fc.constantFrom("g1", "g2", "g3", "g4", "g5"), name), { selector: ([id]) => id })
+    .filter((list) => new Set(list.map(([, n]) => n)).size === list.length);
+  fc.assert(
+    fc.property(edits, changed, (here, list) => {
+      const now = groupDoc(list);
+      const followed = draftsOver(now, before, drafted(before, here));
+      if (followed === null) return;
+      const { change } = saveCheck(now, followed);
+      if (change === null) return;
+      const after = change(now).groups;
+      assert.deepEqual(after.map((g) => g.name).sort(), followed.map((d) => d.name).sort());
+      for (const g of now.groups)
+        if (g.id > "g3")
+          assert.ok(
+            after.some((a) => a.id === g.id),
+            g.name,
+          );
+    }),
+    params,
+  );
 });
 
 test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async (t) => {

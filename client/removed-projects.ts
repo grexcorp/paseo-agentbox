@@ -51,6 +51,7 @@ export function removedProjectsView(
       ],
       items: [...named, ...(more > 0 ? [`and ${more} more`] : [])],
       confirm: "Clean Up",
+      working: "Cleaning Up…",
     },
   };
 }

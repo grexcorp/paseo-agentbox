@@ -147,7 +147,9 @@ nothing of them; on the daemon only `server/plugin.ts` names them, to register t
 The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
 group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: groups to rename, delete and add,
 all of it only in the dialog until Save; what Save takes away is said by name before", "Edit Groups: Save checks every
-name against those the groups end with, and marks the first it can't take"); that a change the groups saved by then leave nothing to do
+name against those the groups end with, and marks the first it can't take"); that Edit Groups follows a change another
+app saves meanwhile, in "Edit Groups: when another app changes the groups meanwhile, its list follows and keeps what was
+changed here, so Save writes exactly what is shown"; that a change the groups saved by then leave nothing to do
 is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
 group change the groups saved by then make pointless says so in one sentence; one the shown groups make
 pointless writes nothing"; that a change of several steps one of which the groups saved by then refuse leaves them
