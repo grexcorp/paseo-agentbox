@@ -198,7 +198,7 @@ A retry never undoes a saved change: once one came after the retry was set, also
 nothing and leaves it to that change's own apply. The stop ends the retries.
 *Rest window:* a change Paseo has saved but not yet told the part of is not seen; its own apply then follows.
 
-**Test** (`test/sb-settings-retry.test.ts`):
+**Test:**
 
 - "SL9: after a settings read that failed, the part listens again by itself once the settings can be read"
 - "SL9: while the settings reads go on failing, nothing listens, each retry time brings one read, and the log says it
