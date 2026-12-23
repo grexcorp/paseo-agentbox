@@ -666,6 +666,26 @@ line. So no other mount lies in or above Paseo's home. Delete with data
 runs only `rm --force --ignore paseo-agentbox-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
+A box made outside box mode has its home in its state folder still (`<data folder>/boxes/<name>/home`). In box mode
+*Set Up Again* and *Create Box* take a copy of it over, only while the box's record is there and names its project,
+nothing lies at `<box homes>/<name>` (whatever does is never replaced) and the old home is a real folder, no link; the
+neutral box's too. First, exactly `container exists paseo-agentbox-<name>`: a container that is there, *Set Up Again*
+stops (after its image, CA and rules, before the record's write and the `rm`) and *Create Box* fails on as its name
+taken; a `stop` or a look that does not end as expected ends the job `refused` with nothing copied. So no box writes
+in the old home while the daemon copies it: `PASEO_HOME` is not mounted `nosymfollow`, and a box could put a link in a
+folder's place. The copy (`DataFolder.copyTree`) grows in `<box homes>/.taking-over-<name>`, no box's name, takes links as
+links with their targets as written and follows none, keeps modes and times, leaves sockets, pipes and devices out,
+and ends with the job's time or the plugin's stop; it needs the old home's space again. It becomes the home by one
+rename, at *Set Up Again* after the old box's `rm`. A copy that fails ends the job `failed` with a fixed reason (the log
+adds the error's code, never a file's name), with nothing left of it, the old home as it was and the old box still
+there; the plugin's stop waits at most half a second for that clean-up, and what it or an end of the daemon left goes
+with the next try. After a copy of the neutral box's home that failed no upkeep tick tries again, only a start without a project, *Set Up Again* or a
+new start of the plugin. The old home stays; a log line names the box taken over.
+Then every history link of the daemon user into the old home points to the same place in the new one. *Delete Box* with data
+removes the old home, first renamed to `home-removed` in one step, so one cut off leaves nothing to take over, and the links
+into it too. A *Create Box* that wrote a new record and could not make the
+home removes that record, so the next one takes no old home of an unknown project for this project's.
+
 The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
 `AGENTBOX_BOX_CONTAINERFILE`, `AGENTBOX_BOX_CLAUDE_SETTINGS` and `AGENTBOX_BOX_CODEX_REQUIREMENTS`; in box mode
 only through the starter's `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements`. Outside box
@@ -803,8 +823,26 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
-- "B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's
-  data folder" (`test/built-in-boxes.test.ts`)
+- "B166 box mode: Set Up Again of a box made outside box mode takes a copy of its old home over once the box has
+  stopped, with its port, project and history links, and a second one copies nothing", "B166 box mode: Create Box
+  after Delete Box without data takes a copy of the old home over, and after Delete Box with data begins empty", "B166
+  box mode: the neutral box takes its old home over too, at Set Up Again and when a start creates it", "B166 box mode:
+  while Podman does not say the box has stopped, or has a box of the name at Create Box, nothing is copied and the box
+  stays", "B166 box mode: a copy that fails, runs past the job's time or meets the plugin's stop leaves no new home,
+  no rest, the old home as it was and the old box; an rm that fails leaves no copy", "B166 box mode: a new home that
+  is there is never copied over, and a record that is gone or another project's, or a link for an old home, takes
+  nothing over", "B166 box mode: a Create Box without a record that fails at the new home keeps no record, so the next
+  one takes no old home of an unknown project over", "B166 box mode: a Delete Box with data cut off while it removes
+  the old home leaves nothing the next Create Box takes over, and the next one removes the rest", "B166 box mode: a
+  copy of the neutral box's old home that failed says so, for the upkeep ticks not to try it again, until a try
+  succeeds", "B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's
+  data folder too, and every history link into it" (`test/built-in-boxes.test.ts`)
+- "B166: in box mode a copy of the neutral box's old home that failed is not tried again by the upkeep ticks"
+  (`test/launch-wrap.test.ts`)
+- "B166: a copied tree keeps modes, times, bytes and names, copies links as links and leaves sockets and pipes out",
+  "B166: a copy that may not go on, also in the middle of a file, rejects with ETIMEDOUT and leaves nothing; one onto
+  something that is there leaves that", "B166: a folder is moved only to where nothing is, also not over an empty
+  folder" (`test/data-dir.test.ts`)
 - "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
   with nothing run" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home
@@ -834,7 +872,8 @@ beside it), which, unless done, ends the job `failed` with its fixed reason (`bu
 and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
 mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore paseo-agentbox-<name>`; then the same `run` as B29's, with the
-port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
+port and project folder of the record and the same home (in box mode a copy of the one from outside it, taken over as B29
+says, the box stopped before the copy); then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
