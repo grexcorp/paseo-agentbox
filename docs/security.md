@@ -36,7 +36,7 @@ Every connected app can change the Infisical URL and the paths of credential fil
   can't be read at that start, or don't use the pair, you enter it again.
 - **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
   form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
-  another Paseo home's. It cannot
+  another Paseo home's. A backup of that folder somewhere else counts as a file of yours. It cannot
   tell which address your files are meant for, so a connected app can have a pair in files the daemon can read sent to a server
   of its choice, and so also a UUID and 64 hex digits that are something else. If that matters to you, enter the pair in
   the app instead of naming files, and set the identity's
