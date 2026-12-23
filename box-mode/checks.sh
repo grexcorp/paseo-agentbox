@@ -192,3 +192,33 @@ preview_base_answer() {
 box_daemon_path() {
   printf '%s\n' "$1/bin:$(dirname -- "$2"):$(dirname -- "$3"):/usr/bin:/bin"
 }
+
+# Gives the daemon's user the host user's Git identity (paseo-daemon-ns.sh, docs/setup.md, "Git identity"): with the
+# real git $1, `user.name` and `user.email` of the host user, who runs this with its own HOME, go into the global Git
+# configuration of PASEO_HOME $4, the daemon's HOME; nothing else of either file. Written as the box's uid $2 and gid
+# $3, never as the host user: PASEO_HOME is that user's, and a link it put there must lead no write of the host user's.
+# A value that is not set, empty or holds a control character leaves the daemon's as it is. Never refuses: a key that
+# cannot be read or written is one sentence on stderr, without the value, and the daemon starts.
+hand_git_identity() {
+  for identity_key in user.name user.email; do
+    identity_status=0
+    # The x keeps line ends of the value itself, which $(...) would drop; git ends its answer with one of its own.
+    identity=$(cd / && timeout 10 "$1" config --global --get "$identity_key" 2>/dev/null </dev/null && printf x) ||
+      identity_status=$?
+    case "$identity_status" in
+      0) ;;
+      1) continue ;;
+      *)
+        printf "Box mode could not read the host user's Git %s; the daemon keeps its own.\n" "$identity_key" >&2
+        continue
+        ;;
+    esac
+    identity=${identity%?x}
+    case "$identity" in
+      '' | *[[:cntrl:]]*) continue ;;
+    esac
+    (cd / && timeout 10 setpriv --reuid "$2" --regid "$3" --clear-groups --no-new-privs /usr/bin/env -i HOME="$4" \
+      "$1" config --global --replace-all -- "$identity_key" "$identity") >/dev/null 2>&1 </dev/null ||
+      printf 'Box mode could not write the Git %s for the daemon; the daemon keeps its own.\n' "$identity_key" >&2
+  done
+}

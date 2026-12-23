@@ -134,7 +134,9 @@ missing proxy URL closes every start that needs a session. A CA that cannot be f
 
 A built-in box gets the daemon user's Git `user.name` and `user.email`, these two values only, never the file
 ([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; the checklist shows
-it yellow and closes nothing.
+it yellow and closes nothing. In box mode the daemon's two values are the host user's, set at each start of the daemon:
+after a change on the host restart the daemon, then *Set Up Again* for the boxes that are there
+([Setup](setup.md#box-mode-the-git-identity)).
 
 <a id="simple"></a>
 

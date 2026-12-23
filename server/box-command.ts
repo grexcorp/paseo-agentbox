@@ -4,7 +4,7 @@ import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
-import { type HostProfile, podmanVariablesOf } from "./host-profile";
+import { gitVariablesOf, type HostProfile, podmanVariablesOf } from "./host-profile";
 import { PODMAN, podmanOnPath, startsNetwork, type PodmanArgv } from "./podman-boxes";
 import { podmanScope, type PodmanScope } from "./podman-scope";
 import { checkProgram } from "./program-check";
@@ -136,7 +136,7 @@ export class ProgramAnswer<T> {
 export interface BoxCommandOptions {
   /** The daemon's environment, of which a run gets only its allowed variables. */
   daemonEnv: NodeJS.ProcessEnv;
-  /** The host profile: the preview base and, in box mode, what Podman gets beside the allowed variables. */
+  /** The host profile: the preview base and, in box mode, what Podman and Git get beside the allowed variables. */
   profile: HostProfile;
   /**
    * The plugin's lifetime, where the command registers to kill its runs under way as the stop begins (after which no run
@@ -243,7 +243,7 @@ export class BoxCommand {
    * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
    * the Git identity a box gets): the answer is the value without its line end, or null when it is not set (Git's
    * exit 1); any other exit code is `failed`. Git from the daemon's PATH through the program check, no shell, with
-   * only `GIT_ENV`. Never throws.
+   * only `GIT_ENV` and in box mode, where it is the git wrapper, the wrapper's variables. Never throws.
    */
   async gitGlobal(key: "user.name" | "user.email"): Promise<ProgramAnswer<string | null>> {
     if (this.stopped) return new ProgramAnswer(unanswered(STOPPED));
@@ -253,7 +253,8 @@ export class BoxCommand {
       whenOver: "fail",
       stderr: false,
     };
-    const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
+    const allowed = [...GIT_ENV, ...gitVariablesOf(this.options.profile)];
+    const result = runResult(await this.start("git", ["config", "--global", "--get", key], allowed, limits), limits);
     if (!result.ok) return new ProgramAnswer(unanswered(result));
     if (result.code !== 0 && result.code !== 1)
       return new ProgramAnswer({ kind: "failed", reason: logLine`exit ${outside(result.code)}` });
