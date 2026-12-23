@@ -17,10 +17,10 @@ import type { Tone } from "./colors";
 import type { PillWord } from "./ui-texts";
 
 /**
- * A Claude account's standing: the one place that judges an account for every tab (the accounts tab's card, the
+ * A Claude account's standing: the one place that judges an account for every tab (the accounts tab's row, the
  * overview's tile, Boxes), so they all say the same. It goes by `stateFor` of the shared model, the rule the
  * recommendation and the switch judge by, and like the recommendation without a model (C10): a model at its own limit
- * is a line on the card, not the account's standing.
+ * is a line under the row, not the account's standing.
  */
 
 /** An account's state as the tabs tell it, in one word on its pill. */
@@ -28,9 +28,9 @@ export type Standing = "unchecked" | "problem" | "limited" | "low" | "room";
 
 const PILLS: Record<Standing, { tone: Tone; word: PillWord }> = {
   unchecked: { tone: "muted", word: "Not checked" },
-  problem: { tone: "danger", word: "Problem" },
-  limited: { tone: "danger", word: "At limit" },
-  low: { tone: "warning", word: "Running low" },
+  problem: { tone: "danger", word: "Not working" },
+  limited: { tone: "warning", word: "At limit" },
+  low: { tone: "warning", word: "Needs a look" },
   room: { tone: "success", word: "Has room" },
 };
 
@@ -45,7 +45,7 @@ export interface AccountJudgement {
   room: boolean;
   /** When the account was last checked; null while it has no check. */
   checkedAt: number | null;
-  /** The numbers of the latest check, which the card's meters show; null while it has none with numbers. */
+  /** The numbers of the latest check, which the row's meters show; null while it has none with numbers. */
   numbers: Extract<Reading, { kind: "ok" }> | null;
   /** Why the latest check found no numbers; null while it found some or there is none. */
   checkError: CheckError | null;
@@ -54,7 +54,7 @@ export interface AccountJudgement {
 }
 
 /** Whether accounts are checked at all: a gateway address is set and usable. */
-function gatewaySet(settings: ClaudeSettings): boolean {
+export function gatewaySet(settings: ClaudeSettings): boolean {
   return settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null;
 }
 
@@ -76,8 +76,11 @@ function standingOf(state: AccountState, gateway: boolean): Standing {
 function reasonOf(state: AccountState, gateway: boolean, now: number): AccountJudgement["reason"] {
   if (!gateway) return { text: NO_GATEWAY, tone: "warning" };
   switch (state.kind) {
-    case "limited":
-      return { text: limitNotice(`at ${clock(state.until, now)}`, failedCheck(state)), tone: "danger" };
+    case "limited": {
+      // In the pill's colour: red only where a failed check came after the limit (`standingOf`).
+      const failed = failedCheck(state);
+      return { text: limitNotice(`at ${clock(state.until, now)}`, failed), tone: failed ? "danger" : "warning" };
+    }
     case "error":
       return { text: checkErrorText(state.error, state.status), tone: "danger" };
     case "unknown":

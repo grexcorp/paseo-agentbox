@@ -54,7 +54,8 @@ of which draws one `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In the Overview that is the head of its one section.
+In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the oldest
+of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
@@ -103,17 +104,18 @@ stays beside the allowlist: an import list cannot refuse a radius written as a n
 
 ### L4
 
-Wherever an account's name stands it is the account piece (`AccountPiece`): its mark, its name, then how it is used in
-quiet text: the Claude accounts card head, the Boxes fact *Claude account*, the Connections rows, More and map.
+Wherever an account's name stands its mark stands before it: as the mark of its row on the Claude accounts tab (L26), and
+else as the account piece (`AccountPiece`): its mark, its name, then how it is used in quiet text: the Boxes fact
+*Claude account*, the Connections rows, More and map.
 Its mark is the one the Connections tab draws; no piece in `client/` is drawn with `mark` left out, null or undefined (a
 piece without an account gets a null mark only from its data, as *No account*).
 Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
-account's name without its mark.
+account's name without its mark; so does a row's quiet line, which is text alone (*Always Studio*).
 
 **Test:**
 
-- "L4: an account's name stands as the account piece, with its mark: the Claude accounts card head, the Boxes fact
-  Claude account and Connections' More"
+- "L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in
+  the Boxes fact Claude account and Connections' More"
 - in `test/claude.view.test.ts`: "L4: each account's mark is the one the Connections tab draws: its title's initial, on
   the colour of its place in the list"
 - in `test/boxes.view.test.ts`: "a project's Claude account: its own or the active one, with the latest 5-hour and
@@ -121,8 +123,8 @@ account's name without its mark.
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
-head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel and a tile put the text across the width,
+then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill of these stands at a line's right end.
 The row of a list has its pill at the right at every width, before its button and its chevron (L26).
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
@@ -131,8 +133,8 @@ Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which 
 
 **Test:**
 
-- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
-  the action, never at the right end"
+- "L5: on a phone a More line and a tile put the pill at the left, under the text and before the action, never at the
+  right end"
 
 ### L6
 
@@ -229,11 +231,12 @@ change the size.
 
 ### L9
 
-A project's mark stands before its name in every list of the Boxes, Connections and Scheduled runs tabs and the threads
-screen that names a project: Connections' rows by projects, its pick lines (by account and by service), the two projects
-of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot), Boxes' rows, and
-what a row of Scheduled runs opens, Connections' route lines in More and the Agent Vault tab's list of projects, in a
-project's row in the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
+A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
+and the threads screen that names a project: Connections' rows by projects, its pick lines (by account and by service),
+the two projects of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot),
+Boxes' rows, the Claude accounts tab's projects (also those its one row for all the others opens), what a row of
+Scheduled runs opens, Connections' route lines in More and the Agent Vault tab's list of projects, in a project's row in
+the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
 project its agent works in; the project's name follows in the row's quiet line.
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
@@ -254,11 +257,12 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   ProjectIcon however it is reached: another file, a renamed import, the UI module as a namespace, at run time or
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
-  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
-  "L9: Scheduled runs' More, Connections' routes and Agent Vault's projects name each project through ProjectName, so
-  with its mark; a row of Scheduled runs and of the threads screen starts with its project's", "L9: useTabProjects keeps
-  each project's reference by its ID, outside the plain projects the view models read", "L9: the mark fits without
-  cutting a column: the list's title holds it and every More label, the map's project node it and a name"
+  list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows, the Claude
+  accounts tab's projects and ProjectName", "L9: Scheduled runs' More, Connections' routes and Agent Vault's projects
+  name each project through ProjectName, so with its mark; a row of Scheduled runs and of the threads screen starts with
+  its project's", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view
+  models read", "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's
+  project node it and a name"
 
 ### L10
 
@@ -572,8 +576,8 @@ Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`), wh
 not saved: Paseo's settings row saying *Not saved yet* and which fields, with *Discard* as a side button and *Save* as
 the main one, at the end of the fields it saves, never between other cards. Once saved or discarded it is gone, which
 says that it is done, and the plugin's own card (`AttentionCard`) keeps no line for it. Its words stand once, in
-`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and Claude (Advanced) and the typed values among
-Messages' *Settings* take it.
+`SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card), Claude accounts (an opened account and the gateway)
+and the typed values among Messages' *Settings* take it.
 
 **Test:**
 
@@ -587,13 +591,14 @@ Messages' *Settings* take it.
 
 Every placeholder of a text field reads as an example: *e.g.* and the example, short enough to show whole in Paseo's
 input basis of 240 px (a UUID as "e.g. 2f9c41d0-1b7e-…"). The check follows a placeholder to its text through the
-texts modules and the view models.
+texts modules and the view models, and one a piece hands on (`WideField` of the Claude accounts tab) to where that piece
+is drawn.
 
 **Test:**
 
 - In `test/ui-texts.test.ts`: "L21: the placeholder check follows a placeholder to its text through a texts module and
-  a view model, and finds one without e.g.", "L21: every placeholder of a text field in client/ reads as an example:
-  e.g. and the example"
+  a view model, and one a piece hands on to where the piece is drawn, and finds one without e.g.", "L21: every
+  placeholder of a text field in client/ reads as an example: e.g. and the example"
 
 ### L22
 
@@ -604,6 +609,8 @@ place through the code: up its JSX parents, through a const that holds it, throu
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`). What a press does for a whole section of lists stands in
 that section's head, which is no `Button` (L26).
+One head is Paseo's own (`Part` in `client/claude-screen.tsx`), drawn before the list's `Section` had an info sign:
+there it is a small `Button` at the head's right end (`trailing`), and the check lets it through in that head alone.
 
 **Test:**
 
@@ -674,13 +681,15 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words
   while it works, else the state and the tab that says what to do"
+- In `test/panel.test.ts`: "L25: the panel tells what the connection lacks from the saved settings, and that its status
+  can't be read from the read itself"
 
 ### L26
 
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
-for its button of its own. Boxes and its setup, Messages, Scheduled runs and the threads screen are drawn by it; a tab's
-rows drawn before it are moved to it when the tab is.
+for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Messages, Scheduled runs
+and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is.
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
@@ -739,9 +748,15 @@ above them.
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup and for the Overview's own, and a row's for what the
 Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
+Both are also checked for the Claude accounts tab, the first for its row on the Overview and for the workspace panel too.
 
 **Test:**
 
+- In `test/claude.view.test.ts`: "L27: a row of the Claude accounts tab and of the workspace panel is short: its title
+  has at most 40 characters, its quiet line at most 80; one sentence stands without its full stop, two each with it",
+  "L27: the overview's row for the Claude accounts is short: a quiet line of at most 80 characters; one sentence stands
+  without its full stop, two each with it", "L27: a dialog of the Claude accounts tab says what happens in at most two
+  sentences; what stays stands under them"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"

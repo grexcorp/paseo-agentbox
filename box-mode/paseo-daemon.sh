@@ -317,6 +317,13 @@ while [ "$path" != / ]; do
   alone_to_change "$path" || refuse "$copies_refused"
 done
 
+# The version of box mode's files, as setup.sh notes it beside them in LIB (`write_state`), for the setup checklist, which
+# says when they are older than the plugin. Without a note (another setup) the daemon gets none.
+files_version=
+note=$(dirname -- "$here")/state/version
+if [ -f "$note" ]; then IFS= read -r files_version <"$note" || :; fi
+[ -z "$files_version" ] || set -- "$@" --files-version "$files_version"
+
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
 exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" \
   --node "$node" --path "$daemon_path" --server "$server"

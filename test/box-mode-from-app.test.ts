@@ -37,6 +37,7 @@ import {
 import { daemonUnit } from "../server/daemon-unit";
 import { LOGIN_RUN_MS, pathBetween } from "../server/login-path";
 import { netGuardCovers } from "../server/net-guard-reader.mjs";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { KernelFacts } from "../server/setup-checklist";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { boundChecked, createHarness, openRequest } from "./harness";
@@ -573,6 +574,7 @@ test("seam 1: in box mode with its network guard on the line is green, and the b
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  host.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   guardOn(host);
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
@@ -580,10 +582,31 @@ test("seam 1: in box mode with its network guard on the line is green, and the b
   assert.equal(started(host), null);
 });
 
+test("B171: in box mode the line says when the host's files are older than the plugin: by the starter's version, or without one; not when they are the same or newer, nor outside box mode", async (t) => {
+  const line = async (version: string | undefined, boxMode = true) => {
+    const host = readyHost();
+    if (boxMode) Object.assign(host.env, { [DATA_ROOTS_VAR]: "/srv/projects\n", [BOX_HOMES_VAR]: "/srv/box-homes" });
+    if (version !== undefined) host.env.BOX_MODE_FILES_VERSION = version;
+    guardOn(host);
+    return boxModeLine(start(t, host).h);
+  };
+  const on = { check: "boxMode", light: "green", reason: "boxModeOn", closes: false };
+  const old = { check: "boxMode", light: "yellow", reason: "boxModeHostFilesOld", closes: false };
+  assert.deepEqual(await line(PLUGIN_VERSION), on);
+  assert.deepEqual(await line("999.0.0"), on);
+  // The final release is newer than its prereleases.
+  for (const version of ["0.0.1", `${PLUGIN_VERSION}-rc.1`]) assert.deepEqual(await line(version), old, version);
+  // Set up before the starter passed it on, or a note that names no version.
+  for (const version of [undefined, "", "latest"]) assert.deepEqual(await line(version), old, String(version));
+  assert.equal((await line("0.0.1", false))?.reason, (await line(undefined, false))?.reason);
+  assert.notEqual((await line("0.0.1", false))?.reason, old.reason);
+});
+
 test("seam 1: in box mode with the box homes as the only data root (no git roots) the line is green", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  host.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   guardOn(host);
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
@@ -594,6 +617,7 @@ test("B105: in box mode without its network guard the line is red, names it and 
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  host.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   const { h } = start(t, host);
   const red = { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true };
   assert.deepEqual(await boxModeLine(h), red);
@@ -611,6 +635,7 @@ test("B105: in box mode with the guard on but its rule for another user than the
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  host.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   guardOn(host, 1001);
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoNetGuard");
@@ -620,6 +645,7 @@ test("B105: in box mode, when the guard's rules cannot be read, the line is red 
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  host.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   guardOn(host);
   rmSync(join(host.run, "net-guard.nft"));
   mkdirSync(join(host.run, "net-guard.nft"));
@@ -805,6 +831,7 @@ test("B175: a start file that is a link into a data folder, or that the group ma
 test("B175: no login shell in box mode, nor while anything else is missing", async (t) => {
   const boxMode = readyHost();
   Object.assign(boxMode.env, { [BOX_HOMES_VAR]: "/srv/box-homes", [DATA_ROOTS_VAR]: "/srv/projects" });
+  boxMode.env.BOX_MODE_FILES_VERSION = PLUGIN_VERSION;
   guardOn(boxMode);
   assert.equal((await boxModeLine(start(t, boxMode).h))?.reason, "boxModeOn");
   assert.equal(logins(boxMode), 0);
