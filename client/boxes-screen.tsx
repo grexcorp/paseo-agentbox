@@ -438,7 +438,7 @@ function ProjectFacts({
     all.push({
       label: BOX_TEXTS.facts.claude,
       value: <AccountPiece mark={claude.mark} name={claude.title} how={claude.how} theme={theme} />,
-      pill: <StatusPill tone={claude.pill.tone} label={claude.pill.word} theme={theme} />,
+      pill: claude.pill === null ? null : <StatusPill tone={claude.pill.tone} label={claude.pill.word} theme={theme} />,
     });
   }
   return (

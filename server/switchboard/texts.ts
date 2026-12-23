@@ -338,7 +338,7 @@ export const rpcText = {
 export const pairNoteText: Record<PairNoteKind, string> = {
   "from-unlisted": "Paseo no longer lists the sending project.",
   "to-unlisted": "Paseo no longer lists the receiving project.",
-  "to-name-shared": "Paseo lists another project under the receiving project's name, so no message can name it.",
+  "to-name-shared": "Two projects have the receiving project's name, so no message can name it.",
   "to-no-root": "The receiving project has no root path, so no agent can be started there.",
   "provider-not-offered": "Paseo does not offer this provider (missing or switched off).",
   "model-not-offered": "The provider does not offer this model.",

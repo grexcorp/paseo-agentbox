@@ -71,7 +71,7 @@ function phaseOf(values: Pick<Settings, "activeIn">, status: JobRead): Exclude<P
 /** The pieces that more than one sentence of the table is made of, each said once. */
 const JOB_OFF = "This job is off.";
 const TURN_ON = "Turn it on in the Messages tab.";
-const UNREAD = "Where this job is can't be read right now";
+const UNREAD = "Where this job is can't be read";
 const LOG_SAYS_WHY = "plugin log says why";
 
 /** The sentences of the table, the same in every tab and tile. */

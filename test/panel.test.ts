@@ -95,7 +95,7 @@ test("the panel's session in one line, with a pill only where it asks for a look
   assert.deepEqual(session(answered({ session: both })).opens, ["It gives access to github and gitea."]);
 });
 
-test("the panel promises a session only where the next start can fetch one: not after a failed one, with services in conflict or with none granted", () => {
+test("the panel promises a session only where the next start can fetch one: not after a failed one, with services in conflict or none granted, nor while the connection isn't set up or Infisical doesn't answer", () => {
   const conflict = describeConflict({ a: "github", b: "gitea", keys: ["git.example.com:443"] });
   for (const [what, patch, pill] of [
     ["the last start got none", { lastError: FAILED }, "Not working"],
@@ -105,6 +105,14 @@ test("the panel promises a session only where the next start can fetch one: not 
     const said = sessionView(answered({ session: null, ...patch } as Partial<ProjectStatus>), false);
     assert.deepEqual([lineOf(said.line), said.pill?.word], ["No session yet", pill], what);
   }
+  // Nor while the connection isn't set up, or Infisical didn't give the service list when it was last asked.
+  const line = (problems: string[], listFails: boolean) =>
+    lineOf(
+      panelRows(answered({ session: null }), false, problems, listFails).find((row) => row.key === "session")!.line,
+    );
+  assert.equal(line([], false), "The next agent or terminal start fetches one");
+  assert.equal(line(["Set the proxy URL"], false), "No session yet");
+  assert.equal(line([], true), "No session yet");
 });
 
 test("what went wrong with the panel's session stands under its row in whole sentences: why it can't be read, the last error", () => {
@@ -174,7 +182,7 @@ test("L25: the panel tells what the connection lacks from the saved settings, an
   const calls = nodesIn(panel).flatMap((n) =>
     ts.isCallExpression(n) && printed(n.expression) === "panelRows" ? [n.arguments.map(printed)] : [],
   );
-  assert.deepEqual(calls, [["read", "blocked", "values === null ? [] : connectionProblems(values)"]]);
+  assert.deepEqual(calls, [["read", "blocked", "values === null ? [] : connectionProblems(values)", "listFails"]]);
   assert.ok(!nodesIn(panel).some((n) => ts.isIdentifier(n) && n.text === "configProblems"));
   const [read] = nodesIn(panel).filter((n) => ts.isVariableDeclaration(n) && n.name.getText() === "read");
   assert.match(

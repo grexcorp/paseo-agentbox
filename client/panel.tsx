@@ -185,7 +185,8 @@ function ProjectPanel({
     status.data === undefined && status.isError ? { state: "failed", error: messageOf(status.error) } : known(status);
   // The metadata, or the plugin's own record when the metadata write failed.
   const blocked = untrusted || status.data?.untrusted === true;
-  const rows = panelRows(read, blocked, values === null ? [] : connectionProblems(values));
+  const listFails = catalog.isError || (catalog.data?.error ?? null) !== null;
+  const rows = panelRows(read, blocked, values === null ? [] : connectionProblems(values), listFails);
   const off = saving || work !== null;
   const fetchedAt = catalog.data?.fetchedAt ?? null;
   const sessions: ListRow[] = [

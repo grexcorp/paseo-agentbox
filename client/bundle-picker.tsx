@@ -87,7 +87,7 @@ export function BundlePicker({
         label={service.name}
         hint={
           conflicts[0]
-            ? `Shares ${conflicts[0].keys.join(", ")} with ${conflicts.map((c) => c.b).join(", ")}; one session cannot hold both`
+            ? `Shares ${conflicts[0].keys.join(", ")} with ${conflicts.map((c) => c.b).join(", ")}; one session can't hold both`
             : through.length > 0
               ? `Comes with the whole bundle ${through.join(", ")}. Switching it off picks the rest of that bundle one by one.`
               : serviceHint(service)
@@ -160,7 +160,7 @@ export function BundlePicker({
             hint={[
               state,
               ...preview.map((l) => `Switching it on: ${describeLeftOut(l)}`),
-              storable ? "" : "This bundle name cannot be stored; pick its services one by one.",
+              storable ? "" : "This bundle name can't be stored; pick its services one by one.",
             ]
               .filter(Boolean)
               .join(" ")}

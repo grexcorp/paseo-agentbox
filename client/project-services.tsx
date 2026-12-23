@@ -64,7 +64,7 @@ function Bundles({
     <SettingsSection title="Access bundles" info={BUNDLES_INFO}>
       {catalogError ? (
         <SettingsCard>
-          <SettingsRow label="Cannot read the services" error={catalogError} />
+          <SettingsRow label="Can't read the services" error={catalogError} />
         </SettingsCard>
       ) : (
         <BundlePicker services={services} entries={entries} onChange={onChange} disabled={disabled} theme={theme} />

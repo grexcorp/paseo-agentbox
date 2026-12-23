@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard } from "@getpaseo/plugin/client/ui";
+import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -34,7 +34,7 @@ import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
 import { SPACE } from "./shapes";
-import { Prose } from "./visuals";
+import { AttentionCard, Button, Prose } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** Every query the rows read, by its key: what Check Again reads again. */
@@ -43,10 +43,12 @@ const OVERVIEW_KEYS = [...MESSAGES_KEYS, SB_SCHEDULES_KEY, CLAUDE_STATUS_KEY, SE
 /** The welcome, once per device until hidden. */
 function Intro({ onDone, theme }: { onDone(): void } & Pick<PluginSurfaceProps, "theme">) {
   return (
-    <SettingsCard>
+    <AttentionCard lines="paseo" theme={theme}>
       <Prose title={OVERVIEW_TEXTS.welcome} lines={OVERVIEW_TEXTS.welcomeLines} theme={theme} />
-      <SettingsAction label={OVERVIEW_TEXTS.shownOnce} actionLabel={OVERVIEW_TEXTS.gotIt} onPress={onDone} />
-    </SettingsCard>
+      <SettingsRow label={OVERVIEW_TEXTS.shownOnce}>
+        <Button size="small" label={OVERVIEW_TEXTS.gotIt} onPress={onDone} theme={theme} />
+      </SettingsRow>
+    </AttentionCard>
   );
 }
 

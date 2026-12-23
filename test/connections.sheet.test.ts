@@ -169,7 +169,7 @@ test("the projects a project may message: every other project with a root path, 
   assert.deepEqual(
     view.ticks.map((t) => [t.title, t.on, t.pill?.word ?? null, t.hint, t.disabled]),
     [
-      ["research-notes", true, "Working", null, false],
+      ["research-notes", true, null, null, false],
       ["billing-api", false, null, null, false],
       ["blog", false, null, null, false],
       ["p-gone", true, "Not working", T.notListed, false],
@@ -756,7 +756,7 @@ test("removed projects (Switchboard's projects test): an ID with settings left t
       {
         text: T.removedText,
         summary:
-          "May message no project · receives from web-shop · within the project off · schedules set by agents off, 0 of at most 3",
+          "May message no project · receives from web-shop · within the project off · agents' schedules off (0 of 3)",
         waits: null,
       },
     ],
@@ -799,13 +799,13 @@ test("what is left of a removed project, as Switchboard's summary said it (its p
   });
   assert.equal(
     leftOf(doc, "a", names, 1),
-    "May message Beta, Gamma · receives from Beta · within the project on · schedules set by agents on, 1 of at most 3",
+    "May message Beta, Gamma · receives from Beta · within the project on · agents' schedules on (1 of 3)",
   );
   assert.equal(
     leftOf(messagesSchema.parse({ activeIn: "agentbox" }), "c", names, 0),
-    "May message no project · receives from no project · within the project off · schedules set by agents off, 0 of at most 3",
+    "May message no project · receives from no project · within the project off · agents' schedules off (0 of 3)",
   );
-  assert.equal(leftOf(doc, "a", names, null).endsWith("schedules set by agents on, at most 3"), true);
+  assert.equal(leftOf(doc, "a", names, null).endsWith("agents' schedules on (at most 3)"), true);
 });
 
 test("caps where something is added: the control says why before it is pressed, as the write would refuse it", () => {

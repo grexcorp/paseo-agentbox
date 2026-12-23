@@ -171,7 +171,7 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
     assert.deepEqual(
       route.state,
       works
-        ? { tone: "success", word: "Working", key: "working", reason: null }
+        ? { tone: "success", word: null, key: "working", reason: null }
         : { tone: "warning", word: "Not working", key: "not-working", reason: pairNoteText["to-name-shared"] },
     );
 

@@ -221,7 +221,7 @@ export const CONNECTION_TEXTS = {
       from: (names: string) => `receives from ${names}`,
       within: (on: boolean) => `within the project ${on ? "on" : "off"}`,
       schedules: (on: boolean, recorded: number | null, cap: number) =>
-        `schedules set by agents ${on ? "on" : "off"}, ${recorded === null ? `at most ${cap}` : `${recorded} of at most ${cap}`}`,
+        `agents' schedules ${on ? "on" : "off"} (${recorded === null ? `at most ${cap}` : `${recorded} of ${cap}`})`,
     },
     addService: titleCase("Add the Service"),
     removedText: "Paseo no longer lists this project. Its settings for messages are still here.",

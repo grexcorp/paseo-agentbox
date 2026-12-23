@@ -322,9 +322,9 @@ test("MT7: a rule's notes from one map are exactly those the walk over the serve
         routes.forEach((rule, i) => {
           const before = without[i]!;
           const key = `${rule.fromProject}>${rule.toProject}`;
-          if (before.word !== "Working") return assert.deepEqual(got[i], before, key);
+          if (before.key !== "working") return assert.deepEqual(got[i], before, key);
           if (notes.state !== "read")
-            return assert.equal(got[i]!.word, notes.state === "reading" ? "Checking" : "Unknown", key);
+            return assert.equal(got[i]!.word, notes.state === "reading" ? "Checking" : "Not checked", key);
           const walked = walkedNotesOf(notes, rule);
           const first = walked.state === "read" ? walked.value[0] : undefined;
           assert.deepEqual(

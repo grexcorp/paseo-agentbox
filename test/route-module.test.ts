@@ -73,7 +73,7 @@ function stateOf(patch: Partial<RouteInputs> = {}): RouteState {
   return all[0]!.state;
 }
 const checking = (unread: string) => ({ tone: "muted", word: "Checking", key: "checking", reason: null, unread });
-const unknown = (unread: string) => ({ tone: "muted", word: "Unknown", key: "unknown", reason: null, unread });
+const unknown = (unread: string) => ({ tone: "muted", word: "Not checked", key: "unknown", reason: null, unread });
 const notWorking = (reason: string) => ({ tone: "warning", word: "Not working", key: "not-working", reason });
 
 test("the route module gives every route of the document once, keyed FROM>TO by its first rule, a rule without a project none", () => {
@@ -83,7 +83,7 @@ test("the route module gives every route of the document once, keyed FROM>TO by 
   assert.deepEqual(
     all.map((r) => [r.key, r.rule, r.state.word]),
     [
-      ["prj_web>prj_docs", RULE, "Working"],
+      ["prj_web>prj_docs", RULE, null],
       ["prj_web>prj_mail", mail, "Not working"],
     ],
   );
@@ -92,7 +92,7 @@ test("the route module gives every route of the document once, keyed FROM>TO by 
 });
 
 test("the route module decides a route from the document: messages on, its one complete rule, messages within a project allowed", () => {
-  assert.deepEqual(stateOf(), { tone: "success", word: "Working", key: "working", reason: null });
+  assert.deepEqual(stateOf(), { tone: "success", word: null, key: "working", reason: null });
   assert.deepEqual(stateOf({ messages: { ...ON, stage2Enabled: false } }), {
     tone: "muted",
     word: "Off",
@@ -114,7 +114,7 @@ test("the route module decides a route from the document: messages on, its one c
       messages: { ...ON, pairs: [within], allowSameProject: { [RULE.fromProject]: true } },
       notes: read([noted(within, [])]),
     }).word,
-    "Working",
+    null,
   );
 });
 
@@ -131,16 +131,16 @@ test("the route module with the job status reading, failed and read: while the d
   // The job's word comes first, messages on or off.
   assert.equal(
     stateOf({ messages: { ...away, stage2Enabled: false }, jobStatus: { state: "failed" } }).word,
-    "Unknown",
+    "Not checked",
   );
   for (const jobStatus of [{ state: "reading" }, { state: "failed" }, read({ state: "active" })] as Known<JobRead>[])
-    assert.equal(stateOf({ jobStatus }).word, "Working", jobStatus.state);
+    assert.equal(stateOf({ jobStatus }).word, null, jobStatus.state);
 });
 
 test("the route module with the listener reading, failed and read: Checking, Unknown, and by how its answer fits the document", () => {
   assert.deepEqual(stateOf({ listener: { state: "reading" } }), checking("listener"));
   assert.deepEqual(stateOf({ listener: { state: "failed" } }), unknown("listener"));
-  assert.equal(stateOf({ listener: read(LISTENING) }).word, "Working");
+  assert.equal(stateOf({ listener: read(LISTENING) }).word, null);
   // Off while the document has messages on: an answer from before the part applied it (MT2).
   assert.deepEqual(stateOf({ listener: read({ state: "off", text: "Off" }) }), checking("listener"));
   assert.deepEqual(stateOf({ listener: read({ ...LISTENING, port: 9999 }) }), checking("listener"));
@@ -156,7 +156,7 @@ test("the route module with the notes reading, failed and read: Checking, Unknow
   const note = "Paseo no longer lists the receiving project.";
   assert.deepEqual(stateOf({ notes: read([noted(RULE, [note, "second"]), noted(RULE, ["later"])]) }), notWorking(note));
   // A note on another rule is not this route's.
-  assert.equal(stateOf({ notes: read([noted({ ...RULE, model: "fable" }, [note])]) }).word, "Working");
+  assert.equal(stateOf({ notes: read([noted({ ...RULE, model: "fable" }, [note])]) }).word, null);
 });
 
 test("the route module with the Agent Vault document reading, failed and read: Checking, Unknown, a project without the messages service by its name; not needed without a messages service", () => {
@@ -179,9 +179,9 @@ test("the route module with the Agent Vault document reading, failed and read: C
   const bundled = read(
     vaultSchema.parse({ defaultServices: [], assignments: { prj_web: ["bundle:tools"], prj_docs: ["messages"] } }),
   );
-  assert.equal(stateOf({ vault: bundled }).word, "Working");
+  assert.equal(stateOf({ vault: bundled }).word, null);
   for (const vault of [{ state: "reading" }, { state: "failed" }] as const)
-    assert.equal(stateOf({ messages: { ...ON, messagesService: null }, vault }).word, "Working", vault.state);
+    assert.equal(stateOf({ messages: { ...ON, messagesService: null }, vault }).word, null, vault.state);
 });
 
 test("the route module names the first read a route waits for or lacks, in the order listener, notes, Agent Vault document", () => {
@@ -266,12 +266,12 @@ const anyHost = anyDocument.chain((messages) =>
 );
 
 /** A state's pill: what every surface shows of it. */
-const pill = (s: { tone: string; word: string }) => `${s.word}/${s.tone}`;
+const pill = (s: { tone: string; word: string | null }) => `${s.word}/${s.tone}`;
 /** The checklist's state for the routes' words, as it says them all in one item. */
 function checkedAs(states: readonly RouteState[]): string {
-  if (states.every((s) => s.word === "Working")) return "done";
+  if (states.every((s) => s.key === "working")) return "done";
   if (states.some((s) => s.word === "Checking")) return "checking";
-  if (states.some((s) => s.word === "Unknown")) return "unknown";
+  if (states.some((s) => s.key === "unknown")) return "unknown";
   return "todo";
 }
 
@@ -314,12 +314,12 @@ test("one state per route on every surface: for any document, job status, listen
           instructions: { state: "reading" },
           catalog: { state: "reading" },
         });
-        for (const tick of sheet.ticks)
-          assert.equal(
-            tick.pill === null ? undefined : pill(tick.pill),
-            byKey.get(`${p.id}>${tick.id}`),
-            `the sheet of ${p.id}: ${tick.id}`,
-          );
+        for (const tick of sheet.ticks) {
+          const state = given.find((r) => r.key === `${p.id}>${tick.id}`)?.state;
+          const said = state === undefined || state.word === null ? null : pill(state);
+          const where = `the sheet of ${p.id}: ${tick.id}`;
+          assert.deepEqual([tick.on, tick.pill && pill(tick.pill)], [state !== undefined, said], where);
+        }
       }
 
       // Messages: the checklist's routes item and the tile, which count the routes and say them in one word.
@@ -332,7 +332,7 @@ test("one state per route on every surface: for any document, job status, listen
         vault: host.vault,
       };
       const item = checklist(host.messages, reads).find((i) => i.step === "routes")!;
-      const working = given.filter((r) => r.state.word === "Working").length;
+      const working = given.filter((r) => r.state.key === "working").length;
       if (item.state !== "waiting" && given.length > 0) {
         const states = given.map((r) => r.state);
         assert.equal(item.state, checkedAs(states), "the checklist");

@@ -360,15 +360,15 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
         label: "Not set up yet",
         hint: "Set the proxy URL. The sections below go in order.",
       },
-      "Not set up yet. The Agent Vault tab goes through it step by step.",
+      "Not set up yet. The Agent Vault tab asks for all it needs.",
     ],
     [
       {
         tone: "danger",
-        label: "Cannot read the services",
+        label: "Can't read the services",
         hint: "Infisical is not reachable (503). Try Again in a moment.",
       },
-      "Cannot read the services. The Agent Vault tab says why and what to do.",
+      "Can't read the services. The Agent Vault tab says why and what to do.",
     ],
     [
       { tone: "danger", label: "Test failed at 12:05", hint: "Proxy: The proxy does not answer. Check the proxy URL." },
@@ -380,10 +380,10 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
     ],
   ];
   for (const [state, said] of cases) assert.equal(line(state), said);
-  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Ready" } as ConnectionState), {
+  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Active" } as ConnectionState), {
     line: cases[0]![1],
     tone: "success",
-    pill: "Ready",
+    pill: "Active",
   });
 });
 

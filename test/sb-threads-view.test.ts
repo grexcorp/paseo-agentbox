@@ -256,7 +256,9 @@ test("the screen's one sentence: the job phase's while this plugin does not do t
   for (const values of [ON, { ...ON, activeIn: "not-here" as const }, { ...ON, stage2Enabled: false }]) {
     for (const status of statuses) {
       const note = threadsView(input({ document: read(values), status })).note;
-      assert.deepEqual(note, phaseView(values, status).note ?? (values.stage2Enabled ? null : PHASE_TEXTS.messagesOff));
+      // While it is read the page shows grey rows, and no sentence that would go away again.
+      const said = phaseView(values, status).note ?? (values.stage2Enabled ? null : PHASE_TEXTS.messagesOff);
+      assert.deepEqual(note, status.state === "reading" ? null : said);
     }
   }
   assert.equal(threadsView(input()).note, null);

@@ -260,10 +260,10 @@ test("routes: each route of the messages document once, by its projects' titles,
       "Not working",
       "blog doesn't have the messages service, so its agents can't send or answer messages.",
     ],
-    ["p-notes>p-shop", "research-notes", true, "web-shop", true, "Working", null],
+    ["p-notes>p-shop", "research-notes", true, "web-shop", true, null, null],
     ["p-shop>p-gone", "web-shop", true, "p-gone", false, "Not working", "Paseo no longer lists the receiving project."],
-    ["p-shop>p-notes", "web-shop", true, "research-notes", true, "Working", null],
-    ["p-shop>p-shop", "web-shop", true, "web-shop", true, "Working", null],
+    ["p-shop>p-notes", "web-shop", true, "research-notes", true, null, null],
+    ["p-shop>p-shop", "web-shop", true, "web-shop", true, null, null],
   ]);
   assert.deepEqual(
     m.routes!.map((r) => r.within),
@@ -312,7 +312,7 @@ test("a route's state is the route module's for its first rule, with the project
   const reading = connectionsModel(inputs({ ...ROUTES, listener: { state: "reading" } }));
   assert.equal(reading.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
   const failed = connectionsModel(inputs({ ...ROUTES, notes: { state: "failed" } }));
-  assert.equal(failed.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Unknown");
+  assert.equal(failed.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Not checked");
   const deaf = connectionsModel(
     inputs({ ...ROUTES, listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }),
   );
@@ -325,12 +325,12 @@ test("a route's state is the route module's for its first rule, with the project
     const unnamed = connectionsModel(
       inputs({ ...ROUTES, vault, messages: read({ ...values, messagesService: null }) }),
     );
-    assert.equal(unnamed.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, "Working", JSON.stringify(vault));
+    assert.equal(unnamed.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, null, JSON.stringify(vault));
   }
   // With one named, while the Agent Vault settings load or cannot be read, a route is Checking or Unknown, never Working.
   for (const [state, word] of [
     ["reading", "Checking"],
-    ["failed", "Unknown"],
+    ["failed", "Not checked"],
   ] as const) {
     const unknown = connectionsModel(inputs({ ...ROUTES, vault: { state } }));
     for (const key of ["p-shop>p-notes", "p-blog>p-shop"])
@@ -343,7 +343,7 @@ test("a route's state is the route module's for its first rule, with the project
       vault: read({ ...valueOf(ROUTES.vault), defaultServices: ["bundle:team"] }),
     }),
   );
-  assert.equal(bundled.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, "Working");
+  assert.equal(bundled.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, null);
   // A note on the route's rule says why, in the words the server sent with it.
   const noted = connectionsModel(
     inputs({

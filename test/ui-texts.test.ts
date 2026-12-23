@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { ROUTE_LOOKS } from "../client/sb-routes";
 import { DISCLOSURE_TEXTS, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
-import { functionIn, jsxIn, parseSource } from "./source-code";
+import { functionIn, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { ROOT } from "./sources";
 
 /** The props that carry a button's, toggle's or jump's label, per piece. */
@@ -583,7 +584,6 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
   assert.deepEqual(lessOnly, {
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-sheet.tsx": ["Less", "Less"],
-    "client/settings-screen.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
@@ -765,15 +765,49 @@ test("L20: one save line says whether typed values are saved: its words stand on
   }
 });
 
-test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {
-  assert.equal(new Set(PILL_WORDS).size, PILL_WORDS.length, "a word twice");
-  for (const word of PILL_WORDS) {
-    assert.equal(word.charAt(0), word.charAt(0).toUpperCase(), word);
-    assert.equal(word.slice(1), word === "OK" ? "K" : word.slice(1).toLowerCase(), `${word}: sentence case`);
-  }
-  const words: readonly string[] = PILL_WORDS;
-  for (const gone of ["Setup needed", "Closes starts"]) assert.ok(!words.includes(gone), gone);
-  for (const kept of ["Not set up", "Not ready"]) assert.ok(words.includes(kept), kept);
+test("F16: a pill says one of eleven words, in sentence case; what is fine has none, and whatever doesn't work says Not working", () => {
+  assert.deepEqual(PILL_WORDS, [
+    "Active",
+    "Archived",
+    "At limit",
+    "Blocked",
+    "Busy",
+    "Checking",
+    "Needs a look",
+    "Not checked",
+    "Not set up",
+    "Not working",
+    "Off",
+  ]);
+  for (const word of PILL_WORDS) assert.equal(word.slice(1), word.slice(1).toLowerCase(), `${word}: sentence case`);
+  // The states shared by the tabs, by their tone: a fine one has no pill. The other states of a tab are in its own test.
+  const { working, "not-working": broken } = ROUTE_LOOKS;
+  assert.deepEqual([working.word, broken.word], [null, "Not working"]);
+  // Green is only Active: the account new agents get, one of several, and a part's own state, whose pill the Overview
+  // leaves out while the part is fine (`overviewRows`).
+  const green = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f))
+    .flatMap((f) =>
+      nodesIn(parseSource(f, readFileSync(join(CLIENT, f), "utf8")))
+        .filter(ts.isObjectLiteralExpression)
+        .map(
+          (node) =>
+            new Map(
+              node.properties.flatMap((p) =>
+                ts.isPropertyAssignment(p) ? [[printed(p.name), printed(p.initializer)] as const] : [],
+              ),
+            ),
+        )
+        .filter((of) => of.get("tone") === '"success"')
+        .flatMap((of) => [of.get("word"), of.get("pill")])
+        .filter((said) => said !== undefined && said !== "null")
+        .map((said) => `${f}: ${said}`),
+    );
+  assert.ok(green.length > 0);
+  assert.deepEqual(
+    green.filter((said) => !said.endsWith('"Active"')),
+    [],
+  );
 });
 
 test("F16: every pill takes its word from the list: a word outside it, or any string, does not compile in StatusPill, RoutePill or a view's pill", () => {
