@@ -180,7 +180,7 @@ test("B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_
 test("B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so", async () => {
   const w = world({ containerfile: OWN });
   const before = await w.image.read();
-  assert.deepEqual(before, { present: false, own: true, job: null });
+  assert.deepEqual(before, { present: false, own: true, askFirst: false, job: null });
   w.podmanRuns();
   const job = await w.build();
   assert.deepEqual([job?.state, job?.reason], ["done", null]);
@@ -205,7 +205,7 @@ test("B28 B76: a build builds the plugin's image, then the own one on it with fi
   assert.equal(readFileSync(join(folder, "Containerfile"), "utf8"), CONTAINERFILE);
   assert.equal(readFileSync(join(ownFolder, "Containerfile"), "utf8"), OWN);
   assert.equal(statSync(join(ownFolder, "Containerfile")).mode & 0o777, 0o644);
-  assert.deepEqual(await w.image.read(), { present: true, own: true, job: w.image.job() });
+  assert.deepEqual(await w.image.read(), { present: true, own: true, askFirst: false, job: w.image.job() });
   assert.deepEqual(w.logs, ["box image: build: done"]);
 });
 

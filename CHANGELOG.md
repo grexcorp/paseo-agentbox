@@ -7,12 +7,21 @@
 `paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
 folder `$PASEO_HOME/plugin-data/agentbox`.
 
+The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from Podman and Paseo stay under Apache-2.0
+([THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)).
+
 ### Changed
 
 - The client ID and secret stored in the app are sent only to the Infisical they were entered for. After a change of the
   Infisical URL to another address the app asks for both again; changed back, they work again. Credential files you
   manage yourself are read only when they hold an Infisical client ID or client secret and nothing else (docs/security.md,
   "Client ID and secret"; invariant S9).
+- Built-in boxes: the plugin downloads nothing for the box image before you agreed once. The first start of an agent, and
+  in box mode the start of the plugin, built the image by itself. Until you agree, a start is refused with the way to
+  *Build Image* in the *Boxes* tab, and *Create Box…* opens the same dialog, which now says what is loaded from where. Setting up
+  box mode from the app counts as agreeing, `setup.sh on` in a terminal does not. After that the plugin builds as before,
+  also a new version's image. A box image that is already there counts, so an update turns nothing off (docs/setup.md,
+  "Built-in boxes"; invariant B38).
 - Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
   command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
   fails puts the host's files, the units and Paseo back; the plugin itself may have the new version already, and the next

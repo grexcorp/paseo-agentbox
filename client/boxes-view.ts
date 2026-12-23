@@ -5,6 +5,7 @@ import {
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  BUILD_NOT_ALLOWED,
   LINKED_FILES,
   OTHER_PROJECTS_DATA,
   PREVIEW_PORT_TAKEN,
@@ -122,6 +123,8 @@ export type RowAct =
   | { kind: "setUp" | "delete"; name: string }
   | { kind: "create"; project: string; home: HomeWithoutRecord }
   | { kind: "move"; group: string; title: string }
+  /** The image's build dialog, which a new box's button opens while the user was not asked yet (B38). */
+  | { kind: "image" }
   | { kind: "clearGroups" }
   | { kind: "readGroups" };
 
@@ -264,6 +267,8 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
       return BOX_TEXTS.portTaken(BOX_TEXTS.verbs[action], called(name), port ?? null);
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
+    case BUILD_NOT_ALLOWED:
+      return BOX_TEXTS.buildNotAllowed(BOX_TEXTS.verbs[action], called(name));
     case LINKED_FILES:
       return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
     default:
@@ -331,7 +336,8 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
 /**
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
  * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
- * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did.
+ * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did. While
+ * the image has to be built and the user never agreed to that (`askFirst`), it opens the build dialog (B38).
  */
 function nextButton(
   { projectId }: RowBase,
@@ -341,6 +347,7 @@ function nextButton(
   preview: PreviewLink | null,
   home: HomeWithoutRecord | null,
   asked: boolean,
+  askFirst: boolean,
 ): RowButton | null {
   const stops = box !== null && boxNoNetwork(box);
   if (busy === "new")
@@ -350,6 +357,7 @@ function nextButton(
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
   if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
   if (busy !== null) return null;
+  if (box === null && projectId !== null && askFirst) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
   // The project by its id: the plugin makes the box for exactly this project's folder.
   if (box === null && projectId !== null && home !== null)
     return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
@@ -383,6 +391,7 @@ function boxRow(
   previewBase: PreviewBase,
   home: HomeWithoutRecord | null = null,
   asked = false,
+  askFirst = false,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const update = box !== null && boxUpdate(box);
@@ -390,7 +399,7 @@ function boxRow(
   const address = box === null ? null : safePreview(box.preview, previewBase);
   const reported = box === null ? null : boxStateFact(box);
   const preview = running && address !== null ? { address, base: previewBase } : null;
-  const button = nextButton(base, name, box, busy, preview, home, asked);
+  const button = nextButton(base, name, box, busy, preview, home, asked, askFirst);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
     look: update ? BOX_TEXTS.updateAvailable : null,
@@ -602,6 +611,7 @@ export function boxesView(
       list.previewBase,
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
+      list.image?.askFirst === true,
     );
   });
   const others = read.others.map((box) =>

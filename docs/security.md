@@ -77,7 +77,8 @@ the daemon user, without a shell, in the folder `/`, and gets only the few varia
 (invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
 into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
 B28). It downloads the base system and the tools from Docker Hub, Debian's package servers and npm at build time; the image
-is only as trustworthy as those sources.
+is only as trustworthy as those sources. So the first build on a host runs only after the user agreed in a dialog that
+names them (invariant B38).
 
 <a id="own-files"></a>
 

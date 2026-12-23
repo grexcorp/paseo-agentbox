@@ -40,8 +40,11 @@ export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
  * with the sentence that says so and where to build the image.
  */
 export const CREATE_IMAGE_FAILED = "missing: image build failed";
+/** A creation that built no image as the user never agreed to that (B38): told apart as `CREATE_IMAGE_FAILED` is. */
+export const CREATE_NOT_ALLOWED = "missing: image build not allowed yet";
 /** The marks of a box that is missing, each with its own sentence of the own starter. */
-export type MissingMark = typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED;
+export type MissingMark =
+  typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED | typeof CREATE_NOT_ALLOWED;
 
 /**
  * The mark of a box that runs without a network (B154), in its state folder: the own starter writes it as it refuses

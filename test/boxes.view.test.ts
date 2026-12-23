@@ -103,6 +103,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
+import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -2226,8 +2227,12 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
 });
 
 /** An image in the box list's answer: there or not, with its latest build. */
-const listed = (present: boolean | null, job: NonNullable<BoxesResult["image"]>["job"] = null, own = false) =>
-  answer([], { image: { present, own, job } });
+const listed = (
+  present: boolean | null,
+  job: NonNullable<BoxesResult["image"]>["job"] = null,
+  own = false,
+  askFirst = false,
+) => answer([], { image: { present, own, askFirst, job } });
 const imageLine = (light: SetupLine["light"], reason: SetupReason) => setupRead([setupLine("image", light, reason)]);
 const RUNNING = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
 /** The one button that builds the image, wherever it stands. */
@@ -2304,6 +2309,48 @@ test("B28 B150: a failed build says why in plain words by its fixed reason and o
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
 });
 
+test("B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too", () => {
+  const asks = listed(false, null, false, true);
+  const closed = setupRead([{ ...setupLine("image", "red", "imageNotAllowed"), closes: true }]);
+  const said = setupView(closed, asks).steps[0]?.line.text ?? "";
+  assert.match(said, /downloads software.*Agents can't start until then/);
+  // A build that failed says why, also when the agreement could not be noted (a full disk).
+  const broken = {
+    state: "failed" as const,
+    reason: "could not start" as const,
+    startedAt: iso(CHECKED),
+    endedAt: iso(CHECKED),
+  };
+  const { text } = setupView(closed, listed(false, broken, false, true)).steps[0]?.line ?? {};
+  assert.ok(text?.includes(BOX_TEXTS.image.failed["could not start"]), String(text));
+  const step = setupView(imageLine("red", "imageNotAllowed"), asks);
+  assert.deepEqual([step.steps[0]?.title, step.steps[0]?.button], ["Build the box image", BUILD]);
+  // While the checks can't be shown, the box list alone tells the same; a build under way is told as such.
+  assert.equal(
+    setupView(imageLine("red", "imageNotAllowed"), listed(false, RUNNING)).steps[0]?.line.state?.dot,
+    "busy",
+  );
+
+  const view = boxesView(
+    PROJECTS,
+    answer([], {
+      image: { present: false, own: false, askFirst: true, job: null },
+      homesWithoutRecord: [keptHome("web-shop")],
+    }),
+  );
+  for (const project of ["Web shop", "Research notes"])
+    assert.deepEqual(row(view, project).button, { label: "Create Box…", act: { kind: "image" } });
+  assert.equal(row(boxesView(PROJECTS, listed(false)), "Research notes").button?.act?.kind, "send");
+
+  for (const said of [saidBy(imageBuildDialog()), saidBy(boxModeDialog(null))]) {
+    for (const part of ["Docker Hub", "Debian", "Claude Code and Codex from npm", "by itself whenever it's missing"])
+      assert.ok(said.includes(part), `${part}: ${said}`);
+  }
+  const failed = job("web-shop", { action: "new", state: "failed", reason: BUILD_NOT_ALLOWED });
+  const [notice] = row(boxesView(PROJECTS, answer([], { jobs: [failed] })), "Web shop").notices;
+  assert.match(notice?.text ?? "", /Press Build Image…/);
+});
+
 /** All a dialog says: its sentences, then its facts. */
 const saidBy = (dialog: { text: string; facts: ReadonlyArray<{ label: string; value: string }> }) =>
   [dialog.text, ...dialog.facts.map((fact) => `${fact.label}: ${fact.value}`)].join(" ");
@@ -2351,7 +2398,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     boxesView(
       PROJECTS,
       answer([box("web-shop")], {
-        image: { present: true, own: false, job: null },
+        image: { present: true, own: false, askFirst: false, job: null },
         jobs: [job("web-shop", { action: "renew", state: "failed", reason: "build failed" })],
       }),
     ),
@@ -2945,7 +2992,17 @@ test("the box mode dialog says what box mode is, that it runs only Claude and Co
   assert.deepEqual([dialog.title, dialog.text], [B.title, B.what]);
   assert.match(B.what, /restarts Paseo, and the app connects again/);
   // What it means, a line each: what ends, the providers, whose folder it is then, the service, a failure, the way back.
-  assert.deepEqual(dialog.facts, [B.ends, B.providers, B.folder, B.stops("paseo.service"), B.fails, B.back]);
+  assert.deepEqual(dialog.facts, [
+    B.ends,
+    B.providers,
+    B.folder,
+    B.image,
+    BOX_TEXTS.image.loads,
+    BOX_TEXTS.image.later,
+    B.stops("paseo.service"),
+    B.fails,
+    B.back,
+  ]);
   assert.match(B.ends.value, /^Agents and terminals end/);
   assert.match(B.providers.value, /^Only Claude and Codex; the setup turns every other one off/);
   assert.match(B.fails.value, /everything is put back/);
