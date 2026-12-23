@@ -5,10 +5,12 @@ import { join, posix } from "node:path";
 import fc from "fast-check";
 import {
   checkProgram,
+  checkStartFile,
   REFUSAL,
+  START_FILE_REFUSAL,
   cannotBeChecked,
-  type FileFacts,
   type IdMapFacts,
+  type LinkFacts,
   type PartFacts,
   type ProgramCheck,
 } from "../server/program-check";
@@ -42,7 +44,7 @@ const link = (target: string, uid = ME): Node => ({ type: "symlink", uid, target
  * The file facts of `tree`, as the disk reader gives them: stat follows symlinks, lstat not in the last part. `idMap`
  * is what reading the user namespace's uid map gives; without it the facts read none (no namespace).
  */
-function memoryFacts(tree: Tree, idMap?: IdMapFacts): FileFacts {
+function memoryFacts(tree: Tree, idMap?: IdMapFacts): LinkFacts {
   type Walk = { ok: true; path: string; node: Node } | { ok: false; code: string };
   const walk = (path: string, followLast: boolean): Walk => {
     let hops = 0;
@@ -75,13 +77,17 @@ function memoryFacts(tree: Tree, idMap?: IdMapFacts): FileFacts {
         ? { ok: false, code: w.node.error }
         : w.node.type === "symlink"
           ? { ok: true, type: "symlink", uid: w.node.uid, mode: 0o777 }
-          : { ok: true, type: w.node.type, uid: w.node.uid, mode: w.node.mode };
+          : { ok: true, type: w.node.type, uid: w.node.uid, mode: w.node.mode, id: w.path };
   return {
     stat: (path) => Promise.resolve(facts(walk(path, true))),
     lstat: (path) => Promise.resolve(facts(walk(path, false))),
     realpath: (path) => {
       const w = walk(path, true);
       return Promise.resolve(w.ok ? { ok: true, path: w.path } : { ok: false, code: w.code });
+    },
+    readlink: (path) => {
+      const w = walk(path, false);
+      return Promise.resolve(w.ok && "target" in w.node ? w.node.target : null);
     },
     executable: (path) => {
       const w = walk(path, true);
@@ -506,4 +512,82 @@ test("B26: the refusals are the documented fixed words", () => {
   assert.equal(cannotBeChecked("EACCES"), "cannot be checked (EACCES)");
   // A code that is no plain word never reaches the log as it is.
   assert.equal(cannotBeChecked("a\nb"), "cannot be checked (unknown)");
+});
+
+/** A home with `changes` over it, beside a data folder of the boxes and one of a box's user. */
+const BOX_OWNER = 101000;
+const homeTree = (changes: Tree = {}): Tree => ({
+  "/home": dir(),
+  "/home/u": dir(ME, 0o700),
+  "/home/u/dots": dir(ME),
+  "/home/u/dots/profile": file(ME, 0o644),
+  "/tmp": dir(0, 0o1777),
+  "/srv": dir(),
+  "/srv/data": dir(ME),
+  "/srv/data/shop": dir(ME),
+  "/srv/data/shop/profile": file(ME, 0o644),
+  "/srv/boxed": dir(BOX_OWNER),
+  "/srv/boxed/profile": file(BOX_OWNER, 0o644),
+  ...changes,
+});
+const PROFILE = "/home/u/.profile";
+const startFile = (changes: Tree, name = PROFILE, uid: number | undefined = ME) =>
+  checkStartFile({ file: name, uid, closed: ["/srv/data", "/srv/none"] }, memoryFacts(homeTree(changes)));
+
+test("B26: a login shell's start file passes when nobody else may change it on the whole way, or make it where it is missing", async () => {
+  const there = { ok: true, there: true };
+  assert.deepEqual(await startFile({ [PROFILE]: file(ME, 0o644) }), there);
+  assert.deepEqual(await startFile({ [PROFILE]: file(0, 0o644) }), there);
+  assert.deepEqual(await startFile({ [PROFILE]: link("dots/profile") }), there);
+  assert.deepEqual(await startFile({ [PROFILE]: link("/home/u/dots/../dots/./profile") }), there);
+  assert.deepEqual(await startFile({}), { ok: true, there: false });
+  assert.deepEqual(await startFile({}, "/etc/zsh/zshenv"), { ok: true, there: false });
+  // A home below a link of root's, as on systems with /home in /var.
+  const varHome: Tree = { "/h": link("/home", 0) };
+  assert.deepEqual(await startFile({ ...varHome, [PROFILE]: file(ME, 0o644) }, "/h/u/.profile"), there);
+  assert.deepEqual(await startFile(varHome, "/h/u/.profile"), { ok: true, there: false });
+});
+
+test("B26: a login shell's start file others may change or make, one in a folder boxes write, or a dead link is refused, naming the part", async () => {
+  const cases: Array<[Tree, string, string]> = [
+    [{ [PROFILE]: file(ME, 0o664) }, PROFILE, REFUSAL.writable],
+    [{ [PROFILE]: file(OTHER, 0o644) }, PROFILE, REFUSAL.otherUser],
+    [{ [PROFILE]: dir(ME) }, PROFILE, REFUSAL.notRegular],
+    [{ [PROFILE]: link("dots/profile", OTHER) }, PROFILE, REFUSAL.otherUser],
+    [{ [PROFILE]: link("dots/profile"), "/home/u/dots": dir(ME, 0o775) }, "/home/u/dots", REFUSAL.writable],
+    [{ "/home/u": dir(ME, 0o770) }, "/home/u", REFUSAL.writable],
+    // A file in a sticky folder: anyone may make one there while it is missing.
+    [{ [PROFILE]: link("/tmp/p"), "/tmp/p": file(ME, 0o644) }, "/tmp", REFUSAL.writable],
+    [{ [PROFILE]: link("/srv/data/shop/profile") }, "/srv/data", START_FILE_REFUSAL.boxFolder],
+    // A link in the middle leads there, and out of it again.
+    [
+      { [PROFILE]: link("mid/../../../home/u/dots/profile"), "/home/u/mid": link("/srv/data/shop") },
+      "/srv/data",
+      START_FILE_REFUSAL.boxFolder,
+    ],
+    [{ [PROFILE]: link("dots/none") }, "/home/u/dots/none", START_FILE_REFUSAL.deadLink],
+    [{ [PROFILE]: link(".profile") }, PROFILE, cannotBeChecked("ELOOP")],
+    [{ [PROFILE]: { error: "EACCES" } }, PROFILE, cannotBeChecked("EACCES")],
+  ];
+  for (const [tree, path, reason] of cases) assert.deepEqual(await startFile(tree), { ok: false, path, reason });
+  assert.deepEqual(await checkStartFile({ file: PROFILE, uid: undefined, closed: [] }, memoryFacts(homeTree())), {
+    ok: false,
+    path: PROFILE,
+    reason: REFUSAL.ownerUnknown,
+  });
+});
+
+test("B26: a start file a box wrote in a folder not named closed (PASEO_HOME, a project) is refused by its owner alone, as no box has the host user's uid", async () => {
+  assert.deepEqual(await startFile({ [PROFILE]: link("/srv/boxed/profile") }), {
+    ok: false,
+    path: "/srv/boxed",
+    reason: REFUSAL.otherUser,
+  });
+  // In a project folder of the host user's, the box can write only its own files.
+  const tree: Tree = { "/srv/own": dir(ME), "/srv/own/profile": file(BOX_OWNER, 0o644) };
+  assert.deepEqual(await startFile({ ...tree, [PROFILE]: link("/srv/own/profile") }), {
+    ok: false,
+    path: "/srv/own/profile",
+    reason: REFUSAL.otherUser,
+  });
 });

@@ -1229,7 +1229,8 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   const plugin = join(aside, "plugins", "x", "paseo-agentbox");
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
+  for (const file of ["program-check.ts", "cli-path.mjs"])
+    cpSync(join(ROOT, "server", file), join(plugin, "server", file));
   mkdirSync(join(plugin, "shared"), { recursive: true });
   cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
   cpSync(join(ROOT, "shared", "box-record.ts"), join(plugin, "shared", "box-record.ts"));
