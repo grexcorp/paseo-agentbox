@@ -582,6 +582,27 @@ test("no two curves cross, and each runs from its row to the card or from the ca
   );
 });
 
+test("N11: the curves are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the card, in no order", () => {
+  linearOnLongList(
+    "the curves",
+    "rows at each side",
+    { at: [1000, 100_000], ceilingMs: 3000 },
+    (n) =>
+      (["left", "right"] as const).flatMap((side) =>
+        Array.from({ length: n }, (_, i): End => {
+          const y = ((i * 7919) % n) * 60;
+          return {
+            side,
+            at: { x: side === "left" ? 0 : 840, y, width: 280, height: 52 },
+            color: "#123",
+            arrow: i % 2 === 0,
+          };
+        }),
+      ),
+    (ends) => curves({ x: 400, y: 0, width: 316, height: 190 }, ends),
+  );
+});
+
 test("where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside it", () => {
   const card = { x: 24, y: 40, width: 284, height: 190 };
   const c = up(card, { x: 24, y: 290, width: 284, height: 52 }, "#123");

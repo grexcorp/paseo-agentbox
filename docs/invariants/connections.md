@@ -297,7 +297,8 @@ the warning's (`routeLineColor`): no curve says what its row does not.
 
 - in `test/connections.focus.test.ts`: "no two curves cross, and each runs from its row to the card or from the card to
   its row", "where who reaches the thing stands below it, one arrow leads up into the card, clear of the curves beside
-  it"
+  it", "N11: the curves are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the
+  card, in no order" (`linearOnLongList` in `test/linear-cost.ts`)
 - in `test/visuals.test.ts`: "the map's lines: faint ones faint but there, strong ones in the text colour or an
   account's mark, clearly apart in every Paseo theme"
 

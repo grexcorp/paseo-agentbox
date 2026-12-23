@@ -55,7 +55,7 @@ they have no ceiling.
 A cost test runs with no other test file beside it: `npm test` runs every
 file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).
-The Connections model and the page's view stand in one (N1, N10); the model makes the accounts' cards once, not
+The Connections model, the page's view and its curves stand in one (N1, N10, N11); the model makes the accounts' cards once, not
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
@@ -139,8 +139,9 @@ entry to another):
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` and `linearOnLongList` in `test/linear-cost.ts`)
 - N10 in `test/connections.focus.test.ts`: "N10 for the page: its view is made in linear time: 100 and 1000 projects
   with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their
-  cap, with each kind of thing in the middle, in every list, with and without a search" (`linearOnLongList` in
-  `test/linear-cost.ts`)
+  cap, with each kind of thing in the middle, in every list, with and without a search", and for N11 "N11: the curves
+  are worked out in time that grows as their rows do: 1000 and 100000 rows at each side of the card, in no order"
+  (`linearOnLongList` in `test/linear-cost.ts`)
 - N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
   projects with 50 and 2000 services each, grown past their caps, every second one shared by all, each list given twice,
   each project with an account of its own out of 20, each with a token date" (`linearOnLongList` in
