@@ -28,6 +28,7 @@ import {
   CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  creationMark,
   endCreating,
   markCreating,
   type MissingMark,
@@ -188,12 +189,18 @@ export class BoxActions {
     const alone = ALONE.has(plan.action);
     // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
     const creates = plan.action === "new";
-    const marked = creates ? markCreating(stateFolder(plan.name)) : Promise.resolve(null);
+    // Not a box that is there: it stays as it is, without a mark.
+    const there = creates ? this.madeAlready(plan.name, plan.project, projects, forStart) : Promise.resolve(null);
+    const marked = there.then((end) => {
+      if (end !== null) return end.kind === "done" ? null : end;
+      return creates ? markCreating(stateFolder(plan.name)) : null;
+    });
     const run = alone
       ? aloneOnBox(stateFolder(plan.name), act)
       : creates
         ? marked.then(async (unmarked) => {
-            if (unmarked !== null) return unmarked;
+            const end = (await there) ?? unmarked;
+            if (end !== null) return end;
             const result = await act();
             await endCreating(stateFolder(plan.name), result.kind === "done", missingMark(result));
             return result;
@@ -222,6 +229,21 @@ export class BoxActions {
     this.jobs.set(plan.name, entry);
     this.trim();
     return { ok: true };
+  }
+
+  /**
+   * How a creation ends whose box is there, not marked missing (`BuiltInBoxes.alreadyThere`): done for a start of its
+   * project (`forStart`), as another start's creation made it meanwhile; null when it is not there.
+   */
+  private async madeAlready(
+    name: string,
+    project: string | null,
+    projects: () => Promise<readonly ProjectFolder[]>,
+    forStart: boolean,
+  ): Promise<BoxOutcome | null> {
+    if ((await creationMark(this.options.stateFolder(name))) !== "none") return null;
+    const end = await this.options.builtIn.alreadyThere(name, project, projects);
+    return forStart && end?.failure === "nameTaken" ? { kind: "done" } : end;
   }
 
   /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */
