@@ -10,8 +10,8 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 ### Changed
 
 - Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
-  ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay, and the next `on`
-  gives each back to its project (invariant BM39). A box Podman refuses to make now says when its name or its preview
+  ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay; the next
+  `on` names those of projects, and *Create Box* takes the name again once the old home is renamed (invariant BM39). A box Podman refuses to make now says when its name or its preview
   port is taken, and leaves no half-made container behind (invariant B27).
 - Built-in boxes: a restart of Paseo's service no longer leaves commands running in a box that Paseo does not know any
   more. The end of an agent, a terminal or a worktree command now ends everything it started in the box, background

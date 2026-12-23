@@ -1029,15 +1029,11 @@ fails, removes every built-in box whose id is not listed, before the old daemon 
 an older version) `off`, and the next `on` after an older `off`, removes only a box whose record stands in a folder `off`
 moved aside and not in `PASEO_HOME`, or there marked missing (a creation its name refused); every other stays and is
 named. A removal that fails is one sentence. No home is removed. After both, each box `PASEO_HOME` records without a
-container is marked missing, so its next start makes it. As a round of box mode ends whose `on` came through, `off` writes
-`~/.local/lib/paseo-box/homes` (yours, 0600, in a folder only you write): the full path of each home in the box homes'
-folder that `PASEO_HOME` has a record of, with its project and preview port. It replaces the file whole, nothing of an
-earlier round stays, and an `on` that comes through removes it, so it never speaks of a home changed since; an `on` that
-fails leaves it as it was. The next `on` gives a home back to its project, by a record in `PASEO_HOME` after the copy
-for `off`, only by that file; of any other home no record stays, not even one of a box made outside box mode, whose home
-is another, so the plugin hands it to none (B29), and `on` names it with the way out. The records and the file are read
-strictly (yours, no link, the plugin's own form in `shared/box-record.ts`), and nothing in a box home is read
-(`box-mode/box-records.mjs`).
+container is marked missing, so its next start makes it. `on` gives no home an earlier round
+left in the box homes' folder to a project, but for the neutral box's, which has none: it removes the record of that
+name from its `PASEO_HOME`, after the copy for `off` (one of a box made outside box mode speaks of another home), so the
+plugin hands the home to none (B29), and names it with the way out. Records are read strictly (yours, no link, the
+plugin's own form in `shared/box-record.ts`), and nothing in a box home is read (`box-mode/box-records.mjs`).
 
 **Test:**
 
@@ -1046,17 +1042,10 @@ strictly (yours, no link, the plugin's own form in `shared/box-record.ts`), and 
   list the boxes puts everything back", "setup B168: a box that cannot be removed keeps off from nothing, and off says
   what to do", "setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded
   in both, in none or unreadably stays and is named", "setup B168: on after the off of an older version, which left the
-  boxes, removes them, and names each box home as no project's, with the way out", "setup B168: the next on gives a box
-  home back to the project off noted, its box marked missing, also with the folder aside gone; off puts PASEO_HOME back
-  as it was", "setup B168: a home made anew for another project in a later round is that project's alone, whichever
-  folders aside are gone", "setup B168: a home without a record as its round ended is no project's after it, also one an
-  earlier round knew", "setup B168: an on that fails leaves the owners as they were, also with its folder aside gone, and
-  what is recorded outside box mode names no owner", "setup B168: an owners' file that is a link, a pipe or not one, and
-  a record in the home, give a box home to no project", "setup B168: the owners noted for one box homes' folder give no
-  home in another one away", "setup B168: a box from before box mode made anew in it is marked missing after off and
+  boxes, removes them, and names each box home as no project's, with the way out", "setup B168: on gives a box home an earlier box mode left to no project: not to the one it was made for, nor to one a
+  box outside box mode has, nor by a record in the home; off puts PASEO_HOME back as it was", "setup B168: a box from before box mode made anew in it is marked missing after off and
   after the next on, so its next start makes it; one that is there is not", "setup B168: on makes up for an older off
   also after a start outside box mode met the names the boxes left hold" in
   `test/box-mode-setup.test.ts`
 - "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
-  and a project's start again on their homes; after the off of an older version its boxes go and a home without an owner is
-  refused until renamed" in `test/box-mode/setup.test.ts`
+  starts again on its home and a project's once its old home is renamed, also after the off of an older version" in `test/box-mode/setup.test.ts`

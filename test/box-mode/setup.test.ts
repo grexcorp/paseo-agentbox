@@ -15,7 +15,7 @@ import { defaultDataDir } from "../../server/data-dir";
 import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
 import { BOX_LABEL, containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
-import { CREATE_MISSING, CREATING_FILE, PREVIEW_PORTS } from "../../shared/box-record";
+import { PREVIEW_PORTS } from "../../shared/box-record";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NODE_IMAGE, nodeFolder, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
@@ -432,7 +432,7 @@ function makeBox(name: string, folder?: string): { kind: string; failure?: strin
   return { ...outcome, said: out };
 }
 
-test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box and a project's start again on their homes; after the off of an older version its boxes go and a home without an owner is refused until renamed", async () => {
+test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box starts again on its home and a project's once its old home is renamed, also after the off of an older version", async () => {
   const none = containerName(NO_BOX);
   const box = containerName("p1");
   const old = containerName("before");
@@ -473,13 +473,6 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       for (const made of [makeBox(NO_BOX), makeBox("p1", p1)]) assert.equal(made.kind, "done", made.said);
       for (const name of [NO_BOX, "p1"]) assert.ok(running(name), name);
     };
-    /** Whether the plugin's record of the box says it is missing, so its next start makes it with nothing to press. */
-    const missing = (name: string) =>
-      sh("podman", [
-        "unshare",
-        "cat",
-        join(defaultDataDir({ PASEO_HOME: paseoHome }), "boxes", name, CREATING_FILE),
-      ]).startsWith(CREATE_MISSING);
     const homes = () =>
       sh("podman", ["unshare", "find", host.boxHomes, "-type", "f", "-printf", "%P %U:%G %m %s\\n"])
         .split("\n")
@@ -497,35 +490,35 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     hostPodman("start", old);
     assert.ok(running("before"));
 
-    on();
-    assert.equal(homes(), kept);
-    assert.ok(missing("p1"));
-    start();
-    assert.equal(homes(), kept);
-    // An off of an older version: it kept no list, removed no box and noted no owner.
+    /** The next on: the neutral box starts on its home; p1's old home goes to no box until it is renamed to `old`. */
+    const again = (renamed: string) => {
+      const said = on();
+      assert.match(said, /so no box gets them: (?:\S+ )*p1[. ]/);
+      assert.deepEqual(boxesThere(), [old]);
+      const neutral = makeBox(NO_BOX);
+      assert.equal(neutral.kind, "done", neutral.said);
+      const refused = makeBox("p1", p1);
+      assert.equal(refused.failure, "keptWithoutRecord", refused.said);
+      sh("podman", ["unshare", "mv", "--", join(host.boxHomes, "p1"), join(host.boxHomes, renamed)]);
+      const made = makeBox("p1", p1);
+      assert.equal(made.kind, "done", made.said);
+      for (const name of [NO_BOX, "p1"]) assert.ok(running(name), name);
+      const login = (name: string) => sh("podman", ["unshare", "cat", join(host.boxHomes, name, "login")]);
+      assert.deepEqual([login(NO_BOX), login("p1-old")], ["login of none\n", "login of p1\n"]);
+      return said;
+    };
+    again("p1-old");
+
+    // An off of an older version: it kept no list and removed no box. The next on makes up for it.
     const script = libSetup(host);
     const text = readFileSync(script, "utf8");
     const older = text.replace(/^( +)remove_(?:new|left)_boxes \|\| .*$/gm, "$1:");
     assert.notEqual(older, text);
     writeFileSync(script, older);
-    for (const file of ["boxes", "box-homes"]) rmSync(join(stateDir(host), file));
+    rmSync(join(stateDir(host), "boxes"));
     off();
     assert.deepEqual(boxesThere(), [old, none, box].sort(), "the older off left every box");
-
-    // The next on makes up for it, and names p1's home, whose project no one noted, with the way out.
-    const said = on();
-    assert.match(said, /these boxes stay, as setup cannot tell that box mode made them: before\. /);
-    assert.match(said, /so no box gets them: p1\. /);
-    assert.deepEqual(boxesThere(), [old]);
-    assert.equal(homes(), kept);
-    const neutral = makeBox(NO_BOX);
-    assert.equal(neutral.kind, "done", neutral.said);
-    const without = makeBox("p1", p1);
-    assert.equal(without.failure, "keptWithoutRecord", without.said);
-    sh("podman", ["unshare", "mv", "--", join(host.boxHomes, "p1"), join(host.boxHomes, "p1-old")]);
-    const renamed = makeBox("p1", p1);
-    assert.equal(renamed.kind, "done", renamed.said);
-    assert.equal(sh("podman", ["unshare", "cat", join(host.boxHomes, "p1-old", "login")]), "login of p1\n");
+    assert.match(again("p1-older"), /these boxes stay, as setup cannot tell that box mode made them: before\. /);
 
     // B27 through the plugin: a taken preview port leaves no container, and the next try works.
     const p3 = join(host.projects, "p3");

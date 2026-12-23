@@ -144,7 +144,7 @@ export const OTHER_PROJECTS_DATA = "another project's box data";
 
 /**
  * Box mode: *Create Box* found the home a box of this name kept, and no record says whose it is (B29), as after box
- * mode was off and on again and setup could not confirm its project (box-mode/box-records.mjs); nothing is removed.
+ * mode was off and on again (invariant BM39); nothing is removed.
  */
 export const KEPT_WITHOUT_RECORD = "kept box data without a record of its project";
 

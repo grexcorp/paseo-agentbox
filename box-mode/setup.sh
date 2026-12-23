@@ -18,7 +18,7 @@
 # without the plugin's hook runs in the neutral box, never on the host, and every other provider is turned off in
 # Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
 # again.
-# A box home of the box mode before goes back to its project, as `off` noted it.
+# The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
 # off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
 # go (their homes in --box-homes stay), the copy of PASEO_HOME
 # comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
@@ -68,9 +68,6 @@ main() {
   lib=${HOME:?}/.local/lib/paseo-box
   # What `off` keeps for good: every folder of the PASEO_HOME it moved aside, which the boxes' user had (handed).
   handed=$lib/handed
-  # And which project each box home belonged to as the last round of box mode ended (box-records.mjs, `homes`): yours, for
-  # the next `on`. Written whole by the `off` of a round whose `on` came through, gone while box mode is on.
-  owners=$lib/homes
   # The folder of the copies of Paseo's terminal worker the starter and the updater make (worker-copy.mjs), both named
   # it in their units.
   copies=$lib/terminal-worker
@@ -211,20 +208,6 @@ STAT
     printf '%s\n' "$there" | box_records mark "$home"
   }
 
-  # The names in the box homes' folder $1, one per line.
-  home_names() {
-    podman unshare find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n'
-  }
-
-  # Writes $owners anew from PASEO_HOME's records and the box homes' folder $1; nothing of the old file stays, also when
-  # this fails.
-  write_owners() {
-    rm -rf -- "$owners" "$owners.new"
-    names=$(home_names "$1") || return 1
-    printf '%s\n' "$names" | (umask 077 && box_records homes "$home" "$1" >"$owners.new") || return 1
-    mv -T -- "$owners.new" "$owners"
-  }
-
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -257,9 +240,6 @@ STAT
       if [ -d "$home" ]; then
         # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
         podman unshare chown -R -h 0:0 "$home"
-        # Only a round whose `on` came through knows whose the homes are: after one that failed, the file is as before.
-        [ ! -f "$state/box-homes" ] || write_owners "$(cat -- "$state/box-homes")" ||
-          printf '%s\n' "Box mode setup: could not note which project each box home belongs to; the next on gives none back and says what to do." >&2
         aside=$(mktemp -d -- "$home-box-mode-$(date +%Y-%m-%d-%H%M%S)-XXXXXX")
         mv -T -- "$home" "$aside"
         note_handed
@@ -827,10 +807,10 @@ STAT
   # start file (no-host-start), and Paseo reads its first model list before the plugin writes the file itself.
   sh "$here/neutral-start.sh" "$node" "$server" on --home "$home" --node "$node" --podman "$neutral_podman"
 
-  step="find the project of each box home"
-  # After the copy for `off`: PASEO_HOME outside box mode never names these homes.
-  kept_homes=$(home_names "$box_homes")
-  no_owner=$(printf '%s\n' "$kept_homes" | box_records take "$home" "$box_homes" "$owners")
+  step="look for box homes an earlier box mode left"
+  # After the copy for `off`: PASEO_HOME outside box mode never speaks of these homes.
+  kept_homes=$(podman unshare find "$box_homes" -mindepth 1 -maxdepth 1 -printf '%f\n')
+  no_owner=$(printf '%s\n' "$kept_homes" | box_records unowned "$home")
   box_records mark "$home" <"$listed"
 
   step="hand PASEO_HOME to the boxes' user"
@@ -845,11 +825,6 @@ STAT
     sleep 1
     waited=$((waited + 1))
   done
-
-  # From here on this round knows whose the box homes are, and its `off` notes it anew.
-  step="note the box homes' folder"
-  printf '%s\n' "$box_homes" >"$state/box-homes"
-  rm -rf -- "$owners"
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
