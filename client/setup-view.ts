@@ -63,6 +63,12 @@ export interface SetupStepView {
   opens: { tab: TabId } | { more: string; link: string } | null;
 }
 
+/** A word of the setup's (`setupLineWord`) in a pill. */
+export interface SetupPill {
+  tone: Tone;
+  label: PillWord;
+}
+
 /** The last row: everything that asks for nothing. */
 export interface SetupRest {
   key: string;
@@ -75,8 +81,8 @@ export interface SetupRest {
   means: readonly string[];
   /** The docs on what makes this computer harder to break into, for the stage. */
   link: string;
-  /** Opened: each check by its title with its sentence. */
-  facts: Array<{ label: string; value: string }>;
+  /** Opened: each check by its title with its sentence, and its word in a pill where it is not fine. */
+  facts: Array<{ label: string; value: string; pill: SetupPill | null }>;
   /** Opened: what can be done although nothing asks for it. */
   buttons: SetupButton[];
 }
@@ -96,7 +102,7 @@ export interface SetupView {
   notes: Array<{ of: SetupRequest; at: string; text: string }>;
   /** What the Overview says of the setup, with the worst word of its steps; no pill while none is left. */
   summary: string;
-  pill: { tone: Tone; label: PillWord } | null;
+  pill: SetupPill | null;
 }
 
 /** What this tab sent whose job no answer shows yet, and why what it sent last was refused. */
@@ -208,8 +214,8 @@ export function setupView(
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
     notes: notesOf(sent, steps, rest),
-    summary: rest.done ? words.ready : left === 0 ? words.underWay : words.left(left, closes),
-    pill: rest.done ? null : { tone: TONES[light], label: setupLineWord({ light, closes }) },
+    summary: rest.done ? rest.title : left === 0 ? words.underWay : words.left(left, closes),
+    pill: rest.done ? null : pillOf({ light, closes }),
   };
 }
 
@@ -225,6 +231,12 @@ export function setupLeads(checks: Known<SetupResult>, list: Known<BoxesResult>)
 const orReading = <T>(answer: Known<T>): Known<T> => (answer.state === "failed" ? { state: "reading" } : answer);
 
 const isRed = (line: SetupLine) => line.light === "red";
+const isFine = (line: SetupLine) => line.light === "green";
+
+const pillOf = (line: Pick<SetupLine, "light" | "closes">): SetupPill => ({
+  tone: TONES[line.light],
+  label: setupLineWord(line),
+});
 
 /** Whether a step asks for something: it has a button to press, or leads to the tab where it is put right. */
 const asks = ({ button, opens }: SetupStepView) =>
@@ -248,7 +260,7 @@ function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRe
   ];
 }
 
-const PROBLEM: SetupView["pill"] = { tone: "danger", label: "Problem" };
+const PROBLEM: SetupPill = { tone: "danger", label: "Problem" };
 
 /** What a view says while the checks can't be shown. */
 const UNREAD = {
@@ -358,7 +370,7 @@ function restOf(
   return {
     key: "rest",
     done,
-    title: done ? words.ready : words.rest,
+    title: words.rest(!done, quiet.every(isFine)),
     stage: !starter ? null : boxMode?.reason === "boxModeOn" ? stage.boxMode : stage.plain,
     means: starter ? [stage.means, stage.otherWrapper] : [],
     link: HARDENING_NEXT_URL,
@@ -374,6 +386,7 @@ function restOf(
               ...(job === "running" ? [image.building] : job === null ? [] : [job.failed]),
             ]),
       ].join(" "),
+      pill: isFine(line) ? null : pillOf(line),
     })),
     buttons: [
       ...(boxMode?.reason === "boxModeOn" ? [goBack] : []),

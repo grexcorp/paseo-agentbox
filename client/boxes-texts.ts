@@ -281,9 +281,11 @@ export const BOX_TEXTS = {
     /** The step while the app itself could not read the box list, and what `failed` adds when neither could be read. */
     boxesFailed: "The boxes couldn't be read",
     boxesFailedToo: "The boxes couldn't be read either",
-    /** The last row: every check with nothing to do, opened its sentences; with steps left it is the rest. */
-    ready: "Everything is set up",
-    rest: "Everything else is set up",
+    /**
+     * The last row: every check with nothing to do, opened its sentences; with steps left (`left`) it is the rest.
+     * Where not each of them is fine (`fine`), what is not only hardens this computer further: what is needed is set up.
+     */
+    rest: (left: boolean, fine: boolean) => `Everything${left ? " else" : ""}${fine ? "" : " needed"} is set up`,
     /** The Overview's sentence while steps are left, or all of them are under way. */
     left: (n: number, closed: boolean) => `${count(n, "setup step")} left${closed ? ", agents can't start yet" : ""}`,
     underWay: "Setup is under way",

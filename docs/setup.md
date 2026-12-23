@@ -319,8 +319,9 @@ topic of [Recommended hardening](hardening.md#standard), whose paragraph *To put
 come in the order they matter: first those without which no agent starts, then what does not work, then what is worth
 doing. Once an answer says that one of the first two is open, the section stands above the projects and the first of
 these steps with a button has the green one; else it stands below them. A read that fails moves nothing. What asks for
-nothing is one last row (*Everything is set up*, or *Everything else is set up* while steps are left), which opens every
-other check with its sentence, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
+nothing is one last row (*Everything is set up*, or *Everything else is set up* while steps are left; where a check that
+only hardens this host is not fine, *Everything needed is set up*), which opens every other check with its sentence and,
+where it is not fine, its word, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
 the same.
 
 Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; they never change

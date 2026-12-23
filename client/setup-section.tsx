@@ -6,7 +6,7 @@ import { List, RowMore, Section, type ListRow, type RowAction, type RowNote } fr
 import { useNav } from "./nav";
 import type { ReadAgainView } from "./read-again";
 import { openDocs, type SetupButton, type SetupDoes, type SetupRequest, type SetupView } from "./setup-view";
-import { Facts } from "./visuals";
+import { Facts, StatusPill } from "./visuals";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
@@ -88,7 +88,14 @@ export function SetupSection({
           actions={rest.buttons.map(actionOf)}
           theme={theme}
         >
-          <Facts facts={rest.facts} theme={theme} />
+          <Facts
+            facts={rest.facts.map(({ label, value, pill }) => ({
+              label,
+              value,
+              ...(pill === null ? {} : { pill: <StatusPill {...pill} theme={theme} /> }),
+            }))}
+            theme={theme}
+          />
         </RowMore>
       ),
     });

@@ -2170,7 +2170,7 @@ test("B28, F13: the image is built from the tab while it is missing, as a step, 
   assert.deepEqual(missing.rest?.buttons, []);
   const built = setupView(imageLine("green", "imageReady"), listed(true));
   assert.deepEqual([built.steps, built.rest?.buttons], [[], [BUILD]]);
-  assert.deepEqual(built.rest?.facts, [{ label: SETUP_TITLES.image, value: SETUP_SENTENCES.imageReady }]);
+  assert.deepEqual(built.rest?.facts, [{ label: SETUP_TITLES.image, value: SETUP_SENTENCES.imageReady, pill: null }]);
   // It can't be built: only the docs are left to open.
   const stuck = setupView(imageLine("red", "imageNotBuildable"), listed(false));
   assert.deepEqual([stuck.steps.map((s) => s.button?.does.kind), stuck.rest?.buttons], [["docs"], []]);
@@ -2357,9 +2357,9 @@ test("F23: the overview's Boxes row says Not ready while the setup does, else th
   const look = [...ready, setupLine("gitIdentity", "yellow", "gitIdentityMissing")];
   assert.deepEqual([part(look).tone, part(look).pill], ["warning", "Check"]);
   assert.deepEqual([part(look, dead).tone, part(look, dead).pill], ["danger", BOX_TEXTS.broken]);
-  // What only hardens this computer further asks for nothing, here as on the Boxes tab.
+  // What only hardens this computer further asks for nothing, here as on the Boxes tab, and neither says it is done.
   const admin = [...ready, setupLine("adminGroup", "yellow", "adminGroupMember")];
-  assert.deepEqual(part(admin), part(ready));
+  assert.deepEqual(part(admin), { ...part(ready), line: "1 running · 0 stopped. Everything needed is set up." });
   const unread = setupView({ state: "reading" }, list);
   assert.equal(boxesPart(unread, "reading", list).pill, "Checking");
   const failed = setupView({ state: "failed" }, list);
@@ -2373,7 +2373,7 @@ test("LW4: the setup's last row says the Stage 1 boundary while agents start in 
   const starts = answer([box("web-shop")], { starter: true });
   assert.deepEqual(
     [rest(starts)?.title, rest(starts)?.stage, rest(starts)?.means, rest(starts)?.link],
-    ["Everything is set up", stage.plain, [stage.means, stage.otherWrapper], HARDENING_NEXT_URL],
+    ["Everything needed is set up", stage.plain, [stage.means, stage.otherWrapper], HARDENING_NEXT_URL],
   );
   assert.equal(rest(starts, setupLine("boxMode", "green", "boxModeOn"))?.stage, stage.boxMode);
   for (const text of [stage.plain, stage.boxMode]) assert.match(text, /^Stage 1\b/);
@@ -2655,13 +2655,15 @@ test("the setup says what is left to do, a row per step: first what keeps agents
     [view.summary, view.pill],
     ["4 setup steps left, agents can't start yet", { tone: "danger", label: SETUP_CLOSES_WORD }],
   );
-  // What is fine, and what only hardens this computer further, asks for nothing: opened, each with its sentence.
-  assert.deepEqual([view.rest?.done, view.rest?.title], [false, "Everything else is set up"]);
+  // What is fine, and what only hardens this computer further, asks for nothing: opened, each with its sentence, and
+  // what is not fine with the word it has in the report.
+  assert.deepEqual([view.rest?.done, view.rest?.title], [false, "Everything else needed is set up"]);
+  const check = { tone: "warning", label: "Check" };
   assert.deepEqual(view.rest?.facts, [
-    { label: SETUP_TITLES.wrap, value: SETUP_SENTENCES.wrapReady },
-    { label: SETUP_TITLES.podman, value: SETUP_SENTENCES.podmanReady },
-    { label: SETUP_TITLES.adminGroup, value: SETUP_SENTENCES.adminGroupMember },
-    { label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeOff },
+    { label: SETUP_TITLES.wrap, value: SETUP_SENTENCES.wrapReady, pill: null },
+    { label: SETUP_TITLES.podman, value: SETUP_SENTENCES.podmanReady, pill: null },
+    { label: SETUP_TITLES.adminGroup, value: SETUP_SENTENCES.adminGroupMember, pill: check },
+    { label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeOff, pill: check },
   ]);
   // The report has every line, whether it asks for something or not.
   assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
@@ -2759,9 +2761,10 @@ test("the setup: Set Up Box Mode is offered while the daemon offers it, in the o
   }
   // A kernel feature missing keeps only box mode away: no step, its sentence in the opened last row, no button.
   const kernel = view("boxModeLandlock", "red");
+  const problem = { tone: "danger", label: "Problem" };
   assert.deepEqual(
     [kernel.steps, kernel.pill, kernel.rest?.facts, kernel.rest?.buttons],
-    [[], null, [{ label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeLandlock }], []],
+    [[], null, [{ label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeLandlock, pill: problem }], []],
   );
   // In box mode: fine, and the way back is one press away.
   const back = { label: "How to Go Back", does: { kind: "docs", link: BOX_MODE_BACK_URL }, disabled: false };
@@ -2786,7 +2789,10 @@ test("B106: the setup: the box mode line names the variable whose value box mode
   };
   const { rest } = setupView(setupRead([line]), LISTED);
   const value = `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`;
-  assert.deepEqual(rest?.facts, [{ label: SETUP_TITLES.boxMode, value }]);
+  assert.deepEqual(
+    rest?.facts.map((f) => [f.label, f.value]),
+    [[SETUP_TITLES.boxMode, value]],
+  );
   assert.match(value, /AGENTBOX_BOX_CLAUDE_SETTINGS/);
   assert.deepEqual(rest?.buttons, []);
 });
