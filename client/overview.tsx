@@ -30,7 +30,7 @@ import { known } from "./sb-route-reads";
 import { loaded } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { useNav } from "./nav";
-import { useDeviceSetting } from "./settings-store";
+import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
 import { SPACE } from "./shapes";
@@ -114,7 +114,7 @@ const readOnce = new Set<string>();
 /**
  * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
  * welcome, then one row per tab with what it would say first (F23), how old that is and reading it again in the
- * section's head. The rows are grey until each read they go by has answered or failed once, so none moves meanwhile.
+ * section's head. The rows are grey until each read they go by has answered or failed once (L28).
  */
 export function Overview({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();
@@ -123,6 +123,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
   const connectionTest = useConnectionTest();
+  const saved = loaded(useVaultSettings());
   const setup = useSetup();
   const boxes = useBoxList(host.id);
   const { projects } = useTabProjects(host.id);
@@ -139,15 +140,16 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const [runs, messages] = sb.tiles;
   const reading =
     !readOnce.has(host.id) &&
-    (sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched));
+    (saved.state === "reading" ||
+      sb.reading ||
+      !claudeRead ||
+      ![catalog, setup.query, boxes.query].every((read) => read.isFetched));
   useEffect(() => {
     if (!reading) readOnce.add(host.id);
   }, [reading, host.id]);
   // The welcome stands as soon as this device's settings are read, never above rows that stand already without it.
   const [without, setWithout] = useState(false);
   if (!reading && !intro.ready && !without) setWithout(true);
-  // Nothing is known of the connection before its settings or its service list were read.
-  const asked = connectionTest.settings !== null || catalog.isFetched;
   const rows = overviewRows(
     {
       connections: connectionsPart(projects.length),
@@ -157,14 +159,15 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
       runs: runs!,
       messages: messages!,
     },
-    // By the last answers that could be read, so neither reading again nor a read that fails moves the step.
-    asked
-      ? {
-          vault,
+    // By the last answers that could be read, so neither reading again nor a read that fails moves the step; only the
+    // saved settings say that Agent Vault is not connected, since a service list read before them can say so wrongly.
+    saved.state === "reading"
+      ? null
+      : {
+          vault: saved.state === "read" ? vault : null,
           vaultNewer: catalog.dataUpdatedAt > setup.query.dataUpdatedAt,
           setup: setupView(setup.last, boxes.last),
-        }
-      : null,
+        },
   );
   const step = rows.find((row) => row.next !== null);
   const rowOf = (row: Row): ListRow => ({

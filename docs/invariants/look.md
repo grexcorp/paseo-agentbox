@@ -746,14 +746,15 @@ What is read for the first time shows where it will stand: a `Section` given `re
 as always and, in its card's place, as many grey rows as will most likely come, each as high as a list's row with a name
 and a quiet line, since an empty one lies under it. A screen reader hears one word for them, *Checking…*. What was read
 once stays shown while it is read again or a read fails; it is never grey again.
-The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read they go by has answered or failed
-once for this host, and not again when the tab is opened anew. What has to be done next stands above them from the first
-answer that says so. The welcome never comes in above rows that stand.
-The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone, then
-the first step of the setup that keeps agents from starting: one that closes every start, or that Paseo has no provider,
-by the last answers that could be read. Its line and its button lead to the tab where it is done. No next step is what
-passes by itself (Paseo still looks for its providers), what is done by a newer answer (the service list, read after the
-setup said that Infisical doesn't answer), and what is only worth doing or turned off.
+The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read of the tab, that of the saved
+settings too, has answered or failed once for this host, and not again when the tab is opened anew. What has to be done
+next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
+The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
+they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
+that keeps agents from starting: one that closes every start, or that Paseo has no provider, by the last answers that
+could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
+still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
+Infisical doesn't answer), and what is only worth doing or turned off.
 
 **Test:**
 

@@ -38,7 +38,8 @@ export interface OverviewRow extends OverviewPart {
 
 /** What the next step is told from: the connection, and the setup by its last answers that could be read. */
 interface NextFrom {
-  vault: ConnectionState;
+  /** By the saved settings; null while they can't be read: then nothing says that they lack something. */
+  vault: ConnectionState | null;
   /** Whether the service list, by which the connection says that it works, was read after the setup. */
   vaultNewer: boolean;
   setup: SetupView;
@@ -113,13 +114,13 @@ const tabOf = ({ opens }: Step): TabId => (opens !== null && "tab" in opens ? op
  * agents from starting (`setupView` puts those that close every start first), in the tab where it is done. What is only
  * worth doing or turned off is none, nor what passes by itself; and while nothing says that something is missing, there
  * is none.
- * The setup's answer can be older than what the connection says of itself: that Agent Vault is not connected is told by
- * the saved settings alone, and that Infisical doesn't answer no longer once a newer service list was read.
+ * That Agent Vault is not connected is told by the saved settings alone, never by the setup's step for it, whose answer
+ * can be older; and that Infisical doesn't answer is told no more once a newer service list was read.
  */
 function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: NextStep } | null {
   const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
-  if (!vault.complete) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
-  const answers = vaultNewer && vault.tone === "success";
+  if (vault?.complete === false) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
+  const answers = vaultNewer && vault?.tone === "success";
   const step = setup.steps.find(
     (s) => keepsAgents(s) && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"),
   );

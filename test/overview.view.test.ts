@@ -85,8 +85,8 @@ const catalog = (patch: Partial<CatalogResult> = {}): CatalogResult => ({
   ...patch,
 });
 
-/** The step the overview names, and the tab its button opens; null for none. `vaultNewer`: the service list was read after the setup. */
-function next(vault: ConnectionState, setup: Known<SetupResult>, { list = BOXES, vaultNewer = false } = {}) {
+/** The step the overview names, and the tab its button opens; null for none. `vault`: null while its settings can't be read; `vaultNewer`: the service list was read after the setup. */
+function next(vault: ConnectionState | null, setup: Known<SetupResult>, { list = BOXES, vaultNewer = false } = {}) {
   const from = { vault, vaultNewer, setup: setupView(setup, list) };
   const rows = overviewRows(PARTS, from).filter((row) => row.next !== null);
   assert.ok(rows.length <= 1, "one step at most");
@@ -190,6 +190,10 @@ test("F23: while it is read, or a read fails, the overview names no false next s
   // A failed read takes no step back that the saved settings still ask for.
   const lacking = connectionState(undefined, "The daemon does not answer", null, NOT_SET_UP);
   assert.equal(next(lacking, { state: "failed" })?.title, "Next: connect Agent Vault");
+  // Without the saved settings nothing says that Agent Vault is not connected, only what the setup says is left.
+  const unset = setupLine({ check: "proxy", light: "red", reason: "proxyNotSetUp", closes: true });
+  assert.equal(next(null, checks([...READY, unset])), null);
+  assert.equal(next(null, checks([...CLOSED, unset]))?.title, "Next: install Podman");
 });
 
 test("F23: the overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in one section", () => {
@@ -230,18 +234,17 @@ test("F23: the overview shows its next step above all else as a list's one main 
   const [rowOf] = initializers(screen, "rowOf");
   assert.ok(rowOf !== undefined && ts.isArrowFunction(rowOf));
   assert.equal(objectOf(rowOf.body).get("go"), "() => nav.openTab(row.tab)");
-  // Told once the connection's settings or its list were read, by the last answers that could be read and the newer one.
+  // Told once this app has read the saved settings, by them alone whether Agent Vault is connected, never by a service
+  // list read before them; the rest by the last answers that could be read and the newer one.
+  assert.deepEqual(initializers(screen, "saved").map(printed), ["loaded(useVaultSettings())"]);
   const [, from] = called(screen, "overviewRows");
   assert.ok(from !== undefined && ts.isConditionalExpression(from));
-  assert.deepEqual([from.condition, from.whenFalse].map(printed), ["asked", "null"]);
-  assert.deepEqual(Object.fromEntries(objectOf(from.whenTrue)), {
-    vault: "vault",
+  assert.deepEqual([from.condition, from.whenTrue].map(printed), ['saved.state === "reading"', "null"]);
+  assert.deepEqual(Object.fromEntries(objectOf(from.whenFalse)), {
+    vault: 'saved.state === "read" ? vault : null',
     vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
     setup: "setupView(setup.last, boxes.last)",
   });
-  assert.deepEqual(initializers(screen, "asked").map(printed), [
-    "connectionTest.settings !== null || catalog.isFetched",
-  ]);
 });
 
 test("L28: the overview's rows are grey until each read they go by has answered or failed once, then never again, and the welcome never comes in above rows that stand", () => {
@@ -250,7 +253,7 @@ test("L28: the overview's rows are grey until each read they go by has answered 
   assert.equal(section!.attributes.get("reading"), 'reading ? { rows: rows.length, lines: "paseo" } : null');
   // By the reads, not by what a row says: one that answered that it has nothing yet holds nothing back.
   assert.deepEqual(initializers(screen, "reading").map(printed), [
-    "!readOnce.has(host.id) && (sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched))",
+    '!readOnce.has(host.id) && (saved.state === "reading" || sb.reading || !claudeRead || ![catalog, setup.query, boxes.query].every((read) => read.isFetched))',
   ]);
   assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
     'claude.status !== "loading" && status.isFetched',
