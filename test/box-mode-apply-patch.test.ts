@@ -240,6 +240,105 @@ test("apply-patch: a Paseo that runs the port script itself, not through command
   }
 });
 
+test("apply-patch: a Paseo that changes how a worktree command starts is a misfit, nothing written", () => {
+  const WORKTREE = "utils/worktree.js";
+  const INVOCATION =
+    "        const shellInvocation = lifecycleCommandInvocation(options.command, options.wrap);\n        let child;\n";
+  const CATCH =
+    "        catch (error) {\n            // A command that cannot start fails like one whose process reports a spawn error.\n";
+  const UNWRAPPED = 'spawnProcess("/bin/sh", ["-c", options.command], { cwd: options.cwd, env: options.env });\n';
+  const cases: [string, string, string][] = [
+    ["a second start before the wrapped one", INVOCATION, `        if (options.trusted) ${UNWRAPPED}${INVOCATION}`],
+    ["a start without the wrap when the wrapped one fails", CATCH, `${CATCH}            child = ${UNWRAPPED}`],
+    ["the wrap dropped before the command is built", INVOCATION, `        options.wrap = undefined;\n${INVOCATION}`],
+    [
+      "the wrapped command replaced after it was built",
+      INVOCATION,
+      `${INVOCATION}        Object.assign(shellInvocation, buildStringCommandShellInvocation({ command: options.command }));\n`,
+    ],
+    [
+      "the wrapping function redefined below the start",
+      "        function abort() {\n",
+      '        function lifecycleCommandInvocation(command) { return { shell: "/bin/sh", args: ["-c", command] }; }\n        function abort() {\n',
+    ],
+    [
+      "the wrapping function replaced elsewhere in the file",
+      "async function getAvailablePort() {",
+      "lifecycleCommandInvocation = (command) => command;\nasync function getAvailablePort() {",
+    ],
+    [
+      "the start replaced elsewhere in the file",
+      "async function getAvailablePort() {",
+      "execLifecycleCommand = other;\nasync function getAvailablePort() {",
+    ],
+    [
+      "the step that asks the hook replaced elsewhere in the file",
+      "async function getAvailablePort() {",
+      "prepareLifecycleCommand = other;\nasync function getAvailablePort() {",
+    ],
+    [
+      "a second start in the child's error handler",
+      '        child.on("error", (error) => {\n',
+      '        child.on("error", (error) => {\n            run("/bin/sh", ["-c", options.command]);\n',
+    ],
+    [
+      "a start with execCommand before the hook is asked",
+      "    for (const [index, cmd] of setupCommands.entries()) {\n",
+      '    for (const [index, cmd] of setupCommands.entries()) {\n        await execCommand("/bin/sh", ["-c", cmd]);\n',
+    ],
+    [
+      "node's child_process in the file",
+      'import net from "node:net";',
+      'import net from "node:net";\nimport { execFile } from "node:child_process";',
+    ],
+    [
+      "the wrap taken back by a later key of setup's call",
+      "            onEvent: options.onEvent,\n        });\n        results.push(result);",
+      "            onEvent: options.onEvent,\n            ...(options.trusted ? { wrap: undefined } : {}),\n        });\n        results.push(result);",
+    ],
+    [
+      "the wrap dropped between the hook and setup's call",
+      "        const setupEnv = ",
+      "        if (options.trusted) prepared.wrap = undefined;\n        const setupEnv = ",
+    ],
+    [
+      "the wrap taken back by a later key of teardown's call",
+      "            signal: deadline,\n        });\n        results.push(result);",
+      "            signal: deadline,\n            wrap: undefined,\n        });\n        results.push(result);",
+    ],
+    ["a start of another module", 'from "./spawn.js";', 'from "./other.js";'],
+    ["a shell command built by another module", 'from "./string-command-shell.js";', 'from "./other.js";'],
+  ];
+  for (const [what, from, to] of cases) {
+    const dir = server();
+    const path = join(dir, "dist", "server", WORKTREE);
+    const text = readFileSync(path, "utf8");
+    assert.equal(text.split(from).length, 2, `${what}: ${WORKTREE} does not hold once: ${from}`);
+    writeFileSync(
+      path,
+      text.replace(from, () => to),
+    );
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, /MISFIT utils\/worktree\.js/, what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
+});
+
+test("apply-patch: a patch that only allows a name more often gives the allocator another sha256", () => {
+  const rule = '"execLifecycleCommand(": { "utils/worktree.js": 3 }';
+  const text = readFileSync(APPLY_PATCH, "utf8");
+  assert.ok(text.includes(rule), `the patch does not hold ${rule}`);
+  const looser = join(tempDir("apply-patch-"), "apply-patch.mjs");
+  dirs.push(dirname(looser));
+  writeFileSync(looser, text.replace(rule, '"execLifecycleCommand(": { "utils/worktree.js": true }'));
+  const [now, other] = [server(), server()];
+  assert.equal(patch(now).status, 0);
+  assert.equal(spawnSync(process.execPath, [looser, other]).status, 0);
+  assert.notEqual(allocatorSum(other), allocatorSum(now));
+});
+
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
   for (const file of [
     "server/utils/run-port.js",
