@@ -1526,11 +1526,19 @@ test("OS12 B160: small pieces keep no more memory than they count: many of one b
   let answers = 0;
   slow.input.on("data", () => answers++);
   // Until the system's buffers to the client are full: from then on nothing more is taken.
-  for (let before = -1; before !== answers;) {
-    before = answers;
-    slow.output.write(frame(2, 1, Buffer.alloc(65_536)));
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  let written = 0;
+  let quiet = 0;
+  await until(
+    () => {
+      if (written > answers) return ++quiet >= 10;
+      quiet = 0;
+      written++;
+      slow.output.write(frame(2, 1, Buffer.alloc(65_536)));
+      return false;
+    },
+    "the client's buffers are full",
+    { timeoutMs: 20_000, everyMs: 20 },
+  );
   let base = await kept();
   for (let i = 0; i < 10; i++) {
     slow.output.write(pieces(80));
