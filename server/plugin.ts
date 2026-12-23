@@ -278,7 +278,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
   // by the guard, and Paseo's provider entry shows an error until its next refresh. A write that throws logs one line per
   // failing spell; a creation of `none` that fails in its job logs as every box action does, at each tick it is tried:
-  // after a failed image build none, until the image is there (`Boxes.neutralHeld`).
+  // before the user agreed to the image build, and after a failed one, none until the image is there
+  // (`Boxes.neutralHeld`).
   const inBoxMode = profile.kind === "boxMode";
   let neutralFailed = false;
   const keepNeutral = () =>
@@ -299,6 +300,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     command: boxes.command,
     image: boxes.image,
+    consent: boxes.image.consent,
     connection: () => setupConnection(connection),
     now,
     log,

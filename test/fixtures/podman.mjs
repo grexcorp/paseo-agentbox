@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // A stand-in for Podman, started as `podman` from the PATH (test/box-fixtures.ts, `podmanFolder`). Every start is noted
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment), except `info`, which only says how
-// it runs: it prints $XDG_RUNTIME_DIR/podman-info.json, else a rootless Podman 5.4.2, as `info --format json` does.
+// it runs: it prints $XDG_RUNTIME_DIR/podman-info.json, else a rootless Podman 5.4.2, as `info --format json` does, and
+// except `images`, which prints the repository of each line of $XDG_RUNTIME_DIR/podman-images and, unless the file
+// podman-never-built is there, of an earlier version's box image (so the host has agreed to the image build); 125 when
+// `images` is a line of podman-fail.
 // `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it), unless $XDG_RUNTIME_DIR/podman-ps says otherwise:
 // `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
@@ -47,6 +50,13 @@ if (args[0] === "info") {
     read("podman-info.json") ??
       JSON.stringify({ host: { security: { rootless: true } }, version: { Version: "5.4.2" } }),
   );
+  process.exit(0);
+}
+if (args[0] === "images") {
+  if ((read("podman-fail") ?? "").split("\n").includes("images")) process.exit(125);
+  const tags = (read("podman-images") ?? "").split("\n").filter(Boolean);
+  if (read("podman-never-built") === null) tags.push("localhost/paseo-agentbox-box:0.0.1");
+  process.stdout.write(tags.map((tag) => `${tag.slice(0, tag.lastIndexOf(":"))}\n`).join(""));
   process.exit(0);
 }
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env }) + "\n");

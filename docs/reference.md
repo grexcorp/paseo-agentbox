@@ -181,6 +181,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
+- `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software
+  ([Setup](setup.md#image-build-allowed)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import {
   BUILD_FAILED,
+  BUILD_NOT_ALLOWED,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
@@ -10,6 +11,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
+import { BuildConsent } from "./build-consent";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -49,11 +51,16 @@ export function imageTag(version: string): string {
   return /^[A-Za-z0-9_]/.test(tag) ? tag : `_${tag.slice(1)}`;
 }
 
+/** The box image's name without its tag, the same for every version. */
+export const BOX_IMAGE_REPOSITORY = "localhost/paseo-agentbox-box";
+
 /** The image of this plugin version: the one the build makes and a box is up to date with (`imageCurrent`). */
-export const BOX_IMAGE = `localhost/paseo-agentbox-box:${imageTag(PLUGIN_VERSION)}`;
+export const BOX_IMAGE = `${BOX_IMAGE_REPOSITORY}:${imageTag(PLUGIN_VERSION)}`;
 
 /** The own image's name without its tag. */
 const OWN_IMAGE_REPOSITORY = "localhost/paseo-agentbox-box-own";
+/** The names of the plugin's images without their tags: each was built on this host by the plugin (`BuildConsent`). */
+export const BOX_IMAGE_REPOSITORIES: readonly string[] = [BOX_IMAGE_REPOSITORY, OWN_IMAGE_REPOSITORY];
 
 /**
  * The own image of the Containerfile text `text` on this plugin version's image: the plugin version and the first 12
@@ -102,9 +109,14 @@ export interface BoxImageOptions {
   timeoutMs?: number;
 }
 
+/** How a build that a box waits for ended: the image, or why there is none, also as the user was never asked. */
+export type FreshImage =
+  { ok: true; image: string } | { ok: false; failure: ImageJobFailure | typeof BUILD_NOT_ALLOWED };
+
 /**
- * The image line and its build. One build at a time; the latest one is kept until the next starts. A build is asked
- * for only after the tab's dialog, and answered at once; the job runs on and shows in the boxes answer. Podman's
+ * The image line and its build. One build at a time; the latest one is kept until the next starts. The first build of a
+ * host comes only from the tab's dialog (`build`, invariant B38); a box's own (`fresh`) runs once the user agreed. The
+ * dialog's is answered at once; the job runs on and shows in the boxes answer. Podman's
  * output is never read into a job, an answer or the log: a failure is one of `IMAGE_JOB_FAILURES`, and the log line
  * names the exit code or the runner's reason.
  */
@@ -112,17 +124,29 @@ export class BoxImage {
   /** The latest build; `image` is the one it made boxes start from, once it is done. */
   private latest: { job: ImageJob; done: Promise<void>; image: string | null } | null = null;
   private readonly now: () => number;
+  /** Whether the user agreed that the image is built here; box mode's setup, whose dialog says it too, gives it. */
+  readonly consent: BuildConsent;
 
   constructor(private readonly options: BoxImageOptions) {
     this.now = options.now ?? wallMs;
+    const { command, data, log } = options;
+    this.consent = new BuildConsent({ command, data, log, now: this.now });
   }
 
   /**
    * The image line: null when Podman is not there; else whether the image exists (null when
-   * `podman image exists` gave no plain yes or no) and the latest build. Never throws; logs nothing, as the box list
+   * `podman image exists` gave no plain yes or no), whether the user has to be asked before it is built, and the latest
+   * build. Never throws; logs nothing, as the box list
    * read alongside logs a Podman the check refuses.
    */
   async read(): Promise<BoxImageLine | null> {
+    const line = await this.readLine();
+    if (line === null) return null;
+    const askFirst = line.present === false && line.job?.state !== "running" && (await this.consent.given()) === false;
+    return { ...line, askFirst };
+  }
+
+  private async readLine(): Promise<Omit<BoxImageLine, "askFirst"> | null> {
     const { command } = this.options;
     const limits = {
       timeoutMs: IMAGE_CHECK_TIMEOUT_MS,
@@ -188,48 +212,63 @@ export class BoxImage {
     return this.latest === null ? null : { ...this.latest.job };
   }
 
-  /** Starts a build, or says why not: the stop has begun, or a build runs. Never throws. */
+  /**
+   * Starts the build the user confirmed in the tab's dialog, which is noted as their agreement; or says why not: the
+   * stop has begun, or a build runs. Never throws.
+   */
   build(): BoxActionAnswer {
     const { command } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
     if (this.latest?.job.state === "running") return { ok: false, reason: "busy" };
-    this.begin(this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS);
+    this.begin(this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS, this.consent.give());
     return { ok: true };
   }
 
   /**
-   * The image built anew for *Set Up Again* (B30), as the image line's job: a build under way is joined, never a second
-   * one started beside it; else one starts with at most `timeoutMs` (and never more than a build's own limit). Null
+   * The image built anew for *Set Up Again* (B30) or a new box, as the image line's job: a build under way is joined,
+   * never a second one started beside it; else, once the user agreed to builds on this host (B38), one starts with at most `timeoutMs` (and never more than a build's own limit). Null
    * once it is done, else its fixed reason. Never throws.
    */
-  async fresh(timeoutMs: number): Promise<{ ok: true; image: string } | { ok: false; failure: ImageJobFailure }> {
-    const running = this.latest?.job.state === "running" ? this.latest : null;
+  async fresh(timeoutMs: number): Promise<FreshImage> {
+    const underWay = () => (this.latest?.job.state === "running" ? this.latest : null);
+    const agreed = underWay() !== null || (await this.consent.given());
+    // Asked again: the dialog's build may have begun meanwhile.
+    if (agreed !== true && underWay() === null) {
+      if (this.options.command.stopping) return { ok: false, failure: STOPPED_WITH_PLUGIN };
+      return { ok: false, failure: agreed === null ? "could not start" : BUILD_NOT_ALLOWED };
+    }
+    const running = underWay();
     const latest = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS));
     await latest.done;
     if (latest.job.reason !== null) return { ok: false, failure: latest.job.reason };
     return latest.image === null ? { ok: false, failure: "could not start" } : { ok: true, image: latest.image };
   }
 
-  /** Starts a build of at most `timeoutMs` as the latest job; the job and when it has ended. */
-  private begin(timeoutMs: number): { job: ImageJob; done: Promise<void>; image: string | null } {
+  /** Starts a build of at most `timeoutMs` as the latest job, once `noted` is over; the job and when it has ended. */
+  private begin(
+    timeoutMs: number,
+    noted: Promise<void> = Promise.resolve(),
+  ): { job: ImageJob; done: Promise<void>; image: string | null } {
     const job: ImageJob = {
       state: "running",
       reason: null,
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
-    const done = this.run(timeoutMs).then(({ failure, detail, image }) => {
-      latest.image = image;
-      this.options.own?.forgetList();
-      Object.assign(job, {
-        state: failure === null ? "done" : "failed",
-        reason: failure,
-        endedAt: new Date(this.now()).toISOString(),
+    const done = noted
+      .then(() => this.run(timeoutMs))
+      .then(({ failure, detail, image }) => {
+        latest.image = image;
+        this.options.own?.forgetList();
+        Object.assign(job, {
+          state: failure === null ? "done" : "failed",
+          reason: failure,
+          endedAt: new Date(this.now()).toISOString(),
+        });
+        this.options.log(
+          failure === null ? logLine`box image: build: done` : logLine`box image: build: failed (${detail})`,
+        );
       });
-      this.options.log(
-        failure === null ? logLine`box image: build: done` : logLine`box image: build: failed (${detail})`,
-      );
-    });
     const latest: { job: ImageJob; done: Promise<void>; image: string | null } = { job, done, image: null };
     this.latest = latest;
     return latest;
@@ -323,6 +362,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   sharedHistoryName: "could not start",
   linkedFiles: "could not start",
   imageBuildFailed: BUILD_FAILED,
+  buildNotAllowed: "could not start",
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
   ownRules: "could not start",

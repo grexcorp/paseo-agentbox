@@ -68,7 +68,13 @@ export const BOX_TEXTS = {
     takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
     loads: {
       label: "Downloads",
-      value: "A Node base system, Git, Claude Code and Codex, by Podman from the internet",
+      value:
+        "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
+    },
+    /** What agreeing once means for the builds after it (invariant B38). */
+    later: {
+      label: "From then on",
+      value: "The plugin builds the image by itself whenever it's missing, also a new version's after an update",
     },
     /** Only with an own Containerfile, by the daemon's variable that names it. */
     adds: { label: "Adds", value: "This computer's own additions on top (AGENTBOX_BOX_CONTAINERFILE)" },
@@ -195,6 +201,9 @@ export const BOX_TEXTS = {
   /** *Create Box*, or *Set Up Again* in box mode, could not replace a hard link with a copy (B188): the log names the file. */
   linkedFiles: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.`,
+  /** A box needs the image, and the user never agreed to its build (B38); the tab's own button asks first. */
+  buildNotAllowed: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}: the box image isn't built yet. Press Build Image… in the setup of this tab, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
@@ -338,6 +347,11 @@ export const BOX_TEXTS = {
         value: "Only Claude and Codex; the setup turns every other one off in Paseo's config",
       },
       folder: { label: "Paseo's folder", value: "Handed to the boxes' user" },
+      /** The setup's confirm agrees to the image build too, as box mode builds the image at its start (B38). */
+      image: {
+        label: "Box image",
+        value: `Built once Paseo runs again, where it's missing; takes ${BUILD_TAKES}, and a few GB of disk space`,
+      },
       /** The daemon's systemd user service the setup stops, as the box mode line names it. */
       stops: (unit: string) => ({
         label: "Paseo's service",

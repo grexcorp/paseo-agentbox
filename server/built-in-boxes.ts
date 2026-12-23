@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   BOX_NAME_TAKEN,
   BUILD_FAILED,
+  BUILD_NOT_ALLOWED,
   NO_BOX,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
@@ -271,7 +272,8 @@ const timedOut = (left: Deadline): Failed => ({
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again* and *Create Box*: its fixed reason as the job's. */
-const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
+const BUILD_FAILURES: Record<ImageJobFailure | typeof BUILD_NOT_ALLOWED, RunFailure> = {
+  [BUILD_NOT_ALLOWED]: "buildNotAllowed",
   [BUILD_FAILED]: "imageBuildFailed",
   "timed out": "timeout",
   "ended by a signal": "signal",
@@ -282,7 +284,7 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
 };
 
 /** An image build that did not end done, as an action's outcome. */
-const buildFailed = (failure: ImageJobFailure): Failed => ({
+const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
   kind: "failed",
   failure: BUILD_FAILURES[failure],
   reason: logLine`image build: ${outside(failure)}`,
@@ -1350,7 +1352,7 @@ export class BuiltInBoxes {
   /**
    * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
    * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
-   * build under way joined, B150): with an own Containerfile both images, also when only the own one is missing. When
+   * build under way joined, B150; none before the user agreed to builds, B38): with an own Containerfile both images, also when only the own one is missing. When
    * it is there, nothing is built. The neutral box joins a build but starts none after a failed one (`Boxes.neutralHeld`
    * says when one does); decided here, right before the build would start, as one under way may fail meanwhile. The
    * build runs within its own limit, not the job's. Ends with the image and, after a build, the ms that were left of the
