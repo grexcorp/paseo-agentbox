@@ -93,7 +93,7 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
       ["View", "fact.id ?? fact.label", "divider", ["<FactLine>"]],
     );
   }
-  // Boxes' More (with and without a project) and Connections' More draw it; no tab draws a More line of its own.
+  // Boxes' More (with and without a project) draws it; no tab draws a More line of its own.
   const drawn = (file: string, name: string) => jsxIn(functionIn(file, name), "Facts").map((f) => f.attributes);
   const panelOf = (lines: string, theme = "theme") => [
     new Map([
@@ -103,7 +103,6 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   ];
   assert.deepEqual(drawn("client/boxes-screen.tsx", "Opened"), panelOf("row.facts", "shared.theme"));
   assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), panelOf("all"));
-  assert.equal(drawn("client/connections-screen.tsx", "MoreDetails").length, 1);
   // Scheduled runs: a run's More and the More of a Needs a look row are the same panel; Messages: the job card's too.
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunLine"), panelOf("facts"));
   assert.deepEqual(
@@ -131,14 +130,13 @@ test("L1: the Details row is at least as high as a More line (MORE_LINE, 44 px),
   assert.equal(objectOf(style.body).get("minHeight"), "MORE_LINE");
 });
 
-/** The pieces a More's lines may be handed to: the panel, and the two that draw it in Boxes and Connections. */
-const MORE_PIECES = new Set(["Facts", "ProjectFacts", "MoreDetails"]);
+/** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
+const MORE_PIECES = new Set(["Facts", "ProjectFacts"]);
 
 /**
- * Where a client file of the Boxes and Connections screens reads a More's lines (Boxes' `BoxRow.facts`, a list of
- * `Fact`, Connections' `MoreView`), found by type, other than to hand them to `Facts`, `ProjectFacts` or `MoreDetails`:
- * a const may hold them, a null check may test them, their number may be read, a list of facts may be built from them (a
- * spread, `push`), and `MoreDetails` reads Connections' More to make its facts. Anything else draws a More of its own.
+ * Where a client file of the screens with a More reads a More's lines (Boxes' `BoxRow.facts`, a list of `Fact`), found
+ * by type, other than to hand them to `Facts` or `ProjectFacts`: a const may hold them, a null check may test them, their
+ * number may be read and a list of facts may be built from them (a spread, `push`). Anything else draws a More of its own.
  */
 function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): string[] {
   const checker = program.getTypeChecker();
@@ -154,7 +152,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   };
   const isMore = (node: ts.Expression): boolean => {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
-    if (type === factsType || nameOf(type) === "connections-list.ts:MoreView") return true;
+    if (type === factsType) return true;
     return (
       checker.isArrayType(type) && nameOf(checker.getTypeArguments(type as ts.TypeReference)[0]!) === "visuals.tsx:Fact"
     );
@@ -177,11 +175,6 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
       ts.isJsxSelfClosingElement(p) ||
       ts.isJsxClosingElement(p)
     );
-  };
-  const inFunction = (node: ts.Node, name: string) => {
-    for (let n: ts.Node | undefined = node; n !== undefined; n = n.parent)
-      if (ts.isFunctionDeclaration(n) && n.name?.text === name) return true;
-    return false;
   };
   const isNothing = (e: ts.Expression) =>
     e.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(e) && e.text === "undefined");
@@ -207,9 +200,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
         nameOf(checker.getTypeArguments(context as ts.TypeReference)[0]!) === "visuals.tsx:Fact"
       );
     }
-    if (ts.isPropertyAccessExpression(p) && p.expression === n)
-      return ["push", "length"].includes(p.name.text) || inFunction(p, "MoreDetails");
-    return false;
+    return ts.isPropertyAccessExpression(p) && p.expression === n && ["push", "length"].includes(p.name.text);
   };
   return files.flatMap((file) =>
     nodesIn(file).flatMap((node) => {
@@ -230,7 +221,7 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
 /** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs, Messages and the threads screen. */
 const MORE_SCREENS = [
   "client/boxes-screen.tsx",
-  "client/connections-screen.tsx",
+  "client/connections-page.tsx",
   "client/sb-runs-screen.tsx",
   "client/sb-messages-screen.tsx",
   "client/sb-threads-screen.tsx",
@@ -243,33 +234,26 @@ const TAB_DRAWINGS = (): string[] =>
     .map((file) => file.slice("client/".length));
 
 test("L1: the More check finds a More's lines drawn by hand or handed elsewhere", () => {
-  // A More's lines drawn by hand in Boxes, or read outside the panel in Connections.
-  const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
-  const boxes = read("boxes-screen.tsx");
-  const connections = read("connections-screen.tsx");
+  // A More's lines drawn by hand in Boxes, or one of them read beside the panel.
+  const boxes = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
   const byHand = "<Facts facts={row.facts} theme={shared.theme} />";
   assert.ok(boxes.includes(byHand));
-  const outside = "<MoreDetails more={card.more}";
-  assert.ok(connections.includes(outside));
+  const outside = "<Facts facts={all} theme={theme} />";
+  assert.ok(boxes.includes(outside));
   const program = clientProgram(
     new Map([
       [
         join(CLIENT, "boxes-screen.tsx"),
-        boxes.replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>"),
-      ],
-      [
-        join(CLIENT, "connections-screen.tsx"),
-        connections.replace(outside, "<Text>{card.more.account.how}</Text>\n        " + outside),
+        boxes
+          .replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>")
+          .replace(outside, "<Text>{facts[0]?.label}</Text>\n      " + outside),
       ],
     ]),
   );
-  const found = morePanels(
-    program,
-    ["boxes-screen.tsx", "connections-screen.tsx"].map((f) => clientFile(program, f)),
-  );
+  const found = morePanels(program, [clientFile(program, "boxes-screen.tsx")]);
   assert.deepEqual(
     found.map((f) => f.replace(/:\d+:/, ":")),
-    ["boxes-screen.tsx: row.facts", "connections-screen.tsx: card.more"],
+    ["boxes-screen.tsx: row.facts", "boxes-screen.tsx: facts"],
   );
 });
 
@@ -278,7 +262,7 @@ test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Sched
   const files = TAB_DRAWINGS();
   for (const file of [
     "boxes-screen.tsx",
-    "connections-screen.tsx",
+    "connections-page.tsx",
     "sb-runs-screen.tsx",
     "sb-messages-screen.tsx",
     "sb-threads-screen.tsx",
@@ -291,9 +275,8 @@ test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Sched
     ),
     [],
   );
-  // The two pieces that hand a More's lines on draw them as one Facts each.
+  // The piece that hands a More's lines on draws them as one Facts.
   assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
-  assert.equal(component("MoreDetails").match(/<Facts\b/g)?.length, 1);
 });
 
 /** Every style key named `key` under `node`, however quoted. */
@@ -795,8 +778,7 @@ test("L14: no pressable of the client is filled by hand with the theme's text co
  * the button role for a screen reader but no look of Button. Each with the function it stands in.
  */
 const PRESS_ROWS = new Map([
-  ["connections-screen.tsx:PickLine", "a project's row in the lists by account and by service, opening the project"],
-  ["connections-screen.tsx:MapCardView", "a project's chip on a map card, opening the project"],
+  ["connections-picks.tsx:Line", "a line of the Connections page's list, putting its thing in the middle"],
   ["sb-threads-screen.tsx:ThreadItem", "a thread's row, opening its agent"],
 ]);
 const PRESS_ROLES = /^(?:button|switch)$/;
@@ -1000,14 +982,9 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, a map node's, a map line's (its thickness, and a corner piece's size), and a pill's 9999.
+ * shapes, a map node's, and a pill's 9999.
  */
-const RADII = new Set([
-  "shapes.ts:CARD_RADIUS",
-  "shapes.ts:MAP_NODE_RADIUS",
-  "connections-layout.ts:MAP.line.strong",
-  "connections-map.ts:Piece.size",
-]);
+const RADII = new Set(["shapes.ts:CARD_RADIUS", "shapes.ts:MAP_NODE_RADIUS"]);
 const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
@@ -1094,8 +1071,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
 
 /** Each source held as a file of its own beside the client's, in one program, and the radii the check finds in each. */
 function radiiIn(bodies: readonly string[]): number[] {
-  const imports =
-    'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP } from "./connections-layout";\n';
+  const imports = 'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l3-case-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) => handRadii(program, program.getSourceFile(path)!).length);
@@ -1108,7 +1084,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
       0,
     ],
     [
-      'const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] }, c: { borderRadius: MAP.line.strong } };',
+      'const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] } };',
       0,
     ],
     [
@@ -1153,7 +1129,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
   );
 });
 
-test("L3: every card, tile, notice, the map card and each section's card by projects has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
+test("L3: every card, tile, notice and the card in the middle of Connections has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
   assert.equal(CARD_RADIUS, 8);
   assert.equal(MAP_NODE_RADIUS, 18);
   // No project card keeps a radius of its own: the list by projects draws its rows in its section's card.
@@ -1173,8 +1149,7 @@ test("L3: every card, tile, notice, the map card and each section's card by proj
     ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
     ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
     ["SelectTile", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
-    ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
+    ["Picture", "connections-picture.tsx", "openEdge(theme)"],
   ] as const) {
     const nodes = nodesIn(functionIn(`client/${file}`, name));
     assert.ok(
@@ -1212,7 +1187,7 @@ function marklessPieces(file: string, code: string): string[] {
   });
 }
 
-test("L4: an account's name stands as the account piece, with its mark: the Claude accounts card head, the Boxes fact Claude account and Connections' More", () => {
+test("L4: an account's name stands as the account piece, with its mark: the Claude accounts card head and the Boxes fact Claude account", () => {
   assert.match(
     component("AccountHead", "claude-screen.tsx"),
     /<AccountPiece mark=\{view\.mark\} name=\{view\.title\} how=\{how\} strong theme=\{theme\} \/>/,
@@ -1223,21 +1198,16 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
     /value: <AccountPiece mark=\{claude\.mark\} name=\{claude\.title\} how=\{claude\.how\} theme=\{theme\} \/>,/,
   );
   assert.doesNotMatch(facts, /value: claude\.title/);
-  const more = component("MoreDetails");
-  assert.match(
-    more,
-    /<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s+name=\{more\.account\.value\.name\}\s+how=\{more\.account\.how\}\s+theme=\{theme\}\s+\/>/,
-  );
-  // No piece anywhere is drawn without its mark; the check finds one, as in Connections' More.
+  // No piece anywhere is drawn without its mark; the check finds one, as in Boxes' facts.
   assert.deepEqual(
     sourcesIn(["client"]).flatMap(([file, code]) => marklessPieces(file, code)),
     [],
   );
-  const screen = readFileSync(join(CLIENT, "connections-screen.tsx"), "utf8");
+  const screen = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
   for (const broken of ["mark={null}", "mark={undefined}", ""]) {
-    const code = screen.replace(/<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s/, `<AccountPiece ${broken} `);
+    const code = screen.replace("<AccountPiece mark={claude.mark} ", `<AccountPiece ${broken} `);
     assert.notEqual(code, screen);
-    assert.equal(marklessPieces("connections-screen.tsx", code).length, 1, broken);
+    assert.equal(marklessPieces("boxes-screen.tsx", code).length, 1, broken);
   }
   // The piece draws the mark whenever it has one.
   assert.match(
@@ -1270,84 +1240,10 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
     /<View style=\{\{ flex: phone \? undefined : 1, minWidth: 0, alignSelf: phone \? "stretch" : "auto" \}\}>\s*<AccountPiece [^>]*\/>\s*<\/View>\s*<View style=\{\{ flexDirection: "row", gap: 6 \}\}>\s*\{view\.active \? <StatusPill [^>]*\/> : null\}\s*<StatusPill [^>]*\/>\s*<\/View>\s*<\/View>/,
   );
   assert.doesNotMatch(head, /marginLeft|flex-end|space-between|row-reverse/);
-  // Connections: a More line's route pill is the line's pill (never in its value), at the left where the lines stack;
-  // a row of the list by routes takes the width on a phone and puts its pill at the left of its own line.
-  const details = functionIn("client/connections-screen.tsx", "MoreDetails");
-  const routeFacts = nodesIn(details)
-    .filter(ts.isObjectLiteralExpression)
-    .map(objectOf)
-    .filter((p) => p.has("pill"));
-  assert.deepEqual(
-    routeFacts.map((p) => [p.get("pill"), (p.get("value") ?? "").includes("RoutePill")]),
-    [
-      [
-        'line.pill === null ? undefined : (<RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme}/>)',
-        false,
-      ],
-    ],
-  );
-  const route = functionIn("client/connections-screen.tsx", "RouteLine");
-  assert.deepEqual(initializers(route, "phone").map(printed), ["usePhone()"]);
-  assert.deepEqual(
-    jsxIn(route, "RoutePill").map((e) => e.attributes.get("align")),
-    ['phone ? "flex-start" : "flex-end"'],
-  );
-  const holder = jsxIn(route, "View").filter((v) => v.children.includes("<RoutePill>"));
-  assert.deepEqual(
-    holder.map((v) => v.attributes.get("style")),
-    ['phone ? { marginRight: "auto" } : {}'],
-  );
 });
 
-test("L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
-  // A section of the list (Projects, an account, a service, Routes) is a folding section: its count is the pill after
-  // its title, its heading read as the title and the count's words ("Work, 2 projects"), and what follows the count
-  // stays quiet text after the pill.
-  const section = functionIn("client/connections-screen.tsx", "ListSection");
-  assert.deepEqual(
-    jsxIn(section, "FoldingSection").map((e) => [e.attributes.get("count"), e.attributes.get("label")]),
-    [["section.rows.length", "section.label"]],
-  );
-  assert.ok(!nodesIn(section).some((n) => ts.isIdentifier(n) && n.text === "countLine"), "no count as plain text");
-  const card = component("MapCardView");
-  assert.match(card, /<CountPill count=\{card\.chips\.length\} accessibilityLabel=\{card\.count\} theme=\{theme\} \/>/);
-  assert.doesNotMatch(card, />\s*\{card\.count\}\s*</);
-  // A group's count after its title is the same pill.
+test("L8: a folding section's count is the count pill after its title", () => {
   assert.match(component("FoldingSection", "visuals.tsx"), /<CountPill count=\{count\} theme=\{theme\} \/>/);
-  // The node's name: one size (the scale's base, 14 at Paseo's default) and no line height of its own, weight 600 but
-  // for a service, and nothing spread in to change it.
-  const screen = parseSource("connections-screen.tsx", component("MapNodeButton"));
-  const named = nodesIn(screen).filter(
-    (n): n is ts.JsxElement =>
-      ts.isJsxElement(n) &&
-      n.openingElement.tagName.getText() === "Words" &&
-      n.children.some((c) => c.getText() === "{node.label}"),
-  );
-  assert.equal(named.length, 1);
-  const attributes = named[0]!.openingElement.attributes.properties;
-  const attribute = (name: string) =>
-    attributes.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
-  assert.equal(attribute("size")?.initializer?.getText(), '"base"');
-  assert.equal(attribute("line"), undefined);
-  assert.equal(attribute("weight")?.initializer?.getText(), '{node.kind === "service" ? "normal" : "semibold"}');
-  assert.ok(
-    attributes.every((p) => ts.isJsxAttribute(p)),
-    "nothing spread into the name",
-  );
-  const style = attribute("style");
-  const value =
-    style?.initializer !== undefined && ts.isJsxExpression(style.initializer)
-      ? style.initializer.expression
-      : undefined;
-  assert.ok(value !== undefined && ts.isObjectLiteralExpression(value), "the name's style is one object");
-  const props = value.properties.map((p) =>
-    ts.isPropertyAssignment(p) ? `${p.name.getText()}: ${p.initializer.getText()}` : p.getText(),
-  );
-  assert.deepEqual(
-    props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)),
-    [],
-  );
-  assert.deepEqual(textOf("base", undefined, ONE), { fontSize: 14 });
 });
 
 /** The text sizes `client/visuals.tsx` exported before the type scale; no client file declares or imports one again. */
@@ -1519,7 +1415,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
     );
   }
   for (const file of [
-    "connections-screen.tsx",
+    "connections-page.tsx",
     "sb-runs-screen.tsx",
     "sb-messages-screen.tsx",
     "sb-threads-screen.tsx",
@@ -1841,7 +1737,10 @@ test("L11: what a list's row opens, and a section that folds away, open and clos
   assert.deepEqual(shownOnlyWhen(section, "fold.open"), []);
 });
 
-test("L11: a section of Connections' list opens and closes softly, the folding sections of Scheduled runs and the threads screen at once", () => {
+test("L11: what needs a look opens and closes softly under the Connections page's head, the folding sections of Scheduled runs and the threads screen at once", () => {
+  const head = functionIn("client/connections-page.tsx", "Head");
+  assert.deepEqual(softParts(head), ["fold?.open === true"]);
+  assert.deepEqual(shownOnlyWhen(head, "fold"), []);
   const folding = functionIn("client/visuals.tsx", "FoldingSection");
   assert.deepEqual(
     jsxIn(folding, "SoftPart").map((p) => [p.attributes.get("open"), p.attributes.get("still")]),
@@ -1850,7 +1749,6 @@ test("L11: a section of Connections' list opens and closes softly, the folding s
   assert.deepEqual(shownOnlyWhen(folding, "collapsed"), []);
   const softOf = (file: string) =>
     jsxIn(parseSource(file, readClient(file)), "FoldingSection").map((s) => s.attributes.get("soft") ?? "none");
-  assert.deepEqual(softOf("client/connections-screen.tsx"), ["true"]);
   assert.deepEqual(softOf("client/sb-runs-screen.tsx"), ["none"]);
   assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
 });
@@ -1901,27 +1799,6 @@ test("F20: the Agent Vault tab's sections stand in the order of the steps, the s
   const setup = jsxIn(source, "SettingsSection").find((s) => s.attributes.get("title") === '"Setup"')!;
   assert.equal(jsxIn(setup.node, "SettingsRow")[0]?.attributes.get("label"), '"Setup guide"');
   assert.equal(jsxIn(source, "SettingsRow").filter((r) => r.attributes.get("label") === '"Setup guide"').length, 1);
-});
-
-test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {
-  const file = "client/connections-screen.tsx";
-  const glides = (fn: ts.Node) =>
-    nodesIn(fn)
-      .filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useGlide")
-      .map(printed);
-  const node = functionIn(file, "MapNodeButton");
-  assert.equal(glides(node).length, 2, `the node's dimming and its highlight: ${glides(node).join(", ")}`);
-  // No longer set at once: a dimmed node's opacity and a selected node's edge colour.
-  const atOnce = nodesIn(node)
-    .filter(
-      (n): n is ts.PropertyAssignment =>
-        ts.isPropertyAssignment(n) && /^(opacity|borderColor)$/.test(propertyName(n.name) ?? ""),
-    )
-    .map(printed)
-    .filter((p) => /node\.(dimmed|selected)/.test(p));
-  assert.deepEqual(atOnce, []);
-  assert.equal(jsxIn(functionIn(file, "MapLines"), "MapLine").length, 1, "MapLines draws each line as a MapLine");
-  assert.equal(glides(functionIn(file, "MapLine")).length, 1, "a line's strength fades");
 });
 
 test("L11: the gap check finds a SoftPart in a container that spaces its children with a gap", () => {
@@ -2467,7 +2344,6 @@ const OWN_SHAPES = new Set(
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/claude-screen.tsx": 10,
-  "client/connections-screen.tsx": 36,
   "client/connections-sheet.tsx": 12,
   "client/overview.tsx": 2,
   "client/panel.tsx": 4,
