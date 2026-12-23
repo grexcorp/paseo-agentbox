@@ -547,6 +547,10 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 
 ### Fixed
 
+- A file that could not be written once, as on a full disk, no longer leaves the plugin at odds with what it keeps: an
+  agent told to go on after a limit is not told again after a restart of the plugin (invariant C7); a changed proxy CA is
+  handed to new starts only together with the notice of the change; and a workspace whose *Allow* failed stays blocked
+  until it is allowed again, which then holds after a restart (invariant S4).
 - Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
   without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
   (invariants S8, C16).
