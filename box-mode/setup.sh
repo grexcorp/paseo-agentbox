@@ -386,7 +386,11 @@ $2
   [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
     no "on needs --home, --root, --box-homes, --paseo and --old-unit"
 
-  if [ "$how" = on ] && [ -f "$state/setup.env" ]; then
+  # A setup that ended hard (a kill, a power cut) leaves LIB/state/halfway. Before it had its files in LIB it had changed
+  # nothing but its own state, and `on` begins anew; after that only `off` puts back what it did.
+  if [ "$how" = on ] && [ -f "$state/setup.env" ] && [ -e "$state/halfway" ]; then
+    [ ! -e "$lib/box-mode/setup.sh" ] || no "an earlier setup stopped halfway; run $lib/box-mode/setup.sh off first"
+  elif [ "$how" = on ] && [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
     exit 0
   fi
@@ -880,6 +884,8 @@ $2
   mkdir -p -- "$state"
   chmod 755 -- "$lib"
   chmod 700 -- "$state"
+  # There until every step went through, for the next `on` and the setup checklist (server/box-mode-setup.ts).
+  : >"$state/halfway"
   printf '%s' "$given" >"$state/args"
   write_state
   trap on_exit EXIT
@@ -957,6 +963,7 @@ $2
 
   step="start box mode"
   start_box_mode
+  rm -f -- "$state/halfway"
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."

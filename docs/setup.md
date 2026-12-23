@@ -787,8 +787,10 @@ steps of their own.
   copied report leaves out:
   - *refused*: a check failed and nothing was changed; the button stays.
   - *put back*: a step failed, and Paseo runs as before; the button stays.
-  - *got stuck*: a step failed and could not be put back. Red, no button: the step copies
-    `~/.local/lib/paseo-box/box-mode/setup.sh off`, to run on this computer.
+  - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, no button: the step copies
+    `~/.local/lib/paseo-box/box-mode/setup.sh off`, to run on this computer. It stays so over a restart, and `on`
+    refuses until then. A setup killed before it had changed anything but its own notes is no such case: the next one
+    begins anew.
   - no reason to read: the step names the journal (see below) and claims nothing else; the button stays.
 - **Box mode is set up, but this daemon runs outside it:** no button, as a second setup would change nothing. *Show
   How ↗* says how to start the right daemon ([Hardening](hardening.md#simple-box-mode)).
@@ -872,6 +874,7 @@ root and without other steps. It needs:
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
+`server/cli-path.mjs`,
 `shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
@@ -927,7 +930,8 @@ aside.
 
 **Then `on`**, in this order:
 
-1. copies `box-mode/`, the program check (`server/program-check.ts`), the preview base's rule
+1. copies `box-mode/`, the program check (`server/program-check.ts`), the rule for the CLI wrapper's folder in a `PATH`
+   (`server/cli-path.mjs`), the preview base's rule
    (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;

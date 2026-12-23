@@ -466,8 +466,9 @@ gone) and starts the old unit, enabled again only if it was; run again, it chang
 `~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
 a link to the wrapper there, from an older version. `on` refuses while that folder holds another `paseo`, is not on the
 `PATH` or comes after another `paseo` there, by the one rule the setup checklist judges by too (`cliFolderFirst` in
-`server/cli-path.mjs`), on the `PATH` `--cli-path` names, else its own; that text is only judged: no program is looked
-up on it, and no unit and nothing in LIB keeps it. `off` leaves a file put there meanwhile, and the folder with it. No provider's command is
+`server/cli-path.mjs`), on the `PATH` `--cli-path` names, else its own.
+That text is only judged: no program is looked up on it, and no unit and nothing in LIB keeps it.
+`off` leaves a file put there meanwhile, and the folder with it. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
@@ -751,20 +752,29 @@ the one the setup stops and turns off; the report does not. The line itself only
 yellow, each naming it, and neither closes a start.
 
 With nothing else missing, the line offers the setup only when the CLI wrapper's folder comes first in the `PATH` of
-the host user's login shell (`server/login-path.ts`), read anew at each read and each press, by the rule and on the
-`PATH` setup.sh then judges (BM21); a `PATH` that cannot be read gives one log line why, and the daemon's own counts.
-The shell starts only outside box mode, never at an agent's start, only when `checkStartFile` passes every file it
-reads at its start (B26), and in a systemd user unit that ends after 3 seconds with everything the profile started.
-Its output counts as one `PATH` between two marks, without control characters, of at most 64 KiB in all. The button's
-runs together stay below the time the app waits, so no setup starts after the app was told it did not. The line's
-command to copy is made in the app from fixed words and one of four profile names.
+the host user's login shell (`server/login-path.ts`), read anew at each read and each press.
+It is judged by the rule and on the `PATH` setup.sh then judges (BM21).
+A `PATH` that cannot be read gives one log line why, and the daemon's own counts.
+The shell starts only outside box mode, never at an agent's start, and only when `checkStartFile` passes every file it
+reads at its start (B26).
+A zsh whose zshenv sets `ZDOTDIR` ends before it reads that folder and counts as not read.
+It runs in a systemd user unit that ends after 3 seconds with everything the profile started.
+Its output counts as one `PATH` between two marks, without control characters, of at most 64 KiB in all.
+The button's runs together stay below the time the app waits, so no setup starts after the app was told it did not.
+The line's command to copy is made in the app from fixed words and one of four profile names, and a profile it makes is
+no one else's to write.
 
 A setup that did not finish says why: `box-mode/setup-from-app.sh` leaves `refused` with setup.sh's own sentence (exit
-78), or `back` or `left` with the step setup.sh names, in the setup unit's runtime folder, never in `PASEO_HOME`; no
-file means the reason is not known, and the line then claims nothing. The next try replaces it. After `refused`,
-`back` or an unknown end the button stays; after `left`, and while box mode is set up on the host though the daemon
-runs outside it, there is none. What the setup said is text from outside: one line of at most 400 characters without
-control characters, shown as plain text in the opened step alone, never in the report.
+78), or `back` or `left` with the step setup.sh names, in the setup unit's runtime folder, never in `PASEO_HOME`.
+No file means the reason is not known, and the line then claims nothing.
+The next try replaces it.
+After `refused`, `back` or an unknown end the button stays.
+A setup that stopped before its end, killed or not put back, leaves `LIB/state/halfway`: the line is then red without the
+button, also after a restart, and `on` refuses, until `off` put it back.
+Killed before its files were in LIB it had changed nothing else, and the next `on` begins anew.
+While box mode is set up on the host though the daemon runs outside it, there is no button either.
+What the setup said is text from outside: one line of at most 400 characters without control characters, shown as plain
+text in the opened step alone, never in the report.
 
 In box mode it is green only while box mode's network guard runs
 (its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
@@ -800,6 +810,13 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   and can't be put back is the result `left`", "B175: a setup that goes through, or ends without saying why, leaves no
   result, also of an earlier try", "B175: a signal to the unit reaches setup.sh, and the result still says what it
   did" in `test/box-mode-setup-from-app.test.ts`
+- "B175: the profile named is the first bash reads, `.profile` with none there and for sh; any other shell is not
+  read", "B175: zsh is read with `.zprofile`; one whose zshenv names another folder for its start files (ZDOTDIR) runs
+  none of them and is not read", "B175: the profile the copied command makes is one the plugin reads, also with a umask
+  that lets the group write" in `test/login-path.test.ts`
+- "B175: a setup killed before it had its files in LIB begins anew at the next try; killed later, the next one is
+  refused with the way back, which works" in `test/box-mode-setup-from-app.test.ts`
+- "B175: no start of an agent starts a login shell" in `test/box-mode-from-app.test.ts`
 - "B175: with a real systemd the setup's refusal is read from its ended unit, a new try replaces it, and dollar and
   percent signs reach the setup unchanged", "B175: with a real systemd the login shell's PATH is read, and a profile
   that hangs, floods or leaves processes ends in its time with nothing left" in `test/box-mode/setup.test.ts`

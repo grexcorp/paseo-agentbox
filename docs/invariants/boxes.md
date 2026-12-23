@@ -412,9 +412,9 @@ The same module judges the files a login shell reads and runs at its start (`che
 checklist starts that shell (BM29), by the same owners and modes, but link by link on the whole way: every folder and
 link belongs to root or the daemon's user ID, no folder is writable by group or others (root's sticky one passes, but not
 as the folder the file lies in), and none is a folder boxes write (the data roots and the box homes' folder, compared by
-device and inode). A file that is not there passes when nobody else can make it; a link that leads to nothing is
-refused. Two reasons of its own join the fixed words (`START_FILE_REFUSAL`): "is not there, and a link leads to it" and
-"is a folder boxes write".
+device and inode).
+A file that is not there passes when nobody else can make it; a link that leads to nothing is refused.
+A dead link and a folder boxes write have reasons of their own (`START_FILE_REFUSAL`), which refuse no program.
 
 **Test:**
 

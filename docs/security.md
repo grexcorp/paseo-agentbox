@@ -346,7 +346,8 @@ logins does. So that no box and nobody else can have code of theirs run this way
 
 - The daemon first checks every file the shell reads at its start, link by link: each folder, link and file belongs to
   root or you, nobody else may write it, and none lies in a data root or the box homes' folder, compared by device and
-  inode. One that fails, or a link to nothing, starts no shell. What those files read in turn is not checked: it is
+  inode. One that fails, or a link to nothing, starts no shell; a zsh whose zshenv
+  names another folder for the rest (`ZDOTDIR`) ends before it reads that folder. What those files read in turn is not checked: it is
   yours to keep, as at each login.
 - The shell runs in a systemd user unit of its own, which systemd kills after 3 seconds with everything the profile
   started, and without `BASH_ENV`, `ENV` and `ZDOTDIR`, which name further files to run.

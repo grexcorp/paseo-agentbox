@@ -453,7 +453,7 @@ const factsArb = fc.record<SetupFacts>({
         fc.record({ kind: fc.constantFrom("refused", "back", "left"), said: fc.constantFrom(null, "at /home/u/x") }),
         { nil: null },
       ),
-      setUp: fc.boolean(),
+      setUp: fc.constantFrom("done", "halfway", null),
       cliPath: fc.constantFrom<CliPathFact | null>(
         null,
         { ok: true },
@@ -645,7 +645,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   variable: null,
   unit: null,
   end: null,
-  setUp: false,
+  setUp: null,
   cliPath: { ok: true },
   daemonUnit: "paseo.service",
   ...over,
@@ -663,10 +663,13 @@ test("B175: how the last setup ended is its own reason; one that can't be put ba
   const noFolder = { ok: false, profile: ".zprofile" } as const;
   assert.deepEqual(await line(end("refused")), ["yellow", "boxModeSetupRefused", "x", undefined]);
   assert.deepEqual(await line(end("back")), ["yellow", "boxModeSetupPutBack", "x", undefined]);
-  assert.deepEqual(await line({ ...end("left"), setUp: true }), ["red", "boxModeSetupStuck", "x", undefined]);
+  assert.deepEqual(await line({ ...end("left"), setUp: "halfway" }), ["red", "boxModeSetupStuck", "x", undefined]);
   // `setup.sh off` by hand put it back since.
   assert.deepEqual(await line(end("left")), ["yellow", "boxModeOff", undefined, undefined]);
-  assert.deepEqual(await line({ setUp: true }), ["yellow", "boxModeSetUpAlready", undefined, undefined]);
+  // A setup that was killed, also once its unit is gone after a restart: never said to be set up.
+  for (const over of [{ unit: "failed" } as const, {}])
+    assert.deepEqual(await line({ ...over, setUp: "halfway" }), ["red", "boxModeSetupStuck", undefined, undefined]);
+  assert.deepEqual(await line({ setUp: "done" }), ["yellow", "boxModeSetUpAlready", undefined, undefined]);
   assert.deepEqual(await line({ unit: "failed" }), ["yellow", "boxModeFailed", undefined, undefined]);
   for (const over of [{}, { unit: "failed" } as const, end("refused"), end("back")])
     assert.deepEqual(await line({ ...over, cliPath: noFolder }), [

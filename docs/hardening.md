@@ -224,10 +224,10 @@ nothing starts until it runs.
 
 - *Get this computer ready for box mode*, with *Copy Command*: run the command in a terminal on this computer, then
   press *Set Up Box Mode…*. Without a command to copy, your login shell's `PATH` could not be read (the daemon log says
-  why): put `%h/.local/lib/paseo-box/cli` first in `Environment=PATH=...` of the daemon's unit and restart it
+  why, [Limits](limits.md#box-mode-what-the-kernel-must-offer) in which cases): put `%h/.local/lib/paseo-box/cli` first in `Environment=PATH=...` of the daemon's unit and restart it
   ([which `PATH` counts](setup.md#box-mode-which-path-counts)).
 - *Box mode wasn't set up*: opened, the step says why or where to look. Put that right, then try again.
-- *Box mode's setup got stuck*: run the command it copies. It says what it could not put back.
+- *Undo box mode's setup*: run the command it copies, then try again. When it fails, it says what it could not put back.
 - *Start Paseo in box mode*: `systemctl --user start paseo-box-daemon.service` starts the daemon box mode's setup made;
   stop the one that runs now first. To go back instead: `~/.local/lib/paseo-box/box-mode/setup.sh off`.
 

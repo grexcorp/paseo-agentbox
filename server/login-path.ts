@@ -106,13 +106,22 @@ export async function readLoginPath(
   const argv = ["--user", "--pipe", "--wait", "--collect", "--quiet", "--service-type=exec"];
   argv.push(`--property=RuntimeMaxSec=${RUN_S}`, "--property=KillSignal=SIGKILL");
   argv.push("--property=UnsetEnvironment=BASH_ENV ENV ZDOTDIR", `--setenv=HOME=${home}`);
-  argv.push("--", program.found, "-l", "-c", script);
+  argv.push("--", program.found);
+  if (kind !== "zsh") argv.push("-l", "-c", script);
+  else {
+    // A zshenv may name another folder for zsh's other start files (ZDOTDIR), which were not checked above and are not
+    // the ones the app's command writes to: a zsh that reads its zshenv alone looks, before the login shell starts.
+    if (!/^[\w./+-]+$/.test(program.found)) return { ok: false, reason: logLine`the path of zsh is no plain one` };
+    argv.push("-c", `if [[ -v ZDOTDIR ]]; then echo ${mark}; else exec ${program.found} -l -c '${script}'; fi`);
+  }
   const run = await command.runHost("systemd-run", argv, BOX_COMMAND_ENV, LOGIN_RUN);
   return run.read<LoginPath, LoginPath, LoginPath>({
     refused: (reason) => ({ ok: false, reason }),
     failed: (reason) => ({ ok: false, reason }),
     answer: ({ code, stdout }) => {
       if (code !== 0) return { ok: false, reason: logLine`exit ${outside(code)}` };
+      if (stdout.endsWith(`${mark}\n`) && stdout.split(mark).length === 2)
+        return { ok: false, reason: logLine`zsh's own zshenv sets ZDOTDIR` };
       const path = pathBetween(stdout, mark);
       if (path === null) return { ok: false, reason: logLine`the login shell printed no PATH` };
       const bash = BASH_PROFILES.find((name) => there.has(join(home, name))) ?? ".profile";

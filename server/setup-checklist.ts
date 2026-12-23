@@ -137,8 +137,11 @@ export type BoxModeFacts =
       unit: SetupUnitState | Refused;
       /** Why the setup of a failed unit did not finish; null when it left nothing to read. */
       end: SetupEnd | null;
-      /** Box mode is set up on this host (the setup's own note of it is there), though this daemon runs outside it. */
-      setUp: boolean;
+      /**
+       * What the setup's own notes on this host say, though this daemon runs outside box mode: it is set up (`done`), or
+       * a setup stopped before its end and only `setup.sh off` puts back what it did (`halfway`); null without either.
+       */
+      setUp: "done" | "halfway" | null;
       /** Read only when nothing else keeps the setup from being offered; null otherwise. */
       cliPath: CliPathFact | null;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
@@ -282,12 +285,11 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
- * guard, or when its state could not be read; a setup under way yellow; one that failed and could not put everything
- * back red, and one that is there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused red, before
- * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming
- * the first value the setup lacks, then a PATH without the CLI wrapper's folder first, then how the last setup ended,
- * or that it can be set up here. Its red closes every
- * start only for the network guard (`startLines`).
+ * guard, or when its state could not be read; a setup under way yellow; one that stopped halfway red, and one that is
+ * there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused
+ * red, before anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else
+ * yellow, naming the first value the setup lacks, then a PATH without the CLI wrapper's folder first, then how the last
+ * setup ended, or that it can be set up here. Its red closes every start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
@@ -300,8 +302,10 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
   const { kernel, missing, end, cliPath } = boxMode;
   const failed = boxMode.unit === "failed";
-  // Only while the setup's note is there: `setup.sh off` by hand, which the line asks for, takes it away.
-  if (boxMode.setUp) return failed && end?.kind === "left" ? red("boxModeSetupStuck") : yellow("boxModeSetUpAlready");
+  // By the setup's notes on the disk, not its unit's end: they outlast a restart and a setup that was killed, and
+  // `setup.sh off` by hand, which the line asks for, takes them away.
+  if (boxMode.setUp === "halfway") return red("boxModeSetupStuck");
+  if (boxMode.setUp === "done") return yellow("boxModeSetUpAlready");
   if (
     kernel.setpriv === "refused" ||
     kernel.landlockRefer === "refused" ||

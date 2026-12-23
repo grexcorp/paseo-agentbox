@@ -12,7 +12,7 @@ import { cliFolderFirst } from "./cli-path.mjs";
 import { hostUser, readLoginPath, type HostUser } from "./login-path";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SETUP_SAID } from "../shared/setup-checklist";
+import { BOX_MODE_LIB, BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SETUP_SAID } from "../shared/setup-checklist";
 import type {
   BoxModeFacts,
   BoxModeMissing,
@@ -26,9 +26,8 @@ import type { PaseoCalls } from "./stop";
 
 /*
  * Box mode set up from the app (docs/setup.md, "Box mode: set up from the app"): the setup checklist's line *Box mode*
- * reads its facts here, and its button starts `box-mode/setup.sh on` here,
- * through `box-mode/setup-from-app.sh`, which leaves why a setup did not finish for the line. The arguments come only from the daemon's
- * environment, which the admin writes into the daemon's unit, and from facts of the daemon's own process: the plugin's
+ * reads its facts here, and its button starts `box-mode/setup.sh on` here, through `box-mode/setup-from-app.sh`, which
+ * leaves why a setup did not finish for the line. The arguments come only from the daemon's environment, which the admin writes into the daemon's unit, and from facts of the daemon's own process: the plugin's
  * folder as Paseo loaded it, `PASEO_HOME`, `paseo` on the PATH and the daemon's unit from its cgroup. Never from the
  * plugin's settings or a request: the button's request carries nothing. The setup runs in a systemd user unit of its
  * own (`BOX_MODE_SETUP_UNIT`, through `systemd-run --user`), apart from the daemon's, so stopping the daemon's unit
@@ -43,18 +42,34 @@ export const SETUP_SHELL = "/bin/sh";
 const SETUP_SCRIPT = join("box-mode", "setup-from-app.sh");
 
 /** The setup unit's folder in `XDG_RUNTIME_DIR`, where setup-from-app.sh leaves `result`; it outlives the unit. */
-const SETUP_RUNTIME_FOLDER = "agentbox-box-mode-setup";
+const SETUP_RUNTIME_FOLDER = BOX_MODE_SETUP_UNIT.replace(/\.service$/, "");
 
 /** The folder of box mode's files in the host user's home, as box-mode/setup.sh makes it (its LIB). */
-const setupLib = (home: string) => join(home, ".local", "lib", "paseo-box");
+const setupLib = (home: string) => join(home, BOX_MODE_LIB);
+
+const isThere = (path: string) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
+/** What setup.sh's notes in LIB say; it begins anew itself while it had changed nothing but them (box-mode/setup.sh). */
+async function setUpBefore(lib: string): Promise<"done" | "halfway" | null> {
+  const [noted, halfway, files] = await Promise.all(
+    ["state/setup.env", "state/halfway", "box-mode/setup.sh"].map((path) => isThere(join(lib, path))),
+  );
+  if (!noted) return null;
+  if (!halfway) return "done";
+  return files ? "halfway" : null;
+}
 
 /** What `systemd-run` and `systemctl` get of the daemon's environment: Podman's list (PATH and the user bus). */
 const SYSTEMD_ENV = BOX_COMMAND_ENV;
 
 /**
  * Each run's limit. The button's request runs at most four in a row (the reads, the login shell with a limit of its
- * own, `LOGIN_RUN_MS`, `reset-failed`, `systemd-run`), which stays below its bound in `server/plugin.ts` (`SETUP_READ_MS`), so the setup never starts after the app was told it
- * did not.
+ * own, `LOGIN_RUN_MS`, `reset-failed`, `systemd-run`), which stays below its bound in `server/plugin.ts`
+ * (`SETUP_READ_MS`), so the setup never starts after the app was told it did not.
  */
 export const BOX_MODE_RUN_MS = 5_000;
 const SHORT_RUN: RunLimits = Object.freeze({
@@ -251,10 +266,7 @@ export class BoxModeSetup {
       (this.options.kernel ?? (() => this.kernel(refuse)))().catch(() => NO_KERNEL),
       this.planFacts(paseo, refuse),
       this.unitState(refuse),
-      stat(join(setupLib(user.home), "state", "setup.env")).then(
-        () => true,
-        () => false,
-      ),
+      setUpBefore(setupLib(user.home)),
     ]);
     const plan = setupPlan(planFacts);
     const end = unit === "failed" ? await readSetupEnd(this.resultFile()) : null;

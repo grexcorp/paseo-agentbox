@@ -2794,7 +2794,10 @@ test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be
     const { tone, button } = stepOf("boxModeNoCliPath", "yellow", { profile });
     assert.deepEqual(
       [tone, button],
-      ["warning", copy(`(echo; echo 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"') >> ~/${profile}`)],
+      [
+        "warning",
+        copy(`(umask go-w; { echo; echo 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"'; } >> ~/${profile})`),
+      ],
     );
   }
   const stuck = stepOf("boxModeSetupStuck", "red", { said: "start box mode" });
@@ -2804,6 +2807,9 @@ test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be
     const { tone, button } = stepOf(reason, "yellow");
     assert.deepEqual([tone, button], ["warning", { label: "Show How", does: docs, disabled: false }], reason);
   }
+  const { line, opens } = stepOf("boxModeNoCliPathUnit", "yellow");
+  assert.match(line.text ?? "", /systemd unit/);
+  assert.ok(opens !== null && "more" in opens && opens.more.includes("~/.local/lib/paseo-box/cli"));
 });
 
 test("B175: what the setup itself said stands in the opened step alone, never in the row, the summary or the report", () => {
@@ -2816,6 +2822,10 @@ test("B175: what the setup itself said stands in the opened step alone, never in
     const { opens: _opens, ...row } = step;
     assert.ok(!JSON.stringify([row, { ...view, steps: [] }]).includes("secret"), reason);
     assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), reason);
+    // Without its words nothing announces them.
+    const silent = setupView(setupRead([setupLine("boxMode", "yellow", reason)]), LISTED).steps[0]!.opens;
+    assert.ok(silent !== null && "more" in silent && silent.more.endsWith("says why."), reason);
+    assert.ok(step.opens.more.startsWith(`${silent.more} The s`), step.opens.more);
   }
 });
 

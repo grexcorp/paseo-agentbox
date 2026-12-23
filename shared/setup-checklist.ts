@@ -108,14 +108,15 @@ export const PROFILE_FILES = [".bash_profile", ".bash_login", ".profile", ".zpro
 export type ProfileFile = (typeof PROFILE_FILES)[number];
 
 /** The folder of box mode's files below the home folder (LIB in box-mode/setup.sh). */
-const BOX_MODE_LIB = ".local/lib/paseo-box";
+export const BOX_MODE_LIB = ".local/lib/paseo-box";
 
 /**
  * The command that puts the folder of box mode's `paseo` first in the login shell's PATH, by a line at the end of its
- * profile; an empty line first, as the profile's last one may have no end.
+ * profile; an empty line first, as the profile's last one may have no end. A profile it makes is no one else's to
+ * write, whatever the user's umask: the daemon runs no login shell on one that is (`checkStartFile`).
  */
 export const cliPathCommand = (profile: ProfileFile) =>
-  `(echo; echo 'export PATH="$HOME/${BOX_MODE_LIB}/cli:$PATH"') >> ~/${profile}`;
+  `(umask go-w; { echo; echo 'export PATH="$HOME/${BOX_MODE_LIB}/cli:$PATH"'; } >> ~/${profile})`;
 
 /** The command that puts back what a failed setup could not. */
 export const BOX_MODE_OFF_COMMAND = `~/${BOX_MODE_LIB}/box-mode/setup.sh off`;
@@ -192,7 +193,7 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeSetupRefused: "The last box mode setup was refused, and nothing was changed.",
   boxModeSetupPutBack: "A step of the last box mode setup failed. Everything was put back, and Paseo runs as before.",
   boxModeSetupStuck:
-    "A step of the last box mode setup failed, and it couldn't be put back: run setup.sh off on this computer.",
+    "The last box mode setup stopped halfway, and what it did is still there: run setup.sh off on this computer.",
   boxModeSetUpAlready: "Box mode is set up on this computer, but this Paseo daemon doesn't run in it.",
   boxModeNoCliPath:
     "The folder of box mode's paseo command isn't first in your login shell's PATH, so box mode setup can't start here.",
@@ -237,6 +238,8 @@ export interface SetupStep {
   means?: string;
   /** Where to look further, for whoever set this computer up: what the opened row says. */
   more?: string;
+  /** What stands between `more` and what the setup itself said (`said`), when it said something. */
+  saidBy?: string;
   /** The word of what is under way, with a spinner; then nothing is left to do here. */
   busy?: string;
   /** Null where there is nothing to press. */
@@ -370,19 +373,22 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeSetupRefused: {
     title: "Box mode wasn't set up",
     why: "A check failed, so nothing was changed",
-    more: "The setup said:",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The setup said:",
     act: "boxMode",
   },
   boxModeSetupPutBack: {
     title: "Box mode wasn't set up",
     why: "A step failed, so Paseo runs as before",
-    more: `On this computer, ${BOX_MODE_SETUP_LOG}. The step that failed:`,
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The step that failed:",
     act: "boxMode",
   },
   boxModeSetupStuck: {
-    title: "Box mode's setup got stuck",
-    why: "Run the command on this computer to go back",
-    more: `On this computer, ${BOX_MODE_SETUP_LOG}. The step that failed:`,
+    title: "Undo box mode's setup",
+    why: "Run the command here, as it stopped halfway",
+    more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
+    saidBy: "The step that failed:",
     act: "copyOff",
   },
   boxModeSetUpAlready: {
@@ -398,7 +404,8 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   boxModeNoCliPathUnit: {
     title: "Get this computer ready for box mode",
-    why: "The daemon's PATH needs box mode's folder first",
+    why: "The systemd unit's PATH needs one more folder",
+    more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put ~/${BOX_MODE_LIB}/cli first in it.`,
     act: "docs",
   },
   boxModeSetpriv: NO_STEP,

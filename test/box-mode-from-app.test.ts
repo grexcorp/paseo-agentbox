@@ -39,7 +39,7 @@ import { LOGIN_RUN_MS, pathBetween } from "../server/login-path";
 import { netGuardCovers } from "../server/net-guard-reader.mjs";
 import type { KernelFacts } from "../server/setup-checklist";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
-import { boundChecked, createHarness } from "./harness";
+import { boundChecked, createHarness, openRequest } from "./harness";
 import { nodeFolder } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -816,6 +816,15 @@ test("B175: no login shell in box mode, nor while anything else is missing", asy
   assert.equal(logins(kernel), 0);
 });
 
+test("B175: no start of an agent starts a login shell", async (t) => {
+  const host = readyHost();
+  const { h } = start(t, host);
+  await h.runHook("agent.open.before", { request: openRequest() }).catch(() => undefined);
+  assert.equal(logins(host), 0);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
+  assert.equal(logins(host), 1);
+});
+
 test("B175: why the last setup ended is said with the setup's own words, which the report leaves out; the next press takes it away", async (t) => {
   const host = readyHost();
   const { h } = start(t, host);
@@ -831,6 +840,11 @@ test("B175: why the last setup ended is said with the setup's own words, which t
   mkdirSync(join(host.home, ".local", "lib", "paseo-box", "state"), { recursive: true });
   writeFileSync(join(host.home, ".local", "lib", "paseo-box", "state", "setup.env"), "");
   assert.equal((await boxModeLine(h))?.reason, "boxModeSetUpAlready");
+  // A note that the setup stopped before its end, without its files yet: the next one begins anew.
+  writeFileSync(join(host.home, ".local", "lib", "paseo-box", "state", "halfway"), "");
+  assert.equal((await boxModeLine(h))?.reason, "boxModeSetupPutBack");
+  mkdirSync(join(host.home, ".local", "lib", "paseo-box", "box-mode"));
+  writeFileSync(join(host.home, ".local", "lib", "paseo-box", "box-mode", "setup.sh"), "");
   setupEnded(host, "left\nstart box mode\n");
   assert.equal((await boxModeLine(h))?.reason, "boxModeSetupStuck");
   assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });

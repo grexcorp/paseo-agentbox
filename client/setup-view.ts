@@ -325,7 +325,9 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
         ? { tab: VAULT_TAB }
         : step.more === undefined
           ? null
-          : { more: step.more, ...(line.said === undefined ? {} : { said: line.said }), link },
+          : line.said === undefined || step.saidBy === undefined
+            ? { more: step.more, link }
+            : { more: `${step.more} ${step.saidBy}`, said: line.said, link },
   };
 }
 

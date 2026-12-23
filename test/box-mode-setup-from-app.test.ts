@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cliFolder, copyPlugin, executable, machine, OLD_UNIT, onArgs, type Machine } from "./box-mode-machine";
+import { cliFolder, copyPlugin, executable, libDir, machine, OLD_UNIT, onArgs, type Machine } from "./box-mode-machine";
+import { until } from "./harness";
 import { ROOT } from "./sources";
 import { tempDir } from "./temp-dir";
 
@@ -119,4 +120,42 @@ test("B175: a signal to the unit reaches setup.sh, and the result still says wha
   process.kill(-child.pid!, "SIGTERM");
   assert.equal(await ended, 143);
   assert.equal(readFileSync(join(dir, "result"), "utf8"), "back\nwait\n");
+});
+
+test("B175: a setup killed before it had its files in LIB begins anew at the next try; killed later, the next one is refused with the way back, which works", async () => {
+  for (const [stopAt, again] of [
+    ["state/setup.env", 0],
+    ["box-mode/setup.sh", 78],
+  ] as const) {
+    const m = machine();
+    const args = onArgs(m);
+    const dir = join(m.dir, "runtime");
+    mkdirSync(dir);
+    // `cp` and `ln` wait here for the kill, so it comes at a known step: before the files are copied, or right after.
+    const slow = join(m.dir, "slow");
+    mkdirSync(slow);
+    const tool = again === 0 ? "cp" : "ln";
+    executable(join(slow, tool), `#!/bin/sh\n: >"${dir}/waits"\nwhile :; do sleep 0.05; done\n`);
+    const env = { ...m.env, PATH: `${slow}:${m.env.PATH}`, RUNTIME_DIRECTORY: dir };
+    const child = spawn("/bin/sh", [WRAPPER, ...args], { env, detached: true, stdio: "ignore" });
+    const ended = new Promise((done) => child.once("exit", done));
+    await until(() => existsSync(join(dir, "waits")) || child.exitCode !== null, "the setup waits at its step");
+    process.kill(-child.pid!, "SIGKILL");
+    await ended;
+    assert.ok(existsSync(join(libDir(m), stopAt)), stopAt);
+    assert.equal(existsSync(join(libDir(m), "box-mode", "setup.sh")), again !== 0);
+
+    const next = run(m, args);
+    assert.equal(next.status, again, next.stderr);
+    if (again !== 0) {
+      assert.match(
+        next.result!,
+        /^refused\nBox mode setup: an earlier setup stopped halfway; run .*setup\.sh off first/,
+      );
+      const off = spawnSync(join(libDir(m), "box-mode", "setup.sh"), ["off"], { encoding: "utf8", env: m.env });
+      assert.equal(off.status, 0, off.stderr);
+      assert.equal(run(m, args).status, 0);
+    }
+    assert.ok(!existsSync(join(libDir(m), "state", "halfway")));
+  }
 });
