@@ -23,6 +23,7 @@
     "paseo-plugin.json",
     "assets/",
     "OVERVIEW.md",
+    "THIRD_PARTY_NOTICES",
     "index.client.tsx",
     "index.server.ts",
     "client/",

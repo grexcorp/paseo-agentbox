@@ -14,6 +14,8 @@
 // --check only reports. --backup copies each file as it was into <folder> (its path below dist/server kept) before it
 // writes any: box mode's setup (setup.sh) puts them back on the way back.
 // Exit 1 on any misfit.
+// The pieces of Paseo's code in here, quoted or changed, are from @getpaseo/server, Copyright (c) 2025-present Mohamed
+// Boudra, and stay under the Apache License 2.0; source and changes: THIRD_PARTY_NOTICES.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
