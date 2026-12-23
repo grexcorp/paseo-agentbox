@@ -28,6 +28,9 @@
 // when its image is no line of podman-images.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
+// With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
+// their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
+// words of `podman-name-words` when that is there.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,7 +48,36 @@ if (args[0] === "info") {
   process.exit(0);
 }
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env }) + "\n");
-if (args[0] === "ps") {
+// The containers refused runs left (`podman-containers`, one JSON object per line), and those a test put there.
+const containers = () =>
+  (read("podman-containers") ?? "")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+const keep = (list) =>
+  writeFileSync(join(dir, "podman-containers"), list.map((c) => `${JSON.stringify(c)}\n`).join(""));
+const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
+const made = () => {
+  const id = String(containers().length + 1).padStart(64, "a");
+  keep([...containers(), { id, name: option("name"), run: runLabel }]);
+};
+const refuses = read("podman-run-refuses");
+if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run="))) {
+  const run = args.find((a) => a.startsWith("label=paseo-agentbox.run=")).split("=")[2];
+  for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);
+} else if (args[0] === "run" && !args.includes("--rm") && containers().some((c) => c.name === option("name"))) {
+  process.stderr.write(
+    read("podman-name-words") ??
+      `Error: creating container storage: the container name "${option("name")}" is already in use by ${"b".repeat(64)}. You have to remove that container to be able to reuse that name: that name is already in use, or use --replace to instruct Podman to do so. ${MARKER}\n`,
+  );
+  process.exitCode = 125;
+} else if (args[0] === "run" && !args.includes("--rm") && refuses !== null) {
+  made();
+  process.stderr.write(`${refuses} ${MARKER}\n`);
+  process.exitCode = 126;
+} else if (args[0] === "rm" && containers().some((c) => c.id === args.at(-1))) {
+  keep(containers().filter((c) => c.id !== args.at(-1)));
+} else if (args[0] === "ps") {
   const behavior = (read("podman-ps") ?? "").trim();
   if (behavior === "fail") process.exitCode = 125;
   else if (behavior === "signal") process.kill(process.pid, "SIGTERM");
@@ -92,6 +124,7 @@ if (args[0] === "ps") {
     }
   }
 } else if (args[0] === "run" && !args.includes("--rm") && read("podman-pasta") !== null) {
+  made();
   process.stderr.write("Error: pasta failed with exit code 1:\nInvalid address to remap to host: none\n");
   process.exitCode = 126;
 } else if (args[0] === "run" && args.includes("--rm") && !(read("podman-fail") ?? "").split("\n").includes("run")) {

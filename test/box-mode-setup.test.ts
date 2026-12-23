@@ -23,6 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { CREATE_MISSING, CREATING_FILE } from "../server/box-lock";
 import { defaultDataDir } from "../server/data-dir";
 import { BOX_LABEL } from "../server/podman-boxes";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
@@ -70,7 +71,15 @@ function machine(): Machine {
     `#!/bin/sh
 printf 'podman %s\\n' "$*" >> '${log}'
 case "$1" in
-  ps) [ ! -e '${join(dir, "boxes-running")}' ] || cat '${join(dir, "boxes-running")}'; exit 0 ;;
+  ps)
+    [ ! -e '${join(dir, "ps-fails")}' ] || exit 125
+    case " $* " in *' -a '*) cat '${join(dir, "boxes-there")}' 2>/dev/null; exit 0 ;; esac
+    [ ! -e '${join(dir, "boxes-running")}' ] || cat '${join(dir, "boxes-running")}'; exit 0 ;;
+  rm)
+    [ ! -e '${join(dir, "rm-fails")}' ] || exit 125
+    shift 3
+    for id; do sed -i "/^$id /d" '${join(dir, "boxes-there")}'; done
+    exit 0 ;;
   stop) [ ! -e '${join(dir, "stop-fails")}' ]; exit ;;
   unshare) shift ;;
   *) exit 99 ;;
@@ -1322,6 +1331,7 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
   mkdirSync(join(plugin, "shared"), { recursive: true });
   cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
+  cpSync(join(ROOT, "shared", "box-record.ts"), join(plugin, "shared", "box-record.ts"));
   cpSync(join(ROOT, "shared", "paseo-config.mjs"), join(plugin, "shared", "paseo-config.mjs"));
   const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
@@ -1491,4 +1501,158 @@ test("setup: off says the folder aside holds clear-text copies of the credential
     ),
     off.stdout,
   );
+});
+
+// ------------------------------------------------------------------------------------------ B168: the boxes of box mode ---
+
+const idOf = (n: number) => n.toString(16).padStart(64, "0");
+/** The containers there are, as `box name: number of its id`. */
+function boxesThere(m: Machine, boxes: Record<string, number>): void {
+  const lines = Object.entries(boxes).map(([name, n]) => `${idOf(n)} paseo-agentbox-${name}\n`);
+  writeFileSync(join(m.dir, "boxes-there"), lines.join(""));
+}
+const namesThere = (m: Machine) =>
+  [...readFileSync(join(m.dir, "boxes-there"), "utf8").matchAll(/ paseo-agentbox-(\S+)$/gm)].map((match) => match[1]);
+const boxFolder = (home: string, name: string) => join(defaultDataDir({ PASEO_HOME: home }), "boxes", name);
+/** Writes the record of the box `name` of the project folder `project` into the Paseo home `home`. */
+function recordOf(home: string, name: string, project: string | null, port = 47100): void {
+  mkdirSync(boxFolder(home, name), { recursive: true });
+  writeFileSync(join(boxFolder(home, name), "box.json"), JSON.stringify({ port, project, worktrees: null }));
+}
+const listFile = (m: Machine) => join(m.user, ".local", "lib", "paseo-box", "state", "boxes");
+/** The project the record of `name` in PASEO_HOME names; undefined without a record. */
+function projectIn(m: Machine, name: string): unknown {
+  const file = join(boxFolder(m.paseoHome, name), "box.json");
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { project: unknown }).project : undefined;
+}
+function run(m: Machine, args: string[]) {
+  const r = setup(m, args);
+  assert.equal(r.status, 0, r.stderr);
+  return r;
+}
+/** Box mode on, as a version before the list had it, with `change` made in it, and off again; off's result. */
+function roundWithoutList(m: Machine, change: () => void) {
+  run(m, onArgs(m));
+  rmSync(listFile(m));
+  change();
+  return run(m, ["off"]);
+}
+
+test("setup B168: off removes every box made since on, by its id, the neutral one and one made anew too; the boxes from before stay", () => {
+  const m = machine();
+  boxesThere(m, { web: 1, api: 2 });
+  mkdirSync(join(m.boxHomes, "shop"));
+  run(m, onArgs(m));
+  // In box mode: web deleted and made anew, shop and none made.
+  boxesThere(m, { web: 3, api: 2, shop: 4, none: 5 });
+  run(m, ["off"]);
+  assert.deepEqual(namesThere(m), ["api"]);
+  assert.ok(existsSync(join(m.boxHomes, "shop")), "the homes stay");
+  const calls = m.calls();
+  const removed = calls.findIndex((call) => call.startsWith("podman rm "));
+  assert.ok(removed < calls.lastIndexOf(`systemctl --user start ${OLD_UNIT}`), calls.join("\n"));
+});
+
+test("setup B168: an on that fails after box mode started removes the boxes made meanwhile; one that cannot list the boxes puts everything back", () => {
+  const m = machine();
+  boxesThere(m, { web: 1 });
+  writeFileSync(join(m.dir, "daemon-fails"), "");
+  // The daemon makes the neutral box before setup sees that it does not stay up: here as PASEO_HOME is handed over.
+  writeFileSync(join(m.dir, "on-chown"), `echo '${idOf(9)} paseo-agentbox-none' >> '${join(m.dir, "boxes-there")}'\n`);
+  assert.notEqual(setup(m, onArgs(m)).status, 0);
+  assert.deepEqual(namesThere(m), ["web"]);
+
+  const n = machine();
+  writeFileSync(join(n.dir, "ps-fails"), "");
+  const r = setup(n, onArgs(n));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: everything is back;/m);
+});
+
+test("setup B168: a box that cannot be removed keeps off from nothing, and off says what to do", () => {
+  const m = machine();
+  boxesThere(m, {});
+  run(m, onArgs(m));
+  boxesThere(m, { none: 5 });
+  writeFileSync(join(m.dir, "rm-fails"), "");
+  const r = run(m, ["off"]);
+  assert.match(r.stderr, /^Box mode setup: could not remove every box made in box mode;/m);
+  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+});
+
+test("setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded in both, in none or unreadably stays and is named", () => {
+  const m = machine();
+  const at = (name: string) => join(m.projects, name);
+  recordOf(m.paseoHome, "both", at("both"));
+  const r = roundWithoutList(m, () => {
+    boxesThere(m, { shop: 1, none: 2, both: 3, unknown: 4, broken: 5 });
+    recordOf(m.paseoHome, "shop", at("shop"));
+    recordOf(m.paseoHome, "none", null);
+    recordOf(m.paseoHome, "broken", at("broken"));
+    writeFileSync(join(boxFolder(m.paseoHome, "broken"), "box.json"), "{");
+  });
+  assert.deepEqual(namesThere(m), ["both", "unknown", "broken"]);
+  assert.match(r.stdout, /these boxes stay, as setup cannot tell that box mode made them: both unknown broken\. /);
+});
+
+test("setup B168: on after the off of an older version, which left the boxes, removes them and gives each box home back to its project", () => {
+  const m = machine();
+  const shop = join(m.projects, "shop");
+  roundWithoutList(m, () => {
+    recordOf(m.paseoHome, "shop", shop, 47105);
+    recordOf(m.paseoHome, "none", null);
+    mkdirSync(join(m.boxHomes, "shop"));
+    mkdirSync(join(m.boxHomes, "none"));
+  });
+  // What the older off left.
+  boxesThere(m, { shop: 1, none: 2 });
+  run(m, onArgs(m));
+  assert.deepEqual(namesThere(m), []);
+  assert.deepEqual(JSON.parse(readFileSync(join(boxFolder(m.paseoHome, "shop"), "box.json"), "utf8")), {
+    port: 47105,
+    project: shop,
+    worktrees: null,
+  });
+  // The first start makes the box: it is marked missing, as the plugin marks a box deleted without its data.
+  assert.equal(readFileSync(join(boxFolder(m.paseoHome, "shop"), CREATING_FILE), "utf8"), CREATE_MISSING);
+  run(m, ["off"]);
+  assert.equal(projectIn(m, "shop"), undefined, "off puts PASEO_HOME back as it was");
+});
+
+test("setup B168: a box home goes to no project where the records aside do not agree, are unreadable or are gone, also not to the one a box outside box mode has; a record in the home counts for nothing", () => {
+  const cases: [string, (m: Machine, aside: string) => void, (m: Machine) => string | undefined][] = [
+    ["aside names another folder", () => undefined, (m) => join(m.projects, "a", "shop")],
+    [
+      "unreadable aside",
+      (_m, aside) => writeFileSync(join(boxFolder(aside, "shop"), "box.json"), "{"),
+      () => undefined,
+    ],
+    ["folder aside gone", (_m, aside) => rmSync(aside, { recursive: true }), () => undefined],
+    [
+      "a link in place of the record",
+      (m, aside) => {
+        const file = join(boxFolder(aside, "shop"), "box.json");
+        const text = readFileSync(file);
+        rmSync(file);
+        writeFileSync(join(m.boxHomes, "shop", "box.json"), text);
+        symlinkSync(join(m.boxHomes, "shop", "box.json"), file);
+      },
+      () => undefined,
+    ],
+  ];
+  for (const [label, change, expected] of cases) {
+    const m = machine();
+    const off = roundWithoutList(m, () => {
+      recordOf(m.paseoHome, "shop", join(m.projects, "a", "shop"));
+      mkdirSync(join(m.boxHomes, "shop"));
+      recordOf(m.boxHomes, "shop", join(m.projects, "b", "shop"));
+    });
+    change(m, asideOf(m, off));
+    // Outside box mode a box of the same name was made for another folder.
+    recordOf(m.paseoHome, "shop", join(m.projects, "b", "shop"));
+    run(m, onArgs(m));
+    assert.equal(projectIn(m, "shop"), expected(m), label);
+    run(m, ["off"]);
+    assert.equal(projectIn(m, "shop"), join(m.projects, "b", "shop"), label);
+  }
 });

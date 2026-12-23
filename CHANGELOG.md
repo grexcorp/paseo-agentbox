@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
+  ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay, and the next `on`
+  gives each back to its project (invariant BM39). A box Podman refuses to make now says when its name or its preview
+  port is taken, and leaves no half-made container behind (invariant B27).
 - Built-in boxes: a service from `paseo.json` now answers at the port the app shows. It did not get `PASEO_PORT` and its other
   variables, and only the box's preview port led into the box, so its preview stayed empty. While the service runs, its
   port on the host's `127.0.0.1` is forwarded into the box; a port that is taken, below 1024 or one of the other

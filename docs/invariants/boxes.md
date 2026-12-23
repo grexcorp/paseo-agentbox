@@ -447,7 +447,12 @@ state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as prev
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. A job that ends `refused`
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
+is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
+fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is in use`
+(the job and the log line with the port, from the box's own record). After any other refusal than the taken name the
+container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
+so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
 its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *New Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
@@ -462,6 +467,10 @@ without a log line and an action fails as *could not start*.
 - "B27: without Podman, a PATH folder the program check would refuse gives no log line either"
 - "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+- "B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the
+  box's own record, and nothing Podman printed reaches job or log"
+- "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
+  taken name are not known"
 - "B27: busy and full hold for Podman's jobs, and the plugin's stop ends them"
 - "B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job"
 
@@ -545,7 +554,8 @@ together with writing the new worktrees folder into the record before the old bo
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
 not mounted, with the same log line. A record `boxes/<name>/box.json` that a *Delete Box* without data kept
 for another project folder (links resolved on both sides), and a kept home with no readable record naming the
-project's folder, end the job `failed` as `another project's box data` with nothing run, made, changed or removed:
+project's folder, end the job `failed` as `another project's box data` (the home without a record in box mode as
+`kept box data without a record of its project`) with nothing run, made, changed or removed:
 the kept home and port come back only to their own project, never to another project whose folder ends in the same
 name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
 state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
@@ -674,8 +684,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
   another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
-  unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box
-  mode", "B29: the kept home comes back to its own
+  unreadable or gone is never handed to a project either: Create Box fails as another project's box data, in box
+  mode as kept data without a record", "B29: the kept home comes back to its own
   project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
   names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
   deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at

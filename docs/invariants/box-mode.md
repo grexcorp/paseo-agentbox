@@ -1021,3 +1021,28 @@ variables in box mode, also one the plugin refuses, and outside box mode none of
   and the daemon starts" in `test/box-mode/git-identity.test.ts`
 - "B164 built-in mode in box mode: a commit in a new box has the host user's Git name and e-mail; one changed on the
   host comes into the box with the daemon's restart and Set Up Again" in `test/box-mode/own-starter.test.ts`
+
+### BM39
+
+`setup.sh off` leaves no box of box mode, and no box home goes to another project. `on` lists the ids of all built-in
+boxes, also stopped ones, before box mode starts (a list that fails ends `on`); `off`, also the way back of an `on` that
+fails, removes every built-in box whose id is not listed, before the old daemon starts. Without that list (box mode of
+an older version) `off`, and the next `on` after an older `off`, removes only a box whose record stands in a folder `off`
+moved aside and in no way in `PASEO_HOME`; every other stays and is named. A removal that fails is one sentence. No home
+is removed. `on` gives a home in the box homes' folder back to its project by a record in `PASEO_HOME`, after the copy
+for `off`: only where every folder aside with a record of that box names the same project folder, each read strictly
+(yours, no link, the plugin's own form in `shared/box-record.ts`); else no record of that name stays, not even one of a
+box made outside box mode, whose home is another, so the plugin hands the home to none (B29). The folders aside are
+those setup itself noted in `~/.local/lib/paseo-box/handed`; no box mounts one, and nothing in a box home is read
+(`box-mode/box-records.mjs`).
+
+**Test:**
+
+- "setup B168: off removes every box made since on, by its id, the neutral one and one made anew too; the boxes from
+  before stay", "setup B168: an on that fails after box mode started removes the boxes made meanwhile; one that cannot
+  list the boxes puts everything back", "setup B168: a box that cannot be removed keeps off from nothing, and off says
+  what to do", "setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded
+  in both, in none or unreadably stays and is named", "setup B168: on after the off of an older version, which left the
+  boxes, removes them and gives each box home back to its project", "setup B168: a box home goes to no project where the
+  records aside do not agree, are unreadable or are gone, also not to the one a box outside box mode has; a record in
+  the home counts for nothing" in `test/box-mode-setup.test.ts`

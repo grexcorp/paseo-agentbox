@@ -928,6 +928,7 @@ from that install. Paseo's usage of OpenCode Go and omp still calls `opencode` a
 What it keeps for `off` lies in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run
 `on` from that install to take its new files (the update was written by the boxes' user, so its folder is refused).
+The boxes of box mode are made anew then and keep their homes ("Boxes made in box mode" below).
 **A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
@@ -937,11 +938,21 @@ box once on the *Boxes* tab after the move, before you start anything in it, and
 with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
 and `off` puts what is written there aside. *Set Up Again*, which the tab may name for such a box, does not work for
 it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
-user's. A box that still exists starts with it again; for one deleted or made anew in box mode, delete the box that is
-there without its chats and press *Create Box*, which takes the old home.
+user's. A box that still exists starts with it again; for one deleted or made anew in box mode, press *Create Box*,
+which takes the old home.
 
-**`off`** stops, disables and removes the new units and stops the running built-in boxes (each starts again at its
-next use), hands `PASEO_HOME` back to you (with what the daemon made there),
+**Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
+homes, with logins and chats, stay in the `--box-homes` folder. The next `on` gives each home back to its project, and
+the first start there makes the box anew on it. It knows the project only from the records in the `PASEO_HOME` that
+`off` moved aside, so keep that folder until then. Where they do not name the project's very folder, or two of them
+name different ones, *Create Box* refuses and hands the home to no one: rename it with
+`podman unshare mv -- <box homes>/<name> <box homes>/<name>-old`, then press *Create Box*; the old chats stay in the
+renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
+boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
+Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*.
+
+**`off`** stops, disables and removes the new units, stops the running built-in boxes (each from before box mode
+starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
 worker's too), and starts the old
 unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update
