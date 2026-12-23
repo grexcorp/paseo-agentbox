@@ -69,16 +69,18 @@ Paseo plugin "Agentbox".
   ends or reaches its time limit, and waiting costs no tokens. No polling turn by turn.
 
   ```sh
-  # CI, right after the push
-  for i in $(seq 24); do gh pr checks <n> -R grexcorp/paseo-agentbox 2>&1 | grep -q pending && break; sleep 5; done
+  # CI, right after the push, in the worktree
+  for i in $(seq 24); do gh api "repos/grexcorp/paseo-agentbox/commits/$(git rev-parse HEAD)/check-runs" \
+    --jq '.check_runs[].status' | grep -qE 'queued|in_progress|completed' && break; sleep 5; done
   gh pr checks <n> -R grexcorp/paseo-agentbox --watch --fail-fast --interval 60
   # the merge, after the merge word
   until gh pr view <n> -R grexcorp/paseo-agentbox --json state --jq .state | grep -E 'MERGED|CLOSED'; do sleep 60; done
   ```
 
-  The first loop is needed: in the first seconds after a push `gh` shows the last commit's checks or none, and
-  `--watch` then ends at once with exit 0, as if green. Green is exit 0 with the checks listed as `pass`. A merge loop
-  that reaches its time limit means the pull request is still open: look why, then wait again.
+  The first loop waits for the checks of the pushed commit: in the first seconds after a push `gh pr checks` shows the
+  last commit's checks or none, and `--watch` can then end at once with exit 0, as if green. Green is exit 0 with the
+  checks listed as `pass`. A merge loop that reaches its time limit means the pull request is still open: look why, then
+  wait again.
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.
