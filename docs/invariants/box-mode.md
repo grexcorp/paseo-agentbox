@@ -1,11 +1,12 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/git-client.mjs`, `box-mode/socket-answer.mjs`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
+`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`, `server/app-git.ts`,
+`server/app-git-form.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -97,6 +98,7 @@ links or belongs to the host user itself.
   paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal's variables, no other variable of the caller", "paseo
   cli: without PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
   taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
+  "paseo cli B158: linked in a folder before npm's ~/.local/bin, it runs the paseo npm's link there leads to",
   "paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too"
 - In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
   starter", "paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST next to PASEO_HOME", "paseo
@@ -113,7 +115,8 @@ links or belongs to the host user itself.
 
 ### BM6
 
-Nothing a box writes into a repository's configuration runs when Paseo uses Git: no filter, `fsmonitor`, textconv,
+Nothing a box writes into a repository's configuration runs on the host when Paseo uses Git (its fetch, pull and push
+run in the project's box, BM8, and there hooks and helpers run as for an agent): no filter, `fsmonitor`, textconv,
 pager, external diff, hook, `core.sshCommand` or credential helper, and no program the box wrote, also not through
 the loader named as textconv or external diff. Status, diff, commits and a commit from the app still work.
 Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run;
@@ -123,8 +126,8 @@ Landlock holds it: the git wrapper lets git execute only git and its loader, and
 
 - "box mode git: status, diff and commits of a repo with a hostile filter, fsmonitor and external diff are right, and
   nothing of it runs", "box mode git: a commit's file diff does not run the loader as textconv on a program the box
-  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: pull and
-  push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
+  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: without
+  the plugin, pull and push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
 - "git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
@@ -144,16 +147,43 @@ repository the same actions, and a branch rename, work.
 
 ### BM8
 
-Paseo's background fetch every 3 minutes shows no error, round after round: the wrapper answers it as "nothing new"
-without running git. Every other fetch, pull and push runs git in the sandbox with no transport allowed, also one the
-repository's config allows, so it fails.
+Paseo's fetch, pull and push never run git on the host: only the forms Paseo uses run, in the box of the project whose
+folder or worktree the call comes from, never in one a link or a `gitdir:` names. Each has a session of its own that
+ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
+client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
+new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
+a click or a box action ends it first.
 
 **Test:**
 
+- "BM8 B163 built-in mode in box mode: Paseo's own fetch, then pull and push from the app, run in the project's box with
+  a session each, also in a worktree, and nothing the repository names runs on the host", "BM8 B163 built-in mode in box
+  mode: Paseo's kill of a pull ends git in the box and the pull's session", "BM8 B163 built-in mode in box mode: a pull
+  from the app starts the project's stopped box" in `test/box-mode/own-starter.test.ts`
 - "box mode git: Paseo's fetch every 3 minutes shows no error, round after round", "box mode git: a git:// remote the
   repo's config allows is still no transport for the app" in `test/box-mode/git.test.ts`
-- "git wrapper: Paseo's background fetch is answered as nothing new without running git", "git wrapper: any other
-  fetch, pull or push goes to git under the sandbox" in `test/box-mode-git-wrapper.test.ts`
+- "git wrapper: Paseo's background fetch reaches the plugin and is always nothing new, also without the plugin", "git
+  wrapper: a fetch, pull or push never runs git here, and without the plugin it fails with one sentence" in
+  `test/box-mode-git-wrapper.test.ts`
+- "app git form: each form Paseo uses is taken and built again without Paseo's pairs", "app git form: the background
+  fetch becomes a plain fetch without maintenance, as the box's older git takes it", "app git form: every other
+  command, option, config pair, remote or ref is refused", "app git form: of random arguments only a listed form gets
+  through, and none of its words is an option of the input" in `test/app-git-form.test.ts`
+- "the app's pull and push run in the project's box, each with a session of its own that ends with it, also in a
+  worktree", "the app's git: the session's token is only in the starter's variables, never in an argument, the log or
+  an answer", "the app's git: a client that ends or goes away ends git and its session at once", "the app's git: a
+  session that comes after its client has gone is revoked, and git never starts", "the app's git: past its time limit,
+  below Paseo's 120 s, git ends and a click gets a sentence", "the app's git: a click that cannot run says why, and
+  nothing starts", "the app's git: git's failure without access starts with what kept it from it", "the app's git: an
+  untrusted workspace, or a folder without one, gets no session", "the app's git: a folder outside, a link out and a
+  gitdir: into another project never reach that project's box", "the background fetch runs for real at most every 15
+  minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
+  failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts
+  as a failure", "the background fetch starts nothing for a stopped or missing box or a repository without a remote",
+  "one git command of the app at a time per project, a click before the background fetch", "a box
+  action ends the background fetch in its box first, which nobody could close", "the git client of box
+  mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in
+  `test/app-git.test.ts`
 
 ### BM9
 
@@ -431,8 +461,11 @@ and back", lists them): it prints one sentence and exits 78. `on` takes its step
 run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
 again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
-the CLI link and the copies
-gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. No provider's command is
+the CLI link with its folder and the copies
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
+`~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
+a link to the wrapper there, from an older version. `on` refuses while that folder holds another `paseo`, is not on the
+`PATH` or comes after another `paseo` there; `off` leaves a file put there meanwhile, and the folder with it. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
@@ -484,7 +517,10 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
   with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
-  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a PATH without the CLI wrapper's folder refuses with its sentence, nothing changed", "setup: a paseo of your own before the CLI wrapper's folder in PATH refuses with its sentence, nothing changed",
+  "setup: a PATH with neither the CLI wrapper's folder nor a paseo refuses with its sentence, nothing changed", "setup B158: on and off
+  take a Paseo under npm's prefix ~/.local and leave npm's ~/.local/bin/paseo as it is", "setup B158: on and off remove
+  the wrapper's link an older on left in ~/.local/bin, and no other paseo there", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
   "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
   old unit with a backslash refuses with its sentence, nothing changed", "setup: a data root in PASEO_HOME refuses
   with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing

@@ -164,8 +164,19 @@ two limits stay:
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
 run that fell due while box mode was on runs once after `off` (docs/setup.md, "Box mode: set up and back").
 
-In box mode, checking a pull request out into a worktree does not work: Paseo needs the GitHub CLI (`gh`) for it,
-and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's own Git").
+In box mode, checking a pull request out into a worktree and creating one from the app do not work: Paseo needs the
+GitHub CLI (`gh`) with access on the host for both. The push before a new pull request works.
+
+In box mode, pull, push and fetch from the app run in the project's box (docs/security.md, "Box mode: Paseo's own Git"):
+
+- The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
+  again. A pull or push runs at once.
+- For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
+  sentence.
+- After a start of the plugin it knows Paseo's projects only once the app has asked it for something or something has
+  started. Until then a pull or push fails with a sentence that says what to do, and nothing is fetched.
+- A pull or push ends after 110 seconds, the wait for another one of the same project included. A large one runs in
+  a terminal of the project.
 
 Paseo's update button works in box mode only through box mode's updater (docs/setup.md, "Box mode: Paseo's update
 button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:

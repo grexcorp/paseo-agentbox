@@ -256,7 +256,8 @@ test("box mode git: a commit's file diff does not run the loader as textconv on 
 test("box mode git: a git:// remote the repo's config allows is still no transport for the app", async () => {
   const pull = await c().checkoutPull(at("gitproto"));
   assert.equal(pull.success, false, JSON.stringify(pull));
-  assert.match(JSON.stringify(pull.error), /not allowed/);
+  // No plugin runs in this daemon: a pull goes to it and nowhere else (test/box-mode/own-starter.test.ts has it).
+  assert.match(JSON.stringify(pull.error), /Agentbox: the plugin does not answer/);
 });
 
 test("box mode git: a commit in a repo with hooks works, and no hook runs", async () => {
@@ -270,7 +271,7 @@ test("box mode git: a commit in a repo with hooks works, and no hook runs", asyn
   assert.deepEqual(ranAnything(), []);
 });
 
-test("box mode git: pull and push from the app fail visibly, and no ssh command or credential helper runs", async () => {
+test("box mode git: without the plugin, pull and push from the app fail visibly, and no ssh command or credential helper runs", async () => {
   const hooked = at("hooked");
   const pull = await c().checkoutPull(hooked);
   assert.equal(pull.success, false, JSON.stringify(pull));

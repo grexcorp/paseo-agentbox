@@ -2,8 +2,8 @@
 # The git wrapper of box mode: first in the daemon's PATH (paseo-daemon-ns.sh puts it there), so every `git` Paseo
 # starts runs here. It runs the real git under Landlock (setpriv --no-new-privs): execute only git and its loader,
 # write only below the box's data roots and /dev/null; hooks off (`core.hooksPath=/dev/null`); no transport at all
-# (`GIT_ALLOW_PROTOCOL` empty, which no repository config can widen, unlike `protocol.allow`). Paseo's background fetch
-# (`fetch --dry-run --porcelain`, every 3 minutes) is answered here as "nothing new" without running git.
+# (`GIT_ALLOW_PROTOCOL` empty, which no repository config can widen, unlike `protocol.allow`). A fetch, pull or push
+# never runs here: it goes to the plugin (../git-client.mjs), which runs Paseo's own forms in the project's box.
 # docs/security.md, "Box mode: Paseo's own Git", says what this closes and what not.
 #
 # What it allows comes from the starter, once at the start (never from a setting), in these variables:
@@ -37,7 +37,7 @@ case "$loader" in
 esac
 
 # Paseo's background fetch: `-c <config>` pairs, then `fetch --dry-run --porcelain` before the remote. An empty plan
-# is "nothing new": Paseo then changes no ref and asks again in 3 minutes.
+# is "nothing new": Paseo then changes no ref and asks again in 3 minutes, whatever became of the fetch in the box.
 background_fetch() {
   while [ $# -ge 2 ] && [ "$1" = -c ]; do shift 2; done
   [ $# -ge 1 ] && [ "$1" = fetch ] || return 1
@@ -55,9 +55,19 @@ background_fetch() {
   done
   [ -n "$dry" ] && [ -n "$porcelain" ]
 }
+client=$(dirname "$(readlink -f "$0")")/../git-client.mjs
 if background_fetch "$@"; then
+  node "$client" "$@" >/dev/null 2>&1 || :
   exit 0
 fi
+# The command after Paseo's `-c` pairs.
+command_of() {
+  while [ $# -ge 2 ] && [ "$1" = -c ]; do shift 2; done
+  printf '%s' "${1:-}"
+}
+case "$(command_of "$@")" in
+  fetch | pull | push) exec node "$client" "$@" ;;
+esac
 
 write=write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
 set -- "$git" -c core.hooksPath=/dev/null "$@"

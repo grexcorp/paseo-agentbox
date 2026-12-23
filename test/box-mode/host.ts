@@ -149,12 +149,14 @@ export function setupEnv(host: Host): NodeJS.ProcessEnv {
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
     // node from a copy outside /opt, which setup refuses on GitHub's runners (others may write it).
-    PATH: `${join(host.user, ".local", "bin")}:${dirname(host.paseo)}:${nodeFolder()}:${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+    PATH: `${cliFolder(host)}:${dirname(host.paseo)}:${nodeFolder()}:${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
   };
 }
 
 /** The folder setup.sh installs box mode into on `host`. */
 const lib = (host: Host) => join(host.user, ".local", "lib", "paseo-box");
+/** The folder of the CLI wrapper's link while box mode is on. */
+export const cliFolder = (host: Host) => join(lib(host), "cli");
 /** The copy of setup.sh `on` makes in LIB, which `off` runs from. */
 export const libSetup = (host: Host) => join(lib(host), "box-mode", "setup.sh");
 /** The folder setup.sh keeps its state in on `host` while box mode is on. */

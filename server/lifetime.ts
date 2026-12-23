@@ -4,7 +4,7 @@
 // Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
 // place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
 import { Deadline, type Late } from "./deadline";
-import { answerWithin, PluginStop } from "./stop";
+import { answerWithin, PluginStop, type PaseoCalls } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
 
@@ -222,6 +222,11 @@ export class Lifetime extends PluginStop implements Registrar {
   /** The clock everything under the lifetime runs on. */
   get time(): Clock {
     return this.clock;
+  }
+
+  /** Paseo's calls as the last hook or RPC brought them, or null before the first one (`PluginStop`). */
+  get paseoSeen(): PaseoCalls | null {
+    return this.lastPaseo;
   }
 
   /**

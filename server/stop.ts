@@ -124,7 +124,7 @@ type PaseoApi = PluginHookContext["paseo"];
 
 /**
  * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
- * change (refused once the stop has begun), by the handle they are made on: `agents`, `projects`,
+ * change (refused once the stop has begun), by the handle they are made on: `agents`, `workspaces`, `projects`,
  * `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
  * `timeline`. A call not listed here cannot be made from plugin code.
  */
@@ -133,6 +133,7 @@ export const PASEO_CALLS = {
   agent: { refresh: "read", reload: "change", send: "change", setMetadata: "change", archive: "change" },
   agentTimeline: { refetch: "read" },
   workspace: { refresh: "read", setMetadata: "change", archive: "change" },
+  workspaces: { list: "read" },
   projects: { list: "read" },
   providers: { snapshot: "read" },
   config: { get: "read" },
@@ -142,11 +143,16 @@ type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type WorkspaceCalls = Pick<ReturnType<PaseoApi["workspaces"]["ref"]>, keyof typeof PASEO_CALLS.workspace>;
 type AgentTimelineCalls = Pick<AgentHandle["timeline"], keyof typeof PASEO_CALLS.agentTimeline>;
 type AgentCalls = Pick<AgentHandle, keyof typeof PASEO_CALLS.agent> & { readonly timeline: AgentTimelineCalls };
+type WorkspaceListOptions = Omit<NonNullable<Parameters<PaseoApi["workspaces"]["list"]>[0]>, "subscribe">;
 type AgentListOptions = Omit<NonNullable<Parameters<PaseoApi["agents"]["list"]>[0]>, "subscribe">;
 
 /** Paseo as the plugin's hooks and RPCs get it: only the calls in `PASEO_CALLS`. */
 export interface PaseoCalls {
-  workspaces: { ref(id: string): WorkspaceCalls };
+  workspaces: {
+    ref(id: string): WorkspaceCalls;
+    /** One page of the workspace list, read once: no subscription. */
+    list(options?: WorkspaceListOptions): ReturnType<PaseoApi["workspaces"]["list"]>;
+  };
   agents: {
     ref(id: string): AgentCalls;
     /** One page of the agent list, read once: no subscription. */
@@ -341,6 +347,11 @@ export class PluginStop implements Landing {
   /** Writes under way. */
   private readonly landings = new Set<Promise<unknown>>();
   private readonly removers: Array<() => void> = [];
+  /**
+   * Paseo as the last hook or RPC got it, for work that no call of Paseo's brings (the app's git commands,
+   * server/app-git.ts); null until the first one after a start.
+   */
+  protected lastPaseo: PaseoCalls | null = null;
   /** The shares of the request budget given to each hook's handlers so far, together. */
   private readonly hookShares = new Map<string, number>();
   /** What ends the measuring of each hook handler under way (`measured`); the stop's end ends it for all. */
@@ -602,6 +613,10 @@ export class PluginStop implements Landing {
    * has begun, so a change added to `PASEO_CALLS` is refused without a change here.
    */
   private paseo(api: PaseoApi): PaseoCalls {
+    return (this.lastPaseo = this.paseoCalls(api));
+  }
+
+  private paseoCalls(api: PaseoApi): PaseoCalls {
     const wrap = (handle: object, calls: Record<string, "read" | "change">) =>
       Object.fromEntries(
         Object.entries(calls).map(([name, kind]) => [
@@ -613,8 +628,12 @@ export class PluginStop implements Landing {
         ]),
       );
     const agents = wrap(api.agents, PASEO_CALLS.agents) as Pick<PaseoApi["agents"], "list" | "create">;
+    const workspaces = wrap(api.workspaces, PASEO_CALLS.workspaces) as Pick<PaseoApi["workspaces"], "list">;
     return {
-      workspaces: { ref: (id) => wrap(api.workspaces.ref(id), PASEO_CALLS.workspace) as unknown as WorkspaceCalls },
+      workspaces: {
+        ref: (id) => wrap(api.workspaces.ref(id), PASEO_CALLS.workspace) as unknown as WorkspaceCalls,
+        list: (options) => workspaces.list(options),
+      },
       agents: {
         ref: (id) => {
           const handle = api.agents.ref(id);

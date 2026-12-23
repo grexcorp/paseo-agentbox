@@ -2,9 +2,10 @@
 // closes under a real Landlock, with the real daemon in a real box: test/box-mode/git.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
 import { BoxCommand } from "../server/box-command";
 import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
@@ -124,40 +125,87 @@ test("git wrapper: without what the starter sets it runs nothing", () => {
   assert.equal(relative.gitRan, false);
 });
 
-test("git wrapper: Paseo's background fetch is answered as nothing new without running git", () => {
-  const r = run([
-    "-c",
-    "maintenance.auto=false",
-    "-c",
-    "gc.auto=0",
-    "-c",
-    "fetch.writeCommitGraph=false",
-    "fetch",
-    "--dry-run",
-    "--porcelain",
-    "--prune",
-    "--no-recurse-submodules",
-    "origin",
-  ]);
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout, "");
-  assert.equal(r.setpriv, undefined);
-  assert.equal(r.gitRan, false);
+const BACKGROUND = [
+  ...["-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "fetch.writeCommitGraph=false"],
+  ...["fetch", "--dry-run", "--porcelain", "--prune", "--no-recurse-submodules", "origin"],
+];
+
+/** Runs the wrapper against a stand-in plugin on a socket that answers `answer` (null: ends without one). */
+async function runWithPlugin(
+  args: string[],
+  answer: object | null,
+): Promise<{ status: number | null; stdout: string; stderr: string; asked: unknown[] }> {
+  const dir = tempDir("b163-wrapper-");
+  const socket = join(dir, "git.sock");
+  const asked: unknown[] = [];
+  const server = createServer({ allowHalfOpen: true }, (client) => {
+    client.setEncoding("utf8").once("data", (line: string) => {
+      asked.push(JSON.parse(line));
+      client.end(answer === null ? "" : JSON.stringify(answer));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  try {
+    const none = "/nonexistent";
+    const child = spawn(WRAPPER, args, {
+      cwd: dir,
+      env: {
+        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+        BOX_MODE_SETPRIV: none,
+        BOX_MODE_GIT: none,
+        BOX_MODE_GIT_SELF: none,
+        BOX_MODE_GIT_ROOTS: none,
+        BOX_MODE_GIT_SOCKET: socket,
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += String(chunk)));
+    child.stderr.on("data", (chunk) => (stderr += String(chunk)));
+    const status = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    assert.deepEqual(asked, [{ cwd: realpathSync(dir), args }]);
+    return { status, stdout, stderr, asked };
+  } finally {
+    server.close();
+  }
+}
+
+test("git wrapper: a fetch, pull or push goes to the plugin with its folder and arguments, whose answer is the wrapper's", async () => {
+  for (const args of [
+    ["pull"],
+    ["-c", "core.quotepath=false", "push", "origin", "HEAD:refs/heads/a b"],
+    ["fetch", "x"],
+  ]) {
+    const r = await runWithPlugin(args, { code: 3, stdout: "out\n", stderr: "err\n" });
+    assert.deepEqual([r.status, r.stdout, r.stderr], [3, "out\n", "err\n"], args.join(" "));
+  }
 });
 
-test("git wrapper: any other fetch, pull or push goes to git under the sandbox", () => {
-  for (const args of [
-    ["fetch", "origin"],
-    ["fetch", "--dry-run", "origin"],
-    ["fetch", "origin", "--dry-run", "--porcelain"],
-    ["-C", "/data/projects/p", "fetch", "--dry-run", "--porcelain", "origin"],
-    ["pull"],
-    ["push", "origin", "main"],
-  ]) {
-    const r = run(args);
-    assert.ok(r.setpriv, args.join(" "));
-    assert.equal(r.gitRan, true, args.join(" "));
+test("git wrapper: a fetch, pull or push never runs git here, and without the plugin it fails with one sentence", async () => {
+  for (const args of [["pull"], ["fetch", "origin"], ["push", "origin", "main"]]) {
+    const r = run(args, { env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin` } });
+    assert.equal(r.setpriv, undefined, args.join(" "));
+    assert.equal(r.status, 128, r.stderr);
+    assert.match(r.stderr, /^Agentbox: the plugin does not answer, .*\n$/);
   }
+  const ended = await runWithPlugin(["pull"], null);
+  assert.equal(ended.status, 128);
+  assert.match(ended.stderr, /^Agentbox: the plugin does not answer, .*\n$/);
+});
+
+test("git wrapper: Paseo's background fetch reaches the plugin and is always nothing new, also without the plugin", async () => {
+  for (const answer of [{ code: 1, stdout: "* a b refs/x\n", stderr: "Agentbox: no\n" }, null]) {
+    const r = await runWithPlugin(BACKGROUND, answer);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""]);
+  }
+  const alone = run(BACKGROUND);
+  assert.deepEqual([alone.status, alone.stdout, alone.stderr, alone.setpriv], [0, "", "", undefined]);
+});
+
+test("git wrapper: a fetch behind another option than -c goes to git under the sandbox", () => {
+  const r = run(["-C", "/data/projects/p", "fetch", "--dry-run", "--porcelain", "origin"]);
+  assert.ok(r.setpriv);
+  assert.equal(r.gitRan, true);
 });
 
 /** The daemon's environment with the real wrapper first in its PATH, a real git and a setpriv that runs it. */
