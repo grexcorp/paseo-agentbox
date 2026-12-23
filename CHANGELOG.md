@@ -28,18 +28,19 @@ a box of its own for its coding agents, and services without handing out the tok
 - **Install the prerelease** with `paseo plugin install npm:paseo-agentbox@next`. Without `@next` you don't get it.
 - **What you need:** Paseo 0.22.4 or later, its app too, and rootless Podman on Linux. The rest of the list is in
   [Setup](docs/setup.md#before-you-start-and-install).
-- **A project's files belong to its box** once the box is made, unless you use box mode: you no longer write them
-  yourself, and files only their owner may read, such as an `.env`, are closed to you
-  ([how to take a project back](docs/setup.md#take-a-project-back)).
+- **A project's files belong to its box** once the box is made: you no longer write them yourself, and files only their
+  owner may read, such as an `.env`, are closed to you ([how to take a project back](docs/setup.md#take-a-project-back)).
+  In box mode the same holds, but there you hand the folders over yourself, before the first box
+  ([how](docs/setup.md#box-mode-hand-over-the-folders)).
 - **Preview addresses:** a box has one, and you can set up to five in the *Boxes* tab. The number holds for new boxes,
   and for a box you already have after *Set Up Again*.
 - **A proxy CA file of your own** may hold only certificates, comment lines that begin with `#` and empty lines. With
   other text in it, such as the output of `openssl x509 -text`, a box gets no CA, and the daemon log says so. The CA the
   plugin fetches from the proxy itself is not affected.
-- **Boxes from a test version before this one** need *Set Up Again* once: until then they keep the CA file they were
-  given, as it was. Files such a box got through hard links stay shared with it even after that
-  ([how to find them](docs/security.md#box-overview-and-actions)).
-- **Coming from *Agent Vault for Infisical*** (`paseo-infisical-agent-vault`): this is another plugin, which takes over no
-  settings ([the steps](docs/setup.md#coming-from-the-old-plugin)).
+- **Boxes from a test version before this one** need *Set Up Again* once if you set a proxy CA file of your own: until
+  then they can read everything in that file, not only its certificates. Files such a box got through hard links stay
+  shared with it even after that ([how to find them](docs/security.md#box-overview-and-actions)).
+- **Coming from *Agent Vault for Infisical*** (`paseo-infisical-agent-vault`): this is another plugin, which takes over
+  no settings ([the steps](docs/setup.md#coming-from-the-old-plugin)).
 - **License:** [MITNC-1.0](LICENSE), with terms like MIT's for everyone except Anthropic; not an open source license as
   the OSI defines it. Parts from Podman and Paseo stay under Apache-2.0 ([notices](THIRD_PARTY_NOTICES)).
