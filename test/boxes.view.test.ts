@@ -1577,7 +1577,7 @@ test("Edit Groups: when another app changes the groups meanwhile, its list follo
   // Here: Work renamed, Old deleted, Lab added.
   const drafts = drafted(before, { names: { g1: "Office" }, gone: ["g3"], add: ["Lab"] });
   const over = (...groups: Array<[string, string]>) => draftsOver(groupDoc(groups), before, drafts);
-  const names = (list: ReturnType<typeof over>) => list?.map((d) => [d.id, d.name]);
+  const names = (followed: ReturnType<typeof over>) => followed?.drafts.map((d) => [d.id, d.name]);
   assert.equal(draftsOver(structuredClone(before), before, drafts), null, "nothing changed");
   // There: Home renamed, Garden made. The name not changed here follows, the group made there comes in.
   const there = over(["g1", "Work"], ["g2", "House"], ["g3", "Old"], ["g4", "Garden"]);
@@ -1587,30 +1587,33 @@ test("Edit Groups: when another app changes the groups meanwhile, its list follo
     ["g4", "Garden"],
     [null, "Lab"],
   ]);
+  assert.equal(there?.said, "Another app changed the groups. Check the list, then save.");
   // Renamed there too: the name typed here stays. Deleted there: it goes, also when it was renamed here.
-  assert.deepEqual(names(over(["g1", "Job"], ["g2", "Home"], ["g3", "Old"])?.slice(0, 1) ?? null), [["g1", "Office"]]);
+  assert.deepEqual(names(over(["g1", "Job"], ["g2", "Home"], ["g3", "Old"]))?.[0], ["g1", "Office"]);
   assert.deepEqual(names(over(["g2", "Home"], ["g3", "Old"])), [
     ["g2", "Home"],
     [null, "Lab"],
   ]);
-  // A name both made: Save names the clash at the field that has it, and writes nothing.
-  const both = groupDoc([
-    ["g1", "Work"],
+  // A group both made is that one group, as in Move. A name a group was given here and another made there: Save names
+  // the clash at the field that has it, and writes nothing.
+  assert.deepEqual(names(over(["g1", "Work"], ["g2", "Home"], ["g7", "lab"])), [
+    ["g1", "Office"],
     ["g2", "Home"],
+    ["g7", "lab"],
+  ]);
+  const made = groupDoc([
+    ["g1", "Work"],
     ["g7", "Lab"],
   ]);
-  const clash = saveCheck(both, draftsOver(both, before, drafts)!);
-  assert.deepEqual(
-    [clash.error, clash.field, clash.change],
-    ["A group with this name already exists.", "added-0", null],
-  );
+  const clash = saveCheck(made, draftsOver(made, before, drafted(before, { names: { g1: "Lab" } }))!.drafts);
+  assert.deepEqual([clash.error, clash.field, clash.change], ["A group with this name already exists.", "g1", null]);
   // For any change here and there: saved over the list that followed, the groups are those shown, and none made there
   // is deleted.
   const name = fc.constantFrom("Work", "Home", "Old", "Lab", "Garden");
   const edits = fc.record({
     names: fc.dictionary(fc.constantFrom("g1", "g2", "g3"), name, { maxKeys: 3 }),
     gone: fc.uniqueArray(fc.constantFrom("g1", "g2", "g3")),
-    add: fc.uniqueArray(fc.constantFrom("Shop", "Attic"), { maxLength: 2 }),
+    add: fc.uniqueArray(fc.constantFrom("Shop", "Attic", "Garden"), { maxLength: 2 }),
   });
   const changed = fc
     .uniqueArray(fc.tuple(fc.constantFrom("g1", "g2", "g3", "g4", "g5"), name), { selector: ([id]) => id })
@@ -1620,10 +1623,11 @@ test("Edit Groups: when another app changes the groups meanwhile, its list follo
       const now = groupDoc(list);
       const followed = draftsOver(now, before, drafted(before, here));
       if (followed === null) return;
-      const { change } = saveCheck(now, followed);
+      const { change } = saveCheck(now, followed.drafts);
       if (change === null) return;
       const after = change(now).groups;
-      assert.deepEqual(after.map((g) => g.name).sort(), followed.map((d) => d.name).sort());
+      assert.deepEqual(after.map((g) => g.name).sort(), followed.drafts.map((d) => d.name).sort());
+      assert.equal(followed.said === null, change(now) === now, "said only while something is left to save");
       for (const g of now.groups)
         if (g.id > "g3")
           assert.ok(
@@ -1633,6 +1637,28 @@ test("Edit Groups: when another app changes the groups meanwhile, its list follo
     }),
     params,
   );
+});
+
+test("Edit Groups: its own save that arrived although its answer was lost is not said to be another app's: the list shows it once, and nothing is left to save", () => {
+  const before = groupDoc([
+    ["g1", "Work"],
+    ["g2", "Home"],
+    ["g3", "Old"],
+  ]);
+  const edits: Parameters<typeof drafted>[1][] = [
+    { add: ["Lab"] },
+    { names: { g1: " Office " }, gone: ["g3"], add: ["Lab", ""] },
+    // A deleted group made again: another group, without the boxes of the old one.
+    { gone: ["g3"], add: ["old"] },
+  ];
+  for (const here of edits) {
+    const drafts = drafted(before, here);
+    const saved = saveCheck(before, drafts).change!(before);
+    const followed = draftsOver(saved, before, drafts)!;
+    const shown = followed.drafts.map((d) => d.name.trim()).filter((name) => name !== "");
+    assert.deepEqual([shown, followed.said], [saved.groups.map((g) => g.name), null]);
+    assert.equal(saveCheck(saved, followed.drafts).change!(saved), saved);
+  }
 });
 
 test("a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless writes nothing", async (t) => {

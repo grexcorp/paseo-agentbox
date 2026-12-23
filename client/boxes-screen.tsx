@@ -701,8 +701,8 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
   const followed = busy ? null : draftsOver(saved, opened, drafts);
   if (followed !== null) {
     setOpened(saved);
-    setDrafts(followed);
-    setError({ text: BOX_TEXTS.groupsChangedElsewhere, field: null });
+    setDrafts(followed.drafts);
+    setError(followed.said === null ? null : { text: followed.said, field: null });
   }
   const save = () => {
     const check = saveCheck(opened, drafts);

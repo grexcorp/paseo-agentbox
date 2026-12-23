@@ -308,8 +308,8 @@ how many rows it holds, in the order the groups were made, and the rows in no gr
 folds away with its heading; which ones are folded is kept on this device only (in the plugin's device
 settings, per host), not shared with other apps. *Edit Groups…* in that dialog renames groups (two can swap names),
 deletes them (their boxes stay) and adds them, all of it only in the dialog until *Save*; what *Save* deletes is
-said by name before. When another app changes the groups while it is open, its list follows, says so and keeps what was
-changed here. Both dialogs keep what was typed until the groups are saved and close only then; their buttons and
+said by name before. When another app changes the groups while it is open, its list follows and keeps what was changed
+here, and says so while that is not saved yet. Both dialogs keep what was typed until the groups are saved and close only then; their buttons and
 fields (but *Cancel*) stay disabled while the write runs and the verb says so (*Saving…*); when the write fails, a toast
 says so and the input stays.
 

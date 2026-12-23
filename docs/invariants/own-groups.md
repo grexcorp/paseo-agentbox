@@ -149,7 +149,9 @@ group, No group, or a new group by name; the box itself doesn't change", "Edit G
 all of it only in the dialog until Save; what Save takes away is said by name before", "Edit Groups: Save checks every
 name against those the groups end with, and marks the first it can't take"); that Edit Groups follows a change another
 app saves meanwhile, in "Edit Groups: when another app changes the groups meanwhile, its list follows and keeps what was
-changed here, so Save writes exactly what is shown"; that a change the groups saved by then leave nothing to do
+changed here, so Save writes exactly what is shown", and that it never takes its own save for one, in "Edit Groups: its
+own save that arrived although its answer was lost is not said to be another app's: the list shows it once, and nothing
+is left to save"; that a change the groups saved by then leave nothing to do
 is told in one sentence, and that a move to a new group whose name was made meanwhile goes into that group, in "a
 group change the groups saved by then make pointless says so in one sentence; one the shown groups make
 pointless writes nothing"; that a change of several steps one of which the groups saved by then refuse leaves them

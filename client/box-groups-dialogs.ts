@@ -140,12 +140,19 @@ export function groupDrafts(saved: BoxGroups): GroupDraft[] {
   return saved.groups.map((g) => ({ key: g.id, id: g.id, name: g.name }));
 }
 
+/** The dialog's list once the saved groups changed under it, and the sentence that says so; null when it says nothing. */
+export interface FollowedGroups {
+  drafts: GroupDraft[];
+  said: string | null;
+}
+
 /**
- * The drafts over the groups as saved now (`saved`), when another app changed them since the dialog started from
- * `before`; null while it did not. What was changed here stays, every other name follows, a group made there comes in,
- * and one deleted there goes, also when it was renamed here.
+ * The drafts over the groups as saved now (`saved`), when they changed since the dialog started from `before`; null
+ * while they did not. What was changed here stays, every other name follows, a group made there comes in (one added here
+ * by the same name is that group), and one deleted there goes, also when it was renamed here. It is another app's change
+ * that is said only while something is left to save: else it was this dialog's own save, whose answer was lost.
  */
-export function draftsOver(saved: BoxGroups, before: BoxGroups, drafts: readonly GroupDraft[]): GroupDraft[] | null {
+export function draftsOver(saved: BoxGroups, before: BoxGroups, drafts: readonly GroupDraft[]): FollowedGroups | null {
   if (JSON.stringify(saved.groups) === JSON.stringify(before.groups)) return null;
   const names = new Map(before.groups.map((g) => [g.id, g.name]));
   const held = new Map(drafts.map((d) => [d.id, d]));
@@ -155,7 +162,11 @@ export function draftsOver(saved: BoxGroups, before: BoxGroups, drafts: readonly
     // Without a draft it was deleted here, and stays so, or is new.
     return names.has(now.key) ? [] : [now];
   });
-  return [...shown, ...drafts.filter((d) => d.id === null)];
+  const made = { ...saved, groups: saved.groups.filter((g) => !names.has(g.id)) };
+  const next = [...shown, ...drafts.filter((d) => d.id === null && groupNamed(made, d.name) === null)];
+  const { change } = saveCheck(saved, next);
+  const left = change === null || change(saved) !== saved;
+  return { drafts: next, said: left ? BOX_TEXTS.groupsChangedElsewhere : null };
 }
 
 export interface EditGroupsDialog {
