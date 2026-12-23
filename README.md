@@ -82,7 +82,7 @@ You can start with boxes alone and add the rest when you need it:
 
 ## Get started
 
-You need Paseo 0.21.0 or later with plugins switched on, Claude Code or Codex installed, and rootless Podman on Linux;
+You need Paseo 0.22.4 or later with plugins switched on, Claude Code or Codex installed, and rootless Podman on Linux;
 other systems are untested ([all
 requirements](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#before-you-start-and-install)).
 Then:

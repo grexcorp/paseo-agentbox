@@ -8,11 +8,20 @@ import {
   MAX_BOXES,
   PREVIEW_PORTS,
   previewAddress,
+  previewsOf,
+  previewsSafe,
   safePreview,
   type Box,
 } from "../shared/boxes";
+import { isPreviewPort, MORE_PREVIEW_PORTS, previewPorts, PREVIEWS_MAX } from "../shared/box-record";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
-import { BOX_LABEL, boxListFromPodman, containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import {
+  BOX_LABEL,
+  boxListFromPodman,
+  containerName,
+  MORE_PREVIEW_PORTS_LABEL,
+  PREVIEW_PORT_LABEL,
+} from "../server/podman-boxes";
 import { linearOnLongText } from "./linear-cost";
 import { propertyOptions } from "./property";
 
@@ -124,7 +133,7 @@ test("B2: an http preview survives only as 127.0.0.1 on a preview port at its ro
       const url = new URL(out);
       assert.equal(url.hostname, "127.0.0.1", out);
       const kept = Number(url.port);
-      assert.ok(kept >= PREVIEW_PORTS.first && kept <= PREVIEW_PORTS.last, out);
+      assert.ok(isPreviewPort(kept), out);
       assert.equal(out, `http://127.0.0.1:${kept}/`);
       assert.equal(safePreview(out, DEFAULT_PREVIEW_BASE), out);
     }),
@@ -144,6 +153,59 @@ test("B2: an http preview survives only as 127.0.0.1 on a preview port at its ro
     assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, bad), null, String(bad));
   assert.deepEqual(PREVIEW_PORTS, { first: 47100, last: 47199 });
   assert.ok(Object.isFrozen(PREVIEW_PORTS));
+});
+
+test("B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, and each has an address", () => {
+  const owner = new Map<number, number>();
+  for (let first = PREVIEW_PORTS.first; first <= PREVIEW_PORTS.last; first++) {
+    const all = previewPorts(first, PREVIEWS_MAX);
+    assert.equal(all[0], first);
+    for (let count = 1; count <= PREVIEWS_MAX; count++)
+      assert.deepEqual(previewPorts(first, count), all.slice(0, count), "fewer are the same ones");
+    for (const port of all) {
+      assert.ok(!owner.has(port), `${port} is ${owner.get(port)}'s and ${first}'s`);
+      owner.set(port, first);
+      const address = `http://127.0.0.1:${port}/`;
+      assert.deepEqual(
+        [previewAddress(DEFAULT_PREVIEW_BASE, port), safePreview(address, DEFAULT_PREVIEW_BASE)],
+        [address, address],
+      );
+    }
+  }
+  // The two ranges hold these ports and no others; the further ones lie below those Linux hands out by itself.
+  assert.equal(owner.size, 500);
+  for (let port = 0; port <= 65535; port++) assert.equal(isPreviewPort(port), owner.has(port), String(port));
+  assert.ok(MORE_PREVIEW_PORTS.last < 32768);
+  for (const count of [0, 6, 1.5, NaN, -1]) assert.throws(() => previewPorts(47100, count), String(count));
+  for (const port of [27100, 47099, 47200, 47100.5]) assert.throws(() => previewPorts(port, 1), String(port));
+});
+
+test("B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has its first one alone", () => {
+  const read = (label: unknown, port = "47101") => {
+    const box = container("web", { label: port });
+    const labels = { ...box.Labels, [MORE_PREVIEW_PORTS_LABEL]: label };
+    const list = boxListFromPodman(JSON.stringify([{ ...box, Labels: labels }]), DEFAULT_PREVIEW_BASE, IMAGE);
+    assert.ok(list.ok && list.boxes.length === 1, String(label));
+    return previewsOf(list.boxes[0]!).map((address) => Number(new URL(address).port));
+  };
+  assert.deepEqual(read("27104"), [47101, 27104]);
+  assert.deepEqual(read("27104,27105,27106,27107"), [47101, 27104, 27105, 27106, 27107]);
+  // Another box's, one past the most, out of order, not as written, none.
+  for (const label of ["27100", "27104,27105,27106,27107,27108", "27105", "27105,27104", " 27104", "027104", "", 27104])
+    assert.deepEqual(read(label), [47101], String(label));
+  assert.deepEqual(read("27104", "80"), [], "none without a first");
+});
+
+test("B197 B2: one unsafe further preview skips the box's entry, and the boxes answer refuses it", () => {
+  const entry = { name: "web", state: "running", imageCurrent: true, preview: "http://127.0.0.1:47100/" };
+  const good = { ...entry, morePreviews: ["http://127.0.0.1:27100/"] };
+  assert.deepEqual(boxSchemaFor(DEFAULT_PREVIEW_BASE).parse(good), good);
+  assert.ok(previewsSafe([good], DEFAULT_PREVIEW_BASE));
+  for (const bad of ["http://127.0.0.1:80/", "http://192.0.2.1:27100/", "javascript:alert(1)"]) {
+    const box = { ...entry, morePreviews: ["http://127.0.0.1:27100/", bad] };
+    assert.equal(boxSchemaFor(DEFAULT_PREVIEW_BASE).safeParse(box).success, false, bad);
+    assert.equal(previewsSafe([box], DEFAULT_PREVIEW_BASE), false, bad);
+  }
 });
 
 test("B2: a kept preview is an https address without credentials or a loopback preview, and checking it again keeps it", () => {

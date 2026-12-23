@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { randomBytes, randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import { containerName, MORE_PREVIEW_PORTS_LABEL, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
   CREATE_IMAGE_FAILED,
@@ -56,11 +56,12 @@ import {
 } from "../server/service-forward.mjs";
 import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
+import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
-import { netGuardFixture, until, waitAsLongAgain } from "./harness";
+import { netGuardFixture, portFree, freeServicePort, until, waitAsLongAgain } from "./harness";
 import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
 import { tempDir } from "./temp-dir";
 
@@ -1371,30 +1372,17 @@ const listening = (server: Server, port = 0, host = "127.0.0.1") =>
     server.listen(port, host, () => done((server.address() as AddressInfo).port));
   });
 
-const portFree = (port: number) => {
-  const server = createServer();
-  return listening(server, port).then(
-    () => new Promise<boolean>((done) => server.close(() => done(true))),
-    () => false,
-  );
-};
-
-/** A port nothing listens on, below those the kernel gives out by itself, for the starter to listen on. */
-async function unusedPort(): Promise<number> {
-  for (;;) {
-    const port = randomInt(10_000, 32_000);
-    if (await portFree(port)) return port;
-  }
-}
-
 /** Podman's box list: each box with its preview port, null for one without a preview. */
-const boxList = (b: Box, ports: Record<string, number | null>) =>
+const boxList = (b: Box, ports: Record<string, number | null>, more: readonly number[] = []) =>
   writeFileSync(
     join(b.dir, "podman-ps"),
     JSON.stringify(
       Object.entries(ports).map(([name, port]) => ({
         Names: [containerName(name)],
-        Labels: port === null ? {} : { [PREVIEW_PORT_LABEL]: String(port) },
+        Labels: {
+          ...(port === null ? {} : { [PREVIEW_PORT_LABEL]: String(port) }),
+          ...(more.length === 0 ? {} : { [MORE_PREVIEW_PORTS_LABEL]: more.join(",") }),
+        },
       })),
     ),
   );
@@ -1402,7 +1390,7 @@ const boxList = (b: Box, ports: Record<string, number | null>) =>
 /** A service's start at `port` that runs `command`; in the box it is reached at `inBox`. */
 async function service(inBox: number, command = (file: string) => waiting(file)) {
   const b = box();
-  const port = await unusedPort();
+  const port = await freeServicePort();
   boxList(b, { shop: 47_100, other: 47_101 });
   writeFileSync(join(b.dir, "podman-port"), String(inBox));
   Object.assign(b.env, serviceEnv(port));
@@ -1544,7 +1532,7 @@ test("OS12 B160: HTTP and a connection upgraded to WebSocket go through, both wa
 });
 
 test("OS12 B160: while the service does not listen a connection ends and the port stays; once it listens the next goes through, also on ::1 alone, and after its helper was killed", async (t) => {
-  const inBox = await unusedPort();
+  const inBox = await freeServicePort();
   const s = await service(inBox);
   const answer = Buffer.from("hibye");
   try {
@@ -1575,7 +1563,7 @@ test("OS12 B160: while the service does not listen a connection ends and the por
 
 test("OS12 B160: a taken port, a preview port not the box's own and an unreadable box list start nothing in the box, and the other listener keeps its connections", async () => {
   const other = echo();
-  const taken = await listening(other);
+  const taken = await listening(other, await freeServicePort());
   const said = (key: "portTaken" | "previewPort", port: number) =>
     `Agentbox: ${OWN_STARTER_SENTENCES[key].replace("<port>", String(port))}\n`;
   const unread = `Agentbox: ${OWN_STARTER_SENTENCES.previewUnread}\n`;
@@ -1584,6 +1572,9 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
     // Another box's, and one no box has a container for: the next box made may get it.
     [47_101, { shop: 47_100, other: 47_101 }, said("previewPort", 47_101)],
     [PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", PREVIEW_PORTS.last)],
+    // The further ones too (B197), of whichever box they are.
+    [MORE_PREVIEW_PORTS.first, { shop: 47_100 }, said("previewPort", MORE_PREVIEW_PORTS.first)],
+    [MORE_PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", MORE_PREVIEW_PORTS.last)],
     [4711, null, unread],
     [4711, { other: 47_101 }, unread],
   ] as const) {
@@ -1601,13 +1592,15 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
 });
 
 test("OS12 B160: the box's own preview port is not forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that says so", async () => {
-  const port = await unusedPort();
-  for (const [preview, host, stderr] of [
-    [port, "0.0.0.0", ""],
-    [null, "127.0.0.1", `Agentbox: ${OWN_STARTER_SENTENCES.noPreview}\n`],
+  const port = await freeServicePort();
+  for (const [preview, host, stderr, more] of [
+    [port, "0.0.0.0", "", []],
+    // One of the box's further ones (B197).
+    [47_100, "0.0.0.0", "", [27_100, port]],
+    [null, "127.0.0.1", `Agentbox: ${OWN_STARTER_SENTENCES.noPreview}\n`, []],
   ] as const) {
     const b = box();
-    boxList(b, { shop: preview });
+    boxList(b, { shop: preview }, more);
     Object.assign(b.env, serviceEnv(port));
     const marker = join(b.dir, "ran");
     // The service binds the port itself: with a listener of the starter it could not.
@@ -1672,7 +1665,7 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
     "frame(3, id, Buffer.alloc(0)), frame(2, id, Buffer.alloc(1))",
   ]) {
     let starts = 0;
-    const port = await unusedPort();
+    const port = await freeServicePort();
     const forward = await forwardService(
       port,
       () => {
@@ -1687,7 +1680,7 @@ test("OS12 B160: a helper that breaks the frames' rules loses its connections, n
     forward.close();
     assert.equal(await portFree(port), true);
   }
-  const port = await unusedPort();
+  const port = await freeServicePort();
   const silent = () => spawn(process.execPath, ["-e", brokenHelper("")], { stdio: ["pipe", "pipe", "ignore", "pipe"] });
   const forward = await forwardService(port, silent, setInterval);
   assert.ok(forward);
@@ -1714,7 +1707,7 @@ const frame = (type: number, id: number, data = Buffer.alloc(0)) => {
 
 /** A connection to a forwarded port whose helper is the test: `output` is what the helper sends. */
 async function byHand() {
-  const port = await unusedPort();
+  const port = await freeServicePort();
   const input = new PassThrough();
   const output = new PassThrough();
   const forward = await forwardService(

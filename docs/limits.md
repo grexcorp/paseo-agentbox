@@ -29,15 +29,21 @@
   a box when the box is stopped and started again. The
   connection test stores the CA it fetched from the saved proxy URL, also before the plugin has applied that URL.
 
-<a id="paseo-version-checked-on-install"></a>
+<a id="paseo-version-checked"></a>
 
-- Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) only when the plugin is
-  installed or updated, not when it loads: after Paseo is downgraded the plugin still runs. The checklist *Setup*
-  therefore checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
+- Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) when the plugin is
+  installed, when it is updated and each time it loads. An install or update that does not fit is refused, and an update
+  leaves the plugin as it was. An installed plugin that no longer fits, after Paseo is downgraded, does not load:
+  outside box mode Paseo then starts agents, terminals and commands on the host, without a box, until Paseo is updated
+  again. An app older than that version does not show the plugin's pages; the daemon's part still runs. The checklist
+  *Setup* checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
   number ([Recommended hardening](hardening.md#standard-paseo-wrap)).
 - Claude accounts: a limit is seen only after an agent's turn has failed, subagents' limits are not seen on their
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).
+
+- The *Boxes* tab lists only the plugin's own boxes, with their preview addresses. A starter of your own that wraps the starts
+  can't report its boxes or their addresses to it; its agents are told of `PREVIEW_URL` and `PREVIEW_URLS` all the same.
 
 ## Messages and scheduled runs
 

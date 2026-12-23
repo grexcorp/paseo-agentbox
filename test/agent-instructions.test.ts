@@ -90,6 +90,11 @@ test("AI1: the preview with its port, with the host's port, or none", () => {
   const host = agentInstructions(instructionFacts(null, [], { port: null }));
   assert.match(host, /PREVIEW_URL/);
   assert.doesNotMatch(host, /port \d/);
+  // Several addresses (B197), named the way the one is.
+  assert.match(
+    host,
+    /If `PREVIEW_URLS` is set too, .* separated by spaces, the first the same as `PREVIEW_URL`; .* unless the project's docs say otherwise/,
+  );
   const none = agentInstructions(instructionFacts(null, [], null));
   assert.doesNotMatch(none, /PREVIEW_URL/);
 });

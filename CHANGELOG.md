@@ -15,6 +15,12 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
 
 ### Changed
 
+- Built-in boxes: a box can have up to five preview addresses, to have several pages open at once. *Preview addresses per
+  box* in the *Boxes* tab says how many; it is 1 until you change it, and holds for new boxes and after *Set Up Again*. The first
+  address and `PREVIEW_URL` stay as they are, `PREVIEW_URLS` holds all of them, and the tab shows and opens each. The
+  further ports are 27100 to 27499, on `127.0.0.1` alone; a service of `paseo.json` that gets a port there, fixed, from
+  `servicePorts.range` or from a `portScript`, no longer starts
+  (docs/setup.md, "Built-in boxes"; invariant B39).
 - The client ID and secret stored in the app are sent only to the Infisical they were entered for. After a change of the
   Infisical URL to another address the app asks for both again; changed back, they work again. Credential files you
   manage yourself are read only when they hold an Infisical client ID or client secret and nothing else (docs/security.md,
@@ -397,8 +403,9 @@ The license is now MITNC-1.0 instead of MIT ([LICENSE](LICENSE)); the parts from
   radios, icons, the search field and the dialogs' text fields, the Connections page's columns). At Paseo's default
   size everything is drawn as before. On a phone, where Paseo's default is a step larger (15 instead of 14), the text
   is a step larger too.
-- Needs Paseo 0.21.0 or later (was 0.18.2). A project's icon from Paseo, as its sidebar shows it (or the coloured
-  initial while it has none), stands before its name in every list of the Boxes tab and the Connections page. A screen
+- Needs Paseo 0.22.4 or later, its app too (was 0.18.2): an older one runs a port script of `paseo.json` on the host,
+  outside the box, and refuses the plugin (docs/setup.md, "Before you start and install").
+- A project's icon from Paseo, as its sidebar shows it (or the coloured initial while it has none), stands before its name in every list of the Boxes tab and the Connections page. A screen
   reader skips it and reads the name; a box no project's folder names keeps an empty space of the same size, so the
   names line up.
 - The *Boxes* tab is one calm list. Every row looks alike: the project's icon and name, one quiet line for its box's

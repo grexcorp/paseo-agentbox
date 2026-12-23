@@ -63,6 +63,7 @@ test("B27 with a real Podman, the host user's and its socket: a taken name and a
         readOnly: [],
         image: BOX_IMAGE,
         port,
+        previews: 1,
         seccomp,
       });
       assert.equal(argv.at(-1), BOX_IMAGE);

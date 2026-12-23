@@ -16,7 +16,14 @@ import {
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
-import { boxRecordText, BOXES_FOLDER, parseBoxRecord, RECORD_FILE, type BoxRecord } from "../shared/box-record";
+import {
+  boxRecordText,
+  BOXES_FOLDER,
+  parseBoxRecord,
+  previewPorts,
+  RECORD_FILE,
+  type BoxRecord,
+} from "../shared/box-record";
 import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import type { HomeWithoutRecord } from "../shared/rpc";
@@ -69,6 +76,7 @@ import {
   podmanMadeByArgv,
   podmanRmMadeArgv,
   runRefusal,
+  takenPort,
   type BoxSetup,
   type PodmanArgv,
   type ReadOnlyMount,
@@ -150,6 +158,8 @@ export interface BuiltInBoxesOptions {
   profile: HostProfile;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or null for none. */
   caFile: () => Promise<CaFile | null>;
+  /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
+  previews?: (() => Promise<number>) | undefined;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
@@ -1027,6 +1037,8 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const previews = await this.previews(left);
+    if (typeof previews !== "number") return previews;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
@@ -1089,6 +1101,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        previews,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1213,6 +1226,8 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const previews = await this.previews(left);
+    if (typeof previews !== "number") return previews;
     // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
     const found = project === null ? null : await this.worktreesFolder(name, project);
     if (this.boxMode && found !== null && found !== record.worktrees) {
@@ -1268,6 +1283,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        previews,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1460,6 +1476,12 @@ export class BuiltInBoxes {
     return built.ok ? built.image : buildFailed(built.failure);
   }
 
+  /** How many previews the box gets, read before anything of a box is made or goes; or how the job ends once its time is up. */
+  private async previews(left: Deadline): Promise<number | Failed> {
+    const read = await left.wait(() => this.options.previews?.() ?? Promise.resolve(1), { resolve: null });
+    return read ?? timedOut(left);
+  }
+
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
   private async seccomp(): Promise<SeccompProfilePath | Failed> {
     const path = await writeSeccompProfile(this.options.data);
@@ -1501,7 +1523,7 @@ export class BuiltInBoxes {
     if (why === "pastaTooOld")
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
     if (why === "portTaken") {
-      const { port } = setup;
+      const port = takenPort(result.stderr, previewPorts(setup.port, setup.previews));
       return { kind: "failed", failure: why, reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`, port };
     }
     return refused("run", result.code);

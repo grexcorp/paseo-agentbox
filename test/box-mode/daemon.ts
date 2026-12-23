@@ -288,6 +288,7 @@ export async function makeBuiltInBox(box: {
     readOnly: [],
     image: BOX_IMAGE,
     port: await testPreviewPort(),
+    previews: 1,
     seccomp,
   });
   assert.equal(argv.at(-1), BOX_IMAGE);

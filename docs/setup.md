@@ -4,9 +4,10 @@
 
 You need:
 
-- **Paseo 0.21.0 or later** with plugins switched on (`"pluginsEnabled": true` in the daemon's `config.json`). Take
-  0.22.4 where you can: [box mode](#box-mode-a-paseo-patched-for-it) needs it, and with an older one a port script of
-  `paseo.json` runs on the host, outside the box ([why](limits.md#boxes-what-paseo-runs-on-the-host)).
+- **Paseo 0.22.4 or later**, its app too, with plugins switched on (`"pluginsEnabled": true` in the daemon's
+  `config.json`). Before 0.22.4 Paseo ran a port script of `paseo.json` on the host, outside the box
+  ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)), so an older one refuses the plugin
+  ([when it checks](limits.md#paseo-version-checked)).
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
@@ -143,9 +144,9 @@ launch then starts without services, unless the settings say to refuse it).
 ## Boxes
 
 The *Boxes* tab shows each project of the host with its box: the box named like the last folder of the project's path
-(`/srv/projects/shop` has the box `shop`), its state, whether its image is current and its preview address, next to the
-project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens and
-begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
+(`/srv/projects/shop` has the box `shop`), its state, whether its image is current and its preview addresses, next to
+the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
+and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
 called `none`, nothing starts until you rename the folder. The tab's buttons create, set up again, stop, start and
 delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
 `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
@@ -326,14 +327,24 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     the daemon log at the start. A box made before the base changed keeps its `PREVIEW_URL` until *Set Up Again*.
     The box keeps its port until *Delete Box* with its chats; all 100 taken, a new box fails as *could not start*.
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
-    as the box's preview address and opens it while the box runs: the one `http` address it opens
-    ([Security](security.md)).
+    as the box's preview address and opens it while the box runs; it opens no other `http` address than
+    those of its boxes' previews ([Security](security.md)).
+  - **More previews.** With [*Preview addresses per box*](reference.md#the-boxes-setting) a box gets more than one
+    address, to have several pages open at once. The daemon checks the number and reads it when it makes a container: at
+    *Create Box*, at *Set Up Again* and at the start of a box that is missing. The first address stays `PREVIEW_URL`;
+    with more than one `PREVIEW_URLS` holds all of them, separated by spaces, `PREVIEW_URL` first. The further ports are
+    four of 27100 to 27499 that follow from the box's port (47100 has 27100 to 27103), so no two boxes share one, the
+    same ones come back when the number goes down and up, and *Delete Box* with its chats frees them with it. All of the
+    above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where another program
+    holds one of them, the box can't be made, with that port named; at *Set Up Again* the old container is gone by then,
+    so the box starts again only once that port is free or the number is lower (invariant B39).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
-    `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it runs,
-    whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also the box's
-    own preview port, where it must listen on `HOST`; at a port below 1024, a taken one or another preview port (47100 to
-    47199) it does not start. While it does not listen yet, Paseo already shows it as healthy. Such a port is not
-    reached at `AGENTBOX_PREVIEW_BASE` (invariant OS12).
+    `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
+    runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also
+    the box's own preview ports, where it must listen on `HOST`; at a port below 1024, a taken one or another preview
+    port (of either range above) it does not start, so keep `servicePorts.range` and what a `portScript` gives clear of
+    them. While it does not listen yet, Paseo already shows it as healthy. Such a port is not reached at
+    `AGENTBOX_PREVIEW_BASE` (invariant OS12).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder, so
     Paseo shows the history. Where something else is already there (your own history of the folder from before), it
     stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box outside box
@@ -363,7 +374,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings* it
   also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
-  worktrees') and its record, which frees the preview port. The project folder and its files always stay, and stay the
+  worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
@@ -470,7 +481,7 @@ Each part of a box's subfolder is optional, and the box gets it read-only:
 | `.claude/` (skills, subagents) | `/etc/claude-code/.claude` |
 | `hooks/`, `bin/` | `/etc/claude-code/hooks`, `/etc/claude-code/bin`, for the settings to name |
 | `codex-skills/` | `/etc/codex/skills`, Codex's skills of its system layer |
-| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL`, no link in the tab), and a service of `paseo.json` runs without being reachable from outside the box |
+| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL` or `PREVIEW_URLS`, no link in the tab), and a service of `paseo.json` runs without being reachable from outside the box |
 
 - **Rules text.** Put a box's text in its `CLAUDE.md`, never as `claudeMd` in its settings: a key of a later file
   replaces the same key of the rules for every box.

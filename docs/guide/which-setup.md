@@ -22,9 +22,10 @@ you, with one exception: messages need Agent Vault.
 **What you get:** each project's agents, terminals and setup commands run in a container of their own. Your home, your
 keys and the other projects are not in there.
 
-**What you set up:** Podman, then once *Build Image…*, then *Create Box* per project ([Boxes](../setup.md#boxes)). The
-build says what it downloads from where and starts only when you confirm; later versions of the plugin build their image
-without asking again. Paseo's agent tools have to be off. In each box you [sign in](../setup.md#sign-in-in-a-box) once.
+**What you set up:** Paseo 0.22.4 or later and Podman, then once *Build Image…*, then *Create Box* per project
+([Boxes](../setup.md#boxes)). The build says what it downloads from where and starts only when you confirm; later
+versions of the plugin build their image without asking again. Paseo's agent tools have to be off. In each box you
+[sign in](../setup.md#sign-in-in-a-box) once.
 
 **What it costs:** the project's files belong to its box, so you no longer write them yourself, and Paseo makes no
 commits or worktrees there; the agent does that in the box. You can [take a project
