@@ -3,7 +3,6 @@ import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
-  SettingsAction,
   SettingsCard,
   SettingsRow,
   SettingsSection,
@@ -71,7 +70,7 @@ import { goneProjects, removedProjectsView } from "./removed-projects";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { SPACE } from "./shapes";
-import { Facts, SaveLine, StatusPill } from "./visuals";
+import { Button, Facts, SaveLine, StatusPill } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** Fields of the Infisical connection; saving one revokes every session of the host. */
@@ -226,12 +225,14 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       <SettingsSection title="Status">
         <SettingsCard>
           <SettingsRow
-            label="The settings cannot be read"
+            label="The settings can't be read"
             error={"error" in settings ? String(settings.error) : "Settings unavailable"}
           >
             <StatusPill tone="danger" label="Not working" theme={theme} />
           </SettingsRow>
-          <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
+          <SettingsRow label="Read them again">
+            <Button size="small" label="Reload" onPress={() => void settings.reload()} theme={theme} />
+          </SettingsRow>
           {resetOffer !== null ? (
             <RemoveRow
               label="Restore the default settings"
@@ -532,21 +533,19 @@ function Connected(tab: Tab) {
           theme={theme}
         />
         {stale.length > 0 ? (
-          <View style={{ marginTop: SPACE.m }}>
-            <SettingsCard>
-              <RemoveRow
-                {...removedProjectsView(values, stale)}
-                // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
-                disabled={paseoLists.settled.state !== "read"}
-                write={async () => {
-                  const ok = await update((v) => withoutAssignments(v, stale));
-                  if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
-                  return ok;
-                }}
-                theme={theme}
-              />
-            </SettingsCard>
-          </View>
+          <SettingsCard>
+            <RemoveRow
+              {...removedProjectsView(values, stale)}
+              // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
+              disabled={paseoLists.settled.state !== "read"}
+              write={async () => {
+                const ok = await update((v) => withoutAssignments(v, stale));
+                if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
+                return ok;
+              }}
+              theme={theme}
+            />
+          </SettingsCard>
         ) : null}
       </InfoSection>
 

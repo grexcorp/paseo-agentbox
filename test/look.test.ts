@@ -745,13 +745,6 @@ const CARDS = new Set([
 ]);
 const PASEO_CARDS = new Set(["SettingsCard"]);
 const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
-/**
- * The one section head of the client that is Paseo's own (`SettingsSection`), by the function that draws it: it has an
- * info sign, which the list's `Section` has not. What a press does for its whole section stands at its right end, as in
- * the list's (L26), but as a small `Button` in its `trailing`; so there, and in no other head, one stands in no card.
- */
-const PASEO_HEAD = "claude-screen.tsx:Part";
-
 /** Whether a JSX tag draws a card (`CARDS`, `PASEO_CARDS`, a view framed by one of `FRAMES`). */
 function isCardOf(checker: ts.TypeChecker): (tag: ts.JsxTagNameExpression) => boolean {
   return (tag) => {
@@ -1905,6 +1898,31 @@ function liveSizers(file: string, code: string): string[] {
   return found;
 }
 
+/** Every "box-none" and "box-only" the client writes, with what stands around it. */
+function boxOnly(file: string, code: string): string[] {
+  return nodesIn(parseSource(file, code))
+    .filter((n) => ts.isStringLiteralLike(n) && /^box-(none|only)$/.test(n.text))
+    .map((n) => `${file}: ${printed(n.parent)}`);
+}
+
+test("L26: a press on a row's words reaches the row on the web too: a style there knows no box-none, so what lies over the row takes none and its button and switch take theirs", () => {
+  assert.deepEqual(boxOnly("client/x.tsx", 'const x = <View style={{ pointerEvents: on ? "box-none" : "auto" }} />;'), [
+    'client/x.tsx: on ? "box-none" : "auto"',
+  ]);
+  assert.deepEqual(
+    sourcesIn(["client"]).flatMap(([file, code]) => boxOnly(file, code)),
+    ['client/list.tsx: Platform.OS === "web" ? "none" : "box-none"'],
+  );
+  // On the web "none" holds for all that stands in it, until a part says "auto".
+  const taking = (fn: ts.Node, tag: string) =>
+    jsxIn(fn, "View")
+      .filter((view) => view.elements.some((e) => e.tag === tag))
+      .map((view) => objectOf(view.values.get("style")).get("pointerEvents"));
+  assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "WordSlot"), ['"auto"']);
+  assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "Toggle"), ['"auto"']);
+  assert.deepEqual(taking(functionIn("client/claude-screen.tsx", "KeptAgents"), "Button"), ['"auto"']);
+});
+
 test("a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or focused", () => {
   const hidden = initializers(functionIn("client/visuals.tsx", "WordSlot"), "hidden");
   assert.equal(hidden.length, 1);
@@ -2018,8 +2036,10 @@ test("L11: client/soft.tsx moves a value by one Animated.timing, with client/mot
 
 test("L11: what a list's row opens, and a section that folds away, open and close as a SoftPart, not at once", () => {
   const row = functionIn("client/list.tsx", "Row");
-  assert.deepEqual(softParts(row), ["open"]);
-  assert.deepEqual(shownOnlyWhen(row, "open"), []);
+  assert.deepEqual(softParts(row), ["shown"]);
+  assert.deepEqual(shownOnlyWhen(row, "shown"), []);
+  // Where a screen holds the row's state (`opened`), it goes by that, and stays open while what it holds is not saved.
+  assert.deepEqual(initializers(row, "shown").map(printed), ["open || held"]);
   const section = functionIn("client/list.tsx", "Section");
   assert.deepEqual(softParts(section), ["info.open", "fold.open"]);
   assert.deepEqual(shownOnlyWhen(section, "info.open"), []);
@@ -2048,10 +2068,12 @@ test("L11: what needs a look opens and closes softly under the Connections page'
 test("L11: the Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", () => {
   const file = "client/settings-screen.tsx";
   const source = parseSource(file, readClient(file));
-  // One home for every row of the tab that opens.
-  assert.deepEqual(softParts(source), ["shown"]);
-  assert.deepEqual(softParts(functionIn(file, "openingRow")), ["shown"]);
-  for (const flag of ["shown", "open"]) assert.deepEqual(shownOnlyWhen(source, flag), [], flag);
+  // One home for every row of the tab that opens, which the list opens softly.
+  assert.deepEqual(softParts(source), []);
+  const [row] = nodesIn(functionIn(file, "openingRow")).filter(ts.isReturnStatement);
+  const drawn = objectOf(row!.expression);
+  assert.deepEqual([drawn.get("more"), drawn.get("opened")], ["part", "{ open, held: held !== null, onToggle }"]);
+  assert.deepEqual(shownOnlyWhen(source, "open"), []);
   const opening = (fn: string) =>
     nodesIn(functionIn(file, fn)).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "openingRow");
   assert.deepEqual([opening("NotConnected").length, opening("Connected").length], [1, 1]);
@@ -2070,7 +2092,7 @@ function shownUnder(node: ts.Node): string[] {
 
 /** What the Agent Vault tab draws in `fn`, in order: each piece with its title and what it is shown under. */
 function vaultPieces(fn: string): string[][] {
-  const pieces = new Set(["ConnectForm", "Section", "SettingsSection", "List", "ProjectsSection", "RemoveRow"]);
+  const pieces = new Set(["ConnectForm", "Section", "InfoSection", "List", "ProjectsSection", "RemoveRow"]);
   return jsxIn(functionIn("client/settings-screen.tsx", fn))
     .filter((e) => pieces.has(e.tag))
     .map((e) => [e.tag, ...(e.attributes.has("title") ? [e.attributes.get("title")!] : []), ...shownUnder(e.node)]);
@@ -2096,7 +2118,7 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
   assert.deepEqual(vaultPieces("Connected"), [
     ["Section", '"Status"'],
     ["List"],
-    ["SettingsSection", '"Projects"'],
+    ["InfoSection", '"Projects"'],
     ["ProjectsSection"],
     ["RemoveRow", "stale.length > 0"],
     ["Section", '"Settings"'],
@@ -2106,7 +2128,6 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
   const states = (fn: string) => nodesIn(functionIn(file, fn)).filter(ts.isVariableDeclaration).map(printed);
   assert.ok(states("NotConnected").includes("[open, setOpen] = useState(false)"));
   assert.ok(states("Connected").includes("[opened, setOpened] = useState<ReadonlySet<Part>>(new Set())"));
-  assert.deepEqual(initializers(functionIn(file, "openingRow"), "shown").map(printed), ["open || held !== null"]);
   // The form asks in the order one finds the values, the setup guide in its head and what a press does as its last line.
   const [form] = jsxIn(functionIn("client/credentials.tsx", "ConnectForm"), "Section");
   assert.equal(form!.attributes.get("title"), '"Connect Agent Vault"');
@@ -2250,7 +2271,8 @@ test("L18: no tab or screen draws a page title: no text of the client outside vi
  * place the const is read; through the function it stands in to each place that function is drawn or called. One
  * place no card holds (a function nobody draws, such as a tab's root) is a finding. The blocks that are a line of their
  * own above the cards (`SummaryLine`) and a `Dialog`, a card of its own, end the walk too (`isCardOf`). Handed to a
- * component as a prop (or as its children), the action's place is where that component draws the prop.
+ * component as a prop (or as its children), the action's place is where that component draws the prop; in what a
+ * `ListRow` shows under it or opens, it stands in the list's card.
  */
 function looseActions(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
@@ -2262,20 +2284,21 @@ function looseActions(program: ts.Program): string[] {
   const references = new Map<ts.Symbol, ts.Identifier[]>();
   for (const file of program.getSourceFiles().filter((f) => !f.isDeclarationFile))
     for (const node of nodesIn(file)) {
-      if (!ts.isIdentifier(node)) continue;
+      // An import names a component, it does not draw it.
+      if (!ts.isIdentifier(node) || ts.isImportSpecifier(node.parent)) continue;
       const symbol = resolved(checker, checker.getSymbolAtLocation(node));
       if (symbol === undefined || symbol.declarations?.some((d) => (d as ts.NamedDeclaration).name === node)) continue;
       references.set(symbol, [...(references.get(symbol) ?? []), node]);
     }
   const isCard = isCardOf(checker);
-  const isHead = (tag: ts.JsxTagNameExpression): boolean => {
-    const symbol = resolved(checker, checker.getSymbolAtLocation(tag));
-    return (
-      symbol?.name === "SettingsSection" &&
-      symbol.declarations?.[0]?.getSourceFile().isDeclarationFile === true &&
-      `${tag.getSourceFile().fileName.slice(CLIENT.length + 1)}:${holderOf(tag)}` === PASEO_HEAD
+  /** What a list's row always shows under it or opens: the list draws it in its card. */
+  const isRowPart = (node: ts.Node): boolean =>
+    ts.isPropertyAssignment(node) &&
+    ["below", "more"].includes(node.name.getText()) &&
+    // By where the property is declared: a union narrowed to one of its kinds no longer has its name.
+    (checker.getContextualType(node.parent)?.getProperty(node.name.getText())?.declarations ?? []).some(
+      (d) => d.getSourceFile().fileName === join(CLIENT, "list.tsx"),
     );
-  };
   type Place = "card" | "loose" | "edge";
   /** All places as one: loose if one is, a card if all are (and there is one), else at the edge. */
   const all = (places: Place[]): Place =>
@@ -2321,11 +2344,12 @@ function looseActions(program: ts.Program): string[] {
     let prop: string | null = null;
     for (let prev = node, up = node.parent; up !== undefined; prev = up, up = up.parent) {
       if (up === edge) return "edge";
+      if (isRowPart(up)) return "card";
       if (ts.isJsxAttribute(up)) prop = up.name.getText();
       if (ts.isJsxElement(up) && prev !== up.openingElement) prop = "children";
       if (ts.isJsxElement(up) || ts.isJsxSelfClosingElement(up)) {
         const tag = ts.isJsxElement(up) ? up.openingElement.tagName : up.tagName;
-        if (isCard(tag) || (prop === "trailing" && isHead(tag))) return "card";
+        if (isCard(tag)) return "card";
         // Handed to a component as a prop: where that component draws it, and where this element stands if it
         // draws it outside a card of its own.
         const taken = prop === null ? null : propOf(tag, prop);
@@ -2356,7 +2380,7 @@ function looseActions(program: ts.Program): string[] {
 
 test("L22: the card check finds an action no card holds, however it reaches its place, and lets one in a card pass", () => {
   const head =
-    'import { View } from "react-native";\nimport { SettingsSection } from "@getpaseo/plugin/client/ui";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\ndeclare const t: any;\n';
+    'import { View } from "react-native";\nimport { SettingsSection } from "@getpaseo/plugin/client/ui";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\nimport type { ListRow } from "./list";\ndeclare const t: any;\n';
   const go = '<Button label="Go" onPress={() => {}} theme={t} />';
   const cases: [string, number][] = [
     [`export const A = () => <AttentionCard theme={t} lines="strong" tone="neutral">${go}</AttentionCard>;`, 0],
@@ -2388,8 +2412,10 @@ test("L22: the card check finds an action no card holds, however it reaches its 
       `function Lost() { return ${go}; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><View /></AttentionCard>;`,
       1,
     ],
-    // The head of Paseo's own section holds none, but for the one the check names (`PASEO_HEAD`).
     [`export function Part() { return <SettingsSection title="A" trailing={${go}}>{null}</SettingsSection>; }`, 1],
+    // What a list's row shows under it and opens is drawn in the list's card; the same words elsewhere are not.
+    [`const row = (): ListRow => ({ key: "a", title: "A", below: ${go}, more: <View>${go}</View> });`, 0],
+    [`const row = () => ({ key: "a", title: "A", below: ${go} });`, 1],
   ];
   const files = cases.map(([body], i) => [join(CLIENT, `l22-case-${i}.tsx`), head + body] as const);
   const all = looseActions(clientProgram(new Map(files)));
@@ -2397,17 +2423,6 @@ test("L22: the card check finds an action no card holds, however it reaches its 
     files.map((_, i) => all.filter((f) => f.startsWith(`l22-case-${i}.tsx:`)).length),
     cases.map(([, n]) => n),
   );
-  // There the button is let through only at the head's right end, and only in the function named.
-  const screen = join(CLIENT, "claude-screen.tsx");
-  const code = readFileSync(screen, "utf8");
-  for (const [from, to] of [
-    [/\btrailing=\{/, "title={"],
-    [/\bPart\b/g, "Head"],
-  ] as const) {
-    const changed = code.replace(from, to);
-    assert.notEqual(changed, code);
-    assert.equal(looseActions(clientProgram(new Map([[screen, changed]]))).length, 1, to);
-  }
 });
 
 test("L22: every action of the client stands in a card", () => {
@@ -2756,7 +2771,7 @@ test("L28: a section being read shows its title and grey rows, each as high as a
   const section = functionIn("client/list.tsx", "Section");
   // The head stands either way; only what is under it waits.
   assert.deepEqual(initializers(section, "body").map(printed), [
-    "reading === null ? children : <GreyRows {...reading} theme={theme}/>",
+    "reading === null ? <View style={{ gap: SPACE.m }}>{children}</View> : <GreyRows {...reading} theme={theme}/>",
   ]);
   assert.equal(jsxIn(section, "Text").filter((t) => t.children.join() === "{title}").length, 2);
   const grey = functionIn("client/list.tsx", "GreyRows");
@@ -2832,7 +2847,6 @@ const OWN_SHAPES = new Set(
  */
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/connections-sheet.tsx": 12,
-  "client/project-services.tsx": 5,
 };
 
 test("L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did", () => {

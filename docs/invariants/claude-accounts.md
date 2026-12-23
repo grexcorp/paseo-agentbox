@@ -379,7 +379,7 @@ A workspace from a fork's change request that nobody allowed yet says that it ge
 valid, whatever session its project has.
 The panel says *Checking…* only until its status was read or could not be, and then that it can't be read, with why.
 It says that the next start fetches a session only where that start can get one: not after one that failed, while
-services are in conflict or none is granted. The last error stands under the session's row as a whole sentence, and what
+services are in conflict or none is granted, while the connection isn't set up, or while the service list can't be read. The last error stands under the session's row as a whole sentence, and what
 the connection lacks is told from the saved settings (L25).
 The badge stands only on the row of such a workspace, and only where its project has services it would get, so a badge
 always asks for a look; it reads the saved settings and the workspace's own metadata alone, since every row has one.
@@ -390,7 +390,8 @@ nothing, and it never writes an assignment under an empty project ID.
 
 - In `test/panel.test.ts`: "the panel of a blocked workspace says it gets no session, never until when one is valid",
   "the panel's session in one line, with a pill only where it asks for a look", "the panel promises a session only where
-  the next start can fetch one: not after a failed one, with services in conflict or with none granted", "what went wrong
+  the next start can fetch one: not after a failed one, with services in conflict or none granted, nor while the
+  connection isn't set up or Infisical doesn't answer", "what went wrong
   with the panel's session stands under its row in whole sentences: why it can't be read, the last error", "the panel
   says first what has to be done, then the session, then what is wrong with it, one row each", "a workspace's row has a
   badge only where the

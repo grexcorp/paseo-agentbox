@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -99,9 +99,7 @@ export type ListRow = {
    */
   below?: ReactNode;
   notes?: readonly RowNote[];
-} & (
-  { more?: ReactNode; opened?: RowOpened; go?: undefined } | { more?: undefined; opened?: undefined; go(): void }
-);
+} & ({ more?: ReactNode; opened?: RowOpened; go?: undefined } | { more?: undefined; opened?: undefined; go(): void });
 
 /** Whether a row is open, where the screen says so instead of the row itself. */
 export interface RowOpened {
@@ -196,7 +194,9 @@ export function Section({
         <Chevron down={fold.open} theme={theme} />
       </Pressable>
     );
-  const body = reading === null ? children : <GreyRows {...reading} theme={theme} />;
+  const body =
+    // Cards of one section stand apart alike, however many it holds.
+    reading === null ? <View style={{ gap: SPACE.m }}>{children}</View> : <GreyRows {...reading} theme={theme} />;
   return (
     <View style={{ marginBottom: SPACE.xl }}>
       <View
@@ -275,7 +275,7 @@ export function Section({
  * that it is read, with as many grey rows as will most likely come.
  */
 export function ReadingSection({ title, theme, ...reading }: { title: string; theme: PluginTheme } & GreyCard) {
-  const action = { label: SUMMARY_TEXTS.checking, icon: "RotateCw", busy: true, onPress: nothing };
+  const action: HeadAction = { label: SUMMARY_TEXTS.checking, icon: "RotateCw", busy: true, onPress: nothing };
   return (
     <Section title={title} action={action} reading={reading} theme={theme}>
       {null}
@@ -300,7 +300,7 @@ export function InfoSection({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const about = {
+  const about: HeadInfo = {
     label: titleCase(LIST_TEXTS.about(title)),
     open,
     onToggle: () => setOpen(!open),
@@ -311,6 +311,11 @@ export function InfoSection({
     ),
   };
   return <Section title={title} info={about} theme={theme} {...rest} />;
+}
+
+/** The edge of the text of a list's row with a mark, for what the row shows under it. */
+export function underText(theme: PluginTheme): number {
+  return ROW_PADDING + typeScale(theme.fontSize).px(ROW.lead) + SPACE.m;
 }
 
 /** The rows of a section while they are read (`Section`): one card of grey rows, read out as one word. */
@@ -541,6 +546,13 @@ const opens = (row: ListRow) => row.more !== undefined || row.go !== undefined;
 const spoken = (action: RowAction, row: ListRow) => LIST_TEXTS.actionOn(action.label, row.title);
 
 /**
+ * `pointerEvents` of what lies over a row's press area and takes no press itself, only the button or switch in it, whose
+ * own view says "auto". A style knows no "box-none" on the web: it is dropped there, and what lies over the row then takes
+ * every press meant for it. There "none" does the same, as "auto" lifts it for what stands within.
+ */
+export const OVER_ROW = Platform.OS === "web" ? "none" : "box-none";
+
+/**
  * A row, built as Paseo's own (`PressRow` in its `components/ui/press-row.tsx`): what is pressed lies under the row's
  * content and fills it, and the button is its sibling above it, since a button in a button is no valid markup and a
  * press on it would press the row too. A row that opens nothing is no button.
@@ -599,7 +611,7 @@ function Row({
             alignItems: "center",
             padding: ROW_PADDING,
             minHeight: ROW.minHeight[sizing],
-            pointerEvents: pressed ? "box-none" : "auto",
+            pointerEvents: pressed ? OVER_ROW : "auto",
           }}
         >
           <View
@@ -633,7 +645,13 @@ function Row({
           ) : null}
           {action ? (
             // The button's own room above and below makes no row higher.
-            <View style={{ marginVertical: -ROW_PADDING, marginLeft: pill ? SPACE.s : ROW.apart[sizing] }}>
+            <View
+              style={{
+                marginVertical: -ROW_PADDING,
+                marginLeft: pill ? SPACE.s : ROW.apart[sizing],
+                pointerEvents: "auto",
+              }}
+            >
               <WordSlot
                 sizers={sizersOf(widths, theme)}
                 shown={
@@ -665,7 +683,7 @@ function Row({
             </View>
           ) : null}
           {toggle ? (
-            <View style={{ marginLeft: ROW.apart[sizing] }}>
+            <View style={{ marginLeft: ROW.apart[sizing], pointerEvents: "auto" }}>
               <Toggle
                 on={toggle.on}
                 label={toggle.label}
@@ -684,7 +702,7 @@ function Row({
             <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
           ) : null}
         </View>
-        {row.below ? <View style={{ pointerEvents: pressed ? "box-none" : "auto" }}>{row.below}</View> : null}
+        {row.below ? <View style={{ pointerEvents: pressed ? OVER_ROW : "auto" }}>{row.below}</View> : null}
       </View>
       {(row.notes ?? []).map((note) => (
         <Note key={note.key} note={note} led={row.lead !== undefined} theme={theme} />

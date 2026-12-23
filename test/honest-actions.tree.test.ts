@@ -18,7 +18,7 @@ test("L13: a settings row that takes something away for good asks first: no Sett
   // The row's own press only opens the dialog, which is handed the write.
   const row = functionIn("client/remove-row.tsx", "RemoveRow");
   assert.deepEqual(
-    jsxIn(row, "SettingsAction").map((a) => a.attributes.get("onPress")),
+    jsxIn(jsxIn(row, "SettingsRow")[0]!.node, "Button").map((a) => a.attributes.get("onPress")),
     ["() => setAsking(true)"],
   );
   assert.deepEqual(

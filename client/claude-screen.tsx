@@ -7,7 +7,6 @@ import {
   SettingsCard,
   SettingsInput,
   SettingsRow,
-  SettingsAction,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
@@ -57,16 +56,16 @@ import {
   type MeterView,
   type Typed,
 } from "./claude-view";
-import { meterColor, pillColors, quietTextColor } from "./colors";
+import { meterColor, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
 import { CLAUDE_STATUS_KEY } from "./keys";
-import { InfoSection, List, ReadingSection, type HeadAction, type ListRow } from "./list";
+import { InfoSection, List, OVER_ROW, ReadingSection, underText, type HeadAction, type ListRow } from "./list";
 import { readAgainHead } from "./read-again";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { ROW, ROW_PADDING, SPACE } from "./shapes";
+import { ROW_PADDING, SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import { SAVE_TEXTS } from "./ui-texts";
 import { AttentionCard, Button, Notice, ProjectMark, Prose, SaveLine, StatusPill } from "./visuals";
@@ -135,7 +134,9 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
           >
             <StatusPill tone="danger" label="Not working" theme={theme} />
           </SettingsRow>
-          <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
+          <SettingsRow label="Read them again">
+            <Button size="small" label="Reload" onPress={() => void settings.reload()} theme={theme} />
+          </SettingsRow>
           {resetOffer !== null ? (
             <RemoveRow
               label="Restore the default settings"
@@ -340,9 +341,6 @@ function UnderAccount({ row, theme }: { row: AccountRow; theme: PluginTheme }) {
   );
 }
 
-/** The edge of the text of a list's row with a mark, for what stands under it. */
-const underText = (theme: PluginTheme) => ROW_PADDING + grow(theme).px(ROW.lead) + SPACE.m;
-
 /**
  * An account's limits, beside each other where there is room and under one another on a phone, from the edge of the
  * row's text: each its name, a bar filled to the share used and the share in one line, and under it when it resets. The
@@ -428,32 +426,33 @@ function KeptAgents({ account, kept, theme }: { account: string; kept: string; t
     }
   };
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: SPACE.m,
-        marginTop: -SPACE.xs,
-        paddingLeft: underText(theme),
-        paddingRight: ROW_PADDING,
-        paddingBottom: SPACE.m,
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Words theme={theme} size="base" style={{ color: theme.colors.foreground }}>
-          {kept}
-        </Words>
-        <Words theme={theme} size="small" line="small" style={quietOf(theme)}>
-          {reopening ? "Opening them again…" : "Reopening ends their current answer; the conversation stays"}
-        </Words>
-        {problem === null ? null : (
-          <Words theme={theme} size="small" line="small" style={{ color: pillColors("danger", theme.colors).text }}>
-            {problem}
+    <>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: SPACE.m,
+          marginTop: SPACE.xs,
+          paddingLeft: underText(theme),
+          paddingRight: ROW_PADDING,
+          paddingBottom: SPACE.m,
+          pointerEvents: OVER_ROW,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, pointerEvents: "none" }}>
+          <Words theme={theme} size="base" style={{ color: theme.colors.foreground }}>
+            {kept}
           </Words>
-        )}
+          <Words theme={theme} size="small" line="small" style={quietOf(theme)}>
+            {reopening ? "Opening them again…" : "Reopening ends their current answer; the conversation stays"}
+          </Words>
+        </View>
+        <View style={{ pointerEvents: "auto" }}>
+          <Button size="small" label="Reopen Now" disabled={reopening} onPress={() => void press()} theme={theme} />
+        </View>
       </View>
-      <Button size="small" label="Reopen Now" disabled={reopening} onPress={() => void press()} theme={theme} />
-    </View>
+      {problem === null ? null : <Notice text={problem} tone="danger" under theme={theme} />}
+    </>
   );
 }
 
