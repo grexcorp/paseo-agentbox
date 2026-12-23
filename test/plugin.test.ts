@@ -1133,6 +1133,47 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
   await again();
 });
 
+test("a workspace only its metadata marks untrusted stays blocked after a restart when its allowing could not be written", async (t) => {
+  const first = start({ defaultServices: ["test-b"] });
+  const openFork = async () =>
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) }));
+  const starts = () =>
+    until(
+      async () => sessionOf(await first.h.runHook("agent.open.before", { request: openIn() })) !== undefined,
+      "starts get a session",
+    );
+  await starts();
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const write = DataFolder.prototype.writeTogether;
+  const full = t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      if (files.some((f) => f.path.endsWith("untrusted.json")))
+        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+      return write.call(this, files);
+    },
+  );
+  const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
+  await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
+  await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await first.stop();
+  full.mock.restore();
+
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
+  await starts();
+  assert.equal(await openFork(), undefined, "still blocked");
+  await first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  assert.ok(await openFork(), "allowed");
+  await again();
+});
+
 test("a workspace marked untrusted again while its allowing is written stays marked", async () => {
   const dir = join(tempDir("av-untrusted-"), "data");
   const store = new UntrustedStore(new DataFolder(dir, new PluginStop()), new Lifetime());

@@ -908,8 +908,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
-    await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
-    await untrusted.delete(workspaceId);
+    const ref = paseo.workspaces.ref(workspaceId);
+    await ref.setMetadata({ [UNTRUSTED_KEY]: null });
+    await untrusted.delete(workspaceId).catch(async (error: unknown) => {
+      // The mark comes back, as the record may not hold the workspace: it stays blocked, also after a restart.
+      await ref.setMetadata({ [UNTRUSTED_KEY]: true }).catch(() => undefined);
+      throw error;
+    });
     workspaces.delete(workspaceId);
     log(logLine`workspace ${outside(workspaceId)} allowed to get sessions`);
     return { ok: true };
