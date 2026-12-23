@@ -525,3 +525,6 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
   without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
   (invariants S8, C16).
+- After the Infisical credentials were deleted or replaced, or the connection was changed, while the settings could not
+  be read, new agents still got sessions of the old connection. Now they get none until the new connection is in use
+  (invariant S8).
