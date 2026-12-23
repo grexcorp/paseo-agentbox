@@ -447,8 +447,9 @@ head's room reaches over the card under it, it lies above that card, so it is hi
   while something typed is not saved"
 - In `test/honest-actions.tree.test.ts`: "L13: a settings row that takes something away for good asks first: no
   SettingsAction of the client says so itself, only RemoveRow, whose write runs from its dialog's red button alone"
-- In `test/visuals.test.ts`: "L13: what a press hits of the switch, of a segment and of a folding section's head is
-  padding of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, and takes no room in the layout",
+- In `test/visuals.test.ts`: "L13: what a press hits of the switch, of a segment and of a section's head is room
+  of its own, at least 44 touch-sized and 24 pointer-sized, never a hitSlop, takes none in the layout and lies above the
+  card under it",
   "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is
   drawn without fading", "in every Paseo theme a grey button shows as one by its fill: it
   stands out from the page, a card and a row under the mouse"

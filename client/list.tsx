@@ -188,6 +188,8 @@ export function Section({
           rowGap: SPACE.m,
           marginLeft: SPACE.xs,
           marginBottom: SPACE.m,
+          // Where a finger's room reaches over the edge of the card below, the head is hit, not the card's first row.
+          zIndex: 1,
         }}
       >
         {info === null ? (
