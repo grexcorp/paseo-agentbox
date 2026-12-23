@@ -11,7 +11,7 @@ import { wallMs } from "./time";
  * or a request body.
  */
 
-/** The code of the error a retired client gives once it would have to log in again. */
+/** The code of the error a retired client gives when it is asked for a session or would have to log in again. */
 export const CONNECTION_REPLACED = "ConnectionReplaced";
 
 export class InfisicalError extends Error {
@@ -101,9 +101,9 @@ export class InfisicalClient {
   }
 
   /**
-   * For a client whose connection was replaced: it keeps its access token for revocations but does
-   * not log in again, as the credential files may hold another identity by then, meant for another
-   * Infisical.
+   * For a client whose connection was replaced: it keeps its access token for revocations but makes
+   * no session and does not log in again, as the credential files may hold another identity by then,
+   * meant for another Infisical, or none.
    */
   retire(): void {
     this.retired = true;
@@ -149,6 +149,14 @@ export class InfisicalClient {
     input: { services: string[]; ttl: string; label: string; metadata: Record<string, string> },
     signal?: AbortSignal,
   ): Promise<CreatedSession> {
+    // Its access token still counts, but what it was made from was replaced or deleted (S8).
+    if (this.retired) {
+      throw new InfisicalError(
+        "The Infisical connection was replaced; no session until the new one is connected",
+        null,
+        CONNECTION_REPLACED,
+      );
+    }
     const body = (await this.request(
       "POST",
       "/api/v1/agent-vault/sessions",

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { createPlugin } from "../server/plugin";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
-import { MockInfisical } from "./mock-infisical";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { boundChecked, builtInEnv, createHarness, openRequest, replaceSettingsRead, until } from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { workspace } from "./fake-host";
@@ -204,6 +204,86 @@ test("S8: a connection change taken back after its read failed connects anew, no
     assert.equal(await connectedAnew(), true);
   } finally {
     await stop();
+  }
+});
+
+/** The plugin with a session given out from the pair stored in the app, and settings that cannot be read any more. */
+async function startStoredUnread() {
+  const run = start({ failing: false });
+  const { h } = run;
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  const stored = (await h.rpc("agentbox.credentials.save", { ...pair, besideOwnFiles: true })) as {
+    clientIdFile: string;
+    clientSecretFile: string;
+  };
+  assert.equal((await run.open()).session, true);
+  const { clientIdFile, clientSecretFile } = stored;
+  h.setSettings({ clientIdFile, clientSecretFile });
+  await until(() => mock.sessions.every((s) => s.revokedAt !== null), "the connection with the first files ended");
+  assert.equal((await run.open()).session, true);
+  return { ...run, pair };
+}
+
+const activeSessions = () => mock.sessions.filter((s) => s.revokedAt === null).length;
+
+/** The client set aside answers no start and asks Infisical for nothing, also over a retry that fails. */
+async function assertNoNewSession({
+  open,
+  advance,
+}: Pick<Awaited<ReturnType<typeof startStoredUnread>>, "open" | "advance">) {
+  assert.equal(activeSessions(), 0, "every session of the old connection was revoked");
+  const made = mock.sessions.length;
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await open()).session, false, "no session from the client set aside");
+    advance(PAST_RETRY_MS);
+    await flushed();
+  }
+  assert.equal(mock.sessions.length, made, "nor one Infisical made");
+}
+
+test("S8: after the stored credentials were deleted while the settings cannot be read, no start gets a session", async () => {
+  const run = await startStoredUnread();
+  try {
+    // The deletion reads the settings only to connect anew, once the files are gone.
+    run.h.fail["settings.read"] = true;
+    await assert.rejects(run.h.rpc("agentbox.credentials.delete", {}));
+    await assertNoNewSession(run);
+    run.h.fail["settings.read"] = false;
+    run.advance(PAST_RETRY_MS);
+    await flushed();
+    assert.equal((await run.open()).session, false, "nor once the settings can be read: there are no credentials");
+  } finally {
+    await run.stop();
+  }
+});
+
+test("S8: after new credentials were stored while the settings cannot be read, starts wait for the new connection", async () => {
+  let reads = 0;
+  let failing = false;
+  const run = await startStoredUnread();
+  try {
+    // The save reads the settings first; the read after the old sessions were revoked fails, and so do the retries.
+    Object.defineProperty(run.h.fail, "settings.read", { configurable: true, get: () => failing && ++reads > 1 });
+    failing = true;
+    await assert.rejects(run.h.rpc("agentbox.credentials.save", run.pair));
+    await assertNoNewSession(run);
+    failing = false;
+    run.advance(PAST_RETRY_MS);
+    await until(async () => (await run.open()).session, "a start gets a session of the new connection");
+  } finally {
+    await run.stop();
+  }
+});
+
+test("S8: after a connection change whose last read fails, no start gets a session of the client set aside", async () => {
+  const run = await startCutConnection();
+  try {
+    await assertNoNewSession(run);
+    run.works();
+    run.advance(PAST_RETRY_MS);
+    assert.equal(await run.connectedAnew(), true);
+  } finally {
+    await run.stop();
   }
 });
 

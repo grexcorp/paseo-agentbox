@@ -529,3 +529,6 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   with chats missing when it lies on another file system than `~/.local/lib`; the whole one lay in the folder aside. Run
   again it now puts back all of it, and names the folder aside. `off` also refuses before it changes anything when there
   is no room to put `PASEO_HOME` back (docs/setup.md, "Box mode: set up and back"; invariant BM42).
+- After the Infisical credentials were deleted or replaced, or the connection was changed, while the settings could not
+  be read, new agents still got sessions of the old connection. Now they get none until the new connection is in use
+  (invariant S8).
