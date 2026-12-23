@@ -36,7 +36,12 @@ import {
 } from "../client/claude-view";
 import { CHECK_ERRORS, DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
-import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
+import {
+  claudeAccountSchema,
+  claudeSettingsSchema,
+  MAX_ACCOUNTS,
+  type ClaudeSettings,
+} from "../shared/claude-settings";
 import { describeLeftOut } from "../shared/assignment";
 import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
@@ -439,6 +444,12 @@ test("what is typed for an account or the gateway changes only the values that d
   const wrong = accountEdit(account, { label: "", tokenCreated: "2026-13-01" });
   assert.equal(wrong.unsaved, "Display name, Token made on");
   assert.equal(wrong.problems.tokenCreated, "Not a date");
+  for (const date of ["2026-02-31", "2026-02-29", "2026-04-31"])
+    assert.equal(accountEdit(account, { tokenCreated: date }).problems.tokenCreated, "Not a date", date);
+  assert.equal(accountEdit(account, { tokenCreated: "2028-02-29" }).problems.tokenCreated, null);
+  // One saved before stays readable, so the settings stay valid and the account's name can still be changed.
+  const saved = claudeAccountSchema.parse({ ...account, tokenCreated: "2026-02-31" });
+  assert.equal(accountEdit(saved, { label: "Home" }).problems.tokenCreated, null);
   assert.deepEqual(accountEdit(account, { tokenCreated: "" }).change, { tokenCreated: "" }, "the date can go");
 
   assert.deepEqual(gatewayEdit(settings(), {}), {

@@ -236,3 +236,13 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
     propertyOptions({ seed: 808, numRuns: 300 }),
   );
 });
+
+test("an account named constructor that the status does not know yet counts as not checked", () => {
+  const judged = accountJudge(
+    settings({ accounts: [{ name: "constructor" }] as never }),
+    status({}),
+    NOW,
+  )("constructor");
+  assert.equal(judged.state.kind, "unknown");
+  assert.equal(judged.checkedAt, null);
+});

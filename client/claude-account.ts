@@ -1,6 +1,7 @@
 import {
   failedCheck,
   hasRoom,
+  historyOf,
   modelState,
   recommend,
   stateFor,
@@ -101,7 +102,7 @@ export function accountJudge(
   return (name) => {
     const state = stateFor(histories, name, now);
     const standing = standingOf(state, gateway);
-    const latest = histories[name]?.at(-1);
+    const latest = historyOf(histories, name).at(-1);
     const checks = status?.models[name] ?? {};
     // The general state once per account, not once per model: the models and the checks have no cap.
     const limitedModels =

@@ -8,6 +8,7 @@ import { createPlugin } from "../server/plugin";
 import { APP_GIT_MS, APP_GIT_REFUSED, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
 import type { WrappedCommand, WrappedRunner } from "../server/box-command";
 import { JOB_FILE } from "../server/box-lock";
+import { Boxes } from "../server/boxes";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, GIT_SOCKET_VAR } from "../server/host-profile";
 import { forgetRefusedLogins } from "../server/infisical";
 import { holderOf } from "../server/lock-reader.mjs";
@@ -606,6 +607,18 @@ test("the background fetch starts nothing for a stopped or missing box or a repo
       assert.equal(m.runs.length, 2, "a round without a fetch starts no pause");
     });
   }
+});
+
+test("a background fetch in a repository without a remote looks for no project and no box", async (t) => {
+  const m = await boxMode(t);
+  const looks = t.mock.method(Boxes.prototype, "projectAt");
+  await m.click(BACKGROUND);
+  assert.equal(looks.mock.callCount(), 1, "with a remote it does");
+  git(m.project, "remote", "remove", "origin");
+  assert.deepEqual(await m.click(BACKGROUND), { code: 0, stdout: "", stderr: "" });
+  assert.equal(looks.mock.callCount(), 1);
+  await m.click();
+  assert.equal(looks.mock.callCount(), 2, "a click always does");
 });
 
 test("one git command of the app at a time per project, a click before the background fetch", async (t) => {

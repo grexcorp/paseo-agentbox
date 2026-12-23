@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import {
   HISTORY_LENGTH,
+  historyOf,
   keepLimitChecks,
   type ModelChecks,
   type Override,
@@ -122,7 +123,7 @@ export class ClaudeStore {
   }
 
   history(account: string): readonly Reading[] {
-    return this.record.readings[account] ?? [];
+    return historyOf(this.record.readings, account);
   }
 
   /** Keeps a general check of `account`: the newest few, and the newest that told its limit (`keepLimitChecks`). */

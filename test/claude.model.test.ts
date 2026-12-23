@@ -17,6 +17,7 @@ import {
   keepLimitChecks,
   limitedUntil,
   limitEnded,
+  limitModel,
   MINUTE,
   MODEL_ID,
   modelOfAgent,
@@ -1260,4 +1261,16 @@ test("C7: a waiting agent goes on only while automatic switching is on, and with
       `switching off: it waits, also when ${chosen}, its own account, has room`,
     );
   }
+});
+
+test("an account named constructor has no checks until it is checked, and then its own", async () => {
+  const dir = tempDir("claude-constructor-");
+  const store = new ClaudeStore(new DataFolder(dir, { land: (write) => write() }), () => undefined);
+  const name = "constructor";
+  assert.deepEqual(store.history(name), []);
+  assert.equal(stateFor(store.histories(), name, NOW).kind, "unknown");
+  assert.deepEqual(limitModel({}, name, NOW, { model: PROBE_MODEL, checks: {} }), { model: PROBE_MODEL });
+  const reading: Reading = { at: NOW, kind: "error", error: "timeout", status: null, retryAt: null };
+  await store.addReading(name, reading);
+  assert.deepEqual(store.history(name), [reading]);
 });
