@@ -138,7 +138,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-theme.diff packages/app/src/plugins/theme.ts packages/app/src/styles/theme.ts \
     packages/app/src/styles/derive-colors.ts packages/app/src/utils/color.ts packages/app/src/plugins/themes || return 1
   diff_to paseo "$from" "$newest" paseo-cli.diff packages/cli/bin packages/cli/src/commands/schedule \
-    packages/cli/src/utils packages/server/src/server/local-credential.ts || return 1
+    packages/cli/src/utils packages/server/src/server/local-credential.ts packages/client/src/node/transport.ts || return 1
   diff_to paseo "$from" "$newest" paseo-scheduler.diff packages/server/src/server/schedule || return 1
   diff_to paseo "$from" "$newest" paseo-caller-labels.diff packages/server/src/server/agent/agent-caller-policy.ts \
     packages/server/src/server/agent/create-agent/intent.ts packages/server/src/server/session.ts || return 1

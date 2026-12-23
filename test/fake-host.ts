@@ -21,7 +21,7 @@ import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
 import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
-export const PASEO_VERSION = "0.22.4-nightly.20261222.4";
+export const PASEO_VERSION = "0.22.4";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => unknown;
@@ -881,21 +881,6 @@ export function createHost() {
     },
     registerWorktreeManager: unused("registerWorktreeManager"),
     registerTunnelProvider: unused("registerTunnelProvider"),
-    registerAccessAuthenticator: unused("registerAccessAuthenticator"),
-    registerAuthenticationSource: unused("registerAuthenticationSource"),
-    // Parts of Paseo 0.22's context the plugin does not use: reading one fails the test.
-    get host(): never {
-      return unused("host")();
-    },
-    get dataDir(): never {
-      return unused("dataDir")();
-    },
-    get paseo(): never {
-      return unused("paseo")();
-    },
-    get authentication(): never {
-      return unused("authentication")();
-    },
     notifications: {
       async send(input) {
         notifications.push(structuredClone(input));

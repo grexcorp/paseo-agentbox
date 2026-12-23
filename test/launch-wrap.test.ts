@@ -645,7 +645,10 @@ test("LW3: in box mode a command whose purpose the plugin does not know starts n
   const { run, data, sessions } = launchesIn(t);
   const wrapped = await run("command.run.before", request);
   assert.equal(wrapped?.wrap?.[1], join(data, "own-starter.mjs"), "in built-in mode it runs behind the own starter");
-  assert.ok(wrapEnvNames(wrapped.env, BUILT_IN_ENV)!.includes("AGENT_VAULT_PROXY"), "with the project's session");
+  assert.ok(
+    wrapEnvNames(wrapped.env, BUILT_IN_ENV, startOf("command.run.before", request))!.includes("AGENT_VAULT_PROXY"),
+    "with the project's session",
+  );
   assert.deepEqual(sessions, ["prj-a"]);
 });
 
@@ -687,7 +690,7 @@ test("LW3: in box mode a start in a workspace without a project starts nothing a
       label(hook, request),
     );
     assert.ok(
-      !wrapEnvNames(out.env ?? (request.env as Record<string, string>), BUILT_IN_ENV)!.includes("AGENT_VAULT_PROXY"),
+      !wrapEnvNames(out.env ?? request.env, BUILT_IN_ENV, startOf(hook, request))!.includes("AGENT_VAULT_PROXY"),
       label(hook, request),
     );
   }

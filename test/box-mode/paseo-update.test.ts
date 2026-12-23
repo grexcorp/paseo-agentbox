@@ -33,8 +33,8 @@ import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
-const FROM = "0.21.6";
-const TO = "0.22.1";
+const FROM = "0.22.4-nightly.20261222.4";
+const TO = "0.22.4";
 const NAME = "pnup";
 const REGISTRY = "https://registry.npmjs.org/";
 const npm = join(dirname(process.execPath), "npm");
@@ -260,7 +260,9 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
       "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
     ],
     ["install 0.18.0", `Paseo 0.18.0 is older than ${FLOOR}, the oldest box mode fits`],
-    ["install 0.21.0", `Paseo 0.21.0 is older than the installed ${FROM}, no downgrade`],
+    // The newest release without the port hook. No release lies between FLOOR and FROM, so none meets the refusal of a
+    // downgrade here: test/box-mode-updater.test.ts holds it.
+    ["install 0.22.3", `Paseo 0.22.3 is older than ${FLOOR}, the oldest box mode fits`],
     ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
     [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
     ["rm -rf /", notARequest],

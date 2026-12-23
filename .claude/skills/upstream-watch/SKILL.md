@@ -96,6 +96,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
   relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
+- **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.22.4) (premise `cli-home`:
+  `packages/client/src/node/transport.ts`): the CLI asks for the home folder (`homedir()`) whenever it reaches the
+  daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
+  `/nonexistent`, which it only needs as a text. A CLI that reads or writes a file in the home folder for these
+  commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (its `PATH` finds `podman`); the time Paseo gives a plugin
@@ -197,7 +202,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, the providers it turns on by itself** (`box-mode/providers.mjs`, invariant BM33, docs/limits.md "Boxes:
-  what Paseo runs on the host", as of 0.22.4-nightly.20261222.4) (premise `paseo-providers`:
+  what Paseo runs on the host", as of 0.22.4) (premise `paseo-providers`:
   `packages/protocol/src/provider-manifest.ts`, `packages/protocol/src/provider-config.ts`,
   `packages/server/src/server/agent/provider-registry.ts`,
   `packages/server/src/server/agent/provider-launch-config.ts`, `plugins/antigravity-provider`, `plugins/fx-provider`,
@@ -486,7 +491,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
   Own part went: the patch no longer edits the allocator for the port script, it only reads that Paseo sends it
   through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80), first in
-  Paseo 0.22.4-nightly.20261222.4, which box mode now requires.
+  Paseo 0.22.4-nightly.20261222.4 and the release 0.22.4, which box mode now requires.
 - `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
   `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.
 - `daemon-git`: search `"git.run.before"` (a hook name of the form `"git.<name>.before"` or `.after`). Own part: the

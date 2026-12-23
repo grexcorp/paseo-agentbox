@@ -83,7 +83,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
   docs/security.md, "Box mode: what a project names"). Box mode runs no other provider (the next item).
-- Providers but Claude Code and Codex. Paseo 0.22.4-nightly.20261222.4 turns on copilot, opencode, pi and the providers
+- Providers but Claude Code and Codex. Paseo 0.22.4 turns on copilot, opencode, pi and the providers
   of its built-in plugins (antigravity, fx, goose, hermes, hoplite, muse, mistral-vibe) by itself and asks each whose program it finds on the
   daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
   the project folder as its folder, or opencode's shared helper server. An ACP agent also gets file reads and writes

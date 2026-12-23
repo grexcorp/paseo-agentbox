@@ -10,7 +10,7 @@ import { fitsOverride, hasGuard, providerCommand, providerOff } from "../shared/
 export const BOX_MODE_PROVIDERS = Object.freeze(["claude", "codex"]);
 
 /**
- * Every provider Paseo 0.22.4-nightly.20261222.4 brings itself: its manifest's (`AGENT_PROVIDER_DEFINITIONS` in `@getpaseo/protocol`) and
+ * Every provider Paseo 0.22.4 brings itself: its manifest's (`AGENT_PROVIDER_DEFINITIONS` in `@getpaseo/protocol`) and
  * those its built-in plugins register (`builtin-plugins/*-provider`). Each is on in Paseo without an entry in
  * config.json, or once configured (premise `paseo-providers` in .claude/skills/upstream-watch/SKILL.md); a test
  * compares the list with the installed Paseo (test/box-mode-providers.test.ts).
