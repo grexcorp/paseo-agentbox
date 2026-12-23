@@ -372,7 +372,7 @@ STAT
     case "$1" in
       --root | --provider | --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
         case "$2" in
-          *[[:space:]]*) no "the value of $1 holds a space, a tab or a line break; give each value its own $1" ;;
+          *[[:space:]]*) no "the value of $1 holds a space, a tab or a line break, which setup cannot take; give several values each their own $1" ;;
         esac
         ;;
     esac

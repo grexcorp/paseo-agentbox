@@ -895,7 +895,7 @@ for (const [option, value] of [
   refuses(
     `two values in one ${option}`,
     new RegExp(
-      `^Box mode setup: the value of ${option} holds a space, a tab or a line break; give each value its own ${option}; nothing was changed\\.$`,
+      `^Box mode setup: the value of ${option} holds a space, a tab or a line break, which setup cannot take; give several values each their own ${option}; nothing was changed\\.$`,
       "m",
     ),
     (m, args) => [...args, option, value(m)],
