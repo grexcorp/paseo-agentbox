@@ -1,7 +1,8 @@
 import { constants } from "node:fs";
-import { open, readFile, realpath } from "node:fs/promises";
+import { open, readFile, readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { sep } from "node:path";
+import { DATA_FOLDER } from "../shared/box-record";
 import type { Settings } from "../shared/settings";
 import { logLine, outside, type LogText } from "./log-text";
 import { errorText, RpcError } from "./stop";
@@ -71,8 +72,9 @@ const FORMS = {
 /**
  * Reads the client ID and secret from files of the user's own. Every connected app can name them in the settings, and
  * the address they are sent to, so only content of the form Infisical hands out comes back, and nothing from the
- * plugin's data folder `dataDir`, by whatever path: the stored pair goes only where it was entered for
- * (`CredentialStore.read`), and the Switchboard part's secret has the form of a client secret.
+ * plugin's data folder `dataDir`, by whatever path, nor from one in another Paseo home, such as the one box mode's `off`
+ * moves aside: a stored pair goes only where it was entered for (`CredentialStore.read`), and the Switchboard part's
+ * secret has the form of a client secret.
  */
 export async function readOwnCredentialFiles(files: CredentialFiles, dataDir: string): Promise<CredentialPair> {
   const [id, secret] = await Promise.all([
@@ -85,14 +87,16 @@ export async function readOwnCredentialFiles(files: CredentialFiles, dataDir: st
 async function readOwnFile(label: keyof typeof FORMS, path: string, dataDir: string): Promise<string> {
   const value = await readSecretFile(label, path, async (file) => {
     const refuse = (why: LogText) => new RpcError(logLine`The ${outside(label)} file ${outside(file)} ${why}`);
-    const real = await realpath(file);
     // Without a data folder yet, nothing lies in it.
     const kept = await realpath(dataDir).catch(() => dataDir);
-    if (real.startsWith(kept + sep))
-      throw refuse(logLine`lies in the plugin's data folder; name a file of your own, or enter the pair in the app`);
     // Neither waits on a FIFO nor reads a device.
-    const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
+      // Where the open file lies, whatever its path leads to by now: an agent can put a folder of its project aside for a
+      // link. Without `/proc` (no Linux, so no box mode either) by its path.
+      const real = await readlink(`/proc/self/fd/${handle.fd}`).catch(() => realpath(file));
+      if (real.startsWith(kept + sep) || real.includes(`/${DATA_FOLDER}/`))
+        throw refuse(logLine`lies in the plugin's data folder; name a file of your own, or enter the pair in the app`);
       if (!(await handle.stat()).isFile()) throw refuse(logLine`is no regular file`);
       const buffer = Buffer.alloc(OWN_MAX_BYTES + 1);
       let size = 0;

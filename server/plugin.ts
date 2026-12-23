@@ -632,8 +632,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const changes = new SerialQueue();
   let applyQueued: Promise<void> | null = null;
-  /** The first settings read have been offered to a pair of an earlier version (`bindOnce`); later ones never are. */
-  let pairBound = false;
+  const bindPair = (settings: Settings | null) =>
+    credentials
+      .bindOnce(settings)
+      .catch((error: unknown) => log(logLine`could not note the address of the stored credentials: ${failure(error)}`));
 
   /**
    * Applies the settings as saved, in the next turn; calls while that turn waits share it. The turn of a `retry` applies
@@ -645,15 +647,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
-          const state = await readToApply(retry);
-          if (state.status === "ready" && !pairBound) {
-            pairBound = true;
-            await credentials
-              .bindOnce(state.values as Settings)
-              .catch((error: unknown) =>
-                log(logLine`could not note the address of the stored credentials: ${failure(error)}`),
-              );
-          }
+          const state = await readToApply(retry).catch(async (error: unknown) => {
+            await bindPair(null);
+            throw error;
+          });
+          await bindPair(state.status === "ready" ? (state.values as Settings) : null);
           if (state.status === "ready") await apply(state.values as Settings, retry);
           else log(logLine`the settings document is invalid; fix it in the plugin settings`);
           // Only now every read of this turn has answered.
@@ -906,6 +904,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // or the stored credentials changed since that run began, or it tests other values entered in the app.
   let testRun: { key: string; promise: Promise<ConnectionTestAnswer> } | null = null;
   host.handle(testConnectionRpc, async ({ entered }) => {
+    // A pair of an earlier version is bound to its address with the first load.
+    await initialLoad;
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();

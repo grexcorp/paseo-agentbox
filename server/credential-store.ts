@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { infisicalUrlProblem, type Settings } from "../shared/settings";
-import { readCredentialFiles, readOwnCredentialFiles, type CredentialPair } from "./credentials";
+import { expandPath, readCredentialFiles, readOwnCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
@@ -45,6 +45,8 @@ export class CredentialStore {
    * pair was entered for (`addressOf`, or `NO_ADDRESS`), missing after an earlier version stored it.
    */
   readonly fingerprintFile: string;
+  /** What `bindOnce` decided for a pair of an earlier version, also while it could not be written; null before. */
+  private first: string | null = null;
 
   /** `now`: the wall clock the time a pair was stored is read from (the plugin's, `wallMs` by default). */
   constructor(
@@ -132,15 +134,34 @@ export class CredentialStore {
 
   /**
    * Binds a pair of an earlier version, stored without an address, to the one in `settings`, the first ones read after
-   * the update: until then the pair went there. Settings that do not use it say nothing of its address, so it gets none
-   * for good; else a later change of the settings could choose it.
+   * the update: until then the pair went there. Where that read failed (null) or the settings do not use the pair, its
+   * address is not known, and it gets none for good; else a later change of the settings could choose it. Called with
+   * every read of the settings, but only the first one decides; the later ones write what could not be written then.
    */
-  async bindOnce(settings: Settings): Promise<void> {
+  async bindOnce(settings: Settings | null): Promise<void> {
+    if (this.first === null) {
+      const known =
+        settings !== null && infisicalUrlProblem(settings.infisicalUrl) === null && (await this.named(settings));
+      this.first = known ? addressOf(settings.infisicalUrl) : NO_ADDRESS;
+    }
     const record = await this.record();
     if (record === null || record.address !== null) return;
-    const known = this.inUse(settings) && infisicalUrlProblem(settings.infisicalUrl) === null;
-    const address = known ? addressOf(settings.infisicalUrl) : NO_ADDRESS;
-    await this.folder.write(this.fingerprintFile, `${record.pair}\n${address}\n`, 0o600);
+    await this.folder.write(this.fingerprintFile, `${record.pair}\n${this.first}\n`, 0o600);
+  }
+
+  /** The settings name these files, also by another path to them, such as a linked home of Paseo. */
+  private async named(settings: Settings): Promise<boolean> {
+    if (this.inUse(settings)) return true;
+    const same = async (path: string, stored: string) =>
+      path !== "" && (await realpath(expandPath(path))) === (await realpath(stored));
+    try {
+      return (
+        (await same(settings.clientIdFile, this.clientIdFile)) &&
+        (await same(settings.clientSecretFile, this.clientSecretFile))
+      );
+    } catch {
+      return false;
+    }
   }
 
   /** The fingerprint file as read, null when there is none; `address` is null when an earlier version wrote it. */
@@ -165,13 +186,13 @@ export class CredentialStore {
    * such a pair comes only from data of the old package.
    */
   async read(settings: Settings): Promise<CredentialPair> {
-    if (!this.inUse(settings)) return readOwnCredentialFiles(settings, this.folder.dir);
-    const { id, secret } = await readCredentialFiles(settings);
+    if (!(await this.named(settings))) return readOwnCredentialFiles(settings, this.folder.dir);
+    const { id, secret } = await readCredentialFiles(this);
     const record = await this.record();
     if (record?.pair !== fingerprint(id, secret)) {
       throw new RpcError(logLine`The stored client ID and secret do not belong together; store them again`);
     }
-    if (record.address !== addressOf(settings.infisicalUrl)) throw new OtherAddressError();
+    if ((record.address ?? this.first) !== addressOf(settings.infisicalUrl)) throw new OtherAddressError();
     return { id, secret };
   }
 }

@@ -32,9 +32,11 @@ Every connected app can change the Infisical URL and the paths of credential fil
 
 - **The pair stored in the app: nothing.** It counts only for the Infisical it was entered for (scheme, host and port).
   With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works again.
-  A pair stored by an earlier version is bound to the address set at the first start after the update.
+  A pair stored by an earlier version is bound to the address set at the first start after the update; when the settings
+  can't be read at that start, or don't use the pair, you enter it again.
 - **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
-  form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder. It cannot
+  form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
+  another Paseo home's. It cannot
   tell which address your files are meant for, so a connected app can have a pair in files the daemon can read sent to a server
   of its choice, and so also a UUID and 64 hex digits that are something else. If that matters to you, enter the pair in
   the app instead of naming files, and set the identity's

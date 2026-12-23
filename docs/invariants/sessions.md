@@ -292,11 +292,13 @@ reads it is, and applies nothing. The stop ends the retries.
 
 The pair stored in the app is sent only to the Infisical it was entered for (scheme, host and port), by no login and no
 connection test to another, whatever a connected app writes into the settings; the refusal says to enter both again.
-A pair of an earlier version is bound once, by the first settings read after the update: to their address when they use
-the pair, else to none.
+A pair of an earlier version is bound once, by the first read of the settings after the update: to their address when they
+use the pair, else, also when that read failed, to none.
+What that read decided holds for the whole run, also while it cannot be written; each later read tries to write it again.
 Of a file of the user's own only content of the form of a client ID or client secret is sent, at most 1 KiB, and none
-from the plugin's data folder, by whatever path; a refusal does not repeat the content.
-*Rest window:* the user's own files belong to no address known, so a pair in them goes to the one set
+from a data folder of the plugin's, by whatever path, also one that changes meanwhile; a refusal does not repeat the content.
+*Rest window:* an address that could not be written before the daemon restarted is decided anew by the next start.
+The user's own files belong to no address known, so a pair in them goes to the one set
 ([Security](../security.md#client-id-and-secret)).
 
 **Test:**
@@ -309,4 +311,11 @@ from the plugin's data folder, by whatever path; a refusal does not repeat the c
   address, also later", "a file named as the client ID or secret is sent only when its content has that form, and a
   refusal does not repeat it", "files of the user's own with a pair as Infisical hands it out work, also with spaces
   around it, in capitals and through a link", "files in the plugin's data folder are no files of the user's own, whatever
-  path leads there"
+  path leads there", "the pair in another copy of a plugin data folder, as box mode's off moves aside, is no file of the
+  user's own", "a folder put aside for a link while a file in it is read leads to nothing of the plugin's", "the stored
+  pair named by another path to its files works at its own address and at no other, also one of an earlier version", "a
+  pair of an earlier version whose address could not be written keeps the one of the first read, and a later settings
+  change writes it", "a pair of an earlier version is bound to no address when the first read of the settings fails: a
+  later one may be another's", "a connection test right after the update waits until the pair is bound"
+- In `test/box-mode-setup-config.test.ts`: "setup config: a credential file named by a link into PASEO_HOME is named by
+  its real path, not copied"

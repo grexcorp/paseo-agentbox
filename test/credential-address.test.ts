@@ -1,13 +1,16 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { forgetRefusedLogins } from "../server/infisical";
+import { DataFolder } from "../server/data-dir";
 import { createPlugin } from "../server/plugin";
-import { createHarness, boundChecked, builtInEnv, openRequest, until } from "./harness";
+import { createHarness, boundChecked, builtInEnv, openRequest, replaceSettingsRead, until } from "./harness";
 import { workspace } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 
@@ -258,4 +261,110 @@ test("files in the plugin's data folder are no files of the user's own, whatever
     assert.equal((await testStep(h, enteredFiles({ clientIdFile: id, clientSecretFile }))).id, "credentials");
   }
   assert.deepEqual(sent, []);
+});
+
+test("the pair in another copy of a plugin data folder, as box mode's off moves aside, is no file of the user's own", async (t) => {
+  const { h } = await connected(t);
+  const aside = join(h.dir, "home-box-mode-1", "plugin-data", "agentbox");
+  cpSync(join(h.dir, "data"), aside, { recursive: true });
+  const of = (name: string) => join(aside, "credentials", name);
+  h.setSettings({
+    infisicalUrl: otherUrl,
+    clientIdFile: of("client-id"),
+    clientSecretFile: of("client-secret"),
+  });
+  await reads(h, /lies in the plugin's data folder/);
+  assert.deepEqual(sent, []);
+});
+
+test("a folder put aside for a link while a file in it is read leads to nothing of the plugin's", async (t) => {
+  const { h, dir } = await connected(t);
+  const folder = join(h.dir, "project");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "client-id"), CLIENT_ID);
+  writeFileSync(join(folder, "client-secret"), "f".repeat(64));
+  // Swapped right before the file is opened, after whatever was looked at before.
+  const original = fsp.open;
+  let swapped = false;
+  const swapping = async (...args: Parameters<typeof original>) => {
+    if (!swapped && String(args[0]).startsWith(folder)) {
+      swapped = true;
+      renameSync(folder, `${folder}-aside`);
+      symlinkSync(dir, folder);
+    }
+    return original(...args);
+  };
+  (fsp as { open: unknown }).open = swapping;
+  syncBuiltinESMExports();
+  t.after(() => {
+    (fsp as { open: unknown }).open = original;
+    syncBuiltinESMExports();
+  });
+  h.setSettings({
+    infisicalUrl: otherUrl,
+    clientIdFile: join(folder, "client-id"),
+    clientSecretFile: join(folder, "client-secret"),
+  });
+  await until(() => swapped, "the folder is swapped");
+  await reads(h, /lies in the plugin's data folder|another Infisical address/);
+  assert.deepEqual(sent, []);
+});
+
+test("the stored pair named by another path to its files works at its own address and at no other, also one of an earlier version", async (t) => {
+  const { h, stop, dir } = await connected(t);
+  await stop();
+  asBefore(dir);
+  symlinkSync(join(h.dir, "data"), join(h.dir, "link"));
+  const via = join(h.dir, "link", "credentials");
+  h.setSettings({ clientIdFile: join(via, "client-id"), clientSecretFile: join(via, "client-secret") });
+  plugin(t, h);
+  await reads(h, null);
+  h.setSettings({ infisicalUrl: otherUrl });
+  await reads(h, ENTER_AGAIN);
+  assert.deepEqual(sent, []);
+});
+
+test("a pair of an earlier version whose address could not be written keeps the one of the first read, and a later settings change writes it", async (t) => {
+  const { h, stop, dir } = await connected(t);
+  await stop();
+  asBefore(dir);
+  let full = true;
+  const write = DataFolder.prototype.write;
+  t.mock.method(DataFolder.prototype, "write", function (this: DataFolder, ...args: Parameters<typeof write>) {
+    if (full && args[0].endsWith("fingerprint") && args[0].startsWith(dir))
+      return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+    return write.apply(this, args);
+  });
+  const { logs } = plugin(t, h);
+  await reads(h, null);
+  assert.ok(logs.some((line) => /could not note the address of the stored credentials/.test(line)));
+  full = false;
+  h.setSettings({ infisicalUrl: otherUrl });
+  await reads(h, ENTER_AGAIN);
+  assert.equal(readFileSync(join(dir, "fingerprint"), "utf8").split("\n")[1], mock.url);
+  assert.deepEqual(sent, []);
+});
+
+test("a pair of an earlier version is bound to no address when the first read of the settings fails: a later one may be another's", async (t) => {
+  const { h, stop, dir } = await connected(t);
+  await stop();
+  asBefore(dir);
+  let failed = 0;
+  replaceSettingsRead(h, async (real) => {
+    if (failed++ === 0) throw new Error("not readable");
+    return real();
+  });
+  plugin(t, h);
+  await until(() => failed > 0, "the first read failed");
+  h.setSettings({ infisicalUrl: otherUrl });
+  await reads(h, ENTER_AGAIN);
+  assert.deepEqual(sent, []);
+});
+
+test("a connection test right after the update waits until the pair is bound", async (t) => {
+  const { h, stop, dir } = await connected(t);
+  await stop();
+  asBefore(dir);
+  plugin(t, h);
+  assert.equal((await testStep(h)).ok, true);
 });
