@@ -15,10 +15,37 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   host set up before: this once `off`, install the plugin anew, `on` (docs/setup.md, "Box mode: update"; invariant BM40).
 - Box mode from the app: *Set Up Box Mode…* is offered only when the setup can start. It was offered while box mode's
   `paseo` was not first on your `PATH`; the setup then refused, and the app did not say why. The step now copies the
-  command that puts it there. What counts is the `PATH` of your login shell (bash, zsh, sh or dash), no longer the one of
-  the daemon's unit, which counts only when the shell's can't be read. A setup that did not finish now says how it
-  ended: refused with its reason, a step that failed and was put back, or one to put back by hand with the command for it
+  command that puts it there. What counts is the `PATH` of your login shell (bash, zsh, sh or dash), no longer the one
+  of the daemon's unit, which counts only when the shell's can't be read. A setup that did not finish now says how it
+  ended: refused with its reason, a step that failed and was put back, or one to put back by hand with the command for
+  it, and one that was killed halfway is said as such, also after a restart, where it counted as set up
   (docs/setup.md, "Box mode: set up from the app"; invariants BM21 and BM29).
+- Box mode: after `setup.sh off` and `on` again, a project's box can have its old home back, with its login and chats.
+  *Create Box…* names the folder found and when it last changed, and asks whether it is this project's. *Yes* makes
+  the box on it (every agent of the project can then read that login and those chats), *No* renames the folder,
+  deletes nothing and starts empty. Nothing is given to a project without that answer (invariant B29). Paseo's own
+  list of chats, its projects and settings from the earlier box mode do not come back.
+- Box mode: *Set Up Again*, and *Create Box* after *Delete Box* without its chats, take over the home of a box made
+  outside box mode, with its logins and chats, the shared box `none` too. Before, *Set Up Again* failed and *Create
+  Box* began empty. The plugin stops the box, copies its home into the box homes' folder (it needs that space again)
+  and leaves the old home where it was. *Delete Box* with its chats now removes both homes (docs/setup.md, "Box mode:
+  set up and back"; invariants B29 and B30).
+- Box mode: the setup in the *Boxes* tab says when box mode's files on the host are older than the plugin, as after an
+  update of the plugin in the app alone, with the `setup.sh update` command to copy. Agents start all the same.
+- Box mode: a pull or push from the app that fails says more exactly why. A remote over SSH gets a sentence of its
+  own: the project's access doesn't apply there, so give the remote its `https://` address. The sentences about a
+  missing bundle, trust, workspace or connection to Infisical come only when Git failed at the access, no longer
+  before a merge conflict. After a restart of the plugin, pull and push work as soon as the app is connected, without
+  opening the Boxes tab first, and a background fetch that meets a busy box is made up for in the next round
+  (invariant BM8).
+- Box mode: `net-guard.sh on`, run again while the network guard is on, replaces its rules in one step. It stopped and
+  started the guard's unit, so for a moment the host had no guard, and a connection a box opened then stayed open. If
+  the new rules cannot be loaded, the old ones stay in force and `on` ends with an error (invariant BM36).
+- Box mode: when `setup.sh on` fails while its terminal is gone (a lost SSH connection), it now puts everything back.
+  It stopped at the first line it could not print, and a later `on` said box mode was set up already (invariant BM21).
+- Box mode: `setup.sh on` refuses a value with a space, a tab or a line break in `--root`, `--provider` and the
+  options for your own box files, before it changes anything. It took `--root "/a /b"` as two data roots, and a later
+  `update` refused with "unknown argument" (invariant BM21).
 - Box mode: pull and push from the app work, also in worktrees. They run in the project's box with a session of their own,
   so they have the access of the project's bundles and no more. Paseo's background fetch runs there too, at most every
   15 minutes per repository and only while the box runs, so the app shows what there is to pull (invariant BM8;
@@ -254,15 +281,13 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   not started: the call fails, and the daemon log names the path and why (invariant PC8).
 - Messages: the instructions agents get name every answer of the listener, `503` (not ready yet, try again later)
   included, and call a `413` "too large" rather than a bad body.
-- Some parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
-  move is invariant L11. With the system's Reduce Motion on, they change at once.
-- The *Agent Vault* tab's project rows, its headline and its bundle picker look the service list up once per drawing,
-  so they stay quick with thousands of projects and a service list at its cap.
+- Some parts that open and close move softly (a quarter of a second); which places move is invariant L11. With the
+  system's Reduce Motion on, they change at once.
 - The *Agent Vault* tab's bundle picker shows at most 10 "Use … instead" rows at a time; a card that leaves out more
   says how many more, and its error line still names them all.
-- The *Scheduled runs* tab and its Overview tile find each schedule's settings once per drawing, so they stay quick
-  with thousands of schedules.
-- A project's sheet in the *Connections* tab and the card of removed projects look up the routes, the rules and
+- The *Scheduled runs* tab and its row on the Overview find each schedule's settings once per drawing, so they stay
+  quick with thousands of schedules.
+- A project's sheet on the *Connections* page and the list of removed projects look up the routes, the rules and
   Paseo's providers and models once per drawing, so they stay quick with thousands of projects, models or providers.
 - The *Boxes* tab finds each project's box, each row's group and each row's job once per drawing, so it stays quick
   with thousands of projects.
@@ -275,19 +300,22 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   its workspace when no other agent works there, a report stays open and sends one push), carries messages between
   projects through a listener that agents reach through Agent Vault, and lets agents set schedules for their own
   project within the limits you set; see [Messages and scheduled runs](docs/messages.md).
-- The job of messages and scheduled runs is this plugin's from the start: the *Scheduled runs*, *Messages* and
-  *Connections* tabs, the threads screen and the Overview's tiles allow changes right away, instead of asking to turn
-  the job on first. *Turn Off* gives the job up and *Turn On* takes it again.
-- A new *Scheduled runs* tab lists every schedule Paseo has, those that need a look first, each with its rhythm in
-  words, its last run and a *Tidy up* switch, and under *More* its next run and its push; *Learn More* has the setup
-  steps, with the sentence for silent runs to copy. A schedule waits for its first run only while it has never run.
-  A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer.
-- A new *Messages* tab: a card that turns the job on and off and says *Working* only once nothing messages need is
-  left to do, else how many steps are left; a checklist of what they still need, with *Check
-  Again*; a *Threads* card; and under *Advanced* the listen address and port, the address for agents, the service
-  token (only *Stored* or *Not stored* is ever shown), requests per hour, the push language and the messages service.
-  The Overview gets a *Scheduled runs* and a *Messages* tile. Every tab says the same about where the job is, from one
-  table; while the job is turned off they show what they read and offer no change.
+- The job of messages and scheduled runs is this plugin's from the start: the *Scheduled runs* and *Messages* tabs,
+  the *Connections* page, the threads screen and the Overview allow changes right away, instead of asking to turn the
+  job on first. *Turn Off* gives the job up and *Turn On* takes it again.
+- A new *Scheduled runs* tab lists every schedule Paseo has once, those that need a look first with what to do, each
+  with its rhythm in words, its last run and its switch at the right; a row opens its next run and its push, and how
+  to set one up stands behind the info sign, with the sentence for silent runs to copy. A schedule waits for its first
+  run only while it has never run. A run's push opens the run in Paseo. The tab never shows a prompt or a run's answer
+  (invariant RT8).
+- A new *Messages* tab: one form turns messages on. It asks for what they can't do without (listen address, listen
+  port, secret and Agent Vault service), and *Turn On* checks all four, saves them and turns messages on, or says at
+  the field what is wrong. A secret that can't be stored leaves messages as they were, and only *Stored* or *Not
+  stored* is ever shown of it. What is typed stays while another tab is open, but for the secret. After that the tab
+  shows the switch and only what is still open, each with the button that does it, or *Everything works*. The rest
+  stands behind *Settings* (the address for agents, requests per hour, the push language), with *Turn Off* for
+  messages, scheduled runs and threads as its last line. Every tab says the same about where the job is, from one
+  table; while the job is turned off they show what they read and offer no change (invariants MT9 and MT10).
 - Every tab, sheet and message says where the job is in this plugin's own words: *Connections* says the job is off
   (or that it is being read), a refused change says the phase's sentence, and with refused keys the *Messages* tab
   says the keys must be made anew.
@@ -299,15 +327,18 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   follows) or uses a service on the same host, and points to the *Agent Vault* tab instead of naming controls the
   sheet does not have.
 - A threads screen, opened from *Threads* at the foot of Paseo's sidebar and from the command center, lists the
-  threads of the last 7 days with their state (*Busy*, *Needs a look*, *Done*, *Failed*, *Archived*; finished ones
-  folded) and opens a thread's agent. It never shows a message or a reply, and a thread list that could not be read
-  shows the error, not an older list.
-- The *Connections* tab shows which projects may message each other: a fourth big number and a list by routes, each
-  project's routes under *More* and on the map, each with the state the *Messages* tab gives it and why it does not
-  work. Once this plugin does the job of messages, *Change…* opens a project's sheet: the projects it may message,
-  schedules set by agents, and under *Details* each route's agent and archive when done, messages within the
-  project, the limits and approvals, its agent schedules with *Delete* and what its agents are told; *Add the
-  Service* adds the messages service to a project without it.
+  threads of the last 7 days, each as one row with its state that opens its agent; finished ones are folded. It never
+  shows a message or a reply, and a thread list that could not be read shows the error, not an older list.
+- The *Connections* page shows which projects may message each other, each route that does not work with its reason,
+  as the *Messages* tab judges it. *Change…* at *Can message* opens a project's sheet: the projects it may message,
+  schedules set by agents, and under *Details* each route's agent and archive when done, messages within the project,
+  the limits and approvals, its agent schedules with *Delete* and what its agents are told; *Add the Service* adds the
+  messages service to a project without it.
+- A project's sheet asks before a route is unticked that ticking again would not bring back as it was: one with an
+  agent of its own, *Archive when done* or a second rule. It names what goes with it. *Done* works while a change is
+  being saved.
+- A question's red button takes no press in its first half second, so a double click on what asks no longer answers it
+  as well (invariant L13).
 - A project's sheet in *Connections* names each approval for schedules set by agents by its whole model, so two
   OpenCode, Pi or OpenRouter models with slashes in their IDs no longer look the same, and an agent schedule's next
   run shows in your own time zone instead of a cut UTC time. In *Scheduled runs*, a last run whose time Paseo gives
@@ -316,18 +347,6 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   them, also with spaces around one of them) counts and shows once, so the project's rules can be changed and
   switched off again in its sheet; before, every change of them was refused. Approving one that differs from an
   approved one only by spaces says it is approved already instead of saving it a second time.
-- The Connections map no longer freezes the tab with many projects and services: where its lines cross is counted
-  with sorted lanes instead of pair by pair (300 projects with 50 services each took about two minutes, now well
-  under a second), where the lines run is worked out once per change, not on every drawing, and each account's and
-  service's projects are found through one index instead of a walk over all projects for each (about 1.5 s per drawing
-  at 300 projects with 50 services each, now well under a second at 1000).
-- The Connections list by services no longer freezes the tab with many projects and services: each service's projects
-  are found through an index, as on the map, instead of a walk over all projects for each service (making the list
-  took about 1.8 s per drawing at 300 projects with 50 services each and 22 s at 1000, now well under a tenth of a
-  second at 1000). The list by Claude accounts is made the same way.
-- The Connections tab no longer slows down with many projects and Claude accounts: it words how each project gets its
-  account from the accounts' cards made once, not anew for each project (about 1.8 s per drawing at 1000 projects
-  with 20 accounts, each with a token date, now about 30 ms).
 - Claude accounts: turning automatic switching off while the plugin checks before moving an agent, or before a
   waiting agent goes on, stops that move: the agent is not opened again and not told to go on. The same holds for a
   message to the agent and for the plugin's stop meanwhile; a waiting agent caught by the stop keeps waiting for the
@@ -359,56 +378,72 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   settings document is made only while it does not match, so valid groups or settings are never reset.
 - The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own text does, in every tab:
   small and body text, titles and big numbers, and what holds text with them (buttons, account and project marks,
-  radios, icons, the search field and the dialogs' text fields, the Connections tab's columns and the map's least
-  width). A Connections row on a narrow screen gives its account all the width its other columns leave, and puts its
-  services on a third line only where the tab's measured width leaves the account too little room for its name
-  (large text on a phone). At Paseo's default size everything is drawn as before, except that a Connections row on a
-  narrow screen keeps its old widths only on a 360 px phone with every column shown: a narrow web tab gives the
-  account all the width the other columns leave. On a phone, where Paseo's default is a step larger (15 instead of
-  14), the text is a step larger too.
+  radios, icons, the search field and the dialogs' text fields, the Connections page's columns). At Paseo's default
+  size everything is drawn as before. On a phone, where Paseo's default is a step larger (15 instead of 14), the text
+  is a step larger too.
 - Needs Paseo 0.21.0 or later (was 0.18.2). A project's icon from Paseo, as its sidebar shows it (or the coloured
-  initial while it has none), stands before its name in every list of the Boxes and Connections tabs: Connections'
-  list by projects, its lists by account and by service, the map's projects and the Boxes tab's rows. A screen reader skips it and reads the name; a
-  box no project's folder names keeps an empty space of the same size, so the names line up.
+  initial while it has none), stands before its name in every list of the Boxes tab and the Connections page. A screen
+  reader skips it and reads the name; a box no project's folder names keeps an empty space of the same size, so the
+  names line up.
 - The *Boxes* tab is one calm list. Every row looks alike: the project's icon and name, one quiet line for its box's
   state (*Running*, *Stopped*, *No box yet*; a problem in one sentence) and at most one button for what comes next
-  (*Create Box*, *Start*, *Preview ↗*). A press on the row opens the rest in place, in the panel Connections' *More*
-  uses. *Setup* is a list of the same rows: only what is left to do, each step with its one button, and one row for
-  everything else. It stands above the projects while no box can start without it, else below them; a read that fails
-  moves nothing.
-  *New Box…* is gone: it was refused every time, as a box is made for a project, with *Create Box* in its row.
-  *Refresh* is now the time at the right of *Projects* (*Updated 10:02 PM*): press it to read again. Buttons beside
-  others are grey instead of outlined, in one height, with one distance between them (docs/reference.md, "The Boxes
-  tab"; Setup, "Setup checklist"; invariants L26 and L27).
+  (*Create Box*, *Start*, *Preview ↗*). A press on the row opens the rest in place. *Setup* is a list of the same
+  rows: only what is left to do, each step with its one button, and one row for everything else. It stands above the
+  projects while something in it does not work, else below them; a read that fails moves nothing. *New Box…* is gone:
+  it was refused every time, as a box is made for a project, with *Create Box* in its row. *Refresh* is now the time
+  at the right of *Projects* (*Updated 10:02 PM*): press it to read again. Buttons beside others are grey instead of
+  outlined, in one height, with one distance between them (docs/reference.md, "The Boxes tab"; Setup, "Setup
+  checklist"; invariants L26 and L27).
 - Dialogs say in one or two sentences what happens, and the button that was pressed says that it works (*Saving…*,
-  *Removing…*). *Edit Groups* follows a change another app makes to the groups while it is open, says so and keeps what
-  was changed in it. On a phone text fields and choices are as high as a finger needs.
-- The tabs share one look. *More* in Connections opens the panel an opened row in Boxes has: one fact per line, the label
-  in a quiet column, a thin line between facts, a pill or a button at the line's end. In Connections the values start
-  under the row's account column (without one, where a card with every column has its box column, so a service's
-  name never wraps inside its tag) and run to the line's end, and each line that leads to another tab is pressed as
-  a whole and shows only a chevron (›); a screen reader reads its label, its value and the tab it opens (*Claude
-  account: Studio, the active account. Open in Claude Accounts*). Cards, tiles and the map are drawn with one corner
-  radius. A Claude account shows its coloured mark wherever its name stands (its card on the Claude accounts tab,
-  *Claude account* under a box's *More*); Paseo's own project picker on the Claude accounts tab takes plain words, so it
-  shows none. On a phone, a pill in the plugin's own rows, tiles, *More* lines and Claude account cards moves under its
-  line's text, at the left (pills inside Paseo's settings rows are left to Paseo, which lays them out). A project's name
-  is 14 px semibold on the map's nodes too, and the map's card counts its projects in the same small pill as a group's
-  count. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*), every toggle that is a word says *Less* while
-  open and *More* while closed where it names nothing else (*Connection settings*, which said *Show*), and every other
-  jump in Connections names its tab (*Open in Claude Accounts* instead of *Change*).
-- A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
-  its Agent Vault services. Three big numbers (projects, Claude accounts, services) choose whether the list is
-  sorted by project, by account or by service; *Find a project* searches by title; *More* opens a project in place
-  with a jump to the tab where each thing is changed. The rows by project line up in fixed columns, also on a phone.
-  A source that is still being read says *Checking…*, and one that cannot be read is named in one sentence, never
-  shown as empty. On a wide screen, *List | Map* at the top switches to a map: Claude accounts, projects and
-  services in three columns, each project joined by a line to its account and to each of its services. Pressing one
-  lights up what belongs to it and shows it below (for a project the same details as *More*); *Show All* clears it.
-  The choice is kept on this device; a narrow screen shows the list, and so does a map wider than the tab, with
-  *Too many to draw here; this is the list.* (docs/reference.md, "The map"). The tab only reads what the client
-  already has (no new call, nothing on the daemon) and shows names only, never an address, a token or a path; what
-  a project's sheet (above) writes is invariant N7.
+  *Removing…*). *Edit Groups* follows a change another app makes to the groups while it is open and keeps what was
+  changed in it. On a phone text fields and choices are as high as a finger needs.
+- The tabs share one look. Every one is a list of rows of one kind: a title, one quiet line, at the right one switch
+  or one small button or a chevron (›), and a press on the row opens the rest in place, one fact per line. An
+  explanation stands behind an info sign beside a section's title, *Check Again* in the section's head with the time
+  of the last read, and grey rows stand where something is read for the first time. A pill stands only where something
+  needs a look, waits or is off, in one of eleven words; what works says so in its line. Cards and tiles are drawn
+  with one corner radius. A Claude account shows its coloured mark wherever its name stands; Paseo's own project
+  picker on the Claude accounts tab takes plain words, so it shows none. The save line stands only while something
+  typed is not saved. Switches and the headings that fold take a touch over 44 px in the web app too. Buttons are in
+  Title Case (*Check Again*, *Got It*, *Show All*), and every toggle that is a word says *Less* while open and *More*
+  while closed where it names nothing else (invariants L13, L17, L22, L26 and L28).
+- *Overview* says what has to be done next: while something needed is missing, its first line names it (*Next: connect
+  Agent Vault*, then the step of the setup that keeps agents from starting) and leads to the tab where it is done.
+  Below, each tab is one row of a list; a pill stands only where there is something to say. With accounts but none
+  active, or with an active one that runs low, the row of the Claude accounts asks for a look; it said *Working*.
+- The *Agent Vault* tab connects with one form: five values and *Connect*, which tests them all and only then saves. A
+  value that is wrong says so in red under its field. Once connected, one row says how the connection is and has the
+  button that comes next, each project names its services, and connection, credentials, proxy CA and behavior are rows
+  that open (invariants L25 and D1).
+- *Use the defaults for new projects* asks before it deletes a project's own list and names the services that go
+  (invariant R2).
+- A new client ID and secret are tested before they take the place of the stored ones or of credential files you
+  manage; those files stay in use until the settings name the new ones.
+- The connection test and the status row say when the daemon host doesn't trust a certificate, and the test says when
+  an identity has more services than the plugin reads; both read as a wrong address or project before.
+- Claude accounts: the tab is one calm list. An account is one row with who uses it, *Use* beside it and *5 hours* and
+  *Week* under it; one press at the top checks all accounts. *Studio has more room* stands above the list only while
+  the active account has no room and another one is better. A project with an account of its own has a row, all others
+  share one. The gateway is the last row, and the first while its address is missing. *Recent switches* lists the
+  newest five; it listed the oldest five of the last twenty. An agent that waits is promised to go on by itself only
+  while automatic switching is on.
+- Workspace panel: a workspace from a fork's change request that you haven't allowed says that it gets no session. It
+  showed *Valid until* beside *Blocked*. It says when the session's state can't be read, where it said *Checking…* for
+  good, no longer promises a session after a failed start, while the connection isn't set up, while services are in
+  conflict or while none is granted any more, and shows what a press did and the last error under the row.
+- The badge on a workspace's row shows only *Blocked*, where the workspace is not allowed yet and its project has
+  services. It counted the services on every workspace.
+- Messages come back by themselves after the plugin could not read its settings for a moment; before, they stayed off
+  until the next saved change or a restart, and an open tab said *Not working* until it was opened again (invariant
+  SL9).
+- A new *Connections* page, opened from the foot of Paseo's sidebar and from the command center, puts one project,
+  service or Claude account in the middle and shows everything it is connected to: who may message it, its box and its
+  account, what it can use and whom it may message. A press on anything there puts that in the middle. The list beside
+  it holds the projects by account, the services or the accounts, with one search over all three. *8 need a look*
+  opens everything that does not work, each with its reason. On a wide window curves join the middle with its lists;
+  on a phone the page is the list, then what was chosen from it. *Change…* sets a project's services, its account and
+  its routes. The page shows names only, never an address, a token or a path (docs/reference.md, "The Connections
+  page"; invariants N1 to N17).
 - The Boxes tab can sort its rows into own groups, like folders: *Move to Group…* in an opened row puts the row into
   one group, a new one too, or none, and *Edit Groups…* there adds, renames and deletes groups.
   Each group is a section with its count that can be folded away on this device; the rest shows under
@@ -419,10 +454,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   line and paragraph separators are refused like control characters, and so is half of a surrogate pair alone
   (docs/reference.md, "Plain text").
 - The Boxes tab has more contrast in light and dark: quiet text a step closer to the text colour, *Running* in green
-  and *Not working* in red, clearer card edges. The
-  colours are mixed from Paseo's theme, so they follow any theme. The cards of the Boxes and Connections tabs take
-  that clearer edge; in the Overview, Agent Vault and Claude accounts tabs the plugin's cards take Paseo's border, as
-  Paseo's own settings cards beside them do.
+  and *Not working* in red, clearer card edges. The colours are mixed from Paseo's theme, so they follow any theme.
+  The cards of the Boxes tab and the Connections page take that clearer edge; in the Overview, Agent Vault and Claude
+  accounts tabs the plugin's cards take Paseo's border, as Paseo's own settings cards beside them do.
 - At most 1000 projects can have their own services and at most 1000 their own Claude account; a change past
   that says so and changes nothing, and a settings document past it is refused as invalid without being read.
 - A stop that comes before a connection change was applied no longer tells the log that the next start revokes a

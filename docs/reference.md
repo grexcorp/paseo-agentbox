@@ -28,14 +28,20 @@
 - **Running agents:** variables only apply at launch. After a change or expiry, running agents and terminals
   of the project lose access within about a minute. The panel then shows *Restart needed* with a button that
   reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
-- **Display:** a badge on the workspace row with the number of assigned bundles and single services (read from the saved
-  settings only), and session state, errors and services that are no longer granted in the panel.
-- **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
-  services) and its routes, as a list sorted by project, by account, by service or by route, or as a map, and
-  changes a project's routes in its sheet *Change…* ([The Connections tab](#the-connections-tab)).
+- **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
+  yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
+  state, errors and services that are no longer granted in the panel.
+- **Connections:** a *Connections* page of Paseo's main window that puts one project, service or Claude account in the
+  middle, with everything it is connected to around it, and changes a project's services, account and routes
+  ([The Connections page](#the-connections-page)).
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
   [Setup](setup.md#boxes).
+- **Pull and push in box mode:** from the app they use the access of the project's bundles, over `https://` remotes
+  only. When Git fails at the access, the message starts with what is missing ([Limits](limits.md)).
+- **Box mode's network guard** is turned on with `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`;
+  run again, it replaces the loaded rules in one step, and if that fails the old ones stay in force
+  ([Setup](setup.md#box-mode-the-network-guard)).
 
 Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
 turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
@@ -67,29 +73,32 @@ project role *Member*.
 | Also set as general proxy | Off by default; see below |
 | Project name in Infisical | Writes the Paseo project name into the session label and metadata |
 | Defaults for new projects | Bundles and services for projects without their own list; empty by default |
-| Advanced: client ID file, client secret file | Files you manage instead of the *Machine identity* form; `$CREDENTIALS_DIRECTORY` works |
-| Advanced: proxy CA file | The CA path **as agents see it**; empty fetches it from the proxy |
+| Client ID file, client secret file | Files you manage instead of a client ID and secret stored in the app (*More settings* under the form, once connected *Settings*, *Credentials*); `$CREDENTIALS_DIRECTORY` works |
+| Proxy CA file | The CA path **as agents see it** (*More settings*, once connected *Settings*, *Proxy CA*); empty fetches it from the proxy |
 
-The *Agent Vault* tab shows what its state needs. While the setup is not complete, it shows only the steps, in their
-order: the setup guide, then *Infisical*, *Machine identity* and *Proxy*; *Projects* waits until the setup is
-complete, and *Behavior* and *Advanced* stay folded behind their own row. Once set up, the setup sections fold behind
-*Connection settings*, also while Infisical cannot be read. A failure (reading the services, a step of the connection
-test, fetching the proxy CA) is one plain sentence of what does not work and what to do, with a pill; the raw message
-stands behind *Details*. When the services cannot be read, *Try Again* reads them again. The connection test shows
-each step with a pill (*OK*, *Failed*, *Not checked* with the reason), and its result holds only for the settings it
-ran with: saving a change to one of them drops it.
+The *Agent Vault* tab shows what its state needs. While anything the connection test reads is missing or wrong, it shows
+one form with the five values and the rest behind *More settings*. *Connect* tests the values as typed and saves only when
+every step works: the client ID and secret into the daemon's files, then the settings. A step that fails stands in red
+under the value to blame. Once connected, *Status* says in one row how the connection is, why, and has one button (*Test*,
+*Change Address*, *Change Project ID*, *Change Credentials* or *Try Again*); the daemon's own message stands in that row
+once it is opened. *Projects* names each project's services, and a press on a row of *Settings* opens it; it stays open
+while something typed in it is not saved. A test's result holds only for the settings it ran with: saving a change to one
+of them drops it.
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in
 [Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
-[The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.
+[The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
+missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents from
+starting) and leads to the tab where it is done; below, each tab has one row with what it would say first. How old that is,
+and reading it again, stands in the head of that section.
 
-![Settings, Overview tab: one tile each for sessions, Claude accounts and automatic switching](../assets/screenshot-overview.png)
+![Settings, Overview tab: one row per tab with what it would say first](../assets/screenshot-overview.png)
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
-(`SettingsRow`, such as the *Error* pill when the Claude account settings cannot be read) stands where Paseo puts it,
-also on a phone: the plugin moves a pill under its line's text on a phone only in its own rows, tiles, *More* lines
-and Claude account cards. And the project picker on the *Claude accounts* tab (`SettingsSelect`) takes plain text
-only, so it shows no account mark beside an account's name.
+(`SettingsRow`, such as the *Not working* pill when the Claude account settings cannot be read) stands where Paseo puts it,
+also on a phone: the plugin moves a pill under its line's text on a phone only in its own *More* lines and rows outside a
+list; a list's row keeps it at the right. And the choice of a project's account on the *Claude accounts* tab
+(`SettingsSelect`) takes plain text only, so it shows no account mark beside an account's name.
 
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
 choices, never a secret.
@@ -97,15 +106,16 @@ choices, never a secret.
 At most 1000 projects can have their own list of services, and at most 1000 their own Claude account
 (`MAX_PROJECTS` in `shared/settings.ts`). A change that would give one more project its own list or account
 changes nothing and says so in one sentence; changing or removing a project's own list or account works at the
-limit too. A project removed from Paseo still counts: *Clean Up…* under *Removed projects* on the *Agent Vault* tab
-takes out the lists of all of them, after a dialog that names them; its own account goes when you remove that account.
+limit too. A project removed from Paseo still counts: *Clean Up…* in the row under *Projects* on the *Agent Vault* tab
+takes out the lists of all of them, after a dialog that names the services they had; its own account goes when you remove that account.
 A settings document past the limit (written by hand or by another program) does not match the schema and is
 refused before any project is read. The plugin then treats it like any document it cannot read: the daemon logs
 that the document is invalid and keeps the settings it applied last (after a daemon start there are none, so
 agents start without a session and without an account), and the settings screen says the settings cannot be
 read and offers *Reload* and *Reset*. When reading the settings failed instead (they may be fine), it offers only
 *Reload*; a reset is made only while the document does not match, so one read again meanwhile is not reset. The
-Claude accounts screen does the same with its document.
+Claude accounts screen does the same with its document. While the messages settings cannot be read, nothing listens and no
+agent gets a badge; the plugin reads them again every 10 seconds until it can.
 
 ## What a launch gets
 
@@ -113,7 +123,7 @@ Claude accounts screen does the same with its document.
 |---|---|
 | `AGENT_VAULT_PROXY` | The proxy URL with `x-agent-vault:<token>@` in it |
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
-| `AGENT_VAULT_CA_FILE` | The proxy CA: the path under *Advanced*, else the file fetched from the proxy |
+| `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
 
@@ -141,9 +151,9 @@ Paseo has no data folder for plugins, so the plugin uses `$PASEO_HOME/plugin-dat
 (`~/.paseo/plugin-data/agentbox` by default). The folder is readable only by the daemon user (mode 700).
 Paseo does not remove it when you uninstall the plugin.
 
-- `credentials/client-id` and `credentials/client-secret` (mode 600): written when you store the credentials
-  under *Machine identity*. They reach the daemon in a plugin call of their own, never in the settings document, and are
-  never sent back; the app shows only when they were stored. Paseo does not log the content of plugin calls.
+- `credentials/client-id` and `credentials/client-secret` (mode 600): written by *Connect* or *Store* once a
+  test with them has passed. They reach the daemon in plugin calls of their own (one tests, one stores), never in the
+  settings document, and are never sent back; the app shows only when they were stored. Paseo does not log the content of plugin calls.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
@@ -153,7 +163,10 @@ Paseo does not remove it when you uninstall the plugin.
   that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
   project folder, none for the shared box `none`) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
-  box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)).
+  box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)); a box made outside it keeps its old home here
+  after *Set Up Again* or *Create Box* took a copy over, until *Delete Box* with its chats removes both.
+  `boxes/<name>/home-removed/` is what a *Delete Box* cut off midway left; the next one removes it. While a copy is made it
+  lies in the box homes' folder as `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
   and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a
@@ -198,20 +211,22 @@ LoadCredential=agentbox-client-secret:/etc/paseo/agentbox-client-secret
 ```
 
 Then name `$CREDENTIALS_DIRECTORY/agentbox-client-id` and `$CREDENTIALS_DIRECTORY/agentbox-client-secret`
-under *Advanced* in the plugin's settings. While these paths are set, the *Machine identity* form stores nothing.
+as *Client ID file* and *Client secret file* under *More settings* of the form (once connected under *Settings*,
+*Credentials*). While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
+row stores new ones in their place, and your files stay in use until the settings name those.
 
 If the daemon later runs as another user, it cannot read the old files, and the plugin refuses a folder that
 belongs to another user rather than writing into it. The app cannot fix that: give the folder to the daemon user
 (`chown -R`) or delete it by hand, then store the credentials again.
 
-**The proxy CA.** With the CA path under *Advanced* left empty, the plugin fetches the CA from
+**The proxy CA.** With *Proxy CA file, as agents see it* left empty, the plugin fetches the CA from
 `<proxy>/_agent-vault/ca` at start, after a change and every six hours, and passes the stored file as
 `AGENT_VAULT_CA_FILE`. The settings show its fingerprint and expiry. When the proxy hands out a different CA, the
 file is replaced under the same path and the settings show a notice until you dismiss it; if nobody renewed the
 proxy's certificate, check the proxy. Over an `http://` proxy URL the CA can be swapped in transit, like the
 session token. Agents in a container or under another user cannot read the plugin's folder: download the CA
-from *Proxies → Certificate Authority* in Infisical, put it where the agents see it, and enter that path under
-*Advanced*. A path set there is used as is and nothing is fetched.
+from *Proxies → Certificate Authority* in Infisical, put it where the agents see it, and enter that path
+there. A path set there is used as is and nothing is fetched.
 
 ## Sessions in Infisical
 
@@ -254,7 +269,9 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
-[setup](setup.md#setup-checklist), which stands above them only while something does not work without it. Without
+[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. In
+box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
+(`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
 boxes no project's folder names (the box `none` as *Shared box*, used by projects without a box of their own), left out
 while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
@@ -263,16 +280,15 @@ there reads it again.
 The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
 buttons, marks, icons and the dialogs' text fields grow with it, its paddings and gaps stay. Paseo before 0.21 gives no
 size, and the plugin draws its text at Paseo's default (14 px).
-Some parts that open and close, and the [Connections map](#the-map)'s highlight, move softly (a quarter of a second); which
-places move is invariant L11 ([docs/invariants.md](invariants.md)). With the system's Reduce Motion on, they change at
-once.
+Some parts that open and close move softly (a quarter of a second); which places move is invariant L11
+([docs/invariants.md](invariants.md)). With the system's Reduce Motion on, they change at once.
 
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name after the icon of a box). Under the name stands one quiet line: the box's state with its dot (*Running*, *Stopped*,
 *No network*, *Not working* when Podman reports the box as `dead`, or with a spinner what a job under way does, such as
 *Stopping…*), and *Update available* while the box runs an older image. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
-At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box, *Start*
+At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Start*
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
@@ -347,92 +363,83 @@ instead, never a clear.
 
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
-## The Connections tab
+## The Connections page
 
-The tab reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
-through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
-tab's call (`agentbox.boxes`, read as often as the Boxes tab reads it, and shared with it), the plugin's
-settings documents `vault`, `claude-accounts` and `messages`, and, for the state of the routes, the notes on the
-pair rules (`agentbox.sb.pair-notes`) and the listener's state (`agentbox.sb.listener.status`), the Messages
-tab's two reads, shared with it and read as often as the box list. It changes a project's routes in its sheet
-[*Change…*](#changing-a-projects-routes) while the job of messages is here; everything else is changed in the other
-tabs. It keeps whether this device shows the list or the map, in the plugin's device settings (`device`), never on
-the host.
+A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar, from the command center and from
+every line of the plugin that leads to Connections; the settings have no tab for it. One thing stands in the middle: a
+project, a service or bundle of Agent Vault, or a Claude account. Around it stands what it is connected to, and beside it
+the list to choose from.
+
+The page reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it through Paseo's
+own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes tab's call
+(`agentbox.boxes`, read as often as the Boxes tab reads it, and shared with it), the service list through the Agent Vault
+tab's call (`agentbox.catalog`, shared with it), the plugin's settings documents `vault`, `claude-accounts` and
+`messages`, and, for the state of the routes, the notes on the pair rules (`agentbox.sb.pair-notes`) and the listener's
+state (`agentbox.sb.listener.status`), the Messages tab's two reads, shared with it and read as often as the box list. It
+changes a project's services, its Claude account and, while the job of messages is here, its routes. What was chosen
+stays while the app runs, also when the theme changes or another tab was open meanwhile; nothing of it is kept on the
+device or the host.
+
+- **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they get
+  (the accounts in the settings' order, projects without one last; one list while no account is listed or the accounts
+  are not known), the services and bundles by name, or the accounts. A press puts a thing in the middle; until then the
+  list's first project stands there. A tick marks what is connected to the middle, a sign what needs a look. *Find a
+  project or service* looks in all three at once, ignoring case and spaces around what is typed, and says how many it
+  finds, or that nothing matches.
+- **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's
+  words (a press opens that tab), and its Claude account with how it gets it (such as *The active account*) and
+  *Change…*. At its left stands *Can be messaged by*, at its right *Can use* and *Can message*, each with its number. A
+  service, a bundle or an account has *Used by* with its projects at its right, and a press on its card opens the tab
+  where it is set. What does not work stands first in its list, with why. A list of more than 13 shows 12 and *Show …
+  more*. A press on a row puts its thing in the middle; a project Paseo no longer lists and *Within this project* lead
+  nowhere.
+- **What needs a look.** The head says how many things do not work (*8 need a look*), and a press opens them, each with
+  its reason and leading to its project: a box that does not work, a service or bundle Agent Vault no longer has (said only
+  once its list was read), and a route that does not work. Without any, the head says how many projects there are. At its
+  right stands how old what the page shows is (*Updated 10:02 PM*); a press there reads it again, the services from
+  Infisical itself.
+- **The curves** join the middle with its rows where the page is at least 820 px wide: a use in the colour of the project's
+  account, a message neutral with an arrow at the project that receives, and in yellow where it does not work.
+  Paseo's `HtmlFrame` draws them behind the cards. It gets only numbers and colours, never a name, and may reach no
+  address. In an app without it the page says the same.
+- **The width of the page** decides what stands beside what. From 1340 px: the list, *Can be messaged by*, the middle, and
+  what it uses. From 820 px *Can be messaged by* stands below the middle. From 600 px the list stands beside one column.
+  Below that, as on a phone, the page is the list, then what was chosen from it, with *All connections* to go back. The
+  text follows Paseo's Interface size; with larger text the page divides as a narrower one, and its columns are wider.
 
 A route lets the agents of one project message those of another (or of their own, *Within this project*): one per
-pair of projects the messages settings name, however many rules name it. Its state is the Messages tab's, in one set
-of words for its pill: *Working*, *Not working* (with why: two rules for one route, a rule left incomplete, messages
-within a project turned off, a project without the messages service, messages not received now, or the note the
-server found on its rule, such as a receiving project whose name Paseo lists for another project too, which no
-message can name: the server decides a message's target by the same rule), *Off* (messages between projects are off, or the job is turned off), *Checking* and *Unknown*
-(also while where the job is, or the Agent Vault settings, which say whether its projects have the messages service,
-are read or can't be read, the latter when a messages service is chosen). The Messages tab's
-checklist and tile count a route as working exactly when it is *Working* here: both check its projects' messages
-service in the Agent Vault settings. While the job is not here (with routes or none, messages on or off), while
-messages are off or while a read of the Messages tab keeps the routes from being checked, one sentence says so once
-above the routes (for the job, the phase's: off, or where it is being read or can't be read), with
-*Open in Messages ›*, and
-the pills say it without repeating why. When only the Agent Vault settings can't be read, their own sentence with *Open in Agent Vault ›* says it, and the Messages tab's checklist
-says that the routes can't be checked while those settings can't be read, with the same jump; for a read of the Messages tab
-its routes item names that read. Where the job is comes from the messages document, as on every tab: the job is here from the start and until *Turn Off*.
+pair of projects the messages settings name, however many rules name it. Its state is decided once for this page and the
+Messages tab: it works, which no pill says, or it is *Not working* (with why: two rules for one route, a rule left incomplete, messages within a project
+turned off, a project without the messages service, messages not received now, or the note the server found on its rule,
+such as a receiving project whose name Paseo lists for another project too, which no message can name: the server decides
+a message's target by the same rule), *Off* (messages between projects are off, or the job is turned off), *Checking* or
+*Not checked* (also while where the job is, or the Agent Vault settings, which say whether its projects have the messages
+service, are read or can't be read, the latter when a messages service is chosen). A route that does not work says why in
+its row; the words themselves stand as pills in the project's sheet. The Messages tab and its row on the Overview count a
+route as working exactly when it works here: both check its projects' messages service in the Agent Vault settings.
 
-At the top, four big numbers: *Projects* (of this host), *Claude accounts* (in the Claude account settings),
-*Services* (the services and bundles assigned to any project of this host, a bundle counting once) and *Routes* (the
-routes of the messages settings), with a warning mark when one of them does not work. On a phone they stand two to a
-line. The chosen one
-is drawn filled and decides how the list is sorted; *Projects* is chosen when the tab opens. *Find a project*
-filters every list to the projects whose title holds what is typed, ignoring case and spaces around it; a list
-without a match says so in one sentence. The text follows Paseo's Interface size, and so do the columns, the marks
-and the search field: with larger text a narrower tab shows the rows on two lines, and a smaller map shows
-as the list.
+While the job is not here (with routes or none, messages on or off), while messages are off or while a read of the Messages
+tab keeps the routes from being checked, one row above the middle says so once and leads to the Messages tab. When only the
+Agent Vault settings can't be read, their own row says it and leads to the Agent Vault tab, and the Messages tab says
+under its switch that the routes can't be checked while those settings can't be read. Where the job is comes from the
+messages document, as on every tab: the job is here from the start and until *Turn Off*.
 
-- **By projects:** one card, as in the Boxes tab, with a line per project, sorted by title; on a wide screen its first
-  line names the columns. Each line shows the project's [icon](#project-icons) before its title, in fixed columns
-  that line up from line to line: the box state with its dot, in the Boxes tab's words
-  (left out without a box overview), the Claude account its new agents get with its mark (left out when no account
-  is listed; *No account* when the project's account is not in the list), the number of services, and the number of
-  its routes (out, in and within it), after a warning mark where one of them does not work (left out when the messages
-  settings can't be read). A project without a box, services or routes shows a dash there, which a screen reader
-  reads as *No box yet*, *No services* or *No routes*. On a narrow screen the icon, the title (up to two lines) and *More* take the first line and
-  the columns the second, each value under its column's name, where the account gets all the width the others leave; where the tab's measured width leaves
-  the account too little room for its name on that line (large text on a phone), the services take a third line; the
-  routes take a line of their own.
-  *More* opens three lines under the project's line, under a thin line: the box, the
-  Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
-  Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
-  only a chevron (›) at its right end; a screen reader reads its label, its value and the tab it opens (*Claude
-  account: Studio, the active account. Open in Claude Accounts*; *Services: github, stripe. Open in Agent Vault*).
-  The labels take a column of their own, so the values start where they start in an opened row of the Boxes tab; a box
-  or services of none show the same dash as the line. A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
-  opens the tab; it does not preselect the project there. Under these, *Routes to* and *Routes from* name each
-  project it may message and each that may message it, with its icon, the route's pill and, where it does not work,
-  why; a direction without a route says *No project*; a route within the project follows as *Within this project*.
-  On a phone a route's pill stands at the left of its own line, under the name.
-- **By Claude accounts:** a section per account in the settings' order, the active one marked so, then *No
-  account*. Each account's mark is its initial on a colour picked by its position in the list, and its name is
-  always written beside it.
-- **By services:** a section per service or bundle, sorted by name, then *No services*.
-
-Each section's rows stand in one card, as in the Boxes tab. Its count stands in the small count pill after its title
-(as on the map's card), with what follows it, such as that the account is the active one, after the pill; pressing the
-title folds the section away or opens it again, as a group in the Boxes tab.
-- **By routes:** every route once, those that do not work first, then those that work, then the rest: its two
-  projects (*web-shop → research-notes*, or *web-shop within this project*), what it allows or why it does not work,
-  and its pill (on a phone at the left of its own line). *Find a project* finds a route by either of its projects.
-
-Pressing a project in the lists by account or by service shows it opened in the list by projects.
+*Change…* at *Can use* opens the project's services in the editor of the Agent Vault tab. *Change…* at the account opens a
+choice of the active account or one of the listed ones, saved with *Choose*; running agents keep their account until they
+are opened again. *Change…* at *Can message* opens the project's sheet.
 
 ### Changing a project's routes
 
-While the job of messages is here (not turned off), *Change…* stands at the right end below a project's *More*
-lines, in its card in the list and in its card below the map, and at the right of each line in the list by routes,
-where it opens the sheet of the route's sending project. The sheet changes only what is the project's own in the
-messages settings, and saves each change right away; a change that can't be made says why in one line and changes
-nothing. While a change is saved, every control of the sheet waits.
+While the job of messages is here (not turned off), *Change…* at *Can message* opens the project's sheet. It changes only
+what is the project's own in the messages settings, and saves each change right away; a change that can't be made says why
+in one line and changes nothing. While a change is saved, the sheet's controls wait; *Done* and the dialog's own close
+always work.
 
 - **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
   agents may message that project; ticking gives the route the agent a new route starts
-  ([Routes](messages.md#routes)). A route to a project without a root path, or one Paseo no longer lists, stands
+  ([Routes](messages.md#routes)).
+  Unticking a route that ticking again would not bring back as it was (an agent of its own, *Archive when done*, a second
+  rule) asks first and names what goes with it.  A route to a project without a root path, or one Paseo no longer lists, stands
   below, only to untick. No route can be added while the most routes are set, or while Paseo's providers are read,
   can't be read or offer none.
 - **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
@@ -456,64 +463,25 @@ messages), the control is off and says why before it is pressed.
 While the job is not here, the sheet says so in the phase's sentence (off, being read or can't be read) with
 *Open in Messages ›* and changes nothing;
 while messages are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
-neither the tab's project list nor a fresh read of Paseo's lists has, stand in a card *Removed projects* below the
-list by projects and below the map, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May
-message … · receives from … · within the project on or off · schedules set by agents on or off, at most 3*) and
-*Change…*: its sheet shows the same (with how many are kept, *1 of at most 3*), its agent schedules and *Remove Its
+neither the tab's project list nor a fresh read of Paseo's lists has, stand in a list *Removed projects* below the
+projects, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May message … · receives from … ·
+within the project on or off · agents' schedules on or off (at most 3)*); a press opens its sheet, which shows the same (with
+how many are kept, *1 of 3*), its agent schedules and *Remove Its
 Settings*, which removes its routes from and to it, its switch within it and its rules for schedules set by agents in
 one save. The sheet reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
 has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
-While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview (no
-Podman, or it failed) or when the box list could not be read, the box column is left out and one sentence
-says so. When the Claude account or the Agent Vault settings cannot be read, their big number
-gives way to *Can't be read*, their column is left out, their list shows nothing, and one sentence says so with a jump
-to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no services". The tab
-shows names only (project titles, box state words, account names, service and bundle names, a route's state words),
-never an address, a port, a token, a folder path or a credential, not even behind *More*.
+While a source is being read, what it gives says *Checking…*. Without a box overview (no Podman, or it failed), or when the
+box list, the Claude accounts or the Agent Vault settings can't be read, what they give says so in its place, and one row
+above the middle says it once and leads to the tab that says what is wrong; the page never reads an unknown state as "no
+accounts" or "no services". The page shows names only (project titles, box state words, account names, service and bundle
+names, a route's reason), never an address, a port, a token, a folder path or a credential.
 
 ### Project icons
 
-In every list of the Boxes, Connections and Scheduled runs tabs and the threads screen that names a project (the list
-by projects, the lists by account and by service, the list by routes and the routes in *More*, the map's projects, the
-Boxes tab's rows, the Scheduled runs tab's rows and More, and the two projects of each thread), its icon stands before
+In every list of the Boxes tab, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
+page's list, its card in the middle and the lists beside it, and the Boxes tab's rows), its icon stands before
 its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
-while it has none. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own
+while it has none. A row of the Scheduled runs tab starts with the icon of its schedule's project, a row of the threads
+screen with that of the project its agent works in. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own
 cache, as for its sidebar: that is Paseo's read, not a call of the plugin.
-
-### The map
-
-On a wide screen, *List | Map* at the right of the title switches between the list and a map; the choice is kept on
-this device. A narrow screen (a phone, or a tab narrower than the list's columns) shows the list without the switch,
-and a map wider than the tab shows as the list, with *Too many to draw here; this is the list.* above it; the map
-widens by a lane for each Claude account or service past what the gaps between its columns hold, and its columns and
-nodes grow with Paseo's Interface size (never below their width at the default size). The map takes the
-place of the big numbers, the search and the list:
-three columns in one card, *Claude accounts* (in the settings' order, each with its mark and the number of its
-projects), *Projects* (by title, each with its box dot, left out without a box overview, and its icon) and
-*Services* (by name, each with the number of its projects). A line joins each project to its Claude account, in the
-account's colour, and to each of its services. Lines run only across and down: each account has a lane of its own in the gap after it, from
-which its lines branch to its projects, and each service one in the gap before it, where its projects' lines meet.
-Lines that share no node never run on top of each other. Each route between two projects the map shows is a line
-from the sending project's left edge to the receiving one's, on a lane of its own left of the projects (the shortest
-nearest them): routes out leave above where the account's line arrives, routes in arrive below it, each project's in
-the order of the other project's row, so a project's routes nest instead of crossing, and a project is as tall as its
-routes need. A route's line is quiet while it works, in the warning colour where it does not, and faint while it
-waits (off); the legend says *Route* and *Not working*. A route within a project shows as a mark on
-its node, in its state's colour, and a project with a route that does not work carries the warning mark on its node,
-which a screen reader hears as *needs a look* after what the project uses. The map widens by a lane for each route, from the counts alone: a long name is cut,
-never makes the map too wide. Lines are faint until something is picked. A screen reader
-reads each item as one choice of the map, with what it is: *Claude account Work: 2 projects*, *Service github: 5
-projects*, a project by its title and what it uses.
-
-Pressing an account, a project or a service picks it: what belongs to it stays lit and its lines are drawn strong,
-the rest fades. For a project that is its account, services and the projects of its routes, with its own lines and
-routes strong; for an account its projects and their services; for
-a service its projects and their accounts. Pressing it again, or *Show All*, shows everything again. Below the map,
-a picked project shows the same lines as *More*, with the same jumps; a picked account or service shows its name,
-how many projects use it, those projects (pressing one picks it) and a jump to the tab where it is changed.
-
-While a source is being read its column says *Checking…*; when it cannot be read, the column gives the list's
-sentence with its jump; a missing box overview is said once above the map. The map is never the only way to see a
-fact: the list shows the same.
-

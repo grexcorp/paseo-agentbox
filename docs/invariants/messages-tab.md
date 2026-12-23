@@ -44,7 +44,7 @@ The part's texts guess no cause either: the listener's line names no next step (
 off, the port is not free yet or the keys are refused.
 What every surface shows and allows comes from one table keyed by the phase (`fresh`, `starting`, `keys-refused`,
 `done`) plus `reading` and `failed` (`phaseView` in `client/sb-phase.ts`): other tabs' one sentence and its jump, the
-Overview tiles' line and pill, the sentence above locked controls, whether a secret can be stored and whether the
+Overview rows' line and pill, the sentence above locked controls, whether a secret can be stored and whether the
 document's controls can be used.
 No client file but `client/sb-phase.ts` reads the status's `state` or the document's `activeIn`, but `jobKnown` in
 `client/sb-job-reads.ts`, which turns the part's answer into a `Known` (the raw fields of the import allowlist, L12);

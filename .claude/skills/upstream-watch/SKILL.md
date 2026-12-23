@@ -80,7 +80,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   of Paseo's own components are written in `docs/reference.md` ("Two things there are laid out by Paseo"):
   `SettingsRow` lays out a pill given to it itself, also on a phone, and `SettingsSelect` takes options as plain
   text only, so the Claude accounts tab's project picker shows no account mark. A row that lets a child pill be
-  laid out by its caller, or a select that takes a piece as an option, is a question for those sentences. Every write
+  laid out by its caller, or a select that takes a piece as an option, is a question for those sentences.
+  `SettingsInput` (an account's name and its token's date) takes its text from `initialValue` once, so the tab remounts one
+  by its key to show the saved value again; one that reads it on every render is a question for that key. Every write
   of a whole settings document goes through `updateDocument` and every reset through `resetDocument`
   (`client/settings-update.ts`, D4), which rely on `useSettings`' state (`SettingsState` in the SDK's client
   contracts): `ready` may come without `values`, and the plugin then writes nothing and says so; `save` against
@@ -362,23 +364,21 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   own `open` target (a report run's agent). The tab's switches are React Native's `Switch` (`value`, `disabled`,
   `trackColor`, `onValueChange`), since a switch inside a row of the plugin's own has no Paseo component. It copies
   the sentence for silent runs with `copyText` from `@getpaseo/plugin/client/ui` (a promise that rejects when the
-  device cannot copy; the tab then says so in a toast) and shows Paseo's `Loading` while the messages document is
-  read. A handler whose throw no longer falls back, or `data` that no longer reaches it, is a question for
+  device cannot copy; the tab then says so in a toast). A handler whose throw no longer falls back, or `data` that no longer reaches it, is a question for
   `openPushTab`; a `copyText` that no longer answers by its promise is a question for the tab's Copy the Sentence.
-- **Paseo, the Messages tab** (`client/sb-messages-screen.tsx`, `client/sb-messages-reads.ts`): the listener's
-  fields are `SettingsInput`s that take their text from `initialValue` once (the tab remounts one by its key to show
-  the saved value again) and report it by `onChangeText`; the service token's field is a `SettingsInput` with
-  `secureTextEntry`, which must keep the typed text hidden, and whose text the tab keeps only in the form; the
-  messages service and the push language are `SettingsSelect`s, and Messages on or off is React Native's `Switch`.
-  The job's status is read again every 2 s through TanStack Query's `refetchInterval` while the part waits for the
-  port. A `SettingsInput` that shows `secureTextEntry` text, or reads `initialValue` on every render, is a
-  question for the token form and the listener's draft.
+- **Paseo, the Messages tab** (`client/sb-messages-screen.tsx`, `client/sb-messages-reads.ts`): the
+  typed values and the secret are the plugin's own `Field` (React Native's `TextInput`) in Paseo's `SettingsRow`, whose
+  `error` stands where its `hint` does; the secret's has `secureTextEntry`, which must keep the typed text hidden, and
+  what is typed is kept out of React's state; the messages service and the push language are `SettingsSelect`s, and the
+  switch is React Native's `Switch`. The job's status is read again every 2 s through TanStack Query's `refetchInterval`
+  while the part waits for the port. A `TextInput` that shows `secureTextEntry` text, or a `SettingsRow` that no longer
+  shows its `error`, is a question for the form.
 - **Paseo, the threads screen** (`client/sb-threads-screen.tsx`, `index.client.tsx`): `addScreen` with a component
   that gets `PluginScreenProps` and draws its page in a `ScrollView` of its own, as Switchboard's did;
   `addSidebarFooterItem` with a component that draws `SidebarRow` (labelled with the item's registered title;
   `currentScreen` and `openScreen` from `PluginSidebarItemProps`), a footer row that still shows beside a sidebar view;
   `addCommandCenterItem` with `context: "global"` and an `onSelect` that calls `openScreen`; and the client's
-  `openScreen` for the Messages tab's Open Threads (a new page, Back returns). Only a screen gets `navigation`, a
+  `openScreen` for the Messages tab's row Threads (a new page, Back returns). Only a screen gets `navigation`, a
   settings screen does not: a row opens its message agent through `navigation.openAgent({ agentId })`, which is
   undefined on older apps (the rows are then no buttons). A footer row hidden beside a sidebar view, an `openAgent`
   that needs the host's `serverId`, or `navigation` given to settings screens too, is a question for the screen and

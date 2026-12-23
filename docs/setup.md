@@ -55,7 +55,7 @@ such a path is set, the form asks for no client ID and secret.
 
 **Later.** *Status* says whether the connection works. When it does not, its one button leads on: *Change Address* opens
 the address that is wrong, *Change Credentials* asks for new ones, *Try Again* is for a service that is down. The
-settings are under *Settings*, each row with *More*. New credentials (*Credentials → Replace*) are tested before they
+settings are under *Settings*; a press on a row opens it. New credentials (*Credentials → Replace*) are tested before they
 take the place of the stored ones, or of credential files you manage yourself. To move the host to another Infisical,
 change the URL under *Connection* first, then the credentials: they are tested, and used, at the URL saved by then. To
 use credential files of your own instead of stored ones, delete those first; the form then takes the paths under *More
