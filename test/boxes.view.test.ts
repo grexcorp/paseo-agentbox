@@ -570,7 +570,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: LINKED_FILES }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a file in this project's folder is shared with another folder through a hard link and couldn't be replaced with a copy. The daemon log names the file and says why, for example no disk space. Fix that, then try again.",
+      "Couldn't create “research-notes”: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.",
     ],
   ]);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what

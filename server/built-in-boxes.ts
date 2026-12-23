@@ -188,6 +188,8 @@ export const ATTACHMENTS_FILE = "attachments.json";
 const OLD_HOME = "home";
 /** Where *Delete Box* with data puts `OLD_HOME` before it removes it: one cut off leaves nothing to take over. */
 const REMOVED_HOME = "home-removed";
+/** How many folders and files skipped by `ownFiles` the log names, a line each. */
+const SKIPPED_NAMED = 10;
 /** How long the plugin's stop may wait for a copy to be cleaned up, in ms; the next try removes the rest. */
 const STOP_CLEAN_MS = 500;
 
@@ -810,12 +812,17 @@ export class BuiltInBoxes {
 
   /**
    * Replaces each hard link in the `folder` a new box gets with a copy (`DataFolder.ownFiles`, B188): the box could else
-   * write the file's other links, in another project or a package store. Null when done, else how the job ends.
+   * write the file's other links, in another project or a package store. What another user owns and the daemon cannot read
+   * is not checked, and the log names it. Null when done, else how the job ends.
    */
   private async ownFiles(folder: string, left: Deadline): Promise<Failed | null> {
-    const { command, data } = this.options;
+    const { command, data, log } = this.options;
     try {
-      await data.ownFiles(folder, () => !left.passed && !command.stopping);
+      const skipped = await data.ownFiles(folder, () => !left.passed && !command.stopping);
+      for (const path of skipped.slice(0, SKIPPED_NAMED))
+        log(logLine`box: not checked for hard links, as another user's and not readable: ${outside(path)}`);
+      if (skipped.length > SKIPPED_NAMED)
+        log(logLine`box: not checked for hard links either: ${outside(skipped.length - SKIPPED_NAMED)} more`);
       return null;
     } catch (error) {
       if (command.stopping) return { kind: "failed", failure: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
@@ -962,7 +969,7 @@ export class BuiltInBoxes {
     if (!("mounts" in rules)) return rules;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
-    // gives it, in box mode, where the daemon is the boxes' user, all it mounts writable of what was there before.
+    // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
     const writable = this.boxMode ? [project, found] : [ownedByDaemon ? project : null];
     for (const folder of writable) {
       const linked = folder === null ? null : await this.ownFiles(folder, left);

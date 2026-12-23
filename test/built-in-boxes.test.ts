@@ -106,9 +106,9 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
-  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean } = {},
+  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean; dataUid?: number } = {},
 ) {
-  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false } = more;
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -153,7 +153,7 @@ function world(
     lifetime: new Lifetime(clock === undefined ? {} : { clock }),
     cgroup: async () => cgroup,
   });
-  const data = new DataFolder(dataDir, { land: (write) => write() });
+  const data = new DataFolder(dataDir, { land: (write) => write() }, dataUid);
   const image = new BoxImage({
     command,
     data,
@@ -403,6 +403,22 @@ test("B188: a hard link that cannot be replaced ends Create Box before any owner
     rmSync(join(web, "pipe"));
     assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
   }
+});
+
+test("B188: Create Box goes on past folders of another user that the daemon cannot read, as a rootless database leaves them, and the log names them", async () => {
+  // No second user is to be had in a test: the data folder is told that the daemon is another one.
+  const w = world(undefined, undefined, false, { dataUid: process.getuid!() + 1 });
+  const web = w.project("web");
+  const folders = Array.from({ length: 12 }, (_, i) => join(web, `db${String(i).padStart(2, "0")}`));
+  for (const folder of folders) mkdirSync(folder, { mode: 0o000 });
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  for (const folder of folders) chmodSync(folder, 0o755);
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(w.podmanRuns().some((argv) => argv[1] === "chown" && argv.includes(web)));
+  const named = w.logs.filter((line) => line.includes("not checked for hard links"));
+  assert.equal(named.length, 11);
+  for (const [i, folder] of folders.slice(0, 10).entries()) assert.ok(named[i]!.includes(basename(folder)), named[i]);
+  assert.ok(named[10]!.includes("2 more"), named[10]);
 });
 
 test("B188: Set Up Again gives no folder to the box's user and leaves the project folder's hard links alone", async () => {

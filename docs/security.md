@@ -106,12 +106,16 @@ user's, go to the box's user, recursively but without following a link (`chown -
 A hard link in the project folder is the same file as its other links, in another project or in pnpm's store, so before
 that every such file is replaced with a copy of its own; one that cannot be ends *Create Box* with no box made
 (invariant B37). In box mode no owner changes, but the box writes as the daemon's user, so the same is done there, in
-the worktrees folder too. Three limits stay:
+the worktrees folder too. Four limits stay:
 
 - A program of yours that makes a hard link to a file of the project between that check and the box's start, as a
   `git clone` of the project into another folder does, shares that file with the box. So let nothing work on the project
   while its box is made. In box mode this holds later too: a hard link the host makes between a box's folders and another
   one is not looked for.
+- A folder or file in the project that belongs to another user and that the daemon cannot read, such as the data of a
+  rootless database container, is not checked, and the daemon log names it. Outside box mode the `chown` gives it to
+  the box's user all the same, so if another container of yours made a hard link in there to a file outside the project,
+  the box gets that file. A box cannot make such a link itself: it links only within one of its mounts.
 - A box made before this version keeps what it was given, also after *Set Up Again*. Outside box mode,
   `find <project folder> -xdev -type f -links +1` names such files; replace the copy outside the project.
 - A file a program changes in the very moment its copy takes its place can lose that change in the project folder.

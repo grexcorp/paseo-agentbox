@@ -25,11 +25,11 @@ import { tempDir } from "./temp-dir";
  * B29); that they land under the plugin's stop as every write: test/stop.test.ts (P3).
  */
 
-function folders() {
+function folders(uid?: number) {
   const root = tempDir("av-data-dir-");
   const from = join(root, "from");
   mkdirSync(from);
-  const data = new DataFolder(join(root, "data"), { land: (write) => write() });
+  const data = new DataFolder(join(root, "data"), { land: (write) => write() }, uid);
   return { root, from, to: join(root, "to"), data };
 }
 
@@ -138,8 +138,8 @@ test("B166: a folder is moved only to where nothing is, also not over an empty f
 });
 
 /** A tree with one file linked to `outside/f`, beside `from`; `goesOn` counts its calls and runs `at` before the nth. */
-function linkedTree(text = "outside") {
-  const w = folders();
+function linkedTree(text = "outside", uid?: number) {
+  const w = folders(uid);
   const far = join(w.root, "outside");
   mkdirSync(far);
   mkdirSync(join(w.from, "sub"));
@@ -267,4 +267,32 @@ test("B188: a file that cannot get its copy, a pipe with two links and a folder 
   await assert.rejects(data.ownFiles(from, always), why(join(from, "pipe"), "no regular file"));
   symlinkSync(from, join(root, "to-from"));
   await assert.rejects(data.ownFiles(join(root, "to-from"), always), changed);
+});
+
+test("B188: what another user owns and the daemon cannot read is skipped and named, and the rest still gets its copies; one of the daemon's own is refused", async () => {
+  // No second user is to be had in a test: the folder is told that the daemon is another one.
+  const other = process.getuid!() + 1;
+  for (const [mode, name] of [
+    [0o000, "no right at all"],
+    [0o400, "no way into it"],
+  ] as const) {
+    const { from, far, file, data } = linkedTree("outside", other);
+    linkSync(join(far, "f"), join(from, "z"));
+    chmodSync(join(from, "sub"), mode);
+    assert.deepEqual(await data.ownFiles(from, always), [join(from, "sub")], name);
+    chmodSync(join(from, "sub"), 0o755);
+    assert.equal(lstatSync(join(from, "z")).nlink, 1);
+    assert.equal(lstatSync(file).ino, lstatSync(join(far, "f")).ino);
+  }
+  const locked = linkedTree("outside", other);
+  chmodSync(locked.file, 0o000);
+  assert.deepEqual(await locked.data.ownFiles(locked.from, always), [locked.file]);
+  // Readable, but in a folder that takes no copy: not skipped.
+  const full = linkedTree("outside", other);
+  chmodSync(join(full.from, "sub"), 0o555);
+  await assert.rejects(full.data.ownFiles(full.from, always), (error) => error instanceof NotOwnFile);
+  chmodSync(join(full.from, "sub"), 0o755);
+  const own = linkedTree();
+  chmodSync(own.file, 0o000);
+  await assert.rejects(own.data.ownFiles(own.from, always), (error) => error instanceof NotOwnFile);
 });
