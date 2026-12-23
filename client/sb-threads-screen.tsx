@@ -77,6 +77,10 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   const [explained, setExplained] = useState(false);
   const view = threadsView({ document, status, read: threadsRead(threads), now: new Date() });
   const rowOf = (line: ThreadLine) => threadRow(line, refs, navigation);
+  const foldOf = (part: keyof typeof folded) => ({
+    open: !folded[part],
+    onToggle: () => setFolded({ ...folded, [part]: !folded[part] }),
+  });
   const says = [view.empty, view.noneOpen].filter((text) => text !== null);
 
   return (
@@ -99,7 +103,8 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
       <Section
         title={dotsHeld(view.title)}
         action={readAgainHead(again)}
-        fold={{ open: !folded.open, onToggle: () => setFolded({ ...folded, open: !folded.open }) }}
+        // Why the threads can't be read stands in it, so it can't be folded away then (TH1).
+        fold={view.notice === null ? foldOf("open") : null}
         info={{
           label: THREADS_TEXTS.about.label,
           open: explained,
@@ -123,11 +128,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
         </View>
       </Section>
       {view.finished.length > 0 ? (
-        <Section
-          title={dotsHeld(view.finishedTitle)}
-          fold={{ open: !folded.finished, onToggle: () => setFolded({ ...folded, finished: !folded.finished }) }}
-          theme={theme}
-        >
+        <Section title={dotsHeld(view.finishedTitle)} fold={foldOf("finished")} theme={theme}>
           <List rows={view.finished.map(rowOf)} lines="strong" theme={theme} />
         </Section>
       ) : null}

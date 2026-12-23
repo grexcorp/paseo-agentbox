@@ -16,12 +16,13 @@ phase's one sentence (`phaseView`, as RT2), and once it does, that messages are 
 
 A list read only in part is never shown: the part refuses a list it could not read whole, and a read that failed wins
 over the list read before it (`threadsRead`), so the screen shows the error and no thread, and the Messages tab's row
-and the Overview's tile claim no count.
+and the Overview's tile claim no count. The error is never folded away: its section folds only while there is none.
 
 **Test:**
 
 - "TH1: a thread list read only in part shows the error, never a part of the list: a failed read wins over the list read
   before it"
+- "TH1: why the threads can't be read is never folded away: the section that says it folds only while it says none"
 
 ### TH2
 

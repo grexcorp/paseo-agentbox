@@ -196,6 +196,19 @@ test("TH1: a thread list read only in part shows the error, never a part of the 
   assert.equal(messagesTile(SET_UP, { ...TILE_READS, threads: failed }).line, "1 route works");
 });
 
+test("TH1: why the threads can't be read is never folded away: the section that says it folds only while it says none", () => {
+  const screen = functionIn("client/sb-threads-screen.tsx", "Threads");
+  const says = jsxIn(screen, "Section").filter((section) =>
+    jsxIn(section.node, "Notice").some((notice) => notice.attributes.get("text") === "view.notice"),
+  );
+  assert.deepEqual(
+    says.map((section) => section.attributes.get("fold")),
+    ['view.notice === null ? foldOf("open") : null'],
+  );
+  // And nothing folds round it: the notice stands in that section alone.
+  assert.equal(jsxIn(screen, "Notice").length, 1);
+});
+
 test("the heads: the open and the finished threads, each with its count, none for zero; while read, that it is read", () => {
   const rows = [
     ROW,
