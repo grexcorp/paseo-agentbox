@@ -155,6 +155,9 @@ before(async () => {
     HOME: home,
     PASEO_HOME: home,
     SHELL: "/bin/sh",
+    // Paseo's own sockets go here, never to the `/tmp/paseo-<uid>` that terminal-socket.test.ts makes and removes: from
+    // 0.22.4 on Paseo makes one there (`owner-<hash>.sock`) for a daemon with neither TMPDIR nor XDG_RUNTIME_DIR.
+    TMPDIR: tempDir("t"),
   };
   // The patched Paseo starts its terminal worker only from a copy box mode's starter made (box-mode/worker-copy.mjs).
   const copies = join(base, "copies");

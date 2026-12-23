@@ -23,11 +23,12 @@ Paseo plugin "Agentbox".
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
 - Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
-  the build check, `npm run check`) through `scripts/locked.sh`: a lock shared by every session on this repository,
+  the build check) through `scripts/locked.sh`: a lock shared by every session on this repository,
   so two test runs never share the machine.
-  Before a push, only the typecheck, the lint and the test files the change touches run locally
-  (`npm run test:touched`); the full suite runs in CI. Do not wait at the lock for a long local run when CI checks
-  the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
+  Before a push, a ticket chat runs locally only the typecheck, the lint and the test files it changed, one at a time:
+  `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
+  take the memory every session shares; the tree checks and the full suite run in CI. Do not wait at the lock for a
+  long local run when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there. `CHANGELOG.md` stays there too: each release adds a section to it
   (CONTRIBUTING.md, "Releasing").

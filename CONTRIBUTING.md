@@ -8,7 +8,7 @@ npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two
-npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
+npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
@@ -16,13 +16,15 @@ npm run smoke         # compiles as build:check does, then runs the server bundl
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
 ```
 
-Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and once
-`npm run test:touched -- test/<file>.test.ts ...` with the test files the change touches. It adds every tree check:
+Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and once the test files you
+changed, one at a time: `scripts/locked.sh node --import tsx --test test/<file>.test.ts`; the tree checks run in
+CI. On a machine with memory to spare (it can take over 2.5 GB and many minutes; never in the agent's box, which every
+session shares), `npm run test:touched -- test/<file>.test.ts ...` runs those files together and adds every tree check:
 a test file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
 them from their code, with no list to keep; each new one stands in a file of tree checks alone, named `.tree` ("Where
 tests live" below), so no file of slow tests runs along for one check of a few milliseconds. It prints one line per file, pass or FAIL, then only the failing tests
-with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
+with their message, so its output needs no filter. Every run under the lock of `scripts/locked.sh` may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
@@ -49,8 +51,9 @@ inputs, and every test that depends on timing is repeated, with no list of files
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as
 `FC_SEED`;
 docs/invariants.md, "Other seeds and replaying a failure", says how to replay it. The stress job runs
-`scripts/seed-sweep.sh`; a change to the random tests or their seeds runs it locally before its pull request, so
-every failure new seeds find shows in one run, with its seed, rather than one per CI round. A deliberate bug to see a
+`scripts/seed-sweep.sh`; a change to the random tests or their seeds runs it locally before its pull request on
+a machine with memory to spare, so every failure new seeds find shows in one run, with its seed, rather than one per CI
+round; in the agent's box the changed test file runs alone instead, with a few values of `FC_SEED`. A deliberate bug to see a
 test fail is only for a new test that guards a rule, and only in the code that test guards.
 
 When CI fails, reproduce the failure locally and fix it there. `npm test` names each failing test also as an error
