@@ -24,7 +24,9 @@ a test file that reads the repo's folders rather than one module (the fixed wait
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
 them from their code, with no list to keep; each new one stands in a file of tree checks alone, named `.tree` ("Where
 tests live" below), so no file of slow tests runs along for one check of a few milliseconds. It prints one line per file, pass or FAIL, then only the failing tests
-with their message, so its output needs no filter. Every run under the lock of `scripts/locked.sh` may first wait
+with their message, so its output needs no filter. Outside CI it and `npm test` (so also `scripts/seed-sweep.sh`)
+refuse to start with less than 8 GB of available memory (`scripts/many-tests-guard.mjs`);
+`TESTS_DESPITE_LOW_MEMORY=1` before the command runs them anyway, only on a machine no other session uses. Every run under the lock of `scripts/locked.sh` may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half

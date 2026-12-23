@@ -520,6 +520,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      `install-specs.mjs`), `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
      version in `package.json`), and `audit` (`npm audit --omit=dev --audit-level=high`). Each prints
      `GREEN <step>` or `RED <step>` with its output file; for a `RED`, read only the first errors in that file.
+     With too little memory `tests` does not run and prints a `BUILD ERROR` line: "Check not possible", not a break.
    - Chances (see "Chances"): `CHANCE PASEO <n> added lines name a signal (paseo-chances.txt)` when a new Paseo
      release adds a line with a search word, and `CHANCE <item> <state> (was <old>); <k> new comments: <title>` for
      each listed item that moved since the last run (merged, closed, reopened, a new answer). An item not read is a

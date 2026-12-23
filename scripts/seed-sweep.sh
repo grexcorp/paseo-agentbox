@@ -18,8 +18,14 @@ for round in $(seq 1 "${1:-3}"); do
     FC_SEED=$seed SEED_SWEEP_ROUND=$round npm test || status=1
   else
     out="tmp/seed-sweep-$seed.txt"
-    if FC_SEED=$seed scripts/locked.sh npm test >"$out" 2>&1; then
+    FC_SEED=$seed scripts/locked.sh npm test >"$out" 2>&1
+    code=$?
+    if [ "$code" = 0 ]; then
       echo "Round $round: FC_SEED=$seed passes"
+    elif [ "$code" = 75 ]; then
+      # Too little memory (REFUSED in scripts/many-tests-guard.mjs): no test ran, and the next round would not either.
+      grep '^Not run: ' "$out" >&2
+      exit 75
     else
       status=1
       echo "Round $round: FC_SEED=$seed fails ($out):"
