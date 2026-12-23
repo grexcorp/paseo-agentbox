@@ -1285,6 +1285,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BoxJob",
       "BOX_NAME_TAKEN",
       "BUILD_FAILED",
+      "BUILD_NOT_ALLOWED",
       "HOME_CHOICES",
       "HomeChoice",
       "KEPT_WITHOUT_RECORD",

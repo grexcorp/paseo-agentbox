@@ -102,10 +102,8 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "clearGroups" }>
+  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "image" | "clearGroups" }>
   | { kind: "groups" }
-  /** The box image's build, asked before it starts. */
-  | { kind: "image" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
   | null;

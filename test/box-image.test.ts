@@ -1,15 +1,17 @@
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import pkg from "../package.json" with { type: "json" };
 import { BoxCommand } from "../server/box-command";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, imageTag } from "../server/box-image";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
+import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { boxesRpc } from "../shared/rpc";
@@ -39,10 +41,13 @@ function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<str
     .map((line) => JSON.parse(line));
 }
 
-function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
+function parts(
+  daemonEnv: NodeJS.ProcessEnv,
+  timeoutMs?: number,
+  dataDir = join(tempDir("av-image-data-"), "agentbox"),
+) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
-  const dataDir = join(tempDir("av-image-data-"), "agentbox");
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs });
   return { image, command, logs, dataDir };
@@ -75,7 +80,7 @@ test("B28: the Containerfile brings Claude Code and Codex and runs as the box us
 test("B28: the build writes the Containerfile into the plugin's data folder and runs Podman's build with fixed arguments, as a job that ends done", async () => {
   const dir = runDir();
   const { image, logs, dataDir } = parts(env(dir));
-  assert.deepEqual(await image.read(), { present: false, own: false, job: null });
+  assert.deepEqual(await image.read(), { present: false, own: false, askFirst: false, job: null });
   // The build waits for its go, so the line is read while it surely runs, however fast the stand-in would build.
   writeFileSync(join(dir, "podman-build"), "gate");
   assert.deepEqual(image.build(), { ok: true });
@@ -189,10 +194,106 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
     time: manualClock().clock,
   });
   const read = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
-  assert.deepEqual((await read()).image, { present: false, own: false, job: null });
+  assert.deepEqual((await read()).image, { present: false, own: false, askFirst: false, job: null });
   assert.deepEqual(await h.rpc("agentbox.boxes.image.build", {}), { ok: true });
   await until(async () => (await read()).image?.job?.state === "done", "the build is done");
   assert.equal((await read()).image?.present, true);
   assert.equal(readFileSync(join(h.dir, "data", "box-image", "Containerfile"), "utf8"), CONTAINERFILE);
   await stop();
+});
+
+/** A host on which the plugin never built its image, as `podman images` says it. */
+function neverBuilt(): string {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-never-built"), "");
+  return dir;
+}
+const builds = (dir: string) => runs(dir).filter((r) => r.argv[0] === "build").length;
+const notAllowed = { ok: false, failure: BUILD_NOT_ALLOWED } as const;
+
+test("B191: until the user agreed once on this host nothing builds the image but the build dialog, whose confirm is kept in the data folder", async () => {
+  const dir = neverBuilt();
+  const { image, logs, dataDir } = parts(env(dir));
+  assert.deepEqual(await image.fresh(60_000), notAllowed);
+  assert.equal((await image.read())?.askFirst, true);
+  assert.equal(image.job(), null, "a build that was not allowed is no build");
+  assert.equal(builds(dir), 0);
+  assert.equal(existsSync(join(dataDir, BUILD_CONSENT_FILE)), false);
+
+  assert.deepEqual(image.build(), { ok: true });
+  await image.settled();
+  assert.equal(builds(dir), 1);
+  assert.equal((await image.read())?.askFirst, false);
+  assert.equal(statSync(join(dataDir, BUILD_CONSENT_FILE)).mode & 0o777, 0o600);
+  // The image gone, as after an update of the plugin: it is built without asking, also by the next plugin start.
+  writeFileSync(join(dir, "podman-images"), "");
+  assert.equal((await image.read())?.askFirst, false);
+  assert.equal((await parts(env(dir), undefined, dataDir).image.fresh(60_000)).ok, true);
+  assert.equal(builds(dir), 2);
+  assert.deepEqual(logs, ["box image: build: done"]);
+});
+
+test("B191: an agreement stands also when the build it was given for fails", async () => {
+  const dir = neverBuilt();
+  writeFileSync(join(dir, "podman-build"), "fail");
+  const { image } = parts(env(dir));
+  image.build();
+  await image.settled();
+  assert.equal((await image.fresh(60_000)).ok, false);
+  assert.equal(builds(dir), 2);
+});
+
+test("B191: a box image of an earlier version counts as an agreement and is noted, so it holds once that image is gone", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-never-built"), "");
+  writeFileSync(join(dir, "podman-images"), "localhost/paseo-agentbox-box:0.9.0\n");
+  const { image, dataDir } = parts(env(dir));
+  assert.equal((await image.read())?.askFirst, false);
+  assert.ok(existsSync(join(dataDir, BUILD_CONSENT_FILE)));
+  // One built with this computer's own additions counts alone too: boxes run from it.
+  const own = neverBuilt();
+  writeFileSync(join(own, "podman-images"), "localhost/paseo-agentbox-box-own:0.9.0-0123456789ab\n");
+  assert.equal((await parts(env(own)).image.read())?.askFirst, false);
+  writeFileSync(join(dir, "podman-images"), "");
+  assert.equal((await image.fresh(60_000)).ok, true);
+});
+
+test("B191: another image, a note that can't be read or says something else are no agreement", async () => {
+  const cases: Array<[string, (dir: string, note: string) => void]> = [
+    ["another image", (dir) => writeFileSync(join(dir, "podman-images"), "example.com/paseo-agentbox-box:1\n")],
+    ["a folder at its place", (_dir, note) => mkdirSync(note, { recursive: true })],
+    ["an empty note", (_dir, note) => writeFileSync(note, "")],
+    ["a cut note", (_dir, note) => writeFileSync(note, '{"agreed')],
+    ["another note", (_dir, note) => writeFileSync(note, '{"agreedAt":null}')],
+  ];
+  for (const [what, make] of cases) {
+    const dir = neverBuilt();
+    const { image, dataDir } = parts(env(dir));
+    mkdirSync(dataDir, { recursive: true });
+    make(dir, join(dataDir, BUILD_CONSENT_FILE));
+    assert.deepEqual(await image.fresh(60_000), notAllowed, what);
+    assert.equal(builds(dir), 0, what);
+  }
+});
+
+test("B191: while Podman gives no list of its images nothing is built, but the user is not taken for one who never agreed; the log says it once, and a stop is told as one", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-fail"), "images");
+  const { image, logs, dataDir } = parts(env(dir));
+  for (let n = 0; n < 2; n++) {
+    assert.equal((await image.read())?.askFirst, false);
+    assert.deepEqual(await image.fresh(60_000), { ok: false, failure: "could not start" });
+  }
+  assert.equal(builds(dir), 0);
+  assert.equal(existsSync(join(dataDir, BUILD_CONSENT_FILE)), false);
+  assert.deepEqual(logs, [
+    "box image: Podman did not list its images (exit 125), so whether a build is allowed is not known",
+  ]);
+  // It answers again: the earlier version's image counts.
+  rmSync(join(dir, "podman-fail"));
+  assert.equal((await image.fresh(60_000)).ok, true);
+
+  const stopped = parts(env(runDir()));
+  stopped.command.stop();
+  assert.deepEqual(await stopped.image.fresh(60_000), { ok: false, failure: "stopped with the plugin" });
 });

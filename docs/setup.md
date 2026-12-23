@@ -169,10 +169,11 @@ start ([Security](security.md#the-own-starter)), the host's time zone
 (`TZ`, the daemon's or else `/etc/localtime`'s) and the Switchboard badge (none while the daemon's own environment
 holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
 does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
-creation's when it builds the image); a terminal shows that the box is being created. A start without
+creation's when it builds the image); a terminal shows that the box is being created. Before you agreed to the image
+build ([below](#image-build-allowed)), it creates and builds nothing: the start is refused and names *Build Image*. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
-working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then, and
-a start in a workspace that belongs to no project is refused.
+working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then, once
+you agreed, and a start in a workspace that belongs to no project is refused.
 When an image build failed, neither the plugin on its own nor a start without a project builds again: such a start is
 refused with a sentence that says so. Press *Build Image…* in the setup of the *Boxes* tab, which says why the
 build failed; creating a project's box or a restart of the plugin builds again too. A start from a folder outside the
@@ -213,7 +214,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. While the image of this plugin version is
   not built, the [setup](#setup-checklist) has the step *Build the box image*; once it is, its opened last row says so and
   keeps the button. *Build Image…* asks first, saying
-  what the build does and how long it takes, and only then builds. The build runs as a job of at most 30 minutes
+  what the build does, how long it takes and what it downloads from where, and only then builds. The build runs as a job of at most 30 minutes
   (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
@@ -221,6 +222,13 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
   No registry and no image from CI: the image is built on this computer only. A build again leaves the earlier
   image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
+- <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
+  once, nothing is built, no agent, terminal or command starts, and *Create Box…* opens the build dialog. You agree by
+  confirming *Build Image…*, or *Set Up Box Mode…* in the app, whose dialog names the downloads too. From then on
+  the plugin builds a missing image by itself, also a new version's after an update. A box image of an earlier version on this host
+  counts as agreed. `setup.sh on` in a terminal does not: it asks nothing and names no download, so press
+  *Build Image…* once after it. The agreement is a file in the [data folder](reference.md#files-the-plugin-keeps);
+  delete it and the plugin's images to be asked again (invariant B38).
 - **A box is up to date** when it runs the image of this plugin version: its name is
   `localhost/paseo-agentbox-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image. With an own Containerfile (below) it is the own image of
@@ -241,7 +249,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   (`/code/a-b` and `/code/a/b`: Claude keeps both folders' chats under `-code-a-b`) fails as *chat history name of
   another box's project*; rename one of the folders. What it sets up, once, as agentbox does:
   - **Folders.** When the box image is not built yet (with an own Containerfile, the own image of its text now),
-    *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
+    once you agreed to builds *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
     images, also when only the own one is missing); a build that fails ends the job with its reason, and nothing of the box is made. The
     project folder may not be, hold or lie in a folder that is not for a box, such as your home itself or `~/.config`
     ([which ones](security.md#built-in-create)); `~/code/shop` is fine. The box's
@@ -386,7 +394,7 @@ then, in the opened last row) and in the report: most often a folder of the daem
 write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable); Paseo's agent tools,
+what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
@@ -809,7 +817,7 @@ files older than the plugin, box mode set up but not running, a `PATH` to put ri
 - **Everything the setup needs is there:** the button *Set Up Box Mode…*. The sentence says that box mode runs
   only Claude and Codex and that the setup turns every other provider off in Paseo's config. The button asks first
   (what box mode is, that it runs only Claude and Codex, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
-  how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so. A request that did not start the
+  what the [box image](#image-build-allowed) downloads, how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so. A request that did not start the
   setup says so under its row.
 - **Your login shell's `PATH` lacks box mode's `paseo`:** everything else is there, but
   [the CLI wrapper's folder](#in-your-terminal-in-box-mode) does not come before every other `paseo`. *Set Up Box Mode…*
@@ -902,6 +910,9 @@ until it runs. The setup needs:
 ~/.local/lib/paseo-box/box-mode/setup.sh update
 ~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
+
+After an `on` in a terminal, press *Build Image…* in the *Boxes* tab once: no agent starts before you agreed to what the
+[box image](#image-build-allowed) downloads, unless you did before or an image is there.
 
 `update` brings box mode and the plugin to a new version ([Box mode: update](#box-mode-update)).
 

@@ -6,7 +6,7 @@ import { daemonUnit, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, hostFilesOld, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { mountable } from "./boxes";
+import { mountable, type BoxImage } from "./boxes";
 import { checkProgram } from "./program-check";
 import { cliFolderFirst } from "./cli-path.mjs";
 import { hostUser, readLoginPath, type HostUser } from "./login-path";
@@ -217,6 +217,8 @@ export interface BoxModeSetupOptions {
   /** The host profile: box mode on, and what the setup takes. */
   profile: HostProfile;
   command: Pick<BoxCommand, "runHost">;
+  /** Notes that the user agreed to the box image's build: the setup's dialog says what that downloads (B38). */
+  consent: Pick<BoxImage["consent"], "give">;
   log: (line: LogText) => void;
   /** The kernel's facts; read from the host by default. */
   kernel?: () => Promise<KernelFacts>;
@@ -343,6 +345,8 @@ export class BoxModeSetup {
     }
     // What an earlier setup left never stands for this one, also when this one cannot even begin.
     await rm(this.resultFile(), { force: true }).catch(() => undefined);
+    // Before the setup copies Paseo's folder, the plugin's data folder in it.
+    await this.options.consent.give();
     const run = await command.runHost("systemd-run", plan.argv, SYSTEMD_ENV, SHORT_RUN);
     const failure = run.read({
       refused: (reason) => reason,

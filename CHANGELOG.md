@@ -9,6 +9,12 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Built-in boxes: the plugin downloads nothing for the box image before you agreed once. The first start of an agent, and
+  in box mode the start of the plugin, built the image by itself. Until you agree, a start is refused with the way to
+  *Build Image* in the *Boxes* tab, and *Create Box…* opens the same dialog, which now says what is loaded from where. Setting up
+  box mode from the app counts as agreeing, `setup.sh on` in a terminal does not. After that the plugin builds as before,
+  also a new version's image. A box image that is already there counts, so an update turns nothing off (docs/setup.md,
+  "Built-in boxes"; invariant B38).
 - Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
   command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
   fails puts the host's files, the units and Paseo back; the plugin itself may have the new version already, and the next

@@ -37,4 +37,10 @@ It also tidies up scheduled runs and carries messages: a scheduled run with noth
 workspace and one with news sends a push; agents in projects you allow message each other through a listener they
 reach through Agent Vault; and agents set schedules for their own project within your limits.
 
+Agents, terminals and commands run in boxes: rootless Podman containers, one per project, from an image the plugin
+builds on your computer. The build downloads software: a Node base system from Docker Hub, Git and small tools from
+Debian, and Claude Code and Codex from npm. The plugin asks before the first build, in the dialog of *Build Image* or of
+*Set Up Box Mode*, and starts no agent until you agree. From then on it builds the image by itself whenever it is
+missing, also a new version's after an update.
+
 Community plugin, not affiliated with or endorsed by Infisical.
