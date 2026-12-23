@@ -20,7 +20,7 @@ import {
   type NeedDoes,
   type TokenStatus,
 } from "./sb-messages-view";
-import { notHereRefusal } from "./sb-phase";
+import { notHereRefusal, phaseView } from "./sb-phase";
 
 /*
  * What the Messages tab (client/sb-messages-screen.tsx) writes into the messages document, without React: the listener's
@@ -162,6 +162,27 @@ export interface TurnOnForm {
   messagesService: string | null;
 }
 
+/** What is typed and chosen in the form over what is saved. The secret is no part of it: it lives in its field alone. */
+export interface TypedForm {
+  draft: Draft;
+  service: string | null;
+}
+
+/**
+ * That per host, kept while the plugin is loaded, for when the tab opens again: Paseo closes a tab without asking, and
+ * the form itself leads to Agent Vault where there is no service to choose.
+ */
+const typedForms = new Map<string, TypedForm>();
+
+/** What was typed and chosen in the form of the host `hostId`. */
+export const typedOn = (hostId: string): TypedForm => typedForms.get(hostId) ?? { draft: {}, service: null };
+
+/** Keeps that, or forgets it (null) once messages are on. */
+export function keepTyped(hostId: string, typed: TypedForm | null): void {
+  if (typed === null) typedForms.delete(hostId);
+  else typedForms.set(hostId, typed);
+}
+
 /** Whether a secret is known to be stored; false while that is read or can't be told. */
 export const secretStored = (token: Known<TokenStatus>): boolean =>
   token.state === "read" && token.value.usable && token.value.set;
@@ -270,15 +291,35 @@ export interface TurnOnRefusal {
 }
 
 /**
- * Turns messages on with what the form holds. Something is wrong with it (`turnOnProblems`): that is answered, and nothing
- * is written. Else the address, the port and the service go in one write, and with them the job. Where a secret is typed
- * the switch stays as it is in that write (off where the whole job was), then the secret goes in its own call
- * (`sendSecret`), and only once it is stored a last write turns the switch on, with the form's fields once more, so
- * nothing another app cleared meanwhile is missing. So a press that fails never turns messages on, nor off where they
- * worked with the secret stored before. Answers null once on, else why not. `write` answers as the tab's writes do: null
- * once saved, else the sentence.
+ * What the one call that stores the secret came to: null once the server stored it, else its sentence, which never holds
+ * the secret; of anything else that is thrown nothing is said.
+ */
+export async function whyNotStored(call: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await call();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : MESSAGES_TEXTS.token.notStored;
+  }
+}
+
+/**
+ * Turns messages on with what the form holds, pressed over the document `values`. Something is wrong with the form
+ * (`turnOnProblems`): that is answered, and nothing is written. Else a typed secret goes first, in its own call
+ * (`sendSecret`), and only once it is stored one write holds the address, the port, the service and the switch. So a
+ * secret that can't be stored changes nothing, and there is no second write, which a tab left meanwhile could not make:
+ * it reads the document no more.
+ *
+ * Only while the part takes no secret (`tokenWritable`: the whole job is off, or another program holds the port) it gets
+ * what it needs for that before: a write of the address, the port and the service, which takes the job again where it
+ * was off and leaves the switch as it is, off where the whole job was. The last write holds them once more, so nothing
+ * another app cleared meanwhile is missing.
+ *
+ * Answers null once messages are on, else why not. `write` answers as the tab's writes do: null once saved, else the
+ * sentence.
  */
 export async function turnOnMessages(
+  values: Settings,
   form: TurnOnForm,
   reads: Pick<MessagesReads, "status" | "token" | "services">,
   write: (change: (doc: Settings) => MessagesChange) => Promise<string | null>,
@@ -291,16 +332,23 @@ export async function turnOnMessages(
   }
   const filled = (doc: Settings, on: boolean): MessagesChange => {
     const listening = written(written(doc, "listenAddress", form.listenAddress), "listenPort", form.listenPort);
-    const { values, problem } = setMessagesService(listening, form.messagesService);
-    return problem === null ? setMessagesOn(values, on) : { values: doc, problem };
+    const { values: next, problem } = setMessagesService(listening, form.messagesService);
+    return problem === null ? setMessagesOn(next, on) : { values: doc, problem };
   };
-  const saved = await write((doc) =>
-    filled(withJobHere(doc), !form.secretTyped || messagesSwitchView(doc, reads.status).on),
-  );
-  if (saved !== null) return { field: null, said: saved };
-  if (!form.secretTyped) return null;
+  const { settingsWritable, tokenWritable } = phaseView(values, reads.status);
+  // The first write alone takes the job, and only where it was off when pressed: turned off meanwhile it stays off.
+  const taken = (doc: Settings): Settings => (settingsWritable ? doc : withJobHere(doc));
+  /** One write: null once saved, else why not, which belongs to no field. */
+  const wrote = async (change: (doc: Settings) => MessagesChange): Promise<TurnOnRefusal | null> => {
+    const said = await write(change);
+    return said === null ? null : { field: null, said };
+  };
+  if (!form.secretTyped) return wrote((doc) => filled(taken(doc), true));
+  if (!tokenWritable) {
+    const failed = await wrote((doc) => filled(taken(doc), messagesSwitchView(doc, reads.status).on));
+    if (failed !== null) return failed;
+  }
   const refused = await sendSecret();
   if (refused !== null) return { field: "secret", said: refused };
-  const on = await write((doc) => filled(doc, true));
-  return on === null ? null : { field: null, said: on };
+  return wrote((doc) => filled(doc, true));
 }

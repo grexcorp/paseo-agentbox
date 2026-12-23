@@ -17,6 +17,7 @@ import {
   afterDiscard,
   afterSave,
   changedFields,
+  keepTyped,
   LISTENER_FIELDS,
   listenProblems,
   needsTurnOnForm,
@@ -31,6 +32,8 @@ import {
   TURN_ON_FIELDS,
   turnOnMessages,
   turnOnProblems,
+  typedOn,
+  whyNotStored,
   withEdit,
   type Draft,
   type TurnOnForm,
@@ -2689,10 +2692,10 @@ test("what became of a write stands where it was asked for, never in a toast; th
   assert.deepEqual(
     [...objectOf(form)],
     [
-      ["listenAddress", 'shownText(draft, values, "listenAddress")'],
-      ["listenPort", 'shownText(draft, values, "listenPort")'],
+      ["listenAddress", 'shownText(entered.draft, values, "listenAddress")'],
+      ["listenPort", 'shownText(entered.draft, values, "listenPort")'],
       ["secretTyped", "secret.filled"],
-      ["messagesService", "chosen ?? values.messagesService"],
+      ["messagesService", "entered.service ?? values.messagesService"],
     ],
   );
 });
@@ -2930,18 +2933,28 @@ test("the main button is the first row's that asks for something to be set, neve
   assert.equal(nextNeed([off, set, tab]), "set");
 });
 
+/** The job's status under which the part takes no secret yet: another program holds the listen port. */
+const PORT_HELD = { ...READS, status: read(statusOf({ state: "starting" })) };
+
 test("Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document", async () => {
-  for (const activeIn of [null, "not-here", "agentbox"] as const) {
+  // One write; two only where the part takes a secret after the first, which takes the job again where it was off.
+  for (const [activeIn, reads, writes] of [
+    [null, READS, 1],
+    ["agentbox", READS, 1],
+    ["not-here", READS, 2],
+    ["agentbox", PORT_HELD, 2],
+  ] as const) {
     const start = settingsSchema.parse({ activeIn });
     const doc = savedDocs(start);
     const secret = "typed-secret-value";
     const sent: { secret: string; on: boolean }[] = [];
-    const answer = await turnOnMessages(FORM, READS, doc.write, () => {
+    const answer = await turnOnMessages(start, FORM, reads, doc.write, () => {
       sent.push({ secret, on: doc.docs.at(-1)!.stage2Enabled });
       return Promise.resolve(null);
     });
     assert.equal(answer, null);
     assert.deepEqual(sent, [{ secret, on: false }]);
+    assert.equal(doc.docs.length, 1 + writes, `${activeIn}`);
     assert.deepEqual(doc.docs.at(-1), {
       ...start,
       // Turned on where it was turned off; where the job is stays unset on a new host (MT6).
@@ -2955,62 +2968,98 @@ test("Turn On writes all fields and turns messages on, the secret in its own cal
   }
 });
 
-test("a secret that can't be stored turns nothing on and says so at its field: messages stay as they were, off, or on with the one stored before", async () => {
-  // Off where the whole job is, whatever the document keeps of the switch meanwhile.
-  for (const [activeIn, stage2Enabled, on] of [
-    [null, false, false],
-    ["agentbox", true, true],
-    ["not-here", true, false],
+test("a secret that can't be stored changes nothing and says so at its field; where the part takes one only after a write, that write leaves the switch as it is, off where the whole job was", async () => {
+  for (const [activeIn, stage2Enabled, reads, switches] of [
+    [null, false, READS, []],
+    ["agentbox", true, READS, []],
+    ["agentbox", true, PORT_HELD, [true]],
+    ["agentbox", false, PORT_HELD, [false]],
+    // Whatever the document keeps of the switch meanwhile.
+    ["not-here", true, READS, [false]],
   ] as const) {
-    const doc = savedDocs(settingsSchema.parse({ activeIn, stage2Enabled }));
-    const answer = await turnOnMessages(FORM, READS, doc.write, () => Promise.resolve("not stored"));
+    const start = settingsSchema.parse({ activeIn, stage2Enabled });
+    const doc = savedDocs(start);
+    const answer = await turnOnMessages(start, FORM, reads, doc.write, () => Promise.resolve("not stored"));
     assert.deepEqual(answer, { field: "secret", said: "not stored" });
     assert.deepEqual(
       doc.docs.slice(1).map((saved) => saved.stage2Enabled),
-      [on],
+      switches,
       `${activeIn}`,
     );
   }
 });
 
-test("a first write that fails sends no secret and turns nothing on; a stored secret needs one write alone", async () => {
-  let sent = 0;
-  const failed = await turnOnMessages(
-    FORM,
-    READS,
-    () => Promise.resolve("not saved"),
-    () => {
-      sent += 1;
-      return Promise.resolve(null);
-    },
-  );
-  assert.deepEqual([failed, sent], [{ field: null, said: "not saved" }, 0]);
-  const doc = savedDocs(settingsSchema.parse({}));
-  const none = () => assert.fail("no secret is typed, so none is sent");
-  assert.equal(await turnOnMessages({ ...FORM, secretTyped: false }, READS, doc.write, none), null);
-  assert.deepEqual([doc.docs.length, doc.docs[1]!.stage2Enabled], [2, true]);
-});
-
-test("the write that turns messages on holds all the form asks for once more, so what another app cleared while the secret was stored is not missing; a job turned off meanwhile stays off", async () => {
-  for (const [meanwhile, end, on] of [
-    [{ messagesService: null, listenPort: null }, null, true],
-    [{ activeIn: "not-here" }, { field: null, said: "not here" }, false],
+test("a write that fails is said at the button and turns nothing on; the one before the secret sends none, and a stored secret needs one write alone", async () => {
+  for (const [reads, secrets] of [
+    [READS, 1],
+    [PORT_HELD, 0],
   ] as const) {
-    const doc = savedDocs(settingsSchema.parse({ activeIn: "agentbox" }));
-    const answer = await turnOnMessages(FORM, READS, doc.write, () => {
-      doc.docs.push({ ...doc.docs.at(-1)!, ...meanwhile });
-      return Promise.resolve(null);
-    });
-    assert.deepEqual(answer, end);
-    const last = doc.docs.at(-1)!;
-    assert.deepEqual(
-      [last.listenPort, last.messagesService, last.stage2Enabled, last.activeIn],
-      [8787, "messages", on, on ? "agentbox" : "not-here"],
+    let sent = 0;
+    const failed = await turnOnMessages(
+      settingsSchema.parse({}),
+      FORM,
+      reads,
+      () => Promise.resolve("not saved"),
+      () => {
+        sent += 1;
+        return Promise.resolve(null);
+      },
     );
+    assert.deepEqual([failed, sent], [{ field: null, said: "not saved" }, secrets]);
+  }
+  const none = () => assert.fail("no secret is typed, so none is sent");
+  for (const activeIn of [null, "not-here"] as const) {
+    const start = settingsSchema.parse({ activeIn });
+    const doc = savedDocs(start);
+    assert.equal(await turnOnMessages(start, { ...FORM, secretTyped: false }, READS, doc.write, none), null);
+    assert.deepEqual([doc.docs.length, doc.docs[1]!.stage2Enabled], [2, true]);
   }
 });
 
-test("either all of it is written and messages are on, or a field is named and nothing is switched on: for any typed form, saved document and answer of the secret's call", async () => {
+test("where the part takes a secret Turn On ends also when the tab is left while it runs: its one write needs no document the tab would have to read again", async () => {
+  const start = settingsSchema.parse({ activeIn: "agentbox" });
+  // A tab that is gone keeps the document it was last drawn with; Paseo refuses a write of one that has changed since.
+  let saved = start;
+  const write = (change: (doc: Settings) => MessagesChange): Promise<string | null> => {
+    if (saved !== start) return Promise.resolve("not saved");
+    saved = change(start).values;
+    return Promise.resolve(null);
+  };
+  assert.equal(await turnOnMessages(start, FORM, READS, write, () => Promise.resolve(null)), null);
+  assert.deepEqual([saved.stage2Enabled, saved.listenPort, saved.messagesService], [true, 8787, "messages"]);
+});
+
+test("the write that turns messages on holds all the form asks for, so what another app cleared while the secret was stored is not missing; a job turned off meanwhile stays off", async () => {
+  for (const reads of [READS, PORT_HELD])
+    for (const [meanwhile, end, on] of [
+      [{ messagesService: null, listenPort: null }, null, true],
+      [{ activeIn: "not-here" }, { field: null, said: "not here" }, false],
+    ] as const) {
+      const start = settingsSchema.parse({ activeIn: "agentbox" });
+      const doc = savedDocs(start);
+      const answer = await turnOnMessages(start, FORM, reads, doc.write, () => {
+        doc.docs.push({ ...doc.docs.at(-1)!, ...meanwhile });
+        return Promise.resolve(null);
+      });
+      assert.deepEqual(answer, end);
+      const last = doc.docs.at(-1)!;
+      assert.deepEqual([last.stage2Enabled, last.activeIn], [on, on ? "agentbox" : "not-here"]);
+      if (on) assert.deepEqual([last.listenPort, last.messagesService], [8787, "messages"]);
+    }
+  // Also where it was turned off between what the press saw and its first write.
+  for (const [form, reads] of [
+    [{ ...FORM, secretTyped: false }, READS],
+    [FORM, PORT_HELD],
+  ] as const) {
+    const start = settingsSchema.parse({ activeIn: "agentbox" });
+    const doc = savedDocs({ ...start, activeIn: "not-here" });
+    const none = () => assert.fail("the write before it was refused");
+    assert.deepEqual(await turnOnMessages(start, form, reads, doc.write, none), { field: null, said: "not here" });
+    assert.equal(doc.docs.length, 1);
+  }
+});
+
+test("either all of it is written and messages are on, or what keeps them off is named and nothing is switched on: for any typed form, saved document, job status and answer of the secret's call", async () => {
   const word = fc.constantFrom("", "127.0.0.1", "192.0.2.10", "0.0.0.0", "nowhere", "::1");
   const port = fc.constantFrom("", "0", "1", "8787", "65535", "70000", "x");
   await fc.assert(
@@ -3025,11 +3074,13 @@ test("either all of it is written and messages are on, or a field is named and n
       fc.boolean(),
       fc.boolean(),
       fc.boolean(),
-      async (form, activeIn, stage2Enabled, set, stores) => {
-        const reads = { ...READS, token: read({ set, usable: true }) };
-        const doc = savedDocs(settingsSchema.parse({ activeIn, stage2Enabled }));
+      fc.constantFrom(READS, PORT_HELD),
+      async (form, activeIn, stage2Enabled, set, stores, under) => {
+        const reads = { ...under, token: read({ set, usable: true }) };
+        const start = settingsSchema.parse({ activeIn, stage2Enabled });
+        const doc = savedDocs(start);
         let sent = 0;
-        const end = await turnOnMessages(form, reads, doc.write, () => {
+        const end = await turnOnMessages(start, form, reads, doc.write, () => {
           sent += 1;
           return Promise.resolve(stores ? null : "not stored");
         });
@@ -3041,17 +3092,89 @@ test("either all of it is written and messages are on, or a field is named and n
           return;
         }
         assert.equal(sent, form.secretTyped ? 1 : 0);
+        const refused = form.secretTyped && !stores;
+        assert.deepEqual(end, refused ? { field: "secret", said: "not stored" } : null);
+        assert.equal(last.stage2Enabled, !refused || (stage2Enabled && activeIn !== "not-here"));
+        // Refused where the part takes one: the document is as it was. Else all the form holds is in it.
+        if (refused && under === READS && activeIn !== "not-here") {
+          assert.deepEqual(doc.docs, [start]);
+          return;
+        }
         assert.deepEqual(
           [last.listenAddress, last.listenPort, last.messagesService],
           [form.listenAddress, Number(form.listenPort), form.messagesService],
         );
         assert.notEqual(last.activeIn, "not-here");
-        const refused = form.secretTyped && !stores;
-        assert.deepEqual(end, refused ? { field: "secret", said: "not stored" } : null);
-        assert.equal(last.stage2Enabled, !refused || (stage2Enabled && activeIn !== "not-here"));
       },
     ),
     params,
+  );
+});
+
+test("the call that stores the secret is made once, and only one that answers counts as stored: one that fails is said in the server's words, else in the plugin's", async () => {
+  let calls = 0;
+  const asked = (answer: () => Promise<{ set: true }>) => whyNotStored(() => ((calls += 1), answer()));
+  assert.equal(await asked(() => Promise.resolve({ set: true })), null);
+  assert.equal(await asked(() => Promise.reject(new Error("The server says why."))), "The server says why.");
+  // Whatever else is thrown never reaches a text: it may hold anything.
+  for (const thrown of ["typed-secret-value", { token: "typed-secret-value" }, undefined] as unknown[])
+    assert.equal(await asked(() => Promise.reject(thrown as Error)), MESSAGES_TEXTS.token.notStored);
+  assert.equal(calls, 5);
+  // The form and the dialog send it the one way, and neither takes a failed call as stored.
+  const [send, ...others] = nodesIn(functionIn(SCREEN, "useSecretField")).filter(
+    (n): n is ts.PropertyAssignment => ts.isPropertyAssignment(n) && n.name.getText() === "send",
+  );
+  assert.deepEqual(
+    [printed(send!.initializer).replace(/\s+/g, " "), others],
+    ["() => { const token = typed.current; return whyNotStored(() => setToken({ token })); }", []],
+  );
+  const [storing] = initializers(functionIn(SCREEN, "Messages"), "storeSecret");
+  assert.deepEqual(
+    nodesIn(storing!).flatMap((n) => (ts.isVariableDeclaration(n) || ts.isReturnStatement(n) ? [printed(n)] : [])),
+    ["said = await send()", "return said;"],
+  );
+  const [press] = initializers(functionIn(SCREEN, "SecretDialog"), "press");
+  assert.deepEqual(
+    nodesIn(press!).flatMap((n) => (ts.isVariableDeclaration(n) || ts.isReturnStatement(n) ? [printed(n)] : [])),
+    [
+      "return setError(MESSAGES_TEXTS.turnOn.missing.secret);",
+      "said = await store(secret.send)",
+      "return said === null;",
+    ],
+  );
+});
+
+test("what is typed and chosen in the form stays while the tab is closed, as the form itself leads to Agent Vault: per host, until messages are on, and never the secret", () => {
+  const entered = { draft: { listenAddress: "127.0.0.1", listenPort: "87" }, service: "messages" };
+  assert.deepEqual(typedOn("host-a"), { draft: {}, service: null });
+  keepTyped("host-a", entered);
+  assert.deepEqual([typedOn("host-a"), typedOn("host-b")], [entered, { draft: {}, service: null }]);
+  keepTyped("host-a", null);
+  assert.deepEqual(typedOn("host-a"), { draft: {}, service: null });
+  // The form starts from it, keeps every edit, and forgets all of it only once messages are on.
+  const form = functionIn(SCREEN, "SetUpForm");
+  assert.deepEqual(
+    nodesIn(form).flatMap((n) =>
+      ts.isVariableDeclaration(n) && printed(n.name) === "[entered, setEntered]" ? [printed(n.initializer!)] : [],
+    ),
+    ["useState(() => typedOn(hostId))"],
+  );
+  const kept = nodesIn(form).filter(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "keepTyped",
+  );
+  assert.deepEqual(kept.map(printed), ["keepTyped(hostId, entered)", "keepTyped(hostId, null)"]);
+  const [effect] = nodesIn(form).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useEffect");
+  assert.equal(printed(effect!).replace(/\s+/g, " "), "useEffect(() => keepTyped(hostId, entered), [hostId, entered])");
+  const over = nodesIn(form).filter(
+    (n): n is ts.IfStatement => ts.isIfStatement(n) && nodesIn(n.thenStatement).includes(kept[1]!),
+  );
+  assert.deepEqual(
+    over.map((n) => printed(n.expression)),
+    ["refusal === null"],
+  );
+  assert.deepEqual(
+    jsxIn(functionIn(SCREEN, "Messages"), "SetUpForm").map((e) => e.attributes.get("hostId")),
+    ["host.id"],
   );
 });
 

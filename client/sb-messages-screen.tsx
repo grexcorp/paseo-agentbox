@@ -1,4 +1,4 @@
-import { Children, isValidElement, useRef, useState, type ReactNode } from "react";
+import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -27,6 +27,7 @@ import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   afterDiscard,
   changedFields,
+  keepTyped,
   LISTENER_FIELDS,
   needsTurnOnForm,
   problemOf,
@@ -40,6 +41,8 @@ import {
   switchMessages,
   turnOnMessages,
   turnOnProblems,
+  typedOn,
+  whyNotStored,
   withEdit,
   type Draft,
   type ListenerField,
@@ -108,7 +111,7 @@ type Answer = Promise<string | null | undefined>;
 const SAVING: RowLine = { state: { word: SAVE_TEXTS.saving, dot: "busy" } };
 const READING: RowLine = { state: { word: SUMMARY_TEXTS.checking, dot: "busy" } };
 
-function Messages({ theme }: PluginSurfaceProps) {
+function Messages({ theme, host }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
   const nav = useNav();
   const again = useReadAgain(MESSAGES_KEYS);
@@ -177,11 +180,12 @@ function Messages({ theme }: PluginSurfaceProps) {
     void write(at, change).then(() => refreshStatus());
   const turnJob = (at: Place, action: JobAction) => moveJob(at, (doc) => switchJob(doc, action));
 
-  /** The form's write: the fields, the secret in its own call and the switch (`turnOnMessages`), then what they changed. */
+  /** The form's press: the secret in its own call, the fields and the switch (`turnOnMessages`), then what they changed. */
   const turnOn = (form: TurnOnForm, sendSecret: () => Promise<string | null>) =>
     one("form", async () => {
       setHeld(true);
       const refusal = await turnOnMessages(
+        values,
         form,
         reads,
         (change) => updateChanged(update, phaseWorded(change, reads.status), SETTINGS_TEXTS.notSaved),
@@ -300,6 +304,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           <View style={{ gap: SPACE.m }}>
             {above.length === 0 ? null : <List rows={above} lines="strong" theme={theme} />}
             <SetUpForm
+              hostId={host.id}
               values={values}
               reads={reads}
               working={writing === "form"}
@@ -393,6 +398,7 @@ const isTurnOnField = (field: ListenerField): boolean => SET_FIELDS.listen.some(
  * the first press on, and what was typed stays.
  */
 function SetUpForm({
+  hostId,
   values,
   reads,
   working,
@@ -401,6 +407,7 @@ function SetUpForm({
   openVault,
   theme,
 }: {
+  hostId: string;
   values: Settings;
   reads: MessagesReads;
   /** Its own write runs. */
@@ -412,18 +419,18 @@ function SetUpForm({
   theme: PluginTheme;
 }) {
   const F = MESSAGES_TEXTS.turnOn;
-  // What was typed and chosen here, over what is saved.
-  const [draft, setDraft] = useState<Draft>({});
-  const [chosen, setChosen] = useState<string | null>(null);
+  // What was typed and chosen here, over what is saved; it stays while the tab is closed.
+  const [entered, setEntered] = useState(() => typedOn(hostId));
+  useEffect(() => keepTyped(hostId, entered), [hostId, entered]);
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<TurnOnRefusal | null>(null);
   const edited = (field: TurnOnField) => setRefused((now) => (now?.field === field ? null : now));
   const secret = useSecretField(theme);
   const form: TurnOnForm = {
-    listenAddress: shownText(draft, values, "listenAddress"),
-    listenPort: shownText(draft, values, "listenPort"),
+    listenAddress: shownText(entered.draft, values, "listenAddress"),
+    listenPort: shownText(entered.draft, values, "listenPort"),
     secretTyped: secret.filled,
-    messagesService: chosen ?? values.messagesService,
+    messagesService: entered.service ?? values.messagesService,
   };
   const problems = asked ? turnOnProblems(form, reads) : {};
   /** What is wrong with `field`: what the form finds itself, else what the last press was refused for. */
@@ -436,7 +443,11 @@ function SetUpForm({
     setRefused(null);
     // What is wrong stands at its field at once; `turnOnMessages` writes nothing with it either.
     if (Object.keys(turnOnProblems(form, reads)).length > 0) return;
-    void turnOn(form, secret.send).then((refusal) => setRefused(refusal ?? null));
+    void turnOn(form, secret.send).then((refusal) => {
+      setRefused(refusal ?? null);
+      // Saved now, also where the tab was left meanwhile.
+      if (refusal === null) keepTyped(hostId, null);
+    });
   };
   const typed = (field: (typeof SET_FIELDS.listen)[number]) => (
     <ValueRow
@@ -452,7 +463,7 @@ function SetUpForm({
         wrong={said(field) !== null}
         disabled={locked}
         onType={(text) => {
-          setDraft((now) => withEdit(now, values, field, text));
+          setEntered((now) => ({ ...now, draft: withEdit(now.draft, values, field, text) }));
           edited(field);
         }}
         onSubmit={submit}
@@ -491,7 +502,7 @@ function SetUpForm({
           options={serviceOptions(form.messagesService, reads.services)}
           disabled={locked || reads.services.state === "reading"}
           onValueChange={(name) => {
-            setChosen(name === "" ? null : name);
+            setEntered((now) => ({ ...now, service: name === "" ? null : name }));
             edited("messagesService");
           }}
         />
@@ -621,15 +632,9 @@ function useSecretField(theme: PluginTheme): {
         error={wrong}
       />
     ),
-    send: async () => {
+    send: () => {
       const token = typed.current;
-      try {
-        await setToken({ token });
-        return null;
-      } catch (error) {
-        // The server's sentence, which never holds the secret.
-        return error instanceof Error ? error.message : MESSAGES_TEXTS.token.notStored;
-      }
+      return whyNotStored(() => setToken({ token }));
     },
   };
 }

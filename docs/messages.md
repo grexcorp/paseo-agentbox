@@ -23,8 +23,8 @@ the marks of agent schedules, each described below.
 ## Where the job is
 
 The plugin does these jobs from the start. On the *Messages* tab, the last line of *Settings* (*Messages, scheduled
-runs and threads*) gives all three up with *Turn Off*, which keeps your settings; *Turn On* there, or the switch
-*Messages between projects*, takes them again.
+runs and threads*) gives all three up with *Turn Off*, which keeps your settings; *Turn On* there, the switch
+*Messages between projects*, or *Turn On* of the form that stands in its place takes them again.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
 While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's rows and
@@ -139,9 +139,10 @@ them:
    While Agent Vault isn't connected, the field says so and leads there with *Open in Agent Vault*.
 
 *Turn On* checks all four, saves them and turns messages on. What is wrong stands at its field, and what you typed
-stays; messages are turned on only once all of it is saved, the secret too. Where this job is turned off as a whole,
-*Turn On* takes it again first, as the secret can only be stored then, so scheduled runs and threads are on from there;
-the line beside the button says so. For those two alone, press *Turn On* in the last line of *Settings*.
+stays, also while you are in another tab; only the secret has to be typed again then. Messages are turned on only once
+all of it is saved, the secret too. Where this job is turned off as a whole, *Turn On* takes it again first, as the
+secret can only be stored then, so scheduled runs and threads are on from there; the line beside the button says so. For
+those two alone, press *Turn On* in the last line of *Settings*.
 
 Where messages are on already and one of the four is missing, the switch *Messages between projects* stands above the
 form, with what else is open, such as a listen port that another program holds.

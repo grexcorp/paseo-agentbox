@@ -212,8 +212,8 @@ from the daemon's copy of the last minute, and only the latest such read is show
 The Overview shows a Scheduled runs tile and a Messages tile, titled as their tabs, after the plugin's other tiles, each
 claiming only what was read (Switchboard's `overviewTiles`; its agent schedules and threads tiles are part of the
 Messages tile).
-The pill of either, as that of a thread (TH2), is one of the eleven words the test names; a thread that is as it should
-be has none, and nothing else on the three screens has one.
+The pill of either, as that of a thread ([threads-screen.md](threads-screen.md)), is one of the eleven words the test
+names; a thread that is as it should be has none, and nothing else on the three screens has one.
 
 **Test:**
 
@@ -231,6 +231,7 @@ The secret (the service token) is write-only: the tab shows only whether one is 
 alone (a secure field, given no value, its text in a ref out of React's state) and goes with the form or the dialog it
 was typed in.
 It reaches only `setTokenRpc`, in a call of its own, never the messages document and never a text the tab shows or says.
+Only a call the server answered counts as stored (`whyNotStored`), in the form and in the dialog alike.
 Its state is read again after a secret was stored.
 
 **Test:**
@@ -239,6 +240,8 @@ Its state is read again after a secret was stored.
 - "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
 - "what became of a write stands where it was asked for, never in a toast; the secret's text leaves its field only in
   its own call"
+- "the call that stores the secret is made once, and only one that answers counts as stored: one that fails is said in
+  the server's words, else in the plugin's"
 - the lint rule `invariant/mt4-token-form` ([lint-rules/mt4-token-form.mjs](../../lint-rules/mt4-token-form.mjs)): the
   field hides the secret, is given no value, and what is typed reaches only `setToken`
 
@@ -351,17 +354,20 @@ not called missing.
 *Turn On* checks all four (`turnOnProblems`). Either something is wrong, then it stands at the field it belongs to and
 nothing is written, or all of it is written and messages are on; the check, the writes and their order are one function
 (`turnOnMessages`).
-The address, the port and the service go in one write, which leaves the switch as it is while a secret is typed; the
-secret follows in its own call, and only once it is stored a last write turns messages on, with the form's fields once
-more, so nothing another app cleared meanwhile is missing.
-So a press that fails never turns messages on, and never turns off those that work with the secret stored before; a
-secret that can't be stored says so at its field.
-Where the whole job is turned off the first write takes it again, since the part takes a secret only while it does the
-job; the line beside the button says beforehand all that a press turns on (`turnOnLine`).
+A typed secret goes first, in its own call, and only once it is stored one write holds the address, the port, the
+service and the switch. So a secret that can't be stored says so at its field and changes nothing: messages are not
+turned on, nor off where they work with the one stored before; and a tab left while it runs holds nothing up.
+The part takes a secret only while it does the job (`tokenWritable`). Where the whole job is off, or another program
+holds the listen port, the address, the port and the service are written before the secret too. That write takes the job
+again where it was off and leaves the switch as it is; the last one holds the three once more, so nothing another app
+cleared meanwhile is missing.
+The line beside the button says beforehand all that a press turns on (`turnOnLine`).
 Where messages are on already, the switch stands over the form and says that not everything is set up, and with it every
 open point the form does not ask for at a field of its own (`besideForm`), such as a listen port another program holds.
 While they are off the form stands alone, but for what is wrong with the job itself (`jobPoint`).
-What was typed stays after a refusal, and the form stays until messages are on.
+What was typed stays after a refusal, and the form stays until messages are on. The address, the port and the service
+chosen stay also while the tab is closed (`keepTyped`: per host, as long as the plugin is loaded), since the form itself
+leads to Agent Vault; the secret does not, it is typed again.
 The listen address is taken exactly where the listener takes it (one IP address of one interface).
 The messages service is chosen from Agent Vault's list alone (`serviceNames`): while there is nothing to choose from,
 the field says why and leads to Agent Vault.
@@ -378,17 +384,22 @@ the field says why and leads to Agent Vault.
 - "the form takes a listen address exactly where the listener does: one IP address, no name, none that stands for every
   interface"
 - "Turn On writes all fields and turns messages on, the secret in its own call before the switch, never in the document"
-- "a secret that can't be stored turns nothing on and says so at its field: messages stay as they were, off, or on with
-  the one stored before"
-- "a first write that fails sends no secret and turns nothing on; a stored secret needs one write alone"
-- "the write that turns messages on holds all the form asks for once more, so what another app cleared while the secret
-  was stored is not missing; a job turned off meanwhile stays off"
+- "a secret that can't be stored changes nothing and says so at its field; where the part takes one only after a write,
+  that write leaves the switch as it is, off where the whole job was"
+- "a write that fails is said at the button and turns nothing on; the one before the secret sends none, and a stored
+  secret needs one write alone"
+- "where the part takes a secret Turn On ends also when the tab is left while it runs: its one write needs no document
+  the tab would have to read again"
+- "the write that turns messages on holds all the form asks for, so what another app cleared while the secret was stored
+  is not missing; a job turned off meanwhile stays off"
+- "what is typed and chosen in the form stays while the tab is closed, as the form itself leads to Agent Vault: per
+  host, until messages are on, and never the secret"
 - "while messages are on, the switch and what is open stand over the form but for what it asks for itself: a port
   another program holds is said there, and routes; while they are off, the form stands alone"
 - "Turn On says beforehand what it turns on, scheduled runs and threads too where the whole job is off; there Settings
   says that it turns on those alone"
-- "either all of it is written and messages are on, or a field is named and nothing is switched on: for any typed form,
-  saved document and answer of the secret's call"
+- "either all of it is written and messages are on, or what keeps them off is named and nothing is switched on: for any
+  typed form, saved document, job status and answer of the secret's call"
 
 ### MT10
 
@@ -403,7 +414,7 @@ The main button is that of the first row that asks for something to be set (`nex
 Every dialog of the tab closes at any time, also while its write runs; what that write answers then changes nothing.
 What became of a write stands where it was asked for: that it runs in that row's line, or on the button of the form or
 the dialog, and why it failed under it, never in a toast.
-No text sends anyone to a place that is gone (*Advanced*).
+No text of Messages, Scheduled runs or the threads screen sends anyone to a place that is gone (*Advanced*).
 
 **Test:**
 
