@@ -169,7 +169,7 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 
 For any input, the plan builder (`boxActionPlan`) refuses or gives the request's own `action` (one of `new`, `renew`,
 `stop`, `start`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with data, and
-the project only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
+the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
 so an inherited `data` never sets `data`); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
 `rm none` is always refused, with or without `data`, and so is `data` (true) with
@@ -254,11 +254,11 @@ A job under way is killed with its process group and ends `failed` with `stopped
 
 ### B17
 
-Every request the tab can send (a row's button, *Stop* in the opened row, the Set Up Again and Delete dialogs), for any
+Every request the tab can send (a row's button, *Stop* in the opened row, the Create Box, Set Up Again and Delete dialogs), for any
 box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
 `data: true`, for *Create Box* in a project's row also `project`, the
-id of the project whose box name it is (B29); `data` comes from nothing else.
+id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` comes from nothing else.
 No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
 The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
@@ -588,7 +588,15 @@ for another project folder (links resolved on both sides), and a kept home with 
 project's folder, end the job `failed` as `another project's box data` (the home without a record in box mode as
 `kept box data without a record of its project`) with nothing run, made, changed or removed:
 the kept home and port come back only to their own project, never to another project whose folder ends in the same
-name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
+name. Only in box mode, and only for a home without a readable record at `<box homes>/<name>`, a `new` may say what becomes of
+it (`home`); nothing else assigns one, and a record of another project refuses with it too. The home has to be a real
+folder, no link, and `container exists paseo-agentbox-<name>` has to end 1 (0 ends the job as the name taken, anything
+else `refused`), else nothing of it changes. `takeOver` leaves it in place, and the record written next makes it this
+project's; `setAside` renames it, before that record, to `<name>.old-<date>`, no box's name, so the box begins empty; it
+comes back when no record could be written, and once the project's record is there
+`setAside` fails with nothing changed; the plugin removes no renamed home. Without `home` the place is looked at once more
+right before the record, so a home that came meanwhile is not taken; a link or a file there `could not start`. The boxes answer lists such homes (`homesWithoutRecord`: name, folder, when it last
+changed, nothing read in it), and *Create Box…* of that row asks, with nothing chosen, before it sends anything. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
 state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
 record names (`/code/a-b` and `/code/a/b`, both `-code-a-b`), or whose history link points into another box's home,
 ends the job `failed` as `chat history name of another box's project` with nothing run, made or changed (checked
@@ -742,6 +750,17 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
   deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
   once: at most one is made, and it alone has the history link" (`test/built-in-boxes.test.ts`)
+- "B169 box mode: a home without a record becomes the project's box's only when Create Box says so, with its login and
+  chats, and from then on is the project's", "B169 box mode: Create Box told not to take the home puts it aside whole,
+  under a name no box has, and the box begins empty", "B169 box mode: neither choice touches a home while a container
+  of the box is there or Podman does not say, one that is a link or no folder, or another project's", "B169: outside box
+  mode no choice hands a kept home without a record over or moves it, and none is listed", "B169 box mode: a home put
+  aside comes back when no box can be made, and is refused once the home is the project's", "B169 box mode: without a choice a home that appears while the image is looked at is not taken either, and one
+  that is no folder is not asked about", "B169 box mode: the homes
+  without a record name neither the shared box's, nor a folder put aside, nor a copy under way"
+  (`test/built-in-boxes.test.ts`)
+- "B169: where a home without a record is there, Create Box asks whose it is and sends nothing before a choice; other
+  rows create at once" (`test/boxes.view.test.ts`)
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
   folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
   nothing, and that box's history link stays; the other order refuses Create Box", and over the class: "B29: in any

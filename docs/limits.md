@@ -164,6 +164,10 @@ two limits stay:
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
 run that fell due while box mode was on runs once after `off` (docs/setup.md, "Box mode: set up and back").
 
+After `off` and `on` again a box can get its old home back with the agents' login and chats, but Paseo's own list of
+chats, its projects and settings from the earlier box mode do not come back: they lie in the `PASEO_HOME` that `off` moved
+aside, which the boxes' user could have changed, so nothing reads it (docs/setup.md, "Box mode: set up and back").
+
 In box mode, checking a pull request out into a worktree and creating one from the app do not work: Paseo needs the
 GitHub CLI (`gh`) with access on the host for both. The push before a new pull request works.
 

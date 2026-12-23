@@ -1154,7 +1154,7 @@ named. A removal that fails is one sentence. No home is removed. After both, eac
 container is marked missing, so its next start makes it. `on` gives no home an earlier round
 left in the box homes' folder to a project, but for the neutral box's, which has none: it removes the record of that
 name from its `PASEO_HOME`, after the copy for `off` (one of a box made outside box mode speaks of another home), so the
-plugin hands the home to none (B29), and names it with the way out. Records are read strictly (yours, no link, the
+plugin hands the home to none until the user says so in *Create Box* (B29), and names it with the way out. Records are read strictly (yours, no link, the
 plugin's own form in `shared/box-record.ts`), and nothing in a box home is read (`box-mode/box-records.mjs`).
 
 **Test:**
@@ -1170,7 +1170,7 @@ plugin's own form in `shared/box-record.ts`), and nothing in a box home is read 
   also after a start outside box mode met the names the boxes left hold" in
   `test/box-mode-setup.test.ts`
 - "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
-  starts again on its home and a project's once its old home is renamed, also after the off of an older version" in `test/box-mode/setup.test.ts`
+  starts again on its home and a project's on its old home or an empty one, as Create Box is told, also after the off of an older version" in `test/box-mode/setup.test.ts`
 
 ### BM40
 

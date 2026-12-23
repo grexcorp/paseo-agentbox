@@ -1022,8 +1022,8 @@ up), nothing of it stays (what a stop of Paseo leaves goes with the next try) an
 `PASEO_HOME/plugin-data/agentbox/boxes/<name>/home`, and takes its space until *Delete Box* with its chats and settings
 removes both homes; a line in the daemon log names each box whose home was taken over. A home of its name that lies in
 the `--box-homes` folder already, from an earlier box mode, is never replaced: the box `none` gets that one, and for a
-project's box *Create Box* refuses (see below); once you have renamed that home, the new box begins empty, without
-the old home. Until then a
+project's box *Create Box* asks about it first (see below); put aside, the new box begins empty, without
+the home from outside box mode too. Until then a
 start in the box still uses its old home, and `off` puts what is written there aside; while the `--box-homes` folder
 holds a home of its name from an earlier box mode, it does not start (see below). After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next
@@ -1032,10 +1032,14 @@ start in its project, with the old home.
 **Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` makes the shared box `none` anew on its
 home. It gives no other home back, as setup does not know for certain which project it belongs to: it names them, and
-*Create Box* refuses in a project of such a name. Rename the old home with
-`podman unshare mv -T -- <box homes>/<name> <box homes>/<name>.old-<date>` (with the dot, which no box name holds: under
-the name of another box the home would be that box's), then press *Create Box*; the old chats and logins stay
-in the renamed folder. A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
+you say so once per box. In a project of such a name the button on the *Boxes* tab is *Create Box…*: it names the
+folder and when it last changed, and asks whether it is this project's. *Yes* makes the box on it, with its login and
+chats, which every agent of this project can then read. *No* renames it to `<name>.old-<date>` beside it and the box begins empty; the plugin never deletes a
+renamed home. Until you choose, nothing starts in that project's box. While two of your projects have the same folder name, neither
+shows a button: rename the folder of one of them, or the old home itself with
+`podman unshare mv -T -- <box homes>/<name> <box homes>/<name>.old-<date>` (with the dot, which no box name holds). The plugin takes only a real folder, no link, and only while Podman has no
+container of the box. What `off` moved aside with `PASEO_HOME`, Paseo's own list of chats too, does not come back
+([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
 boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
 Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*; for the
 shared box `none` press *Set Up Again* instead.

@@ -21,7 +21,7 @@ import { Lifetime } from "../../server/lifetime";
 import { LOGIN_RUN_MS, readLoginPath } from "../../server/login-path";
 import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
 import { BOX_LABEL, containerName } from "../../server/podman-boxes";
-import { NO_BOX } from "../../shared/box-actions";
+import { NO_BOX, type HomeChoice } from "../../shared/box-actions";
 import { PREVIEW_PORTS } from "../../shared/box-record";
 import {
   BOX_MODE_BOX_HOMES_VAR,
@@ -589,7 +589,11 @@ const running = (name: string) =>
   hostPodman("inspect", "--format", "{{.State.Running}}", containerName(name)) === "true";
 
 /** Makes the box `name` as the plugin does in the daemon box mode runs (test/box-mode/make-box.ts): how that ended. */
-function makeBox(name: string, folder?: string): { kind: string; failure?: string; port?: number; said: string } {
+function makeBox(
+  name: string,
+  folder?: string,
+  home?: HomeChoice,
+): { kind: string; failure?: string; port?: number; said: string } {
   const root = join(import.meta.dirname, "..", "..");
   const env = {
     PATH: "/usr/bin:/bin",
@@ -609,12 +613,13 @@ function makeBox(name: string, folder?: string): { kind: string; failure?: strin
     join(root, "test", "box-mode", "make-box.ts"),
     name,
     ...(folder === undefined ? [] : [folder]),
+    ...(home === undefined ? [] : [home]),
   );
   const { outcome } = JSON.parse(out) as { outcome: { kind: string; failure?: string; port?: number } };
   return { ...outcome, said: out };
 }
 
-test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box starts again on its home and a project's once its old home is renamed, also after the off of an older version", async () => {
+test("box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box starts again on its home and a project's on its old home or an empty one, as Create Box is told, also after the off of an older version", async () => {
   const none = containerName(NO_BOX);
   const box = containerName("p1");
   const old = containerName("before");
@@ -672,8 +677,8 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     hostPodman("start", old);
     assert.ok(running("before"));
 
-    /** The next on: the neutral box starts on its home; p1's old home goes to no box until it is renamed to `old`. */
-    const again = (renamed: string) => {
+    /** The next on: the neutral box starts on its home; p1's old home goes to no box until Create Box is told what to do. */
+    const again = (home: HomeChoice) => {
       const said = on();
       assert.match(said, /so no box gets them: (?:\S+ )*p1[. ]/);
       assert.deepEqual(boxesThere(), [old]);
@@ -681,15 +686,18 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
       assert.equal(neutral.kind, "done", neutral.said);
       const refused = makeBox("p1", p1);
       assert.equal(refused.failure, "keptWithoutRecord", refused.said);
-      sh("podman", ["unshare", "mv", "-T", "--", join(host.boxHomes, "p1"), join(host.boxHomes, renamed)]);
-      const made = makeBox("p1", p1);
+      const made = makeBox("p1", p1, home);
       assert.equal(made.kind, "done", made.said);
       for (const name of [NO_BOX, "p1"]) assert.ok(running(name), name);
       const login = (name: string) => sh("podman", ["unshare", "cat", join(host.boxHomes, name, "login")]);
-      assert.deepEqual([login(NO_BOX), login("p1.old-1")], ["login of none\n", "login of p1\n"]);
+      const aside = sh("podman", ["unshare", "ls", host.boxHomes])
+        .split("\n")
+        .filter((name) => name.startsWith("p1."));
+      assert.equal(aside.length, home === "setAside" ? 1 : 0, aside.join(" "));
+      assert.deepEqual([login(NO_BOX), login(aside[0] ?? "p1")], ["login of none\n", "login of p1\n"]);
       return said;
     };
-    again("p1.old-1");
+    again("takeOver");
 
     // An off of an older version: it kept no list and removed no box. The next on makes up for it.
     const script = libSetup(host);
@@ -700,7 +708,7 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     rmSync(join(stateDir(host), "boxes"));
     off();
     assert.deepEqual(boxesThere(), [old, none, box].sort(), "the older off left every box");
-    assert.match(again("p1.old-2"), /these boxes stay, as setup cannot tell that box mode made them: before\. /);
+    assert.match(again("setAside"), /these boxes stay, as setup cannot tell that box mode made them: before\. /);
 
     // B27 through the plugin: a taken preview port leaves no container, and the next try works.
     const p3 = join(host.projects, "p3");
