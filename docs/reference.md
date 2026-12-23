@@ -161,6 +161,7 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
+- `box-proxy-ca.pem`: the certificates of the CA file set by hand, as built-in boxes outside box mode mount them.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes)).
 - `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build
@@ -227,9 +228,9 @@ belongs to another user rather than writing into it. The app cannot fix that: gi
 `<proxy>/_agent-vault/ca` at start, after a change and every six hours, and passes the stored file as
 `AGENT_VAULT_CA_FILE`. The settings show its fingerprint and expiry. When the proxy hands out a different CA, the file
 is replaced under the same path and the settings show a notice until you dismiss it; if nobody renewed the proxy's
-certificate, check the proxy. Over an `http://` proxy URL the CA can be swapped in transit, like the session token. A
-box gets the file on the same path when it is made or set up again ([Limits](limits.md)). A path set there is used as is
-and nothing is fetched.
+certificate, check the proxy. Over an `http://` proxy URL the CA can be swapped in transit, like the session token.
+Launches get a path set there as it is and nothing is fetched; a built-in box gets only the certificates in that file
+(invariant B29). When a changed CA reaches a box: [Limits](limits.md#proxy-ca-in-a-box).
 
 ## Sessions in Infisical
 

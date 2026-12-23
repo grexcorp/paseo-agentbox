@@ -103,7 +103,7 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     image,
     daemonEnv,
     profile: hostProfile(daemonEnv),
-    caFile: async () => "",
+    caFile: async () => null,
     log,
     own: ownFiles,
   });
@@ -439,7 +439,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       image,
       daemonEnv,
       profile: hostProfile(daemonEnv),
-      caFile: async () => "",
+      caFile: async () => null,
       log: (m) => logs.push(m),
     });
     w.podmanRuns();

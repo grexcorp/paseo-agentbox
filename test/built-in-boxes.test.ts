@@ -37,7 +37,13 @@ import {
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
-import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import {
+  BOX_CA_FILE,
+  boxStateFolder,
+  BuiltInBoxes,
+  transcriptsSlug,
+  type ProjectFolder,
+} from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
@@ -91,7 +97,7 @@ import { tempDir } from "./temp-dir";
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
 /** The CA file's text in every world. */
-const CA_PEM = "-----BEGIN CERTIFICATE-----\nnot a real CA\n-----END CERTIFICATE-----\n";
+const CA_PEM = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 /** The profile as the package holds it. */
 const SECCOMP_PACKAGE_FILE = join(import.meta.dirname, "..", "server", "box-seccomp.json");
 /** What the Podman stand-in prints on both outputs of every step but the list. */
@@ -166,7 +172,7 @@ function world(
     image,
     daemonEnv,
     profile: profileOf(daemonEnv),
-    caFile: async () => ca,
+    caFile: async () => ({ path: ca, fetched: false }),
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
@@ -225,6 +231,8 @@ function world(
     paseoHome,
     dataDir,
     ca,
+    /** The copy of its certificates a box outside box mode mounts. */
+    caCopy: join(dataDir, BOX_CA_FILE),
     project,
     projects,
     image,
@@ -291,7 +299,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       `--volume=${worktrees}:${worktrees}`,
       `--volume=${home}:/home/node`,
       `--volume=${uploads}:${uploads}:ro`,
-      `--volume=${w.ca}:${w.ca}:ro`,
+      `--volume=${w.caCopy}:${w.ca}:ro`,
       `--workdir=${web}`,
       BOX_IMAGE,
     ],
@@ -532,7 +540,7 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
     assert.deepEqual([job.state, job.reason], ["done", null], why);
     const run = w.podmanRuns().find((argv) => argv[0] === "run");
     assert.ok(run);
-    assert.deepEqual(volumesOf(run), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.ca], why);
+    assert.deepEqual(volumesOf(run), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.caCopy], why);
     assert.ok(w.logs.includes(`box: no worktrees folder to mount, ${why}`), `${why}: ${w.logs.join(" | ")}`);
     assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, null);
     // Nothing is made through the link.
@@ -1728,7 +1736,7 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   assert.ok(!volumeSources(run!).includes(w.ca));
 
   // Set Up Again copies the CA the launches get now, before it replaces the box.
-  const renewed = "-----BEGIN CERTIFICATE-----\nrenewed\n-----END CERTIFICATE-----\n";
+  const renewed = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
   writeFileSync(w.ca, renewed);
   const again = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([again.state, again.reason], ["done", null]);
@@ -1780,7 +1788,7 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
     data,
     daemonEnv: w.daemonEnv,
     profile: profileOf(w.daemonEnv),
-    caFile: async () => fetched,
+    caFile: async () => ({ path: fetched, fetched: true }),
     log: (m) => logs.push(m),
   });
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -1893,7 +1901,7 @@ test("B29: outside box mode the attachment folders are neither made nor changed 
 });
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */
-function builtInWith(w: ReturnType<typeof world>, ca: string) {
+function builtInWith(w: ReturnType<typeof world>, ca: string, fetched = false) {
   const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
   const logs: string[] = [];
@@ -1903,31 +1911,157 @@ function builtInWith(w: ReturnType<typeof world>, ca: string) {
     data,
     daemonEnv: w.daemonEnv,
     profile: profileOf(w.daemonEnv),
-    caFile: async () => ca,
+    caFile: async () => ({ path: ca, fetched }),
     log: (m) => logs.push(m),
   });
   return { builtIn, logs };
 }
 
-test("B29: outside box mode a CA file of any size and bytes is mounted on its own path, as before", async () => {
-  const w = world();
-  w.project("web");
-  const bundle = join(w.root, "bundle.pem");
-  writeFileSync(bundle, Buffer.concat([Buffer.from(CA_PEM), Buffer.alloc(70 * 1024, 0xe9)]));
-  const { builtIn } = builtInWith(w, bundle);
-  const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { kind: "done" });
-  const run = w.podmanRuns().find((argv) => argv[0] === "run");
-  assert.ok(run?.includes(`--volume=${bundle}:${bundle}:ro`), JSON.stringify(run));
+test("B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it", async () => {
+  const SECRET = "SECRET-MARKER-51c0";
+  const key = `-----BEGIN PRIVATE KEY-----\n${SECRET}\n-----END PRIVATE KEY-----\n`;
+  const cases: Array<[string, string]> = [
+    ["a stored secret", `${SECRET}\n`],
+    ["a private key", key],
+    ["a certificate with its private key", CA_PEM + key],
+    ["a certificate with other text", `${CA_PEM}${SECRET}\n`],
+    [
+      "a certificate block with other content",
+      `-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n-----END CERTIFICATE-----\n`,
+    ],
+    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`],
+  ];
+  for (const boxMode of [true, false]) {
+    for (const [what, text] of cases) {
+      const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      const file = join(w.root, "chosen");
+      writeFileSync(file, text);
+      const { builtIn, logs } = builtInWith(w, file);
+      assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+      const argvs = JSON.stringify(w.podmanRuns());
+      assert.ok(!argvs.includes(SECRET) && !argvs.includes(btoa(SECRET)), label);
+      assert.ok(!argvs.includes(file), label);
+      assert.ok(!logs.join("\n").includes(SECRET), label);
+      assert.ok(
+        logs.includes(
+          "box new: the proxy's CA file holds something other than readable certificates, comments and empty lines, the box gets none",
+        ),
+        `${label}: ${logs.join("\n")}`,
+      );
+    }
+  }
 });
 
-test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCII, or a FIFO, is not copied and the box gets none", async () => {
-  const cases: Array<[string, (file: string) => void]> = [
-    ["large", (file) => writeFileSync(file, CA_PEM.repeat(Math.ceil((64 * 1024 + 1) / CA_PEM.length)))],
-    ["bytes", (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`)],
-    ["fifo", (file) => execFileSync("mkfifo", [file])],
+test("B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in the data folder", async () => {
+  const other = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
+  for (const boxMode of [true, false]) {
+    const label = boxMode ? "box mode" : "outside box mode";
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const bundle = join(w.root, "bundle.pem");
+    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n# two\n${other}`);
+    const { builtIn, logs } = builtInWith(w, bundle);
+    assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
+    const copy = boxMode ? join(w.root, "proxy-ca", CA_COPY_FILE) : w.caCopy;
+    assert.ok(run?.includes(`--volume=${copy}:${bundle}:ro`), `${label}: ${JSON.stringify(run)} ${logs.join("\n")}`);
+    assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
+    assert.equal(lstatSync(copy).mode & 0o777, 0o644, label);
+  }
+});
+
+test("B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA", async () => {
+  for (const boxMode of [true, false]) {
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const own = join(w.dataDir, "proxy-ca.pem");
+    mkdirSync(w.dataDir, { recursive: true, mode: 0o700 });
+    writeFileSync(own, CA_PEM);
+    const link = join(w.root, "link.pem");
+    symlinkSync(own, link);
+    const folderLink = join(w.root, "folder-link");
+    symlinkSync(w.dataDir, folderLink);
+    for (const [i, file] of [own, link, join(folderLink, "proxy-ca.pem")].entries()) {
+      const { builtIn, logs } = builtInWith(w, file);
+      const name = `web${i}`;
+      w.project(name);
+      const result = await builtIn.create(name, `prj_${name}`, async () => w.projects, 10_000);
+      assert.deepEqual(result, { kind: "done" }, file);
+      assert.ok(!w.podmanRuns().some((argv) => argv.some((a) => a.includes(file) || a === CA_PEM)), file);
+      assert.ok(
+        logs.includes("box new: the proxy's CA file lies in the plugin's own data folder, the box gets none"),
+        logs.join("\n"),
+      );
+    }
+  }
+});
+
+test("B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start", async () => {
+  const w = world();
+  w.project("web");
+  const fetched = join(w.dataDir, "proxy-ca.pem");
+  mkdirSync(w.dataDir, { recursive: true, mode: 0o700 });
+  writeFileSync(fetched, CA_PEM);
+  const { builtIn } = builtInWith(w, fetched, true);
+  assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${fetched}:${fetched}:ro`), JSON.stringify(run));
+});
+
+test("B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was", async () => {
+  const w = world();
+  w.project("web");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  w.podmanRuns();
+  rmSync(w.caCopy);
+  mkdirSync(join(w.caCopy, "in-the-way"), { recursive: true });
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["failed", "could not start"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build"],
+  );
+});
+
+test("B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not", async () => {
+  for (const [size, taken] of [
+    [70 * 1024, true],
+    [1024 * 1024 + 1, false],
+  ] as const) {
+    const w = world();
+    w.project("web");
+    const bundle = join(w.root, "bundle.pem");
+    writeFileSync(bundle, CA_PEM + "\n".repeat(size - CA_PEM.length));
+    const { builtIn, logs } = builtInWith(w, bundle);
+    assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" });
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.equal(run?.includes(`--volume=${w.caCopy}:${bundle}:ro`), taken, String(size));
+    assert.equal(
+      logs.includes("box new: the proxy's CA file is larger than 1024 KiB, the box gets none"),
+      !taken,
+      String(size),
+    );
+  }
+});
+
+test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the box gets none", async () => {
+  const cases: Array<[string, (file: string) => void, string]> = [
+    [
+      "large",
+      (file) => writeFileSync(file, CA_PEM.repeat(Math.ceil((64 * 1024 + 1) / CA_PEM.length))),
+      "is larger than 64 KiB",
+    ],
+    ["empty", (file) => writeFileSync(file, "# a comment\n\n"), "holds no certificate"],
+    [
+      "bytes",
+      (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`),
+      "holds something other than readable certificates, comments and empty lines",
+    ],
+    ["fifo", (file) => execFileSync("mkfifo", [file]), "is not there"],
   ];
-  for (const [label, make] of cases) {
+  for (const [label, make, why] of cases) {
     const w = world(undefined, undefined, true);
     w.project("web");
     const file = join(w.root, "odd.pem");
@@ -1942,12 +2076,7 @@ test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCI
       label,
     );
     assert.ok(!runs[1]!.some((a) => a.endsWith(`:${file}:ro`)), label);
-    // A FIFO is no file at all; the others are files box mode does not hand the helper.
-    const line =
-      label === "fifo"
-        ? "box new: the proxy's CA file is not there, the box gets none"
-        : "box new: the proxy's CA file is not one box mode copies, the box gets none";
-    assert.ok(logs.includes(line), label);
+    assert.ok(logs.includes(`box new: the proxy's CA file ${why}, the box gets none`), label);
   }
 });
 
@@ -2008,7 +2137,7 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
       data,
       daemonEnv: w.daemonEnv,
       profile: profileOf(w.daemonEnv),
-      caFile: async () => w.ca,
+      caFile: async () => ({ path: w.ca, fetched: false }),
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -2614,7 +2743,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       data,
       daemonEnv: w.daemonEnv,
       profile: profileOf(w.daemonEnv),
-      caFile: async () => file,
+      caFile: async () => ({ path: file, fetched: false }),
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -2919,7 +3048,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   );
   assert.deepEqual(runs[1], ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", home]);
   const run = runs[2]!;
-  assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.ca]);
+  assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.caCopy]);
   assert.ok(run.includes("--workdir=/home/node"), run.join(" "));
   assert.ok(run.includes(`--name=${containerName(NO_BOX)}`));
   assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null, worktrees: null });
@@ -2928,7 +3057,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
 
   assert.equal((await w.act({ action: "renew", name: NO_BOX })).state, "done");
   const renewRun = w.podmanRuns().find((argv) => argv[0] === "run")!;
-  assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.ca]);
+  assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.caCopy]);
   // Only the neutral box goes without a project.
   assert.deepEqual(await w.actions.ensure("web", null, async () => w.projects), { ok: false, reason: "noProject" });
 });

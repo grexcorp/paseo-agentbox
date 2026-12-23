@@ -23,8 +23,10 @@
   leftovers. Give such machines different names.
 - Paseo reports an untrusted workspace after creating it (`workspace.create.after`) and does not wait for
   plugins. A launch that comes right with the creation can start before the mark is recorded and get a session.
-- The fetched proxy CA is kept in one file, and a box gets it when it is made or set up again. After the CA or the proxy
-  URL changed, press *Set Up Again* for each box; until then its agents don't trust the proxy's new certificate. The
+- <a id="proxy-ca-in-a-box"></a>The proxy CA reaches a box when it is made or set up again. Press *Set Up Again* for each
+  box made before the plugin had a CA, after a change of a file set by hand, and in box mode after every change; until
+  then its agents don't trust the proxy's new certificate. Outside box mode a renewed CA the plugin fetched itself reaches
+  a box when the box is stopped and started again. The
   connection test stores the CA it fetched from the saved proxy URL, also before the plugin has applied that URL.
 
 <a id="paseo-version-checked-on-install"></a>

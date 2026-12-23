@@ -261,7 +261,7 @@ export function usageProblem(
 export const ACCOUNTS_INFO: readonly string[] = [
   "Each account is a Claude subscription your gateway knows by name. The gateway holds its login; the plugin holds no token.",
   "An agent that opens gets its project's own account, else the active one. A running agent keeps its account until it is opened again.",
-  `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV}; your launcher maps it to the account's way through the gateway. The plugin's own boxes need no launcher.`,
+  `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV} and sets the account's way through the gateway in its box.`,
   `Every ${CHECK_EVERY} the plugin sends each account the smallest possible question and reads only the limits from the answer: the share used and when it resets. It keeps these numbers, never a question or an answer.`,
 ];
 

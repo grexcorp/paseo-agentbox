@@ -312,7 +312,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), Paseo's worktrees folder
     of the project on its own path (see *Worktrees* below), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
-    proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its
+    certificates of the proxy's CA file launches get (of a file set by hand a copy, written anew at each *Create Box* and *Set Up Again*;
+    one with other content gives none, invariant B29), each only when it is there when the box is made. `paseo.json` gets no mount of its
     own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=<base>:<port>` in the box. The base is `http://127.0.0.1` unless the daemon's environment
@@ -821,7 +822,8 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   mounts that copy read-only on the path the launches' variables name, so the CA the plugin fetched from the proxy
   works although it lies in `PASEO_HOME`. A CA that changes later reaches a box with *Set Up Again*. A helper that
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
-  when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
+  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds anything but
+  certificates, comments and empty lines (invariant B29), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
 - **Preview base.** The [preview](#built-in-boxes)'s base reaches the daemon only as the starter's
   argument `--preview-base <base>`, which it passes on as `AGENTBOX_PREVIEW_BASE`. The starter checks it with the

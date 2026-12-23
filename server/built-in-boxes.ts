@@ -41,6 +41,7 @@ import {
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
+import { readCertificates, type CaFile } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -146,15 +147,19 @@ export interface BuiltInBoxesOptions {
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
   profile: HostProfile;
-  /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
-  caFile: () => Promise<string>;
+  /** The CA file launches get now (the setting, else the one fetched from the proxy), or null for none. */
+  caFile: () => Promise<CaFile | null>;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
 }
 
-/** The largest CA file box mode copies: its text goes to the helper container as one argument. */
-const CA_MAX_BYTES = 64 * 1024;
+/** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
+const CA_MAX_BYTES = 1024 * 1024;
+/** The same in box mode, where the certificates go to the helper container as one argument. */
+const CA_MAX_BYTES_BOX_MODE = 64 * 1024;
+/** The copy of the CA's certificates in the plugin's data folder that boxes outside box mode mount. */
+export const BOX_CA_FILE = "box-proxy-ca.pem";
 
 /** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
 const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
@@ -1648,42 +1653,57 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The proxy's CA, read-only on the path the launches name, when they get one and it is a file. In box mode the box
-   * mounts the host user's copy (the profile's `caCopyFolder`) instead, which a helper container writes now; a CA file
-   * where a box can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the
-   * helper's step when it did not end 0. Never throws.
+   * The proxy's CA, read-only on the path the launches name, when they get one. The box never mounts the file itself but
+   * a copy that holds only its certificates (`readCertificates`): in box mode the host user's (the profile's
+   * `caCopyFolder`), which a helper container writes now, else one in the data folder, where the CA the plugin fetched lies
+   * as such already. A CA file a setting names in the data folder is refused, and in box mode one where a box can write
+   * (a data root, the box homes). Ends with the mounts, or with why the copy could not be written. Never throws.
    */
   private async ca(left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
-    const { profile, log } = this.options;
-    const file = await this.options.caFile().catch(() => "");
-    if (file === "") return [];
-    if (!this.boxMode) {
-      if (mountable(file) && (await isFile(file))) return [{ source: file, target: file }];
-      log(logLine`box new: the proxy's CA file is not there, the box gets none`);
-      return [];
-    }
+    const { data, profile, log } = this.options;
+    const ca = await this.options.caFile().catch(() => null);
+    if (ca === null) return [];
+    const file = ca.path;
     if (!mountable(file) || !(await isFile(file))) {
       log(logLine`box new: the proxy's CA file is not there, the box gets none`);
       return [];
     }
     // Where it really lies is checked first, and only that file is read, following no link.
-    const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
     const where = await real(file);
-    if (writable.some((folder) => inside(where, folder))) {
-      log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
+    if (!ca.fetched && inside(where, await real(data.dir))) {
+      log(logLine`box new: the proxy's CA file lies in the plugin's own data folder, the box gets none`);
       return [];
     }
-    const text = await readCa(where).catch(() => null);
-    if (text === null) {
-      log(logLine`box new: the proxy's CA file is not one box mode copies, the box gets none`);
+    if (this.boxMode) {
+      const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
+      if (writable.some((folder) => inside(where, folder))) {
+        log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
+        return [];
+      }
+    }
+    const read = await readCertificates(where, this.boxMode ? CA_MAX_BYTES_BOX_MODE : CA_MAX_BYTES);
+    if (!read.ok) {
+      log(logLine`box new: the proxy's CA file ${read.why}, the box gets none`);
       return [];
+    }
+    if (!this.boxMode) {
+      // The plugin wrote it as a certificate itself, and a renewed one reaches the box with its next start.
+      if (ca.fetched) return [{ source: file, target: file }];
+      const copy = join(data.dir, BOX_CA_FILE);
+      try {
+        await data.write(copy, read.pem, 0o644);
+      } catch (error) {
+        const reason = logLine`the copy of the proxy's CA: ${outside(errorCode(error))}`;
+        return { kind: "failed", failure: "cannotStart", reason };
+      }
+      return [{ source: copy, target: file }];
     }
     const folder = await this.copyFolder();
     if (folder === null) {
       log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
       return [];
     }
-    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, text), left);
+    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, read.pem), left);
     if (copy !== null) return copy;
     return [{ source: join(folder, CA_COPY_FILE), target: file }];
   }
@@ -1769,25 +1789,6 @@ function isFile(path: string): Promise<boolean> {
     (st) => st.isFile(),
     () => false,
   );
-}
-
-/**
- * The text of the CA file `file`, opened without following a link, or null when it is no regular file, is larger
- * than `CA_MAX_BYTES` or holds other than printable ASCII and line ends, as a PEM file does.
- */
-async function readCa(file: string): Promise<string | null> {
-  // Without blocking: a FIFO in its place is refused below, never waited on.
-  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  try {
-    if (!(await handle.stat()).isFile()) return null;
-    const buffer = Buffer.alloc(CA_MAX_BYTES + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > CA_MAX_BYTES) return null;
-    const text = buffer.subarray(0, bytesRead).toString("latin1");
-    return /^[\t\r\n\x20-\x7e]*$/.test(text) ? text : null;
-  } finally {
-    await handle.close();
-  }
 }
 
 /** Whether `path`, or the nearest folder above it that is there, is reached without links. Never throws. */
