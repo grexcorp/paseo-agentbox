@@ -155,7 +155,7 @@ needs a session, as each such launch would fail anyway. A connection that is not
 
 <a id="standard-token-proxy"></a>
 
-### Tokens stay outside the boxes
+### Service tokens stay outside the boxes
 
 Agents get a session token for the Agent Vault proxy, never a service's own credentials. The proxy's address and its CA
 must be known; with *Refuse the start* chosen as above, a missing proxy URL closes every start that needs a session. A
@@ -219,8 +219,9 @@ In box mode the daemon runs as the boxes' user in a namespace of its own: it rea
 following a link a box put there, and no Git config or port script a box wrote runs as you
 ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer [what box mode
 needs](limits.md#box-mode-what-the-kernel-must-offer), and the daemon's unit must name your projects' folder and one for
-the boxes' homes. *Setup* in the *Boxes* tab says what is missing, in the row that opens at its end; with all of it
-there, *Set Up Box Mode…* stands in the same place and starts the setup ([Box mode: set up from the
+the boxes' homes, both [given to the boxes' user](setup.md#box-mode-set-up-and-back) before (the setup refuses a folder
+of yours). *Setup* in the *Boxes* tab says what is missing, in the row that opens at its end; with all of it there, *Set
+Up Box Mode…* stands in the same place and starts the setup ([Box mode: set up from the
 app](setup.md#box-mode-set-up-from-the-app)). The way back: [Box mode: set up and
 back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network guard, which keeps every
 box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard)); nothing starts until

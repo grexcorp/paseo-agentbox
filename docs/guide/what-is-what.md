@@ -12,7 +12,7 @@ between the rooms go only where you allow it.
 | Box | a room per client | a container per project |
 | Agent Vault | the porter with the keys | a proxy that adds the real token to a request |
 | Bundle | a key ring | a named group of services in Agent Vault |
-| Box mode | a reception that takes no orders from the rooms | Paseo itself is fenced off: nothing an agent leaves in a project runs as you |
+| Box mode | a reception that takes no orders from the rooms | nothing an agent leaves in a project runs as you |
 | Messages | internal mail | notes from an agent to an agent of another project |
 | Claude accounts | several prepaid cards | several subscriptions, one chosen per agent |
 
@@ -76,8 +76,8 @@ tracker. You make bundles in Infisical and switch them on per project in Agentbo
 
 The agents sit in boxes, but Paseo itself does not. It runs Git in the project's folder and starts helpers and scripts
 the project names, all as you. Since an agent can write such a script, that is a way around the box. Box mode closes it:
-Paseo runs under the same restricted account as the boxes, and what a project brings along runs fenced off or in a box.
-In addition, a network guard keeps the boxes away from the network addresses of this computer.
+Paseo runs under the same restricted account as the boxes, and what a project brings along is refused, runs fenced off
+or runs in a box. In addition, a network guard keeps the boxes away from the network addresses of this computer.
 
 Box mode does not lock up Paseo itself: Paseo still starts the boxes through your Podman, and
 [that is a lot of power](../security.md#box-mode-podman-socket).

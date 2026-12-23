@@ -45,14 +45,16 @@ to its box; and a program of your own that managed boxes (`AGENT_VAULT_BOX_COMMA
 
 3. **Install Agentbox** ([above](#before-you-start-and-install)).
 4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
-   bundles in Infisical stay as they are; only a proxy or gateway at `localhost` needs another address, as a box does
-   not reach it), choose the services per project, enter the [Claude accounts](claude-accounts.md), and press *Create
-   Box* for each project ([Boxes](#boxes)). In each box you [sign in](#sign-in-in-a-box) once.
+   bundles in Infisical stay as they are; only a proxy or gateway at `localhost`, in box mode at any address of this
+   computer, needs another address, as a box does not reach it), choose the services per project, enter the [Claude
+   accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In each box you [sign
+   in](#sign-in-in-a-box) once.
 5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
    (`~/.paseo/plugin-data/agent-vault` by default) still holds the client ID and secret.
 
-Chats from before stay on the computer, but an agent in a box does not have them: it begins with a home of its own. For
-a project with such chats Paseo does not show the history of the new ones either ([Chat history](#built-in-boxes)).
+Chats from before stay on the computer, but an agent in a box does not have them: it begins with a home of its own.
+Outside box mode Paseo then does not show the history of that project's new Claude chats either ([Chat
+history](#built-in-boxes)).
 
 ## In Infisical and Paseo
 
@@ -377,23 +379,27 @@ A box begins without your logins. Open a terminal of the project in Paseo (it ru
 once; the login lies in the box's home and stays there with *Set Up Again*:
 
 - **Claude Code:** start `claude` and type `/login`.
-- **Codex:** `codex login --device-auth`, which shows a code to enter in a browser; the plain `codex login` waits for the
-  browser on the box's own `localhost`, which your browser does not reach.
+- **Codex:** `codex login --device-auth`, which shows a code to enter in a browser. A login that waits for the browser
+  on the box's own `localhost` does not work, as your browser does not reach it.
 
 Claude needs no login in the box while it runs through [a gateway of yours](claude-accounts.md#built-in-boxes).
 
 ### Take a project back
 
-The plugin gives a project's files to its box and never takes them back by itself, not with *Delete Box* and not when you
-remove the plugin. To own them again, delete the box, then run in a terminal on the computer Paseo runs on, as the user
-Podman runs as:
+Outside box mode the plugin gives a project's files to its box and never takes them back by itself, not with *Delete
+Box* and not when you remove the plugin. To own them again, delete the box, then run in a terminal on the computer Paseo
+runs on, as the user Podman runs as:
 
 ```bash
 podman unshare chown -R -h 0:0 /path/to/the/project
 ```
 
-`0:0` is you, as rootless Podman counts. While the plugin runs, the next start of an agent, a terminal or a command in the
-project makes a box again and gives it the files again.
+`0:0` is you, as rootless Podman counts. While the plugin runs, the next start of an agent, a terminal or a command in
+the project makes a box again and gives it the files again.
+
+Not in box mode: there you gave the folders to the boxes' user yourself ([Box mode: set up and
+back](#box-mode-set-up-and-back)), Paseo and the boxes write them as that user, and no later start gives a folder back to
+it. Go back with `off` first.
 
 ### Built-in boxes: own Containerfile and agent rules
 
@@ -949,8 +955,10 @@ until it runs. The setup needs:
   other provider is turned off, and Paseo's agent tools are turned off;
 - what the [kernel must offer](limits.md#box-mode-what-the-kernel-must-offer), and the `git` named there: `on` does not
   check its version first; with an older one the daemon does not start in box mode, and `on` puts everything back;
-- the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
-  already the boxes' user's;
+- the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`), already
+  the boxes' user's. You give them to it, with everything in them, before the setup:
+  `podman unshare chown -R -P -h 1001:1001 ~/projects ~/box-homes`. As in a project with a box, you then no longer write
+  there, and read only what everyone may read;
 - `~/.local/lib/paseo-box/cli`, the [CLI wrapper's folder](#in-your-terminal-in-box-mode), on your `PATH`, before
   Paseo's `paseo` and any other;
 - `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME`, so the worktrees stay where `off` leaves

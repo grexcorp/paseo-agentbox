@@ -9,8 +9,8 @@ you, with one exception: messages need Agent Vault.
 | --- | --- | --- |
 | each project's agents in a room of their own | [Boxes](#only-boxes) | little |
 | agents that use services without holding your tokens | [Boxes and Agent Vault](#boxes-and-agent-vault) | an Infisical project and a proxy |
-| to close the ways around the boxes, on a computer that matters to you | [and box mode](#with-box-mode) | two lines in Paseo's service, one command with `sudo`; Claude and Codex only |
-| projects that ask each other | [and messages](#with-messages) | an encrypted connection from the proxy to Paseo's computer |
+| to close the ways around the boxes, on a computer that matters to you | [and box mode](#with-box-mode) | two folders handed to the boxes, two lines in Paseo's service, one command with `sudo`; Claude and Codex only |
+| projects that ask each other | [and messages](#with-messages) | a protected path from the proxy to Paseo: on the same computer, or encrypted |
 | to use several Claude subscriptions | [and accounts](#with-several-claude-accounts) | a gateway of your own |
 
 [Scheduled runs that tidy up](../messages.md#scheduled-runs) need nothing besides Paseo and work with each of them.
@@ -28,7 +28,8 @@ without asking again. Paseo's agent tools have to be off. In each box you [sign 
 
 **What it costs:** the project's files belong to its box, so you no longer write them yourself, and Paseo makes no
 commits or worktrees there; the agent does that in the box. You can [take a project
-back](../setup.md#take-a-project-back). Box mode gives Paseo's commits and worktrees back.
+back](../setup.md#take-a-project-back). Box mode gives Paseo's commits back, and its worktrees once [their folder lies
+with the projects](../setup.md#box-mode-built-in-boxes).
 
 **What it does not protect:**
 
@@ -68,8 +69,10 @@ or on one that is always on.
 **What you get in addition:** what an agent leaves in a project, such as a port script or a program in its Git
 configuration, no longer runs as you, and the boxes do not reach the network addresses of this computer.
 
-**What you set up:** two folders named in Paseo's service, *Set Up Box Mode…* in the *Boxes* tab, then one command with
-`sudo` for the network guard ([Box mode: set up from the app](../setup.md#box-mode-set-up-from-the-app)).
+**What you set up:** two folders, one with your projects and one for the boxes' homes, which you [give to the boxes'
+user](../setup.md#box-mode-set-up-and-back) and name in Paseo's service. Then *Set Up Box Mode…* in the *Boxes* tab, and
+one command with `sudo` for the network guard ([Box mode: set up from the
+app](../setup.md#box-mode-set-up-from-the-app)).
 
 **What it costs:**
 

@@ -7,11 +7,11 @@ each project runs in a box of its own, as with this plugin, or as its own user. 
 agents' environment (and with it their session tokens), the plugin's settings and the credential files, and the
 assignment is a convenience, not a boundary.
 
-A box keeps its agent in, but Paseo itself runs outside the boxes, as you. Without [box
+A box keeps its agent in, but Paseo itself runs outside the boxes. Without [box
 mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
 on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
 can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
-are not kept apart by project either ([Limits](limits.md#attachments)).  The plugin is no sandbox. Paseo runs plugins
+are not kept apart by project either ([Limits](limits.md#attachments)). The plugin is no sandbox. Paseo runs plugins
 unsandboxed as the daemon user. Anyone who can manage the Paseo daemon (everyone with its password) can change the
 assignment. What you can do about it, from an own user for Paseo to the host identity's trusted IPs: [Recommended
 hardening](hardening.md).
@@ -649,10 +649,11 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup's check *Box
   mode* is red and closes every start through Paseo's launch hooks, and the plugin's starter refuses what Paseo starts
   without them ([Setup](setup.md#box-mode-the-network-guard)). Both look at the guard's unit and its rules file, since
-  the loaded rules can't be read without root: rules flushed by hand (`nft flush ruleset`) they do not notice until the
-  unit loads them again (`sudo systemctl restart paseo-box-net-guard.service`). Not covered: pasta options of the host's
-  `containers.conf` (`pasta_options`) other than the two map options, which the box's own options override: `-T` there
-  would forward ports of the box's loopback to the host's loopback, which the guard leaves open.
+  the loaded rules can't be read without root: they do not notice rules flushed by hand (`nft flush ruleset`). The rules
+  then stay gone, with the check green, until the unit loads them again
+  (`sudo systemctl restart paseo-box-net-guard.service`). Not covered: pasta options of the host's `containers.conf` (`pasta_options`) other than
+  the two map options, which the box's own options override: `-T` there would forward ports of the box's loopback to the
+  host's loopback, which the guard leaves open.
 - **Files:** a box mounts only its project, its worktrees, its home, Paseo's two attachment folders and the copies named
   below, never
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
