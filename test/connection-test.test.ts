@@ -8,7 +8,7 @@ import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, nth, settle, boundChecked, builtInEnv } from "./harness";
+import { createHarness, nth, settle, boundChecked, builtInEnv, until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 import { testedSettings } from "../shared/settings";
@@ -289,7 +289,9 @@ async function notSetUp() {
     clientSecretFile: "",
     proxyUrl: "",
   });
-  await settle();
+  // The plugin makes its messages part's keys right after its start; what a test compares starts after them.
+  const keys = ["secret", "fingerprint"].map((name) => join(s.h.dir, "data", "switchboard", name));
+  await until(() => keys.every((path) => existsSync(path)), "the start has written its keys");
   return {
     ...s,
     enter: (values: object) => s.h.rpc("agentbox.test-connection", { entered: { ...ENTERED(), ...values } }),
