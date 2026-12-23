@@ -280,15 +280,18 @@ function filesIn(dir: string): Record<string, string> {
   );
 }
 
-/** A plugin that is not set up, and a test of values entered in the app. */
-async function notSetUp() {
-  const s = start({
-    infisicalUrl: "https://app.infisical.com",
-    projectId: "",
-    clientIdFile: "",
-    clientSecretFile: "",
-    proxyUrl: "",
-  });
+/** A plugin that is not set up, and a test of values entered in the app. `options`: as `start` takes them. */
+async function notSetUp(options?: Parameters<typeof start>[1]) {
+  const s = start(
+    {
+      infisicalUrl: "https://app.infisical.com",
+      projectId: "",
+      clientIdFile: "",
+      clientSecretFile: "",
+      proxyUrl: "",
+    },
+    options,
+  );
   // The plugin makes its messages part's keys right after its start; what a test compares starts after them.
   const keys = ["secret", "fingerprint"].map((name) => join(s.h.dir, "data", "switchboard", name));
   await until(() => keys.every((path) => existsSync(path)), "the start has written its keys");
@@ -376,36 +379,37 @@ test("connection test of entered values: credential files named in the app are r
 });
 
 test("connection test of entered values: a stop of the plugin in the middle leaves no session", async () => {
+  // Infisical has made the session, but its answer reaches the test only once the stop has begun.
   let fetched = () => {};
   const created = new Promise<void>((resolve) => (fetched = resolve));
-  const { h, stop } = start(
-    { projectId: "", clientIdFile: "", clientSecretFile: "", proxyUrl: "" },
-    {
-      connectionTest: {
-        createApi: (s: any, id: string, secret: string) => {
-          const real = new InfisicalClient({
-            baseUrl: s.infisicalUrl,
-            projectId: s.projectId,
-            readCredentials: async () => ({ id, secret }),
-            relogin: false,
-          });
-          return Object.assign(Object.create(real), {
-            createSession: async (input: any, signal?: AbortSignal) => {
-              const session = await real.createSession(input, signal);
-              fetched();
-              await settle(20);
-              return session;
-            },
-          });
-        },
+  let answer = () => {};
+  const stopping = new Promise<void>((resolve) => (answer = resolve));
+  const { stop, enter } = await notSetUp({
+    connectionTest: {
+      createApi: (s: any, id: string, secret: string) => {
+        const real = new InfisicalClient({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id, secret }),
+          relogin: false,
+        });
+        return Object.assign(Object.create(real), {
+          createSession: async (input: any, signal?: AbortSignal) => {
+            const session = await real.createSession(input, signal);
+            fetched();
+            await stopping;
+            return session;
+          },
+        });
       },
     },
-  );
-  await settle();
-  const run = h.rpc("agentbox.test-connection", { entered: ENTERED() }).catch(() => null);
+  });
+  const run = enter({}).catch(() => null);
   await created;
   assert.equal(mock.activeSessions().length, 1);
-  await stop();
+  const stopped = stop();
+  answer();
+  await stopped;
   await run;
   assert.equal(mock.activeSessions().length, 0);
 });
