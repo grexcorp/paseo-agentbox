@@ -6,7 +6,7 @@ import { boxCounts, boxListState, boxStates, type BoxesRead } from "../client/bo
 import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsModel } from "../client/connections-model";
-import { mapView } from "../client/connections-map";
+import { FIRST, focusView } from "../client/connections-focus";
 import type { Known } from "../client/known";
 import type { BoxJob } from "../shared/box-actions";
 import { answer, anyHost, box, CHECKED, iso, params } from "./connections.fixtures";
@@ -119,25 +119,25 @@ test("while the list loads every box is being read; a list that can't be read, o
   );
 });
 
-test("N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show yet", () => {
+test("N3: one state per box in both places: a project's Boxes row and its card on the Connections page show the same dot and word, also while the list loads or can't be read, and busy for an action sent that the list does not show yet", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: given }) => {
-      // The actions sent are the box list's, so a box one tab sent at is busy on both.
+      // The actions sent are the box list's, so a box something was sent at is busy in both.
       const states = boxStates(given.projects, given.boxes, given.boxesSent);
       const rows = boxesView(given.projects, given.boxes, { ...NO_TAB_STATE, pending: given.boxesSent }).projects;
       const model = connectionsModel(given);
-      const nodes = mapView(model, null).columns.find((c) => c.key === "projects")!.nodes;
       given.projects.forEach((p, i) => {
         const row = rows[i]!;
         const part = model.projects.find((m) => m.id === p.id)!.box;
-        const node = nodes.find((n) => n.key === p.id)!;
+        const { middle } = focusView(model, null, { ...FIRST, chosen: { kind: "project", key: p.id } });
+        assert.ok(middle !== null && "box" in middle);
         assert.equal(row.projectId, p.id);
         if (states.state === "reading") {
           // Being read: both say so, without a dot.
           assert.deepEqual(row.line, { text: BOX_TEXTS.checking });
           assert.deepEqual(part, { word: BOX_TEXTS.checking, dot: null });
         } else if (states.state === "failed") {
-          // Not readable: no box at any project on either tab; Boxes says so in each row, the map once above its list.
+          // Not readable: no box at any project in either place; Boxes says so in each row, the page once above its picture.
           assert.deepEqual([row.line, part], [{ text: BOX_TEXTS.unread }, null]);
         } else {
           const one = states.value.projects[i]!;
@@ -145,9 +145,9 @@ test("N3: one state per box in both tabs: a project's Boxes row and its node on 
           const dot = one.line === null ? null : one.line.dot;
           assert.deepEqual([row.line.state?.word ?? row.line.text, row.line.state?.dot ?? null], [word, dot]);
           assert.deepEqual(part, { word, dot });
-          assert.ok(node.accessibilityLabel.includes(word), node.accessibilityLabel);
         }
-        assert.equal(node.dot, part?.dot ?? null);
+        // The card on the Connections page shows that part as it is.
+        assert.equal(middle.box, part);
       });
     }),
     params,

@@ -1,0 +1,759 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { BOX_TEXTS } from "../client/boxes-texts";
+import { noticesOf } from "../client/connections-list";
+import { connectionsModel, type Inputs } from "../client/connections-model";
+import type { Curve } from "../client/connections-place";
+import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle } from "../client/nav";
+import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
+import { answer, inputs, JOB_ACTIVE, read, ROUTES, valueOf } from "./connections.fixtures";
+import {
+  commentedOut,
+  functionIn,
+  importGraph,
+  initializers,
+  jsxIn,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  propertyName,
+  returnedJsx,
+  writesIn,
+} from "./source-code";
+
+/*
+ * What the Connections page may do and says besides its picture: what it reads, requests and writes, the sentences
+ * above it, the frame its curves are drawn in, and every way that leads to it.
+ */
+
+const ROOT = join(import.meta.dirname, "..");
+const PAGE = "client/connections-page.tsx";
+const PICKS = "client/connections-picks.tsx";
+const FRAME = "client/connections-frame.tsx";
+/** The dialogs that change a project's services and its account. */
+const DIALOGS = "client/connections-dialogs.tsx";
+/** The sheet that changes a project's routes and rules (what it may write: test/connections.sheet.test.ts). */
+const SHEET = "client/connections-sheet.tsx";
+const SHEET_READS = "client/connections-sheet-reads.ts";
+const ROUTE_READS = "client/sb-route-reads.ts";
+const STORE = "client/settings-store.ts";
+const UPDATE = "client/settings-update.ts";
+const code = (file: string) => readFileSync(join(ROOT, file), "utf8");
+/** The page in the frame, read from its source, as Paseo's parts load only in Paseo: a fixed text (N12), so this is all of it. */
+const FRAME_PAGE = ((page) => {
+  assert.ok(page !== undefined && ts.isNoSubstitutionTemplateLiteral(page), "FRAME_PAGE is no fixed text");
+  return page.text;
+})(initializers(parseSource(FRAME, code(FRAME)), "FRAME_PAGE")[0]);
+
+// ---- What the page reads, requests and writes ------------------------------------------------------
+
+/** What a file of the page's graph may do, by what the check looks at; anything else found is a problem. */
+type Allowed = Readonly<Record<string, readonly string[]>>;
+
+/** The requests the plugin's server gets from the page, each sent by its one home. */
+const REQUESTS: Allowed = {
+  "client/box-list.ts": ["boxesRpc"],
+  "client/service-list.ts": ["catalogRpc"],
+  "client/sb-job-reads.ts": ["jobStatusRpc"],
+  [ROUTE_READS]: ["pairNotesRpc", "listenerStatusRpc"],
+  // While the job is here Paseo's lists; while a sheet is open the rest.
+  [SHEET_READS]: ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "deleteAgentScheduleRpc"],
+  // Check Again asks Infisical itself for the services.
+  "client/read-again.ts": ["catalogRpc"],
+};
+const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-again.ts");
+
+/** The settings documents read, each where it is read. */
+const DOCUMENTS: Allowed = {
+  [STORE]: ["settingsDefinition", "deviceSettings"],
+  [PAGE]: ["claudeSettingsDefinition", "messagesDefinition"],
+  [DIALOGS]: ["claudeSettingsDefinition"],
+  [SHEET]: ["messagesDefinition"],
+};
+
+/** What asks for a query's answer again or changes it, in every file of the graph. */
+const RELOADS = [
+  "invalidateQueries",
+  "refetchQueries",
+  "resetQueries",
+  "removeQueries",
+  "fetchQuery",
+  "prefetchQuery",
+  "setQueryData",
+  "ensureQueryData",
+  "refetch",
+];
+const RELOADING: Allowed = {
+  // Check Again, for what the page shows.
+  "client/read-again.ts": ["setQueryData", "invalidateQueries"],
+  // The agent schedules, after one is deleted (`onlySchedulesReload`).
+  [SHEET_READS]: ["invalidateQueries"],
+  // A project's status in its workspace, after its services changed.
+  "client/project-services.tsx": ["invalidateQueries"],
+  // The Overview's answer of its own check of the connection; the page asks for none.
+  "client/connection-state.ts": ["setQueryData"],
+};
+
+/** What writes a settings document (`writesIn`): the updater's hook and function, the resets, a document's own writes. */
+const SETTINGS_WRITERS = {
+  functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"],
+  methods: ["save", "reset", "reload"],
+};
+/** The functions a settings write may stand in: the plugin's one updater and reset, and the page's three writers. */
+const WRITING: Allowed = {
+  [STORE]: ["useSettingsUpdater", "useDeviceSetting"],
+  [UPDATE]: ["updateDocument", "resetDocument", "resetAndSay"],
+  [SHEET]: ["useSheetWrites"],
+  [DIALOGS]: ["ServicesDialog", "AccountDialog"],
+};
+
+/** What no file of the page's graph has: a way to the outside, or a request but the plugin's own. */
+const NEVER = [
+  /\buseMutation\(/,
+  /\bfetch\(/,
+  /XMLHttpRequest/,
+  /WebSocket/,
+  /EventSource/,
+  /sendBeacon/,
+  /\bopenExternalUrl\(|[{,]\s*openExternalUrl\s*[,}]/,
+  /Linking\./,
+  /child_process/,
+  // A device setting: the page keeps nothing on a device.
+  /\buseDeviceSetting\(/,
+];
+
+/** The page's own modules, which its graph must hold: a check of a graph without them would say nothing of them. */
+const OWN = [
+  "client/connections-model.ts",
+  "client/connections-focus.ts",
+  "client/connections-list.ts",
+  "client/connections-texts.ts",
+  "client/connections-place.ts",
+  "client/connections-spots.ts",
+  PICKS,
+  "client/connections-picture.tsx",
+  FRAME,
+  DIALOGS,
+  SHEET,
+  "client/connections-sheet-view.ts",
+  "client/sb-routes.ts",
+  ...Object.keys(REQUESTS),
+];
+
+/** Whether the sheet reads' one reload, read from its parsed code, is `….invalidateQueries({ queryKey: SB_AGENT_SCHEDULES_KEY })`. */
+function onlySchedulesReload(source: string): boolean {
+  const reloads = nodesIn(parseSource(SHEET_READS, source)).filter(
+    (n): n is ts.PropertyAccessExpression => ts.isPropertyAccessExpression(n) && RELOADS.includes(n.name.text),
+  );
+  if (reloads.length !== 1) return false;
+  const call = reloads[0]!.parent;
+  if (!ts.isCallExpression(call) || call.expression !== reloads[0] || call.arguments.length !== 1) return false;
+  const [argument] = call.arguments;
+  return (
+    ts.isObjectLiteralExpression(argument!) &&
+    argument.properties.length === 1 &&
+    objectOf(argument).get("queryKey") === "SB_AGENT_SCHEDULES_KEY"
+  );
+}
+
+/**
+ * What would let the page do more than it says: a module of its import graph, however deep, that is part of the daemon,
+ * sends another request, reads another settings document, asks for an answer again on its own, opens a way to the
+ * outside, or writes settings outside the three writers. Empty when it holds.
+ */
+function pageProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
+  const problems: string[] = [];
+  const graph = importGraph(PAGE, override);
+  const only = (allowed: Allowed, file: string, found: Iterable<string>, what: string) => {
+    for (const one of found) if (!allowed[file]?.includes(one)) problems.push(`${file} ${what} ${one}`);
+  };
+  const named = (source: string, pattern: RegExp) => [...source.matchAll(pattern)].map((m) => m[1] ?? m[0]);
+  for (const [file, source] of graph) {
+    if (!/^(?:client|shared)\//.test(file)) problems.push(`${file} is not client or shared code`);
+    only(REQUESTS, file, named(source, /\buseRpc\((\w*)/g), "requests");
+    only(DOCUMENTS, file, named(source, /\buseSettings\((\w*)/g), "reads the settings");
+    only(RELOADING, file, named(source, new RegExp(`\\b(?:${RELOADS.join("|")})\\b`, "g")), "reloads:");
+    if (/\buse(?:Query|Queries|SuspenseQuery|InfiniteQuery)\(/.test(source) && !QUERIES.includes(file))
+      problems.push(`${file} runs a query`);
+    for (const pattern of NEVER)
+      if (pattern.test(source) && !(file === STORE && pattern.source.includes("useDeviceSetting")))
+        problems.push(`${file}: ${pattern.source}`);
+    if (file === SHEET_READS && !onlySchedulesReload(source)) problems.push(`${file} reloads: more than its key`);
+  }
+  for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS))
+    if (inside === null || !WRITING[file]?.includes(inside))
+      problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
+  for (const file of OWN) if (!graph.has(file)) problems.push(`${file} is not in the page's graph`);
+  return problems;
+}
+
+/** One thing planted in a file of the graph: how its code changes, and how the problem begins that must be found. */
+type Plant = [file: string, change: (source: string) => string, problem: string];
+/** `added` at the end of a file; `line` at its start; `to` in place of `from`, which must stand there. */
+const after = (added: string) => (source: string) => `${source}\n${added}\n`;
+const before = (line: string) => (source: string) => `${line}\n${source}`;
+const instead = (from: string, to: string) => (source: string) => {
+  assert.ok(source.includes(from), from);
+  return source.replace(from, () => to);
+};
+/** Fails unless the check finds each of the things planted, all planted at once. */
+function finds(...plants: Plant[]): void {
+  const planted = new Map<string, string>();
+  for (const [file, change] of plants) planted.set(file, change(planted.get(file) ?? code(file)));
+  const problems = pageProblems(planted);
+  for (const [, , problem] of plants)
+    assert.ok(
+      problems.some((p) => p.startsWith(problem)),
+      `${problem}\n${problems.join("\n")}`,
+    );
+}
+
+test("N7: the Connections page reads, and writes only from its sheet and its two dialogs: no module it imports, however deep, sends another request, reads another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", () => {
+  assert.deepEqual(pageProblems(), []);
+});
+
+test("N7: the check of what the page may do fails on a request, a reload or a write planted anywhere it could be missed", () => {
+  // Another module's hook, however the module is imported.
+  const hooks = "client/credentials.tsx requests";
+  finds([PAGE, before('import { useCredentialStatus } from "./credentials";'), hooks]);
+  finds(
+    [PAGE, before("import { useCredentialStatus } from './credentials';"), hooks],
+    [PAGE, after('void import("./proxy-ca");'), "client/proxy-ca.tsx requests"],
+  );
+  const again = (name: string) => after(`export const ${name}Again = (c: { ${name}(): void }) => c.${name}();`);
+  const other = after("export function useOther() { return useSettingsUpdater(useVaultSettings()); }");
+  finds(
+    // Each allowance stays where it is.
+    [SHEET_READS, after("export const useSet = () => useRpc(setTokenRpc);"), `${SHEET_READS} requests setTokenRpc`],
+    [
+      DIALOGS,
+      after("export const useIt = () => useSettings(messagesDefinition);"),
+      `${DIALOGS} reads the settings messagesDefinition`,
+    ],
+    [PICKS, after("export const useIt = () => useQuery({});"), `${PICKS} runs a query`],
+    [PAGE, after('export const go = () => openExternalUrl("https://example.com");'), `${PAGE}: \\bopenExternalUrl`],
+    [PAGE, after('export const useIt = () => useDeviceSetting("introDone");'), `${PAGE}: \\buseDeviceSetting`],
+    // A reload, however it is reached, also in a module that has one of its own.
+    [PAGE, again("invalidateQueries"), `${PAGE} reloads: invalidateQueries`],
+    [SHEET, again("invalidateQueries"), `${SHEET} reloads: invalidateQueries`],
+    [DIALOGS, again("invalidateQueries"), `${DIALOGS} reloads: invalidateQueries`],
+    [ROUTE_READS, again("removeQueries"), `${ROUTE_READS} reloads: removeQueries`],
+    [SHEET_READS, again("resetQueries"), `${SHEET_READS} reloads: resetQueries`],
+    [
+      PAGE,
+      after("export const more = (q: { refetch(): void }) => { const r = q.refetch; r(); };"),
+      `${PAGE} reloads: refetch`,
+    ],
+    // A write outside the three writers, in the page's own modules.
+    [PAGE, after("export const put = (d: { save(): void }) => d.save();"), `${PAGE} writes settings in put`],
+    [PAGE, other, `${PAGE} writes settings in useOther`],
+    [SHEET, other, `${SHEET} writes settings in useOther`],
+    [DIALOGS, other, `${DIALOGS} writes settings in useOther`],
+  );
+  // The sheet reads' one reload: a second one beside it, and one of another key.
+  const moreThanItsKey = `${SHEET_READS} reloads: more than its key`;
+  finds([SHEET_READS, again("invalidateQueries"), moreThanItsKey]);
+  finds([SHEET_READS, instead("{ queryKey: SB_AGENT_SCHEDULES_KEY }", "{ queryKey: SB_LISTS_KEY }"), moreThanItsKey]);
+});
+
+test("N7: the check of what the page may do fails on a settings write anywhere in its graph, not only in its own modules", () => {
+  const projects = "client/tab-projects.ts";
+  const own = (name: string) => `${projects} writes settings in ${name}`;
+  finds(
+    // A helper of another module that writes, by each of the writers, also under another name.
+    [
+      projects,
+      before(
+        'import { useSettingsUpdater, useVaultSettings, useSettingsUpdater as useWriter } from "./settings-store";\nimport { resetAndSay, resetDocument, updateDocument, updateDocument as stamp } from "./settings-update";',
+      ),
+      own("useUpdater"),
+    ],
+    [
+      projects,
+      after(
+        "export function useUpdater() { const up = useSettingsUpdater(useVaultSettings()); return () => void up((v) => ({ ...v, defaultServices: [] })); }",
+      ),
+      own("useUpdater"),
+    ],
+    [
+      projects,
+      after(
+        "export function useUpdate() { const s = useVaultSettings(); return () => void updateDocument(() => s, (v) => ({ ...v, defaultServices: [] })); }",
+      ),
+      `${own("useUpdate")}: updateDocument(`,
+    ],
+    [
+      projects,
+      after("export function useClear() { const s = useVaultSettings(); return () => void resetDocument(s); }"),
+      `${own("useClear")}: resetDocument(`,
+    ],
+    [
+      projects,
+      after(
+        "export function useClearing() { const s = useVaultSettings(); return () => void resetAndSay(s, { error() {} }); }",
+      ),
+      `${own("useClearing")}: resetAndSay(`,
+    ],
+    [
+      projects,
+      after(
+        "export function useStamp() { const s = useVaultSettings(); return () => void stamp(() => s as never, (v: { defaultServices: string[] }) => ({ ...v, defaultServices: [] })); }",
+      ),
+      `${own("useStamp")}: stamp(`,
+    ],
+    [
+      projects,
+      after(
+        "export function useNamed() { const w = useWriter(useVaultSettings()); return () => void w((v) => ({ ...v, defaultServices: [] })); }",
+      ),
+      `${own("useNamed")}: useWriter(`,
+    ],
+    // A write helper beside `updateDocument`, as an arrow or a function, and a save named by a string.
+    [
+      UPDATE,
+      after(
+        "export const arrow = (doc: Updatable<{ defaultServices: string[] }>) => doc.save({ defaultServices: [] }, doc.revision!);",
+      ),
+      `${UPDATE} writes settings in arrow`,
+    ],
+    [
+      UPDATE,
+      after(
+        "export function put(doc: Updatable<{ defaultServices: string[] }>) { return doc.save({ defaultServices: [] }, doc.revision!); }",
+      ),
+      `${UPDATE} writes settings in put`,
+    ],
+    [
+      UPDATE,
+      after(
+        'export const byString = (doc: Updatable<{ defaultServices: string[] }>) => doc["save"]({ defaultServices: [] }, doc.revision!);',
+      ),
+      `${UPDATE} writes settings in byString`,
+    ],
+    // A third writer in the settings store, beside its two.
+    [
+      STORE,
+      after(
+        "export function useIntroReset() { const d = useSettingsUpdater<DeviceDocument>(useSettings(deviceSettings)); return () => void d((v) => ({ ...v, introDone: false })); }",
+      ),
+      `${STORE} writes settings in useIntroReset`,
+    ],
+  );
+  // A writer exported under another name, and imported by that one.
+  finds(
+    [
+      PAGE,
+      before('import { stamp as put } from "./tab-projects";\nimport { useWriter } from "./settings-store";'),
+      `${PAGE} writes settings in Connections: put`,
+    ],
+    [
+      PAGE,
+      instead("const nav = useNav();", "const nav = useNav();\n  void put; void useWriter;"),
+      `${PAGE} writes settings in Connections: useWriter`,
+    ],
+    [
+      projects,
+      before('export { updateDocument as stamp } from "./settings-update";'),
+      `${PAGE} writes settings in Connections: put`,
+    ],
+    [STORE, after("export { useSettingsUpdater as useWriter };"), `${PAGE} writes settings in Connections: useWriter`],
+  );
+});
+
+/**
+ * What the page's two dialogs write but should not, read from their parsed code. The services dialog hands its updater
+ * to the editor of the Agent Vault tab (`ProjectServicesEditor`) with its own project; the account dialog's one change is
+ * `setProjectAccount` for its own project. Nothing else has an updater, and neither hands it on under another name.
+ */
+function dialogProblems(source: string): string[] {
+  const problems: string[] = [];
+  const file = parseSource(DIALOGS, source);
+  const updaters: Record<string, string> = {
+    ServicesDialog: "useSettingsUpdater(settings)",
+    AccountDialog: "useSettingsUpdater(document)",
+  };
+  const documents: Record<string, [string, string]> = {
+    ServicesDialog: ["settings", "useVaultSettings()"],
+    AccountDialog: ["document", "useSettings(claudeSettingsDefinition)"],
+  };
+  const calls = nodesIn(file).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "useSettingsUpdater");
+  if (calls.length !== 2) problems.push(`${calls.length} updaters`);
+  for (const name of Object.keys(updaters)) {
+    const dialog = functionIn(DIALOGS, name, source);
+    const [document, made] = documents[name]!;
+    if (printed(dialog.parameters[0]!) !== "{ project, theme, close }: ProjectDialog")
+      problems.push(`${name} takes ${printed(dialog.parameters[0]!)}`);
+    if (initializers(dialog, document).map(printed).join() !== made) problems.push(`${name}: ${document}`);
+    if (initializers(dialog, "update").map(printed).join() !== updaters[name]) problems.push(`${name}: update`);
+    if (initializers(dialog, "project").length > 0) problems.push(`${name} makes a project of its own`);
+    for (const node of nodesIn(dialog)) {
+      if (!ts.isIdentifier(node) || node.text !== "update") continue;
+      const at = node.parent;
+      if (ts.isVariableDeclaration(at) && at.name === node) continue;
+      if (ts.isJsxAttribute(at) && at.name === node) continue;
+      if (name === "AccountDialog" && ts.isCallExpression(at)) {
+        const [first, change] = at.arguments;
+        if (
+          printed(at.expression) === "updateChanged" &&
+          first === node &&
+          printed(change!) === "(v) => setProjectAccount(v, project.id, chosen)"
+        )
+          continue;
+      }
+      if (name === "ServicesDialog" && ts.isJsxExpression(at) && ts.isJsxAttribute(at.parent)) {
+        const [editor] = jsxIn(dialog, "ProjectServicesEditor");
+        const attributes = editor?.attributes;
+        if (
+          printed(at.parent.name) === "update" &&
+          at.parent.parent.parent === (editor?.node as ts.Node) &&
+          attributes?.get("projectId") === "project.id" &&
+          attributes.get("values") === "values.value"
+        )
+          continue;
+      }
+      problems.push(`${name} uses its updater: ${printed(at)}`);
+    }
+  }
+  return problems;
+}
+
+test("N7: the services dialog changes only its project's services, in the Agent Vault tab's editor, the account dialog only its project's account, each through its one updater", () => {
+  const source = code(DIALOGS);
+  assert.deepEqual(dialogProblems(source), []);
+  const planted: Array<[string, string]> = [
+    ["projectId={project.id}", "projectId={projectOf()}"],
+    ["setProjectAccount(v, project.id, chosen)", "setProjectAccount(v, other, chosen)"],
+    ["setProjectAccount(v, project.id, chosen)", "removeAccount(v, project.id)"],
+    ["const catalog = useCatalog();", "const catalog = useCatalog();\n  void update((v) => v);"],
+    ["const toast = useToast();", "const toast = useToast();\n  const put = update;"],
+    ["const toast = useToast();", "const toast = useToast();\n  const more = useSettingsUpdater(useVaultSettings());"],
+    ["const values = loaded(settings);", "const values = loaded(settings);\n  const project = { id: chosenId };"],
+    ["useSettingsUpdater(document)", "useSettingsUpdater(useSettings(messagesDefinition))"],
+  ];
+  for (const [from, to] of planted) {
+    assert.ok(source.includes(from), from);
+    assert.notDeepEqual(dialogProblems(source.replace(from, () => to)), [], to);
+  }
+});
+
+/**
+ * The page's reads of the routes, on its code or other code (the planted ones): the messages document, and a route's two
+ * reads through their one home with the Messages tab's keys, each once, as often as the box list is read (its `pace`),
+ * handed to the model as the view models take them.
+ */
+function routeReadsCheck(source: string): void {
+  const page = functionIn(PAGE, "Connections", source);
+  const calls = (name: string) =>
+    nodesIn(page).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
+  assert.deepEqual(
+    nodesIn(page)
+      .filter((n) => ts.isVariableDeclaration(n) && n.initializer !== undefined)
+      .map((n) => n as ts.VariableDeclaration)
+      .filter((d) => printed(d.initializer!) === "useBoxList(host.id)")
+      .map((d) => printed(d.name)),
+    ["{ answer, pending, pace }"],
+  );
+  assert.deepEqual(
+    calls("usePairNotes").map((c) => c.arguments.map(printed)),
+    [["messages", "pace"]],
+  );
+  assert.deepEqual(
+    calls("useListenerStatus").map((c) => c.arguments.map(printed)),
+    [["messages", "jobStatus", "pace"]],
+  );
+  assert.deepEqual(initializers(page, "messages").map(printed), ["loaded(messagesDocument)"]);
+  assert.deepEqual(initializers(page, "messagesDocument").map(printed), ["useSettings(messagesDefinition)"]);
+  // Where the job is: the one read of the job's status, with the other tabs' key (the document's revision).
+  assert.deepEqual(initializers(page, "jobStatus").map(printed), [
+    'useJobStatus(messages, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null)',
+  ]);
+  const model = calls("connectionsModel");
+  assert.equal(model.length, 1);
+  const given = objectOf(model[0]!.arguments[0]);
+  assert.deepEqual(
+    ["messages", "notes", "listener", "jobStatus"].map((key) => given.get(key)),
+    ["messages", "notesRead(notes)", "known(listener)", "jobStatus"],
+  );
+}
+
+test("the page reads the messages document and a route's two reads with the Messages tab's keys, as often as it reads the box list", () => {
+  const source = code(PAGE);
+  routeReadsCheck(source);
+  for (const [line, instead] of [
+    ["const notes = usePairNotes(messages, pace);", "const notes = usePairNotes(messages, 2000);"],
+    [
+      "const listener = useListenerStatus(messages, jobStatus, pace);",
+      "const listener = useListenerStatus(messages, jobStatus);",
+    ],
+    [
+      "const { answer, pending, pace } = useBoxList(host.id);",
+      "const { answer, pending } = useBoxList(host.id);\n  const pace = 1000;",
+    ],
+  ])
+    assert.throws(() => routeReadsCheck(commentedOut(source, line!, instead!)), assert.AssertionError, line);
+  // The box list's pace is the one its query reads at.
+  const hook = functionIn("client/box-list.ts", "useBoxList");
+  assert.deepEqual(initializers(hook, "pace").map(printed), ["paceOf(query.data)"]);
+  const query = nodesIn(hook).find(
+    (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "useQuery",
+  );
+  assert.equal(objectOf(query!.arguments[0]).get("refetchInterval"), "(q) => paceOf(q.state.data)");
+});
+
+// ---- What it says above the picture ----------------------------------------------------------------
+
+const notices = (patch: Partial<Inputs> = {}) => noticesOf(connectionsModel(inputs(patch)));
+
+test("several documents not readable at once: one sentence each, boxes first, each with the tab that says why", () => {
+  const failed = { state: "failed" } as const;
+  assert.deepEqual(notices({ boxes: failed, claude: failed, vault: failed, messages: failed }), [
+    { key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, tab: "boxes" },
+    {
+      key: "claude",
+      text: "Claude accounts can't be read",
+      hint: "The Claude accounts tab says what is wrong",
+      tab: "claude",
+    },
+    {
+      key: "vault",
+      text: "Agent Vault settings can't be read",
+      hint: "The Agent Vault tab says what is wrong",
+      tab: "vault",
+    },
+    {
+      key: "messages",
+      text: "Messages settings can't be read",
+      hint: "The Messages tab says what is wrong",
+      tab: "messages",
+    },
+  ]);
+  // A host without a box overview says so too; while something is still read, nothing is said to be wrong.
+  assert.deepEqual(
+    notices({ boxes: answer([], { available: false }) }).map((n) => n.key),
+    ["boxes"],
+  );
+  const reading = { state: "reading" } as const;
+  assert.deepEqual(notices({ boxes: reading, claude: reading, vault: reading, messages: reading }), []);
+  assert.deepEqual(notices(), []);
+});
+
+test("while messages are off or the routes can't be checked, one sentence says so once above the picture, with the Messages tab", () => {
+  const values = valueOf(ROUTES.messages);
+  const off = {
+    key: "messages",
+    text: "Messages between projects are off",
+    hint: "Turn them on in the Messages tab",
+    tab: "messages",
+  };
+  assert.deepEqual(notices({ ...ROUTES, messages: read({ ...values, stage2Enabled: false }) }), [off]);
+  // Without a route nothing waits for it.
+  assert.deepEqual(notices({ messages: read({ ...values, pairs: [], stage2Enabled: false }) }), []);
+  const unchecked = {
+    key: "messages",
+    text: "Messages can't be checked right now",
+    hint: "The Messages tab says what is wrong",
+    tab: "messages",
+  };
+  assert.deepEqual(notices({ ...ROUTES, notes: { state: "failed" } }), [unchecked]);
+  // Where the Agent Vault settings are what keeps them from being checked, their own sentence says it, never a second
+  // one that sends the reader to the Messages tab, which cannot.
+  const noVault = { ...ROUTES, vault: { state: "failed" } } as const;
+  assert.ok(connectionsModel(inputs(noVault)).routes!.some((r) => r.state.word === "Unknown"));
+  assert.deepEqual(
+    notices(noVault).map((n) => n.key),
+    ["vault"],
+  );
+  assert.deepEqual(notices({ ...noVault, listener: { state: "failed" } }).slice(1), [unchecked]);
+  assert.deepEqual(notices(ROUTES), []);
+});
+
+test("inactive-safe: while the job is not here, one sentence of its phase says so above the picture, with routes or none, messages on or off, and every route has the phase's word", () => {
+  const values = valueOf(ROUTES.messages);
+  for (const stage2Enabled of [true, false])
+    for (const pairs of [values.pairs, []]) {
+      const given = {
+        ...ROUTES,
+        jobStatus: JOB_ACTIVE,
+        messages: read(messagesSchema.parse({ ...values, activeIn: "not-here", stage2Enabled, pairs })),
+      };
+      const what = `messages ${stage2Enabled ? "on" : "off"}, ${pairs.length} rules`;
+      const [notice, ...more] = notices(given);
+      assert.deepEqual([notice?.key, notice?.tab, more], ["messages", "messages", []], what);
+      assert.match(notice!.text, /^This job is off/, what);
+      for (const { key, state } of connectionsModel(inputs(given)).routes!)
+        assert.deepEqual([state.word, state.tone], ["Off", "muted"], `${what}: ${key}`);
+    }
+});
+
+// ---- The list's lines, the sheet's pill, the ways to the page --------------------------------------
+
+test("a line of the list is a button that says its name with its signs, and that it is the one in the middle", () => {
+  const line = functionIn(PICKS, "Line");
+  const [press, ...others] = returnedJsx(line);
+  assert.deepEqual([press!.tag, others], ["Pressable", []]);
+  assert.deepEqual(
+    ["accessibilityRole", "accessibilityLabel", "accessibilityState", "aria-current"].map((name) =>
+      press!.attributes.get(name),
+    ),
+    ['"button"', "said", "{ selected: chosen }", "chosen ? true : undefined"],
+  );
+  const [said] = jsxIn(functionIn(PICKS, "PickLine"), "Line").map((e) => e.attributes.get("said"));
+  assert.equal(said, "T.said(pick.title, pick.linked, pick.needsLook)");
+});
+
+test("a route's pill in the sheet stands in a slot as wide as the widest of the route words", () => {
+  const file = "client/route-pill.tsx";
+  const pill = functionIn(file, "RoutePill");
+  assert.deepEqual(initializers(pill, "sizers").map(printed), [
+    'ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)',
+  ]);
+  assert.deepEqual(
+    returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]),
+    [["WordSlot", "sizers", "align"]],
+  );
+  const sheet = parseSource(SHEET, code(SHEET));
+  assert.deepEqual([...jsxIn(sheet, "WordSlot"), ...jsxIn(sheet, "StatusPill")], []);
+  assert.deepEqual(
+    jsxIn(functionIn(SHEET, "TickRow"), "RoutePill").map((e) => e.attributes.get("pill")),
+    ["tick.pill"],
+  );
+});
+
+test("every way to Connections opens the page: whatever opened its tab before goes through openTab, which opens the page for it and the settings tab for any other", () => {
+  const opened: string[] = [];
+  const nav = navOf({
+    openSettings: (id) => opened.push(`settings ${id}`),
+    openScreen: ({ screenId }) => opened.push(`screen ${screenId}`),
+  });
+  for (const { id } of SETTINGS_TABS) nav.openTab(id);
+  assert.deepEqual(
+    opened,
+    SETTINGS_TABS.map(({ id }) => (id === "connections" ? `screen ${CONNECTIONS_SCREEN}` : `settings ${id}`)),
+  );
+  // The app's own way to a settings tab is used by no screen: each takes `openTab` from `useNav`.
+  const entry = "index.client.tsx";
+  for (const [file, source] of importGraph(entry)) {
+    const asked = nodesIn(parseSource(file, source))
+      .filter((n): n is ts.CallExpression => ts.isCallExpression(n))
+      .filter(({ expression: to }) => ts.isPropertyAccessExpression(to) && to.name.text === "openSettings")
+      .map((call) => call.arguments.map(printed).join());
+    assert.deepEqual(asked, { [entry]: ['"vault"'], "client/nav.tsx": ["id"] }[file] ?? [], file);
+  }
+  // And it is registered under that ID, with the title every line to it says: as a screen, never as a settings tab.
+  const source = parseSource(entry, code(entry));
+  const added = nodesIn(source).flatMap((n) =>
+    ts.isCallExpression(n) && printed(n.expression) === "client.addScreen" ? [objectOf(n.arguments[0])] : [],
+  );
+  assert.ok(added.some((s) => s.get("id") === "CONNECTIONS_SCREEN" && s.get("title") === 'tabTitle("connections")'));
+  assert.equal(tabTitle("connections"), "Connections");
+  assert.ok(nodesIn(source).some((n) => ts.isIfStatement(n) && printed(n) === "if (isPage(id)) return [];"));
+});
+
+// ---- The frame the curves are drawn in ---------------------------------------------------------------
+
+/** The frame's page run in a document of its own that keeps only what was drawn in its one SVG. */
+function frame() {
+  type Drawn = { tag: string; set: Record<string, unknown> };
+  let drawn: Drawn[] = [];
+  let hear: (event: { data: unknown }) => void = () => assert.fail("the page listens to nothing");
+  const svg = { append: (e: Drawn) => drawn.push(e), replaceChildren: () => (drawn = []) };
+  const [, script] = /<script>([^]*)<\/script>$/.exec(FRAME_PAGE)!;
+  runInNewContext(script!, {
+    document: {
+      getElementById: () => svg,
+      createElementNS: (_space: string, tag: string) => {
+        const set: Record<string, unknown> = {};
+        return { tag, set, setAttribute: (name: string, value: unknown) => (set[name] = value) };
+      },
+    },
+    addEventListener: (what: string, f: typeof hear) => {
+      if (what === "message") hear = f;
+    },
+  });
+  return { send: (data: unknown) => hear({ data }), drawn: () => drawn };
+}
+
+test("the frame draws each picture it is sent whole: a line per curve in its colour, with the arrow of a message or the dot of a use, and nothing of the one before", () => {
+  const use: Curve = { line: [0, 1, 2, 1, 4, 5, 6, 5, 8, 5], color: "#101", arrow: null, dot: [8, 5] };
+  const message: Curve = { line: [0, 9, 2, 9, 4, 7, 6, 7, 6, 7], color: "#202", arrow: [8, 7, 6, 4, 6, 10], dot: null };
+  const { send, drawn } = frame();
+  send({ curves: [use, message] });
+  const line = (d: string, stroke: string) => ({ d, fill: "none", stroke, "stroke-width": 2.25 });
+  assert.deepEqual(
+    drawn().map(({ tag, set }) => [tag, { ...set }]),
+    [
+      ["path", line("M0,1C2,1,4,5,6,5L8,5", "#101")],
+      ["circle", { cx: 8, cy: 5, r: 4, fill: "#101" }],
+      ["path", line("M0,9C2,9,4,7,6,7L6,7", "#202")],
+      ["path", { d: "M8,7L6,4,6,10z", fill: "#202" }],
+    ],
+  );
+  send({ curves: [use] });
+  assert.equal(drawn().length, 2);
+  // Anything else it hears changes nothing; without a curve it is empty.
+  for (const other of [undefined, null, "x", {}, { curves: 1 }]) send(other);
+  assert.equal(drawn().length, 2);
+  send({ curves: [] });
+  assert.deepEqual(drawn(), []);
+});
+
+test("N12: no name of a project or a service gets into the frame: its page is a fixed text, and all it is sent are the curves, which hold numbers and theme colours", () => {
+  const source = parseSource(FRAME, code(FRAME));
+  assert.equal(initializers(source, "FRAME_PAGE").length, 1);
+  const component = functionIn(FRAME, "CurvesFrame");
+  assert.equal(printed(component.parameters[0]!), "{ curves }: { curves: readonly Curve[]; }");
+  const [drawn, ...others] = jsxIn(component, "Frame");
+  assert.deepEqual([drawn!.attributes.get("html"), others], ["FRAME_PAGE", []]);
+  const sent = nodesIn(source).filter((n) => ts.isPropertyAccessExpression(n) && n.name.text === "postMessage");
+  assert.deepEqual(
+    sent.map((n) => printed(n.parent)),
+    ["frame.current?.postMessage({ curves })"],
+  );
+  // A curve's fields are numbers, but its colour, and every colour of the picture is one of the theme's.
+  const place = parseSource("client/connections-place.ts", code("client/connections-place.ts"));
+  const curve = place.statements.find((s) => ts.isInterfaceDeclaration(s) && s.name.text === "Curve");
+  assert.deepEqual(
+    (curve as ts.InterfaceDeclaration).members.map((m) => [
+      propertyName(m.name as ts.PropertyName),
+      printed((m as ts.PropertySignature).type!),
+    ]),
+    [
+      ["line", "readonly number[]"],
+      ["color", "string"],
+      ["arrow", "readonly number[] | null"],
+      ["dot", "readonly number[] | null"],
+    ],
+  );
+  const picture = parseSource("client/connections-picture.tsx", code("client/connections-picture.tsx"));
+  const [colorOf] = initializers(picture, "colorOf");
+  const colors = nodesIn(colorOf!).flatMap((n) => (ts.isCallExpression(n) ? [printed(n.expression)] : []));
+  assert.deepEqual([...new Set(colors)].sort(), ["accountLineColor", "quietTextColor", "routeLineColor"]);
+  const given = jsxIn(picture, "CurvesFrame").map((e) => [...e.attributes]);
+  assert.deepEqual(given, [[["curves", "drawn()"]]]);
+});
+
+test("N12: the frame is a picture and nothing else: behind the cards, never pressed, never read out or reached by the keyboard, with no address it may reach", () => {
+  const component = functionIn(FRAME, "CurvesFrame");
+  const [around] = jsxIn(component);
+  assert.equal(around!.tag, "View");
+  assert.deepEqual(
+    ["aria-hidden", "accessibilityElementsHidden", "importantForAccessibility"].map((n) => around!.attributes.get(n)),
+    ["true", "true", '"no-hide-descendants"'],
+  );
+  const style = objectOf(around!.values.get("style"));
+  assert.deepEqual([style.get("position"), style.get("pointerEvents")], ['"absolute"', '"none"']);
+  const [drawn] = jsxIn(component, "Frame");
+  // `csp` lists what the frame may reach; without it that is nothing.
+  assert.ok(!drawn!.attributes.has("csp") && ![...drawn!.attributes.keys()].some((name) => name.startsWith("...")));
+  assert.match(FRAME_PAGE, /<svg id="s" aria-hidden="true" focusable="false">/);
+  assert.doesNotMatch(FRAME_PAGE, /https?:(?!\/\/www\.w3\.org\/2000\/svg")|\bsrc=|\bhref=|url\(|\bimport\b|\bfetch\b/);
+  // It is drawn before the cards, so they lie over it.
+  const picture = functionIn("client/connections-picture.tsx", "Picture");
+  const row = jsxIn(picture, "View").find((e) => e.attributes.get("ref") === "frame");
+  assert.equal(row!.children[0], "<CurvesFrame>");
+});

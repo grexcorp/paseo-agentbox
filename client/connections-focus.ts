@@ -332,9 +332,8 @@ function byAccount(
   model: ConnectionsModel,
   projectsOf: ProjectsOf,
 ): Array<{ key: string; title: string; account: AccountName | null; projects: readonly ModelProject[] }> {
-  if (model.accounts.length === 0)
-    return [{ key: "projects", title: T.kinds.project, account: null, projects: model.projects }];
-  return [
+  const all = { key: "projects", title: T.kinds.project, account: null, projects: model.projects };
+  const sections = [
     ...model.accounts.map((a) => ({
       key: `account ${a.name}`,
       title: a.label,
@@ -347,7 +346,8 @@ function byAccount(
       account: null,
       projects: model.projects.filter((p) => p.account === null),
     },
-  ].filter((section) => section.projects.length > 0);
+  ];
+  return (model.accounts.length === 0 ? [all] : sections).filter((section) => section.projects.length > 0);
 }
 
 export function focusView(model: ConnectionsModel, offered: Offered | null, state: FocusState): FocusView {

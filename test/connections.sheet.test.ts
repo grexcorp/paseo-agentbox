@@ -38,16 +38,13 @@ import {
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
-import { mapLeast } from "../client/connections-map";
 import { tabProjectsOf } from "../client/tab-projects";
-import { typeScale } from "../client/type-scale";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import { MAX_CATALOG } from "../shared/rpc";
 import {
   anyHost,
-  bigModel,
   inputs,
   LISTENING,
   pair,
@@ -57,7 +54,6 @@ import {
   ROUTES,
   stringsIn,
   JOB_ACTIVE,
-  withRoutes,
 } from "./connections.fixtures";
 import { sameData } from "../shared/same-data";
 import { linearOnLongList, type Sizes } from "./linear-cost";
@@ -1556,20 +1552,15 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
  * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold to 100000, as none
  * of them has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default
  * model last, and plan mode last or missing; duplicates, each provider, model and mode is listed twice
- * (`manyLists`); shared keys and chains do not apply, they have no bucket and no reference. The map's least width
- * reads the count of the accounts and of the services and walks the routes once: the routes grow a hundred times
- * past their cap, which the model does not hold itself, and the projects, of which it reads nothing, grow a
- * hundredfold up to their cap; the accounts stay at their cap (`MAX_ACCOUNTS`, in `bigModel`), the schema's bound
- * for the class (docs/classes/more-than-linear-work.md); it has no lookup, so the hit's place, shared keys,
- * duplicates and chains do not apply. The tab's projects: Paseo's projects grow a hundredfold; shared keys, half of
- * them in one folder group and one name group; the hit at the end, the groups come in the reverse order of the
- * projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project refers to
- * another.
+ * (`manyLists`); shared keys and chains do not apply, they have no bucket and no reference. The tab's projects: Paseo's
+ * projects grow a hundredfold; shared keys, half of them in one folder group and one name group; the hit at the end, the
+ * groups come in the reverse order of the projects; duplicates and chains do not apply, as Paseo lists a project once
+ * per grouping and no project refers to another.
  */
 const PICK_SIZES = [1000, 100_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
-test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, 10 and 1000 projects with the cap of services and routes, and the routes grown a hundred times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
+test("N17: the agent's options, a provider's default agent and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
   const byProviders = (p: number) => ({
     lists: manyLists([], p, 1),
@@ -1599,23 +1590,6 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
       defaultAgent(lists, agent.provider),
     );
   }
-  const scale = typeScale(undefined);
-  linearOnLongList(
-    "mapLeast",
-    `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
-    { at: [10, MAX_PROJECTS], ceilingMs: 10 },
-    (n) => withRoutes(bigModel(n), MAX_LIST, MAX_LIST),
-    (m) => mapLeast(m, scale),
-  );
-  const routesModel = bigModel(MAX_PROJECTS);
-  assert.equal(withRoutes(routesModel, 10 * MAX_LIST).routes!.length, 10 * MAX_LIST);
-  linearOnLongList(
-    "mapLeast",
-    `routes between ${MAX_PROJECTS} projects with ${MAX_ENTRIES} services each`,
-    { at: [MAX_LIST, 100 * MAX_LIST], ceilingMs: 10 },
-    (n) => withRoutes(routesModel, n),
-    (m) => mapLeast(m, scale),
-  );
   // Paseo's projects as useTabProjects reads them: the first half in one group of a shared folder and of a shared name,
   // the rest each in a group of its own folder and of its own name, the groups in the reverse order of the projects.
   const tab = (n: number) => {

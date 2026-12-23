@@ -81,10 +81,7 @@ export function Picks({
                 accessibilityRole="header"
                 style={{ flex: 1, color: quiet }}
               >
-                {section.title}
-              </Words>
-              <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
-                {section.picks.length}
+                {T.groupTitle(section.title, section.picks.length)}
               </Words>
             </View>
           )}

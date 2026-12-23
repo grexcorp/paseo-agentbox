@@ -1,7 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { chose, FIRST, focusView, KINDS, type FocusState, type Offered, type Thing } from "../client/connections-focus";
+import {
+  chose,
+  FIRST,
+  focusView,
+  KINDS,
+  type FocusState,
+  type FocusView,
+  type Offered,
+  type Thing,
+} from "../client/connections-focus";
+import { noticesOf } from "../client/connections-list";
 import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
 import { curves, division, kept, up, type Curve, type End } from "../client/connections-place";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
@@ -17,8 +27,11 @@ import {
   ROUTES,
   stringsIn,
   valueOf,
+  withRoutes,
 } from "./connections.fixtures";
 import { linearOnLongList } from "./linear-cost";
+import { MAX_ENTRIES } from "../shared/settings";
+import { MAX_LIST } from "../shared/switchboard/settings";
 
 /*
  * What the Connections page shows, over generated hosts: the middle against the model's relations, the signs against
@@ -34,6 +47,8 @@ const things = (m: ConnectionsModel): Thing[] => [
   ...m.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
 ];
 const sorted = (keys: Iterable<string>) => [...keys].sort();
+/** An Agent Vault that has the service github and nothing else. */
+const GITHUB: Offered = { services: new Set(["github"]), bundles: new Set() };
 
 test("N1 for the page: for each project the middle has exactly the model's connections, each once", () => {
   fc.assert(
@@ -106,32 +121,169 @@ test("N4 for the page: each list has every thing of its kind once, one is in the
         );
         assert.equal(view.empty === null, picks.length > 0);
         assert.equal(picks.filter((p) => p.chosen).length, chosen.kind === kind ? 1 : 0);
-        const middle = view.middle!;
-        const near = new Set(
-          [...middle.incoming, ...middle.outgoing].flatMap((g) =>
-            g.links.map((l) => `${l.thing?.kind} ${l.thing?.key}`),
-          ),
-        );
-        for (const p of picks) {
-          const account = chosen.kind === "project" && kind === "account" && middle.account?.name === p.title;
-          if (kind !== "account") assert.equal(p.linked, near.has(`${p.thing.kind} ${p.thing.key}`));
-          else assert.equal(p.linked && !account, false);
-        }
+        // Connected to a project are the services it uses, its account, and the projects of its routes, each way.
+        const near = ({ kind: other, key }: Thing) =>
+          chosen.kind === "project"
+            ? model.projects.some(
+                (p) =>
+                  p.id === chosen.key &&
+                  (other === "service"
+                    ? (p.entries ?? []).some((e) => e.entry === key)
+                    : other === "account"
+                      ? p.account?.name === key
+                      : [...(p.routes?.out ?? []).map((r) => r.to), ...(p.routes?.in ?? []).map((r) => r.from)].some(
+                          (end) => end.id === key,
+                        )),
+              )
+            : other === "project" &&
+              model.projects.some(
+                (p) =>
+                  p.id === key &&
+                  (chosen.kind === "account"
+                    ? p.account?.name === chosen.key
+                    : (p.entries ?? []).some((e) => e.entry === chosen.key)),
+              );
+        for (const p of picks) assert.equal(p.linked, near(p.thing), `${kind} ${p.thing.key}`);
       }
     }),
     params,
   );
 });
 
-test("the head's number is that of the entries it opens, and the list has a sign at exactly their projects and services", () => {
-  const offered: Offered = { services: new Set(["github"]), bundles: new Set() };
+test("N4 for the page: the projects stand under the account they get, the accounts in the settings' order, those without one last; in one list while there is no account", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: i }) => {
+      const model = connectionsModel(i);
+      const under = (title: string, wanted: (p: ConnectionsModel["projects"][number]) => boolean) => ({
+        title,
+        projects: model.projects.filter(wanted).map((p) => p.id),
+      });
+      const expected =
+        model.accounts.length === 0
+          ? [under(T.kinds.project, () => true)]
+          : [
+              ...model.accounts.map((a) => under(a.label, (p) => p.account?.name === a.name)),
+              under(CONNECTION_TEXTS.noAccount, (p) => p.account === null),
+            ];
+      assert.deepEqual(
+        focusView(model, null, FIRST).sections.map((s) => ({
+          title: s.title,
+          projects: s.picks.map((p) => p.thing.key),
+        })),
+        expected.filter((s) => s.projects.length > 0),
+      );
+    }),
+    params,
+  );
+});
+
+test("N4 for the page: a search shows exactly the projects, services and accounts whose name holds it, whichever list was chosen, ignoring case and spaces around it, and says how many", () => {
+  fc.assert(
+    fc.property(anyHost, fc.constantFrom("web", "B", "zz", " st ", "O", "git"), ({ inputs: i }, search) => {
+      const model = connectionsModel(i);
+      const needle = search.trim().toLowerCase();
+      const hits = [
+        ...model.projects.map((p) => ({ kind: "project", key: p.id, name: p.title })),
+        ...(model.entries ?? []).map((e) => ({ kind: "service", key: e.entry, name: e.label })),
+        ...model.accounts.map((a) => ({ kind: "account", key: a.name, name: a.label })),
+      ].filter(({ name }) => name.toLowerCase().includes(needle));
+      for (const kind of KINDS) {
+        const view = focusView(model, null, { ...FIRST, kind, search });
+        const picks = view.sections.flatMap((s) => s.picks.map((p) => ({ ...p.thing, name: p.title })));
+        assert.deepEqual(picks, hits);
+        assert.equal(view.found, `${hits.length} ${hits.length === 1 ? "result" : "results"}`);
+        assert.deepEqual(view.empty, hits.length > 0 ? null : { label: T.noMatch, hint: null });
+      }
+    }),
+    params,
+  );
+});
+
+/** Every name of an account that the view shows, with its mark and what is written beside that. */
+const accountsIn = ({ sections, middle }: FocusView) => [
+  ...sections.flatMap((s) => [
+    ...(s.account === null ? [] : [{ ...s.account, beside: s.title }]),
+    ...s.picks.flatMap((p) => (p.account === null ? [] : [{ ...p.account, beside: p.title }])),
+  ]),
+  ...(middle?.account ? [{ ...middle.account, beside: "box" in middle ? middle.accountTitle : middle.title }] : []),
+];
+
+test("N6 for the page: an account's mark is placed by its position in the settings, the same wherever it stands; its name is always written beside it", () => {
   let some = 0;
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
       const model = connectionsModel(i);
-      const view = focusView(model, offered, FIRST);
+      const accounts = i.claude.state === "read" ? i.claude.value.accounts : [];
+      for (const kind of KINDS)
+        for (const chosen of things(model))
+          for (const { mark, name, beside } of accountsIn(focusView(model, null, at(chosen, { kind })))) {
+            const account = accounts[mark.slot]!;
+            assert.equal(name, account.label || account.name);
+            assert.equal(mark.initial, [...name][0]!.toUpperCase());
+            assert.equal(beside, name);
+            some += 1;
+          }
+    }),
+    params,
+  );
+  assert.ok(some > 0);
+});
+
+test("N9 for the page: an unknown state never reads as none: while a document loads or can't be read, nothing says there is no account, no service or no project to message", () => {
+  fc.assert(
+    fc.property(anyHost, ({ inputs: i }) => {
+      const model = connectionsModel(i);
+      const views = KINDS.flatMap((kind) =>
+        [null, ...things(model)].map((chosen) => focusView(model, null, at(chosen, { kind }))),
+      );
+      const said = new Set(stringsIn(views));
+      if (i.claude.state !== "read")
+        for (const none of ["No account", "No Claude accounts are listed yet"]) assert.ok(!said.has(none), none);
+      if (i.vault.state !== "read") assert.ok(!said.has("No services"));
+      if (i.messages.state !== "read")
+        for (const { middle } of views)
+          for (const group of [...(middle?.incoming ?? []), ...(middle?.outgoing ?? [])])
+            if (group.key === "from" || group.key === "to") assert.notEqual(group.empty, T.noProject);
+      if (i.boxes.state === "reading") assert.ok(!said.has(T.noBox));
+    }),
+    params,
+  );
+});
+
+test("what the middle shows of the example host: who may message it and whom it may message, each with why it doesn't work, that first, and messages within it last", () => {
+  const model = example();
+  const rows = (key: string) => {
+    const middle = focusView(model, null, at({ kind: "project", key })).middle!;
+    return [...middle.incoming, ...middle.outgoing].map((g) => [
+      T.groupTitle(g.title, g.links.length),
+      ...(g.empty === null ? g.links.map((l) => (l.reason === null ? l.title : [l.title, l.reason])) : [g.empty]),
+    ]);
+  };
+  assert.deepEqual(rows("p-shop"), [
+    ["Can be messaged by · 2", ["blog", "It doesn't have the messages service"], "research-notes"],
+    ["Can use · 4", "bundle observability", "github", "messages", "stripe"],
+    [
+      "Can message · 3",
+      ["p-gone", "Paseo no longer lists the receiving project"],
+      "research-notes",
+      "Within this project",
+    ],
+  ]);
+  assert.deepEqual(rows("p-billing"), [
+    ["Can be messaged by", "No project yet"],
+    ["Can use · 1", "stripe"],
+    ["Can message · 1", ["research-notes", "This route has more than one rule, so none applies; remove one"]],
+  ]);
+});
+
+test("the head's number is that of the entries it opens, and the list has a sign at exactly their projects and services", () => {
+  let some = 0;
+  fc.assert(
+    fc.property(anyHost, ({ inputs: i }) => {
+      const model = connectionsModel(i);
+      const view = focusView(model, GITHUB, FIRST);
       const signed = (kind: FocusState["kind"]) =>
-        focusView(model, offered, at(null, { kind }))
+        focusView(model, GITHUB, at(null, { kind }))
           .sections.flatMap((s) => s.picks)
           .filter((p) => p.needsLook)
           .map((p) => p.thing.key);
@@ -232,22 +384,65 @@ test("N2 for the page: no address, token-like value or path of the settings or t
   fc.assert(
     fc.property(anyHost, ({ inputs: i, s }) => {
       const model = connectionsModel(i);
-      for (const thing of things(model)) {
-        const all = stringsIn(focusView(model, null, at(thing)));
-        for (const secret of Object.values(s).filter((v) => typeof v === "string"))
-          assert.equal(
-            all.find((text) => text.includes(secret)),
-            undefined,
-          );
-      }
+      const all = [
+        ...stringsIn(noticesOf(model)),
+        ...KINDS.flatMap((kind) => stringsIn(focusView(model, null, at(null, { kind })))),
+        ...things(model).flatMap((thing) => stringsIn(focusView(model, GITHUB, at(thing)))),
+      ];
+      for (const secret of [
+        ...Object.values(s),
+        s.path.slice(0, s.path.lastIndexOf("/")),
+        "{account}",
+        "https://",
+        "http://",
+      ])
+        assert.equal(
+          all.find((text) => text.includes(secret)),
+          undefined,
+          secret,
+        );
     }),
     params,
   );
 });
 
-test("N10 for the page: its view is made in linear time: 20 and 1000 projects with 50 services each, none shared", () => {
-  linearOnLongList("the page's view", "projects", { at: [20, 1000], ceilingMs: 2000 }, bigModel, (model) =>
-    focusView(model, null, FIRST),
+/**
+ * Input shapes (docs/classes/more-than-linear-work.md): the projects grow with their services, each project's own, and
+ * with five routes per project, up to `MAX_LIST` of them out of the first one, which stands in the middle; also without
+ * services, so a project's work is small enough that a walk over the routes per project shows. The accounts stand at
+ * their cap, each that of many projects. The hit's place does not apply but for the middle, which is the last thing of
+ * its kind too. Duplicates and chains do not: the model holds each thing once, and a route refers to projects only.
+ */
+const lists = (model: ConnectionsModel) => {
+  const [first, last] = [model.projects[0]!, model.projects.at(-1)!];
+  const middles: Thing[] = [
+    { kind: "project", key: first.id },
+    { kind: "project", key: last.id },
+    { kind: "service", key: model.entries!.at(-1)?.entry ?? "" },
+    { kind: "account", key: model.accounts.at(-1)!.name },
+  ];
+  for (const kind of KINDS)
+    for (const chosen of middles) for (const search of ["", "p1"]) focusView(model, GITHUB, { kind, search, chosen });
+};
+
+test("N10 for the page: its view is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, with each kind of thing in the middle, in every list, with and without a search", () => {
+  linearOnLongList(
+    "the page's view",
+    `projects with ${MAX_ENTRIES} services each and five routes each`,
+    { at: [100, 1000], ceilingMs: 20_000 },
+    (n) => withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST),
+    lists,
+  );
+  linearOnLongList(
+    "the page's view",
+    "projects without services and five routes each",
+    { at: [1000, 10_000], ceilingMs: 2000 },
+    (n) => {
+      const model = bigModel(n);
+      const alone = { ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })), entries: [] };
+      return withRoutes(alone, 5 * n, MAX_LIST);
+    },
+    lists,
   );
 });
 
