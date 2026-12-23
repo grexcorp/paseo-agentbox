@@ -200,6 +200,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
     dismissChange: true,
     clientId: "id-after-stop",
     clientSecret: "secret-after-stop",
+    infisicalUrl: "https://infisical.example.com",
     account: "a",
   };
   for (const name of names) {
@@ -504,10 +505,12 @@ test("P2: a credential change whose turn comes after the stop's revocations chan
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
   // The answer is taken at once: the change may be refused while the stop runs, before the stop returns.
-  const answer = h.rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
-    () => "saved",
-    (error: unknown) => messageOf(error),
-  );
+  const answer = h
+    .rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new", infisicalUrl: mock.url })
+    .then(
+      () => "saved",
+      (error: unknown) => messageOf(error),
+    );
   await stop();
   await settle(300);
   assert.equal(await answer, STOPPED);
@@ -747,7 +750,11 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   const { h, stop } = start({ timeLimit });
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
-  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", {
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    infisicalUrl: mock.url,
+  });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle(200);
   assert.ok(
@@ -756,10 +763,12 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   );
   // Infisical takes its time with the revocation, so the save is inside its turn at the stop.
   mock.delays = { "/api/v1/agent-vault/sessions/": 1000 };
-  const saving = h.rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
-    () => "saved",
-    (error: unknown) => messageOf(error),
-  );
+  const saving = h
+    .rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new", infisicalUrl: mock.url })
+    .then(
+      () => "saved",
+      (error: unknown) => messageOf(error),
+    );
   await settle(50);
   const stopping = stop();
   await settle(50);

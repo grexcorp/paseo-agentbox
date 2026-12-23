@@ -632,6 +632,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const changes = new SerialQueue();
   let applyQueued: Promise<void> | null = null;
+  /** The first settings read have been offered to a pair of an earlier version (`bindOnce`); later ones never are. */
+  let pairBound = false;
 
   /**
    * Applies the settings as saved, in the next turn; calls while that turn waits share it. The turn of a `retry` applies
@@ -644,6 +646,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
           const state = await readToApply(retry);
+          if (state.status === "ready" && !pairBound) {
+            pairBound = true;
+            await credentials
+              .bindOnce(state.values as Settings)
+              .catch((error: unknown) =>
+                log(logLine`could not note the address of the stored credentials: ${failure(error)}`),
+              );
+          }
           if (state.status === "ready") await apply(state.values as Settings, retry);
           else log(logLine`the settings document is invalid; fix it in the plugin settings`);
           // Only now every read of this turn has answered.
@@ -1041,7 +1051,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, besideOwnFiles }) =>
+  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, infisicalUrl, besideOwnFiles }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
       const own = state.status === "ready" && credentials.setByHand(state.values as Settings);
@@ -1052,10 +1062,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       }
       // Refused values change nothing: checked before the old client is set aside.
       credentials.check(clientId, clientSecret);
+      credentials.checkAddress(infisicalUrl);
       const { unrevoked, setAside } = await setAsideOldCredentials();
       let saved = false;
       try {
-        const stored = await credentials.save(clientId, clientSecret);
+        const stored = await credentials.save(clientId, clientSecret, infisicalUrl);
         saved = true;
         log(logLine`stored new client credentials in ${outside(credentials.dir)}`);
         return { ...stored, unrevoked };

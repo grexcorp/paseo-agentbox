@@ -287,3 +287,26 @@ reads it is, and applies nothing. The stop ends the retries.
   last read fails, no start gets a session of the client set aside", "S8: a retry whose read still answers from before a change does not
   undo that change, whichever of its reads it is", "S8, C16: while the settings reads go on failing, each document says it
   once in the log, and the stop ends the retries"
+
+### S9
+
+The pair stored in the app is sent only to the Infisical it was entered for (scheme, host and port), by no login and no
+connection test to another, whatever a connected app writes into the settings; the refusal says to enter both again.
+A pair of an earlier version is bound once, by the first settings read after the update: to their address when they use
+the pair, else to none.
+Of a file of the user's own only content of the form of a client ID or client secret is sent, at most 1 KiB, and none
+from the plugin's data folder, by whatever path; a refusal does not repeat the content.
+*Rest window:* the user's own files belong to no address known, so a pair in them goes to the one set
+([Security](../security.md#client-id-and-secret)).
+
+**Test:**
+
+- In `test/credential-address.test.ts`: "the stored pair is not sent to an Infisical address set after it was entered, by
+  no login and no test, and the app says to enter it again", "the stored pair goes on working where only the spelling of
+  its address changed, and once the address is changed back", "a pair is stored for the address sent with it, before the
+  settings name that address", "a pair stored by an earlier version is bound once, to the address set at the first start
+  after the update", "a pair stored by an earlier version that the settings do not use at the update is bound to no
+  address, also later", "a file named as the client ID or secret is sent only when its content has that form, and a
+  refusal does not repeat it", "files of the user's own with a pair as Infisical hands it out work, also with spaces
+  around it, in capitals and through a link", "files in the plugin's data folder are no files of the user's own, whatever
+  path leads there"

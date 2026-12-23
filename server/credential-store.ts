@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { Settings } from "../shared/settings";
-import { readCredentialFiles, type CredentialPair } from "./credentials";
+import { infisicalUrlProblem, type Settings } from "../shared/settings";
+import { readCredentialFiles, readOwnCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
@@ -10,6 +10,21 @@ import { wallMs } from "./time";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
 const VALUE = /^[\x21-\x7e]+$/;
+
+/** In the fingerprint file, for a pair of an earlier version that belongs to no address known. */
+const NO_ADDRESS = "none";
+
+/** Scheme, host and port of an Infisical URL, spelled one way: what a stored pair belongs to. */
+const addressOf = (infisicalUrl: string): string => new URL(infisicalUrl).origin;
+
+/** The stored pair was entered for another Infisical address than the settings name, so it is not sent there. */
+export class OtherAddressError extends RpcError {
+  constructor() {
+    super(
+      logLine`The stored client ID and secret were entered for another Infisical address than the one set now; enter both again`,
+    );
+  }
+}
 
 export interface StoredCredentials {
   clientIdFile: string;
@@ -25,7 +40,10 @@ export class CredentialStore {
   readonly dir: string;
   readonly clientIdFile: string;
   readonly clientSecretFile: string;
-  /** A hash of the pair as stored together, never the values themselves. */
+  /**
+   * Its first line is a hash of the pair as stored together, never the values themselves; its second the address the
+   * pair was entered for (`addressOf`, or `NO_ADDRESS`), missing after an earlier version stored it.
+   */
   readonly fingerprintFile: string;
 
   /** `now`: the wall clock the time a pair was stored is read from (the plugin's, `wallMs` by default). */
@@ -75,14 +93,23 @@ export class CredentialStore {
     return { id, secret };
   }
 
-  async save(clientId: string, clientSecret: string): Promise<StoredCredentials> {
+  /** The address a pair entered for `infisicalUrl` belongs to; throws an `RpcError` where that is no usable URL. */
+  checkAddress(infisicalUrl: string): string {
+    const problem = infisicalUrlProblem(infisicalUrl);
+    if (problem !== null) throw new RpcError(logLine`The Infisical URL can't be used: ${outside(problem)}`);
+    return addressOf(infisicalUrl);
+  }
+
+  /** Stores the pair for the Infisical at `infisicalUrl`, the only one it is sent to. */
+  async save(clientId: string, clientSecret: string, infisicalUrl: string): Promise<StoredCredentials> {
     const { id, secret } = this.check(clientId, clientSecret);
+    const address = this.checkAddress(infisicalUrl);
     // The files are written first and then moved into place right after one another. A stop that
     // ends the process in between leaves a new file next to an old one; the fingerprint goes first,
     // so such a pair never matches it and is refused (`read`), as is the old pair once the new
     // fingerprint is in place.
     await this.folder.writeTogether([
-      { path: this.fingerprintFile, content: fingerprint(id, secret) + "\n", mode: 0o600 },
+      { path: this.fingerprintFile, content: `${fingerprint(id, secret)}\n${address}\n`, mode: 0o600 },
       { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
       { path: this.clientIdFile, content: id + "\n", mode: 0o600 },
     ]);
@@ -104,29 +131,47 @@ export class CredentialStore {
   }
 
   /**
-   * Reads the client ID and secret the settings name. For the files stored here, refuses a pair
+   * Binds a pair of an earlier version, stored without an address, to the one in `settings`, the first ones read after
+   * the update: until then the pair went there. Settings that do not use it say nothing of its address, so it gets none
+   * for good; else a later change of the settings could choose it.
+   */
+  async bindOnce(settings: Settings): Promise<void> {
+    const record = await this.record();
+    if (record === null || record.address !== null) return;
+    const known = this.inUse(settings) && infisicalUrlProblem(settings.infisicalUrl) === null;
+    const address = known ? addressOf(settings.infisicalUrl) : NO_ADDRESS;
+    await this.folder.write(this.fingerprintFile, `${record.pair}\n${address}\n`, 0o600);
+  }
+
+  /** The fingerprint file as read, null when there is none; `address` is null when an earlier version wrote it. */
+  private async record(): Promise<{ pair: string; address: string | null } | null> {
+    try {
+      const [pair = "", address = ""] = (await readFile(this.fingerprintFile, "utf8")).split("\n");
+      return { pair: pair.trim(), address: address.trim() || null };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+      if (code === "ENOENT") return null;
+      throw new RpcError(
+        logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
+      );
+    }
+  }
+
+  /**
+   * Reads the client ID and secret the settings name, to be sent to the Infisical they name. Files of the user's own go
+   * by `readOwnCredentialFiles`. For the files stored here, refuses a pair entered for another address, and one
    * that does not match its fingerprint: one whose save or deletion was cut off. A pair without a
    * fingerprint is refused the same way: a save writes it first and a deletion removes it last, so
    * such a pair comes only from data of the old package.
    */
   async read(settings: Settings): Promise<CredentialPair> {
+    if (!this.inUse(settings)) return readOwnCredentialFiles(settings, this.folder.dir);
     const { id, secret } = await readCredentialFiles(settings);
-    if (!this.inUse(settings)) return { id, secret };
-    let stored: string | null;
-    try {
-      stored = (await readFile(this.fingerprintFile, "utf8")).trim();
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
-      if (code !== "ENOENT") {
-        throw new RpcError(
-          logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
-        );
-      }
-      stored = null;
-    }
-    if (stored !== fingerprint(id, secret)) {
+    const record = await this.record();
+    if (record?.pair !== fingerprint(id, secret)) {
       throw new RpcError(logLine`The stored client ID and secret do not belong together; store them again`);
     }
+    if (record.address !== addressOf(settings.infisicalUrl)) throw new OtherAddressError();
     return { id, secret };
   }
 }

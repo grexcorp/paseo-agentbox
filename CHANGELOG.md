@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- The client ID and secret stored in the app are sent only to the Infisical they were entered for. After a change of the
+  Infisical URL to another address the app asks for both again; changed back, they work again. Credential files you
+  manage yourself are read only when they hold an Infisical client ID or client secret and nothing else (docs/security.md,
+  "Client ID and secret"; invariant S9).
 - Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
   command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
   fails puts the host's files, the units and Paseo back; the plugin itself may have the new version already, and the next

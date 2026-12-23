@@ -156,7 +156,8 @@ Paseo does not remove it when you uninstall the plugin.
   test with them has passed. They reach the daemon in plugin calls of their own (one tests, one stores), never in the
   settings document, and are never sent back; the app shows only when they were stored. Paseo does not log the content of plugin calls.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
-  between the two files is refused rather than used.
+  between the two files is refused rather than used, and the address of the Infisical it was entered for, the only one it
+  is sent to ([Security](security.md#client-id-and-secret)).
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes)).
@@ -212,7 +213,7 @@ LoadCredential=agentbox-client-secret:/etc/paseo/agentbox-client-secret
 
 Then name `$CREDENTIALS_DIRECTORY/agentbox-client-id` and `$CREDENTIALS_DIRECTORY/agentbox-client-secret`
 as *Client ID file* and *Client secret file* under *More settings* of the form (once connected under *Settings*,
-*Credentials*). While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
+*Credentials*). Each file holds only its value, as Infisical shows it. While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
 row stores new ones in their place, and your files stay in use until the settings name those.
 
 If the daemon later runs as another user, it cannot read the old files, and the plugin refuses a folder that

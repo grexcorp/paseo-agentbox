@@ -67,7 +67,8 @@ such a path is set, the form asks for no client ID and secret.
 that is down. The
 settings are under *Settings*; a press on a row opens it. New credentials (*Credentials → Replace*) are tested before they
 take the place of the stored ones, or of credential files you manage yourself. To move the host to another Infisical,
-change the URL under *Connection* first, then the credentials: they are tested, and used, at the URL saved by then. To
+change the URL under *Connection* first, then the credentials: they are tested, and used, at the URL saved by then. The
+stored ones are not sent to the new address. To
 use credential files of your own instead of stored ones, delete those first; the form then takes the paths under *More
 settings*. *Test* checks the saved settings again.
 
@@ -84,6 +85,7 @@ The form says it under the value to blame, *Status* in its row; a click on that 
 | *Infisical doesn't answer right now* | The address worked before, so Infisical or the network is down | Wait, then *Try Again* |
 | *This host doesn't trust the certificate at …* | Your own Infisical or an `https://` proxy shows a certificate from a private CA, an expired one or one for another name | Give it a certificate the host trusts, or start the daemon with `NODE_EXTRA_CA_CERTS` set to the CA's file |
 | *Infisical refused this ID and secret; repeated failures lock it for minutes* | Wrong client ID or secret, a revoked or expired secret, or an identity on another Infisical instance; or Infisical locked the login after repeated failures (by default 3 within 30 seconds, for 5 minutes) | Create a new client secret (step 2) and enter it. When the login is locked, wait for the lockout to end, then test once. The plugin does not send the same refused credentials again for a minute, to stay clear of the lockout |
+| *This client ID and secret are for another Infisical address* | The Infisical URL was changed since they were entered, and the plugin sends them to no other address | Enter both again, or change the URL back |
 | *This is no client ID* or *client secret* | It holds a space or a line break | Copy it again |
 | *No Agent Vault project with this ID that the identity is a member of* | Wrong project ID, or the identity is not a member of the Agent Vault project | Check the project ID (step 4) and add the identity with the role Member (step 1) |
 | *This identity has no services* | No access bundle is granted to the identity, or the bundles hold no `http` or `mcp` service | Grant a bundle (step 3) |
@@ -93,7 +95,7 @@ The form says it under the value to blame, *Status* in its row; a click on that 
 | *The last check of the proxy failed* | The daemon asks the proxy for its CA every few hours, and the last time it got none; the services are still there | Check that the proxy is *Healthy*, then *Test* |
 | *Only the test session failed* | Infisical gave no session for the identity's first service, or did not accept its end in time | *Try Again*; if it stays, check the bundles granted to the identity. A test session left over expires after one minute |
 | *Infisical asks to wait after too many requests* | A rate limit | Wait a minute, then *Try Again* |
-| *The daemon can't read the files with the client ID and secret* | A file does not exist, is empty, or the daemon user may not read it; or a save of the credentials was cut off | Fix the path or the file's owner and mode, or store the credentials again under *Credentials* |
+| *The daemon can't read the files with the client ID and secret* | A file does not exist, is empty, or the daemon user may not read it; it holds something other than an Infisical client ID or client secret; or a save of the credentials was cut off | Fix the path or the file's owner and mode, or store the credentials again under *Credentials* |
 | *Files you manage* instead of the fields | The settings name credential files, so the app stores none | Clear both paths under *More settings*; once connected, *Replace* under *Credentials* puts new ones in their place |
 | *… belongs to another user* | The plugin's folder was created by another user, such as an earlier daemon run as root | Give the folder to the daemon user, or delete it and store the credentials again |
 | *The plugin didn't answer* | The daemon restarts, or the app has lost it | *Try Again* once the app shows the host again |

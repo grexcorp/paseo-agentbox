@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ConnectField, ConnectionTestAnswer, EnteredConnection, TestCause, TestStepAnswer } from "../shared/rpc";
 import { infisicalUrlProblem, testedSettings, testProblems, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
+import { OtherAddressError } from "./credential-store";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
 import { InfisicalClient, InfisicalError, untrusted } from "./infisical";
@@ -260,6 +261,7 @@ function wrongSetting(settings: Settings): ConnectField {
 
 /** What more a failed step's error says of why than the value it points at. */
 function causeOf(id: StepId, error: unknown): TestCause | null {
+  if (error instanceof OtherAddressError) return "other-address";
   const status = error instanceof InfisicalError ? error.status : undefined;
   // No answer of Infisical's at all, or the proxy's: only there does a certificate stand in the way.
   if ((status === null || error instanceof ProxyError) && untrusted((error as Error).message)) return "certificate";

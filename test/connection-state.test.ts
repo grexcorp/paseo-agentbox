@@ -149,6 +149,7 @@ const anyFailure = fc.constantFrom<CatalogFailure>(
   { kind: "denied", status: 403 },
   { kind: "not-granted", status: 400 },
   { kind: "refused", status: 404 },
+  { kind: "other-address", status: null },
   { kind: "other", status: null },
 );
 const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
@@ -248,6 +249,12 @@ test("F19: a failed read of the service list says one plain sentence per kind of
       "Infisical refused GET /api/v1/agent-vault/services: ServiceNotGranted",
       "A service is no longer granted; grant its bundle again in Infisical",
       retry,
+    ],
+    [
+      { kind: "other-address", status: null },
+      "The stored client ID and secret were entered for another Infisical address",
+      "This client ID and secret are for another Infisical address; enter both again",
+      { label: "Change Credentials", does: { kind: "credentials" } },
     ],
     [
       { kind: "certificate", status: null },

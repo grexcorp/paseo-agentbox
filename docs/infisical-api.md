@@ -12,6 +12,13 @@ Infisical updates.
 - Every Agent Vault call but the revoke needs `projectId` (query string for GET, body for POST); without it: `400`.
   The revoke works without it (live checked 2026-12-02).
 
+## Client ID and secret
+
+A client ID is a UUID (`randomUUID()`), a client secret 32 random bytes in hex, so 64 digits; no caller chooses either.
+Read in Infisical's source on 2026-12-23 (`models/universal-auth.ts` and `models/client-secret.ts` of its machine
+identities) and the same in release v0.100.0 (`identity-ua-service.ts`). The login itself takes any string and trims it.
+The plugin refuses other content in credential files the user manages (`server/credentials.ts`).
+
 ## Calls
 
 | Purpose | Call | Notes |
