@@ -147,7 +147,7 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-test("L9: ProjectMark stands before a project's name in every list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects and ProjectName", () => {
+test("L9: ProjectMark stands before a project's name in every list: Connections' list, a row of the one list, Boxes' rows, the Claude accounts tab's projects, Agent Vault's projects and ProjectName", () => {
   // `ProjectName`, which the places of NAMED below draw: the mark, then the name, in one row.
   const named = functionIn(VISUALS, "ProjectName");
   const [mark, ...rest] = jsxIn(named, "ProjectMark");
@@ -190,7 +190,7 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   );
   assert.equal(objectOf(style(press!)).get("flexDirection"), '"row"');
   // A row of the one list (L26) draws it in its slot, which stands before the name, beside its texts in one row; Boxes
-  // hands each project's row the project.
+  // and Agent Vault hand each project's row the project.
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "LeadSlot"), "ProjectMark").map((m) => [...m.attributes]),
     [
@@ -210,16 +210,23 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   const beside = jsx(enclosing(slots[0]!.node));
   assert.equal(enclosing(enclosing(titles[0]!.node)), beside.node);
   assert.equal(objectOf(beside.values.get("style")).get("flexDirection"), '"row"');
-  const leadsOf = (file: string, fn: string) =>
+  const given = (file: string, fn: string, name: string) =>
     nodesIn(functionIn(file, fn))
-      .filter(ts.isPropertyAssignment)
-      .filter((p) => printed(p.name) === "lead")
-      .map((p) => printed(p.initializer));
+      .filter((n) => ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n))
+      .filter((p) => printed(p.name) === name)
+      .map((p) => printed(ts.isPropertyAssignment(p) ? p.initializer : p.name));
+  const leadsOf = (file: string, fn: string) => given(file, fn, "lead");
   const leads = leadsOf("client/boxes-screen.tsx", "Boxes");
   assert.ok(
     leads.includes('row.projectId === null ? { icon: "Box" } : { project: row.projectId, refs }'),
     leads.join(),
   );
+  // Agent Vault's rows: the defaults', which is no project, and one per project, with its mark and its name.
+  assert.deepEqual(leadsOf("client/project-services.tsx", "ProjectsSection"), [
+    '{ icon: "KeyRound" }',
+    "{ project: id, refs }",
+  ]);
+  assert.deepEqual(given("client/project-services.tsx", "ProjectsSection", "title"), ["DEFAULTS", "title"]);
   // So does the Claude accounts tab with each project that has an account of its own. The others stand in what their one
   // row opens, each before the choice of its account, which has the project's name as its label, beside it in one row.
   const tab = functionIn("client/claude-screen.tsx", "Projects");
@@ -258,12 +265,11 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   assert.deepEqual(uses.sort(), ["client/claude-screen.tsx", PICKS, "client/list.tsx", VISUALS]);
 });
 
-/** Where a project is named through `ProjectName`, with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Agent Vault's list of projects. */
+/** Where a project is named through `ProjectName`, with the project each hands it: Scheduled runs' rows and More, the threads screen's routes. */
 const NAMED = [
   { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
   { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
   { file: "client/sb-threads-screen.tsx", fn: "Route", projects: ["line.from", "line.to"] },
-  { file: "client/project-services.tsx", fn: "ProjectRow", projects: ["{ id, name: name ?? id }"] },
 ] as const;
 
 /** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */
@@ -286,7 +292,7 @@ function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
   );
 }
 
-test("L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through ProjectName, so with its mark", () => {
+test("L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its mark", () => {
   namedCheck();
   // A route that writes a name by hand fails it.
   const file = "client/sb-threads-screen.tsx";

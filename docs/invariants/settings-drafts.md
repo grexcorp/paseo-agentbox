@@ -10,10 +10,20 @@ reopening the page; D4 and D5 in `test/settings-update.test.ts`, over random doc
 After every step, exactly the fields whose value differs from where they started count as edited, with the values typed;
 a save or discard of some fields leaves the other edits as they were; reopening the page brings back the edits over what
 is saved now.
+In the Agent Vault tab nothing typed is out of sight: each field stands in one row, the form's own or one that opens, and
+a row that opens is held open while something in it is not saved, its line saying what settles that (`openingRow` in
+`client/settings-screen.tsx`). A client ID and secret typed go with their fields once files are named instead (`usePair`
+in `client/credentials.tsx`). Once connected, the paths of such files and the fields for a new client ID and secret never
+stand together (`CredentialsPart`), so no press saves the one and drops the other.
 
 **Test:**
 
 - "draft steps keep exactly the unsaved edits"
+- "D1: each typed field of the Agent Vault tab stands in one row, which is held open while the field is not saved, in the
+  form and once connected", "D1: a client ID and secret typed in the Agent Vault tab go with their fields: files named
+  since take both away, so nothing typed is used or kept unseen", "D1: once connected, the paths of files and the fields
+  of a new client ID and secret never stand together in the Agent Vault tab, so no press saves the one and drops the
+  other"
 
 ### D2
 

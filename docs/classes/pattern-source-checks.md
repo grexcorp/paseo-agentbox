@@ -141,8 +141,8 @@ all run by `npm run lint`.
   focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
   (`test/look.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More, the
-  threads screen's routes and Agent Vault's projects name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and
+  the threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

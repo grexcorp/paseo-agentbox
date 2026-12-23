@@ -30,26 +30,58 @@ test("removed projects: those that neither Paseo's project list, as read, nor th
   assert.deepEqual(goneProjects([], lists("prj_here"), []), []);
 });
 
-test("one row for all removed projects; Clean Up asks first and names each with what is forgotten, the rest counted", () => {
-  assert.deepEqual(removedProjectsView(saved, ["prj_gone", "prj_old"]), {
-    label: "2 removed projects are still saved here",
-    hint: "With the services chosen for them. Nothing uses them any more.",
+test("one row for all removed projects; Clean Up asks first and names all that is forgotten, projects with the same services together", () => {
+  const lists: Record<string, string[]> = {
+    prj_gone: ["bundle:design", "github"],
+    prj_twin: ["github", "bundle:design"],
+    prj_last: ["npm"],
+  };
+  const held: Settings = { ...saved, assignments: { ...saved.assignments, ...lists } };
+  assert.deepEqual(removedProjectsView(held, Object.keys(lists)), {
+    label: "3 deleted projects still have services",
+    hint: "Nothing uses their services any more",
     dialog: {
       open: "Clean Up…",
-      title: "Clean Up the Removed Projects?",
+      title: "Clean Up the Deleted Projects?",
       text: ["The services chosen for them are forgotten. A project you add again gets the defaults."],
-      items: ["prj_gone: bundle design, github", "prj_old: no services"],
+      items: ["2 projects: bundle design, github", "1 project: npm"],
       confirm: "Clean Up",
       working: "Cleaning Up…",
     },
   });
-  const one = removedProjectsView(saved, ["prj_gone"]);
+  const one = removedProjectsView(held, ["prj_gone"]);
   assert.deepEqual(
-    [one.label, one.dialog.title],
-    ["1 removed project is still saved here", "Clean Up the Removed Project?"],
+    [one.label, one.hint, one.dialog.title, one.dialog.text, one.dialog.items],
+    [
+      "1 deleted project still has services",
+      "Nothing uses them any more",
+      "Clean Up the Deleted Project?",
+      ["The services chosen for it are forgotten. A project you add again gets the defaults."],
+      ["1 project: bundle design, github"],
+    ],
   );
-  const many = Array.from({ length: 20 }, (_, i) => `prj_${i}`);
-  assert.deepEqual(removedProjectsView(saved, many).dialog.items?.slice(-2), ["prj_7: no services", "and 12 more"]);
+  // One whose own list is empty has no services: the row says only what is so.
+  const none = removedProjectsView(saved, ["prj_gone", "prj_old"]);
+  assert.deepEqual(
+    [none.label, none.hint, none.dialog.items],
+    [
+      "2 deleted projects are still saved here",
+      "Nothing uses what was chosen for them any more",
+      ["1 project: bundle design, github", "1 project: no services"],
+    ],
+  );
+  const alone = removedProjectsView(saved, ["prj_old"]);
+  assert.deepEqual(
+    [alone.label, alone.hint],
+    ["1 deleted project is still saved here", "Nothing uses what was chosen for it any more"],
+  );
+  // However many there are, none goes that the question does not name.
+  const many = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`prj_${i}`, [`service-${i % 12}`]]));
+  const all = removedProjectsView({ ...saved, assignments: many }, Object.keys(many));
+  assert.equal(all.dialog.items?.length, 12);
+  assert.deepEqual(all.dialog.items?.slice(5, 7), ["3 projects: service-5", "2 projects: service-6"]);
+  // A deleted project has no name left, and its ID says nothing to a reader.
+  for (const view of [one, none, all]) assert.doesNotMatch(JSON.stringify(view), /prj_/);
 });
 
 test("Clean Up forgets the lists of the removed projects alone; a project added again follows the defaults", () => {

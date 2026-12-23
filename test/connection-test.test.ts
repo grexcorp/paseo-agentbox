@@ -1,16 +1,19 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { connect, type ConnectSteps } from "../client/connection-state";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
 import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
-import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, nth, settle, boundChecked, builtInEnv } from "./harness";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
+import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, until } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
+import { MAX_CATALOG } from "../shared/rpc";
 import { testedSettings } from "../shared/settings";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
@@ -35,6 +38,7 @@ beforeEach(() => {
   mock.lockedOut = false;
   mock.caPem = CA_A;
   mock.failAll = null;
+  mock.delays = {};
 });
 
 function start(settings: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
@@ -259,6 +263,260 @@ test("connection test: nothing secret in the result or the log", async () => {
   assert.ok(!text.includes(CLIENT_SECRET));
   assert.ok(!text.includes("BEGIN CERTIFICATE"));
   await stop();
+});
+
+const ENTERED = () => ({
+  infisicalUrl: mock.url,
+  projectId: PROJECT_ID,
+  proxyUrl: mock.url,
+  identity: { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET },
+});
+
+/** Every file of the plugin's folder with its content. */
+function filesIn(dir: string): Record<string, string> {
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((path) => [path, readFileSync(path, "utf8")]),
+  );
+}
+
+/** A plugin that is not set up, and a test of values entered in the app. `options`: as `start` takes them. */
+async function notSetUp(options?: Parameters<typeof start>[1]) {
+  const s = start(
+    {
+      infisicalUrl: "https://app.infisical.com",
+      projectId: "",
+      clientIdFile: "",
+      clientSecretFile: "",
+      proxyUrl: "",
+    },
+    options,
+  );
+  // The plugin makes its messages part's keys right after its start; what a test compares starts after them.
+  const keys = ["secret", "fingerprint"].map((name) => join(s.h.dir, "data", "switchboard", name));
+  await until(() => keys.every((path) => existsSync(path)), "the start has written its keys");
+  return {
+    ...s,
+    enter: (values: object) => s.h.rpc("agentbox.test-connection", { entered: { ...ENTERED(), ...values } }),
+  };
+}
+
+test("connection test of entered values: each mistake names its field, and no file, setting, log line or answer holds what was entered", async () => {
+  const { h, stop, logs, enter } = await notSetUp();
+  const before = { files: filesIn(h.dir), settings: h.settings() };
+  const cases: [string, object, string | null, string | null][] = [
+    ["nothing wrong", {}, null, null],
+    ["a wrong secret", { identity: { clientId: CLIENT_ID, clientSecret: "wrong-secret" } }, "login", "clientSecret"],
+    [
+      "a secret with a space",
+      { identity: { clientId: CLIENT_ID, clientSecret: "wrong secret" } },
+      "credentials",
+      "clientSecret",
+    ],
+    [
+      "a client ID with a space",
+      { identity: { clientId: "wrong id", clientSecret: CLIENT_SECRET } },
+      "credentials",
+      "clientId",
+    ],
+    ["no client ID", { identity: { clientId: " ", clientSecret: CLIENT_SECRET } }, "settings", "clientId"],
+    ["no secret", { identity: { clientId: CLIENT_ID, clientSecret: "" } }, "settings", "clientSecret"],
+    ["a wrong project ID", { projectId: "wrong-project" }, "catalog", "projectId"],
+    ["no project ID", { projectId: "" }, "settings", "projectId"],
+    ["an address that is none", { infisicalUrl: "wrong-address" }, "settings", "infisicalUrl"],
+    ["no Infisical there", { infisicalUrl: "http://127.0.0.1:9" }, "login", "infisicalUrl"],
+    ["a proxy address that is none", { proxyUrl: "wrong-proxy" }, "settings", "proxyUrl"],
+    ["a dead proxy", { proxyUrl: "http://127.0.0.1:9" }, "proxy", "proxyUrl"],
+  ];
+  const answers: unknown[] = [];
+  for (const [name, values, step, field] of cases) {
+    const result = await enter(values);
+    answers.push(result);
+    assert.equal(result.ok, step === null, name);
+    assert.equal(failed(result)?.id ?? null, step, name);
+    assert.equal(result.field, field, name);
+  }
+  mock.services = [];
+  const none = await enter({});
+  assert.deepEqual([failed(none).id, none.field], ["services", "clientId"]);
+  assert.deepEqual({ files: filesIn(h.dir), settings: h.settings() }, before, "nothing is saved");
+  const said = JSON.stringify(answers) + logs.join("\n");
+  for (const value of [
+    CLIENT_ID,
+    CLIENT_SECRET,
+    PROJECT_ID,
+    mock.url,
+    "wrong-",
+    "wrong id",
+    "wrong secret",
+    "127.0.0.1:9",
+  ])
+    assert.ok(!said.includes(value), `${value} is not repeated`);
+  assert.equal(mock.activeSessions().length, 0);
+  await stop();
+});
+
+test("connection test of entered values: two at once with different values each get their own result", async () => {
+  const { stop, enter } = await notSetUp();
+  const [good, bad, same] = await Promise.all([enter({}), enter({ projectId: "wrong-project" }), enter({})]);
+  assert.deepEqual([good.field, good.ok, bad.field, bad.ok, same.ok], [null, true, "projectId", false, true]);
+  await stop();
+});
+
+test("connection test of entered values: credential files named in the app are read as entered, before any setting names them", async () => {
+  const { h, stop, enter } = await notSetUp();
+  const before = h.settings();
+  const files = { clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") };
+  const passed = await enter({ identity: files });
+  assert.equal(passed.ok, true, JSON.stringify(passed.steps));
+  const missing = await enter({ identity: { ...files, clientSecretFile: join(h.dir, "not-there") } });
+  assert.deepEqual([failed(missing).id, missing.field, failed(missing).detail], ["credentials", "clientSecret", null]);
+  const none = await enter({ identity: { ...files, clientIdFile: "" } });
+  assert.deepEqual([failed(none).id, none.field], ["settings", "clientId"]);
+  assert.deepEqual(h.settings(), before);
+  assert.equal(mock.activeSessions().length, 0);
+  await stop();
+});
+
+test("a pair typed in place of files the user manages: tested, stored beside them and only then named by the settings; one that can't be stored leaves the user's files in use", async () => {
+  const { h, stop } = await notSetUp();
+  const own = { clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") };
+  const { identity: _, ...addresses } = ENTERED();
+  h.setSettings({ ...addresses, ...own });
+  const status = await h.rpc("agentbox.credentials", {});
+  assert.equal(status.setByHand, true);
+  const named = () => ({ clientIdFile: h.settings().clientIdFile, clientSecretFile: h.settings().clientSecretFile });
+  const namedAtStore: object[] = [];
+  const steps: ConnectSteps = {
+    test: (entered) => h.rpc("agentbox.test-connection", { entered }),
+    passed: () => {},
+    store: (typed) => {
+      namedAtStore.push(named());
+      return h.rpc("agentbox.credentials.save", { ...typed, besideOwnFiles: true });
+    },
+    write: async ({ clientIdFile, clientSecretFile }) => {
+      h.setSettings({ clientIdFile, clientSecretFile });
+      return true;
+    },
+  };
+  const typed = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  // A file stands where the daemon's folder for them would be.
+  writeFileSync(status.dir, "");
+  const full = await connect(addresses, typed, steps, true);
+  assert.deepEqual([full.trouble?.at, full.stored, named()], ["save", null, own]);
+  rmSync(status.dir);
+  assert.equal((await connect(addresses, typed, steps, true)).trouble, null);
+  assert.deepEqual(namedAtStore, [own, own]);
+  assert.deepEqual(named(), { clientIdFile: status.clientIdFile, clientSecretFile: status.clientSecretFile });
+  assert.equal(readFileSync(status.clientSecretFile, "utf8").trim(), CLIENT_SECRET);
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
+  await stop();
+});
+
+test("connection test: a certificate this host does not trust and a catalog past the plugin's cap have their own cause, so neither reads as a wrong address, saved or entered", async () => {
+  const codes = [
+    "DEPTH_ZERO_SELF_SIGNED_CERT",
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "UNABLE_TO_GET_ISSUER_CERT",
+    "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+    "CERT_HAS_EXPIRED",
+    "CERT_NOT_YET_VALID",
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+  ];
+  /** A fetch that fails as Node's does, with this code. */
+  const failing = (code: string) =>
+    (() => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code } }))) as typeof fetch;
+  let code = "";
+  const createApi: ConnectionTestDeps["createApi"] = (s, id, secret) =>
+    new InfisicalClient({
+      baseUrl: s.infisicalUrl,
+      projectId: s.projectId,
+      readCredentials: async () => ({ id, secret }),
+      relogin: false,
+      fetch: failing(code),
+    });
+  const fetchCa: ConnectionTestDeps["fetchCa"] = (url, signal) => fetchProxyCa(url, signal, failing(code));
+  const said = (result: any) => [failed(result).id, result.field, result.cause];
+  const [noInfisical, noProxy] = [
+    await notSetUp({ connectionTest: { createApi } }),
+    await notSetUp({ connectionTest: { fetchCa } }),
+  ];
+  for (code of codes) {
+    assert.deepEqual(said(await noInfisical.enter({})), ["login", "infisicalUrl", "certificate"], code);
+    assert.deepEqual(said(await noProxy.enter({})), ["proxy", "proxyUrl", "certificate"], code);
+  }
+  // Not there at all: the address is to blame.
+  for (code of ["ECONNREFUSED", "ENOTFOUND"]) {
+    assert.deepEqual(said(await noInfisical.enter({})), ["login", "infisicalUrl", null], code);
+    assert.deepEqual(said(await noProxy.enter({})), ["proxy", "proxyUrl", null], code);
+  }
+  await noInfisical.stop();
+  await noProxy.stop();
+
+  mock.services = Array.from({ length: MAX_CATALOG + 1 }, (_, i) => ({ name: `s-${i}`, hostPattern: `s${i}.test` }));
+  const saved = start();
+  await startedUp();
+  const entered = await notSetUp();
+  for (const result of [await saved.test(), await entered.enter({})])
+    assert.deepEqual(said(result), ["catalog", "clientId", "many-services"]);
+  await saved.stop();
+  await entered.stop();
+});
+
+test("the services read again after a save are those of the connection as saved, also while the sessions of the one before are still being revoked", async () => {
+  const { h, stop } = start({ defaultServices: ["test-a"] });
+  await startedUp();
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  const opened = await h.runHook("agent.open.before", { request: openRequest() });
+  assert.ok(opened?.env?.AGENT_VAULT_PROXY);
+  assert.equal((await h.rpc("agentbox.catalog", { refresh: true })).services.length, 2);
+  // Infisical takes its time with the revoke, so the daemon still holds the old connection when it is asked.
+  mock.delays = { "/api/v1/agent-vault/sessions/": 300 };
+  h.setSettings({ infisicalUrl: "http://localhost:1" });
+  const cat = await h.rpc("agentbox.catalog", { refresh: true });
+  assert.deepEqual([cat.services, cat.fetchedAt, cat.failure], [[], null, { kind: "unreachable", status: null }]);
+  await stop();
+});
+
+test("connection test of entered values: a stop of the plugin in the middle leaves no session", async () => {
+  // Infisical has made the session, but its answer reaches the test only once the stop has begun.
+  let fetched = () => {};
+  const created = new Promise<void>((resolve) => (fetched = resolve));
+  let answer = () => {};
+  const stopping = new Promise<void>((resolve) => (answer = resolve));
+  const { stop, enter } = await notSetUp({
+    connectionTest: {
+      createApi: (s: any, id: string, secret: string) => {
+        const real = new InfisicalClient({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id, secret }),
+          relogin: false,
+        });
+        return Object.assign(Object.create(real), {
+          createSession: async (input: any, signal?: AbortSignal) => {
+            const session = await real.createSession(input, signal);
+            fetched();
+            await stopping;
+            return session;
+          },
+        });
+      },
+    },
+  });
+  const run = enter({}).catch(() => null);
+  await created;
+  assert.equal(mock.activeSessions().length, 1);
+  const stopped = stop();
+  answer();
+  await stopped;
+  await run;
+  assert.equal(mock.activeSessions().length, 0);
 });
 
 test("proxy CA: fingerprint computed locally, bad answers refused", async () => {
