@@ -105,7 +105,7 @@ export function CredentialsCard({
     setBusy(true);
     try {
       const stored = await saveCredentials({ clientId, clientSecret });
-      // Also when the settings can't be saved below: a replaced pair is in use from here on.
+      // Also when the settings can't be saved below: sessions come from the replaced pair from here on.
       credentialsReplaced(queryClient);
       warnUnrevoked(stored.unrevoked);
       entered.current = { clientId: "", clientSecret: "" };
