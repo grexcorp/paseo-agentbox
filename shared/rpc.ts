@@ -35,7 +35,7 @@ export const MAX_CATALOG = 1000;
 
 /**
  * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
- * (`catalogTrouble` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
+ * (`unreadReason` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
  * (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
  * of Infisical (`refused`, 400 or more), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
  */
@@ -201,6 +201,8 @@ export const credentialsStatusSchema = z.object({
   /** The settings name other files; the form then writes nothing. */
   setByHand: z.boolean(),
 });
+
+export type CredentialsStatus = z.output<typeof credentialsStatusSchema>;
 
 export const credentialsRpc = defineRpc({
   name: "agentbox.credentials",

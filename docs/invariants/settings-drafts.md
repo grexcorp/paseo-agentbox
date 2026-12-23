@@ -10,10 +10,15 @@ reopening the page; D4 and D5 in `test/settings-update.test.ts`, over random doc
 After every step, exactly the fields whose value differs from where they started count as edited, with the values typed;
 a save or discard of some fields leaves the other edits as they were; reopening the page brings back the edits over what
 is saved now.
+In the Agent Vault tab nothing typed is out of sight: each field stands in one row, the form's own or one that opens, and
+a row that opens is held open while something in it is not saved, its line saying what settles that (`openingRow` in
+`client/settings-screen.tsx`).
 
 **Test:**
 
 - "draft steps keep exactly the unsaved edits"
+- "D1: each typed field of the Agent Vault tab stands in one row, which is held open while the field is not saved, in the
+  form and once connected"
 
 ### D2
 

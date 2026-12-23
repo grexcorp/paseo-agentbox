@@ -16,7 +16,9 @@ import {
   type Field,
 } from "../client/draft";
 import { DEFAULT_SETTINGS } from "../shared/settings";
+import ts from "typescript";
 import { propertyOptions } from "./property";
+import { functionIn, initializers, nodesIn, objectOf, printed } from "./source-code";
 
 /*
  * The draft bookkeeping of the settings screen. The screen locks its inputs while a save runs, so a
@@ -119,4 +121,50 @@ test("a save writes only the given fields, cleaned up", () => {
   assert.equal(next.infisicalUrl, "https://eu.infisical.com");
   assert.deepEqual(next.gitUrls, ["https://a.example/", "b"]);
   assert.equal(next.sessionTtlHours, 12);
+});
+
+test("D1: each typed field of the Agent Vault tab stands in one row, which is held open while the field is not saved, in the form and once connected", () => {
+  const file = "client/settings-screen.tsx";
+  const connected = functionIn(file, "Connected");
+  /** The fields named in the calls of `name` under `node` (`typed("proxyUrl")`), and those of `PARTS` as the screen lists them. */
+  const named = (node: ts.Node, name: string) =>
+    nodesIn(node).flatMap((n) => {
+      if (!ts.isCallExpression(n) || printed(n.expression) !== name) return [];
+      const field = n.arguments.find(ts.isStringLiteral);
+      return field === undefined ? [] : [field.text as Field];
+    });
+  let list: ts.Expression = initializers(connected.getSourceFile(), "PARTS")[0]!;
+  while (ts.isSatisfiesExpression(list) || ts.isAsExpression(list)) list = list.expression;
+  const parts = new Map([...objectOf(list)].map(([part, fields]) => [part, JSON.parse(fields) as Field[]]));
+  assert.deepEqual([...parts.values()].flat().sort(), [...DRAFT_FIELDS].sort());
+  // Connected: the row of a part draws the part's fields and is held open by exactly those.
+  const rows = nodesIn(connected).filter((n) => ts.isCallExpression(n) && printed(n.expression) === "row");
+  assert.deepEqual(
+    rows.map((row) => [printed((row as ts.CallExpression).arguments[0]!), named(row, "typed").sort()]),
+    [...parts].map(([part, fields]) => [`"${part}"`, [...fields].sort()]),
+  );
+  const held = (fn: ts.Node) =>
+    nodesIn(fn)
+      .filter(ts.isPropertyAssignment)
+      .filter((p) => printed(p.name) === "held");
+  assert.match(
+    printed(held(connected)[0]!),
+    /^held: changed\.some\(\(field\) => \(PARTS\[part\] as readonly Field\[\]\)\.includes\(field\)\) \? "/,
+  );
+  // Not connected: the form draws the connection's own fields, More settings every other one and is held open by those.
+  const form = functionIn(file, "NotConnected");
+  const others = [...parts].flatMap(([part, fields]) => (part === "connection" ? [] : fields));
+  assert.deepEqual(named(form, "typedLine").sort(), [...others].sort());
+  assert.deepEqual(
+    named(functionIn("client/credentials.tsx", "ConnectForm"), "address").sort(),
+    [...parts.get("connection")!].sort(),
+  );
+  assert.deepEqual(initializers(form.getSourceFile(), "MORE_FIELDS").map(printed), [
+    "[...PARTS.behavior, ...PARTS.ca, ...PARTS.credentials]",
+  ]);
+  assert.match(
+    printed(initializers(form, "unsaved")[0]!),
+    /^changed\.some\(\(field\) => MORE_FIELDS\.includes\(field\)\) \|\| /,
+  );
+  assert.match(printed(held(form)[0]!), /^held: unsaved \? "/);
 });

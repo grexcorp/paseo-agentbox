@@ -1,18 +1,37 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { bundleGroups } from "../shared/assignment";
-import type { CatalogResult, CatalogService, ConnectionTestResult } from "../shared/rpc";
-import { connectionProblems, missingConnectionSettings, testProblems, type Settings } from "../shared/settings";
-import { clock } from "./clock";
+import { messageOf } from "../shared/one-line";
+import {
+  CONNECT_FIELDS,
+  type CatalogFailure,
+  type CatalogResult,
+  type CatalogService,
+  type ConnectField,
+  type ConnectionTestResult,
+  type CredentialsStatus,
+  type EnteredConnection,
+  type ProxyCaStatus,
+} from "../shared/rpc";
+import {
+  connectionProblems,
+  infisicalUrlProblem,
+  proxyUrlProblem,
+  testProblems,
+  type Settings,
+} from "../shared/settings";
+import { clock, date } from "./clock";
 import { count, listOf } from "./count";
 import type { Tone } from "./colors";
 import { CONNECTION_TEST_KEY } from "./keys";
 import type { Known } from "./known";
+import type { RowLine } from "./list";
 import type { PillWord } from "./ui-texts";
 
 /*
  * The Agent Vault connection's one state: decided here from the saved settings, the service list and the last
- * connection test, and nowhere else. The page's status pill, the Overview's tile (`connectionState`) and the test's rows (`testView`) take
- * it from here, so a test that failed never sits under a pill that says Ready (B2).
+ * connection test, and nowhere else. The tab's status row (`statusRow`) and the Overview's tile (`connectionState`) take
+ * it from here, so a test that failed never sits beside a tile that says Ready (B2). And how the form connects
+ * (`connect`), with why it did not in the same words. Without React, so the tests run what the app runs.
  */
 
 /**
@@ -25,33 +44,49 @@ export interface ConnectionState {
   tone: Tone;
   pill: PillWord;
   detail: string | null;
-  /** The setup is not complete: the Agent Vault page shows only its steps, in order (F20). */
+  /** The setup is not complete: the Agent Vault tab asks for what is missing (F20). */
   steps: boolean;
-  /** The services could not be read with a complete setup, or the plugin not asked: the page offers Try Again (F19). */
+  /** The services could not be read with a complete setup, or the plugin not asked (F19). */
   retry: boolean;
-  /** Nothing the connection needs is missing or wrong, also while the plugin cannot be asked: Projects can be set. */
+  /** Nothing the connection needs is missing or wrong, also while the plugin cannot be asked. */
   complete: boolean;
 }
 
-/**
- * A failed read of the service list as one plain sentence: what does not work and what to do, by its kind. The one
- * place that words it, for the Agent Vault tab and the Overview alike (through `connectionState`).
- */
-export function catalogTrouble(failure: NonNullable<CatalogResult["failure"]>): string {
-  const status = failure.status === null ? "" : ` (${failure.status})`;
-  switch (failure.kind) {
-    case "unreachable":
-      return "Infisical cannot be reached or did not answer in time. Check the Infisical URL and this host's network, then Try Again.";
-    case "unavailable":
-      return `Infisical is not reachable${status}. Try Again in a moment.`;
-    case "denied":
-      return `Infisical refused the machine identity${status}. Check its client ID and secret, and that it is a Member of the Agent Vault project.`;
-    case "not-granted":
-      return "A service is no longer granted to this host's identity. Grant its bundle again in Infisical.";
-    case "refused":
-      return `Infisical refused the service list${status}. Check the Agent Vault project ID.`;
-    case "other":
-      return "The service list could not be read. Details says why.";
+/** What the status row's one button does. */
+export type StatusDoes =
+  /** Runs the connection test. */
+  | { kind: "test" }
+  /** Reads the services again. */
+  | { kind: "read" }
+  /** Opens the row that holds this field, with the field ready to type in. */
+  | { kind: "change"; field: AddressField }
+  /** Opens the credentials, ready for a new client ID and secret. */
+  | { kind: "credentials" };
+
+/** The saved fields a failure can point at, each typed in a row of the settings. */
+export type AddressField = "infisicalUrl" | "projectId" | "proxyUrl" | "gitUrls";
+
+/** What is wrong with the connection: why, as one short thought, and what puts it right. */
+interface Wrong {
+  reason: string;
+  does: StatusDoes;
+  /** The raw message, null when there is none. */
+  detail: string | null;
+}
+
+/** The connection as it is: the one verdict behind the Overview's row and the tab's status row. */
+type Verdict =
+  | { is: "notSetUp"; problems: readonly string[] }
+  | { is: "checking"; line: string }
+  | { is: "connected"; services: number; bundles: number; readAt: string }
+  | ({ is: "wrong"; label: string; pill: PillWord } & Wrong);
+
+/** The host of an address, or the address as typed where it is none. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url || "not set";
   }
 }
 
@@ -61,11 +96,125 @@ function clockOf(iso: string): string {
 }
 
 /**
+ * Why a step of the test failed, by the step and the value it points at (`fieldOf` in server/connection-test.ts): one
+ * thought, the same in the form, under the field it blames, and in the status row, which names the address itself.
+ */
+function stepReason(step: string, field: ConnectField | null, at: { infisical: string; proxy: string }): string {
+  if (step === "run") return "The plugin didn't answer";
+  switch (field) {
+    case "infisicalUrl":
+      return `No Infisical answers at ${at.infisical}`;
+    case "proxyUrl":
+      return `No Agent Vault proxy answers at ${at.proxy}`;
+    case "projectId":
+      return "No Agent Vault project with this ID that the identity is a member of";
+    case "clientSecret":
+      return step === "credentials"
+        ? "The daemon can't read the files with the client ID and secret"
+        : "Infisical refused this ID and secret; repeated failures lock it for minutes";
+    case "clientId":
+      return "This identity has no services; grant it a bundle in Infisical";
+    case null:
+      return step === "session"
+        ? "Only the test session failed; try again, else check the identity's bundles"
+        : "Infisical asks to wait after too many requests";
+  }
+}
+
+const OUTAGE = "Infisical doesn't answer right now";
+
+/** What puts right what `field` is to blame for; null where nothing typed here does, such as a bundle not granted. */
+function fixOf(field: ConnectField | null): StatusDoes | null {
+  if (field === "infisicalUrl" || field === "proxyUrl" || field === "projectId") return { kind: "change", field };
+  return field === "clientSecret" ? { kind: "credentials" } : null;
+}
+
+/** Why the last read of the service list failed, by its kind (`catalogFailureSchema`); `worked`: it was read before. */
+function unreadReason(
+  { kind, status }: CatalogFailure,
+  worked: boolean,
+  settings: Settings | null,
+): Pick<Wrong, "reason" | "does"> {
+  const read: StatusDoes = { kind: "read" };
+  const as = (step: string, field: ConnectField) => ({
+    reason: stepReason(step, field, addresses(settings)),
+    does: fixOf(field) ?? read,
+  });
+  switch (kind) {
+    case "unreachable":
+      // An address that gave the list before is no wrong one.
+      return worked ? { reason: OUTAGE, does: read } : as("login", "infisicalUrl");
+    case "unavailable":
+      return { reason: `${OUTAGE}${status === null ? "" : ` (${status})`}`, does: read };
+    case "denied":
+      return status === 403 ? as("catalog", "projectId") : as("login", "clientSecret");
+    case "refused":
+      return as("catalog", "projectId");
+    case "not-granted":
+      return { reason: "A service is no longer granted; grant its bundle again in Infisical", does: read };
+    case "other":
+      return { reason: "The service list can't be read", does: read };
+  }
+}
+
+function addresses(settings: Settings | null): { infisical: string; proxy: string } {
+  return { infisical: hostOf(settings?.infisicalUrl ?? ""), proxy: hostOf(settings?.proxyUrl ?? "") };
+}
+
+/** The verdict from what `connectionState` takes; its order says what outranks what. */
+function verdictOf(
+  cat: CatalogResult | undefined,
+  failed: string | null,
+  problems: readonly string[],
+  test: ConnectionTestResult | null,
+  settings: Settings | null,
+): Verdict {
+  if (failed !== null) {
+    const reason = "The plugin didn't answer";
+    return {
+      is: "wrong",
+      label: "Cannot ask the plugin",
+      pill: "Error",
+      reason,
+      does: { kind: "read" },
+      detail: failed,
+    };
+  }
+  if (problems.length > 0) return { is: "notSetUp", problems };
+  if (!cat) return { is: "checking", line: "Reading the service list…" };
+  const worked = cat.fetchedAt !== null;
+  if (test !== null && !test.ok) {
+    const step = test.steps.find((s) => s.status === "failed");
+    const id = step?.id ?? "run";
+    // The address gave the service list before, or its Infisical says itself that it is down: then it is not wrong.
+    const down = test.field === "infisicalUrl" && (worked || cat.failure?.kind === "unavailable");
+    return {
+      is: "wrong",
+      label: `Test failed at ${clockOf(test.ranAt)}`,
+      pill: "Test failed",
+      reason: down ? OUTAGE : stepReason(id, test.field, addresses(settings)),
+      does: (down ? null : fixOf(test.field)) ?? { kind: "test" },
+      detail: step?.detail ?? null,
+    };
+  }
+  if (cat.error) {
+    const why = unreadReason(cat.failure ?? { kind: "other", status: null }, worked, settings);
+    return { is: "wrong", label: "Cannot read the services", pill: "Error", ...why, detail: cat.error };
+  }
+  if (cat.fetchedAt === null) return { is: "checking", line: "Infisical has not answered yet" };
+  const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
+  return { is: "connected", services: cat.services.length, bundles, readAt: cat.fetchedAt };
+}
+
+/** What is granted to this host, as the status says it. */
+const granted = (services: number, bundles: number) => `${count(services, "service")} in ${count(bundles, "bundle")}`;
+
+/**
  * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
  * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
  * is still missing is told from those settings, never from the list, which was read before the last save; only while
- * they are not read yet does the list's own word hold. A test that failed shows its failed step on the pill once the
- * settings are set up, until a test passes again or a setting it read is changed.
+ * they are not read yet does the list's own word hold. A test that failed shows on the pill once the settings are set
+ * up, until a test passes again or a setting it read is changed.
  */
 export function connectionState(
   cat: CatalogResult | undefined,
@@ -77,199 +226,133 @@ export function connectionState(
   const complete = problems.length === 0;
   const steps = failed === null && !complete;
   const retry = failed !== null || (complete && !!cat?.error);
-  return { ...stateWords(cat, failed, problems, testFor(last, settings)), steps, retry, complete };
+  const verdict = verdictOf(cat, failed, problems, testFor(last, settings), settings);
+  return { ...stateWords(verdict), steps, retry, complete };
 }
 
-/** The connection's words and pill, as `connectionState` gives them. */
-function stateWords(
-  cat: CatalogResult | undefined,
-  failed: string | null,
-  problems: readonly string[],
-  test: ConnectionTestResult | null,
-): Omit<ConnectionState, "steps" | "retry" | "complete"> {
-  if (failed !== null)
-    return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error", detail: null };
-  if (problems.length > 0) {
-    return {
-      label: "Not set up yet",
-      hint: `${problems.join(". ")}. The sections below go in order.`,
-      tone: "warning",
-      pill: "Not set up",
-      detail: null,
-    };
+/** A verdict as `ConnectionState` words it. */
+function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "retry" | "complete"> {
+  switch (verdict.is) {
+    case "wrong": {
+      const { label, reason, pill, detail } = verdict;
+      return { label, hint: reason, tone: "danger", pill, detail };
+    }
+    case "notSetUp":
+      return {
+        label: "Not set up yet",
+        hint: `${verdict.problems.join(". ")}.`,
+        tone: "warning",
+        pill: "Not set up",
+        detail: null,
+      };
+    case "checking":
+      return { label: "Checking the connection", hint: verdict.line, tone: "muted", pill: "Checking", detail: null };
+    case "connected": {
+      const { services, bundles, readAt } = verdict;
+      const hint = `${granted(services, bundles)} granted to this host, read at ${clockOf(readAt)}`;
+      return { label: "Connected", hint, tone: "success", pill: "Ready", detail: null };
+    }
   }
-  if (!cat) {
-    return {
-      label: "Checking the connection",
-      hint: "Reading the service list…",
-      tone: "muted",
-      pill: "Checking",
-      detail: null,
-    };
-  }
-  if (test !== null && !test.ok) {
-    const at = test.steps.find((step) => step.status === "failed");
-    return {
-      label: `Test failed at ${clockOf(test.ranAt)}`,
-      hint: at === undefined ? "The connection test failed." : `${at.label}: ${stepTrouble(at.id)}`,
-      tone: "danger",
-      pill: "Test failed",
-      // The failed step's own row holds its raw message.
-      detail: null,
-    };
-  }
-  if (cat.error) {
-    return {
-      label: "Cannot read the services",
-      hint: catalogTrouble(cat.failure ?? { kind: "other", status: null }),
-      tone: "danger",
-      pill: "Error",
-      detail: cat.error,
-    };
-  }
-  if (!cat.fetchedAt) {
-    return {
-      label: "Checking the connection",
-      hint: "Infisical has not answered yet",
-      tone: "muted",
-      pill: "Checking",
-      detail: null,
-    };
-  }
-  const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
-  return {
-    label: "Connected",
-    hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host, read at ${clockOf(cat.fetchedAt)}`,
-    tone: "success",
-    pill: "Ready",
-    detail: null,
-  };
 }
 
-/** A step of the last test as its row shows it: a pill of fixed words, plain words under it, the raw message apart. */
-export interface TestStepView {
-  key: string;
+/** The status row's one button. */
+export interface StatusButton {
   label: string;
-  pill: PillWord;
-  tone: Tone;
-  hint: string | undefined;
-  /** A failed step's raw message, shown only behind Details; null for any other step. */
-  detail: string | null;
-}
-
-/**
- * Each step of the test (`TEST_STEPS` in server/connection-test.ts, and `run` when the test could not run): what it
- * is called in a sentence, and what its failure means and asks for, in one sentence.
- */
-const STEP_WORDS: Record<string, { name: string; failed: string }> = {
-  settings: {
-    name: "the required settings",
-    failed: "Some settings are missing or wrong. Fix them in the steps below.",
-  },
-  credentials: {
-    name: "the credential files",
-    failed: "The client ID or secret cannot be read. Store them again under Machine identity.",
-  },
-  login: {
-    name: "the login",
-    failed: "Infisical did not accept the login. Check the client ID and secret, and the Infisical URL.",
-  },
-  catalog: {
-    name: "the Agent Vault project",
-    failed: "The Agent Vault project cannot be read. Check the project ID, and that the identity is a Member of it.",
-  },
-  services: {
-    name: "the granted services",
-    failed: "No service is granted to this identity. Grant it a bundle in the Agent Vault project.",
-  },
-  proxy: { name: "the proxy", failed: "The proxy does not answer as an Agent Vault proxy. Check the proxy URL." },
-  session: {
-    name: "the test session",
-    failed: "No test session could be fetched. Check the bundles granted to the identity.",
-  },
-  run: { name: "the test", failed: "The test could not run. Test again in a moment." },
-};
-
-/** What a failed step means and asks for, in one sentence. */
-export function stepTrouble(id: string): string {
-  return STEP_WORDS[id]?.failed ?? "This step failed.";
-}
-
-/** The test's rows: the Test button's hint and whether it waits, and one row per step of the last run while none runs. */
-export interface TestView {
-  hint: string;
+  does: StatusDoes;
   disabled: boolean;
-  steps: TestStepView[];
-}
-
-const ABOUT = "One login and a test session that is revoked right away";
-
-/** What the test still waits for, as the words after "once"; null when nothing it reads is missing or wrong (`testProblems`). */
-function testWaitsFor(settings: Settings): string | null {
-  if (testProblems(settings).length === 0) return null;
-  const missing = missingConnectionSettings(settings).map((name) => `the ${name}`);
-  if (missing.length === 0) return "the wrong settings are corrected";
-  return `${listOf(missing)} ${missing.length === 1 ? "is" : "are"} set`;
 }
 
 /**
- * The test as its rows show it, from the same last test and settings `connectionState` takes. While a setting it reads
- * is missing or wrong it could only fail, so it waits and names that setting itself (`testWaitsFor`): the status row
- * above it may say something else, such as that the plugin can't be asked.
+ * The status row of the tab once the connection is set up: how it is, why, and the one button that comes next. Where a
+ * value is wrong the button opens it, where something is down it tries again, else it tests.
  */
-export function testView(
-  last: ConnectionTestResult | null,
-  settings: Settings | null,
-  running: boolean,
-  unsaved: boolean,
-): TestView {
+export interface StatusRowView {
+  tone: "success" | "danger" | "muted";
+  title: string;
+  /** What is under way, in the line's place. */
+  busy: string | null;
+  line: string;
+  button: StatusButton;
+  /** The raw message of a failure, shown only where the row is opened. */
+  detail: string | null;
+  /** The line says that the proxy does not answer: then no other row of the tab says it too. */
+  saysProxy: boolean;
+}
+
+const TRY_AGAIN = "Try Again";
+
+/** What the status row's button says where something is wrong, by what it does. */
+function fixLabel(does: StatusDoes): string {
+  switch (does.kind) {
+    case "change":
+      return does.field === "projectId" ? "Change Project ID" : "Change Address";
+    case "credentials":
+      return "Change Credentials";
+    case "test":
+    case "read":
+      return TRY_AGAIN;
+  }
+}
+
+export function statusRow({
+  cat,
+  failed,
+  last,
+  settings,
+  proxyWorked,
+  testing,
+  reading,
+  unsaved,
+}: {
+  cat: CatalogResult | undefined;
+  failed: string | null;
+  last: ConnectionTestResult | null;
+  settings: Settings;
+  /** The proxy at the saved address has answered before (`ProxyCaView`): then it is down, not its address wrong. */
+  proxyWorked: boolean;
+  /** A connection test runs. */
+  testing: boolean;
+  /** The services are read again. */
+  reading: boolean;
+  /** A value is typed and not saved: the test reads the saved ones, so it waits. */
+  unsaved: boolean;
+}): StatusRowView {
   const test = testFor(last, settings);
-  const waits = settings === null ? null : testWaitsFor(settings);
-  const hint = unsaved
+  const verdict = verdictOf(cat, failed, connectionProblems(settings), test, settings);
+  const busy = testing ? "Testing…" : reading ? "Checking…" : null;
+  if (verdict.is === "wrong" || verdict.is === "notSetUp") {
+    // Where only an address for Git is wrong; all else that is missing shows the form (`asksToConnect`).
+    const { reason, does, detail }: Wrong =
+      verdict.is === "wrong"
+        ? verdict
+        : { reason: verdict.problems[0]!, does: { kind: "change", field: "gitUrls" }, detail: null };
+    const saysProxy = does.kind === "change" && does.field === "proxyUrl";
+    const next: StatusDoes = saysProxy && proxyWorked ? { kind: "test" } : does;
+    const button: StatusButton = { label: fixLabel(next), does: next, disabled: busy !== null };
+    return { tone: "danger", title: "Not connected", busy, line: reason, button, detail, saysProxy };
+  }
+  const known = verdict.is === "connected";
+  const line = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
-    : running
-      ? "Checking the saved settings…"
-      : test
-        ? `${test.ok ? "Passed" : "Failed"} at ${clockOf(test.ranAt)}. ${ABOUT}.`
-        : waits !== null
-          ? `Once ${waits}`
-          : ABOUT;
-  const failed = test?.steps.find((step) => step.status === "failed");
-  const notChecked =
-    failed === undefined
-      ? "Not checked."
-      : `Not checked because ${STEP_WORDS[failed.id]?.name ?? failed.label} failed first.`;
-  const steps =
-    test && !running
-      ? test.steps.map((step): TestStepView => {
-          const key = `step-${step.id}`;
-          if (step.status === "ok")
-            return {
-              key,
-              label: step.label,
-              pill: "OK",
-              tone: "success",
-              hint: step.detail ?? undefined,
-              detail: null,
-            };
-          if (step.status === "failed")
-            return {
-              key,
-              label: step.label,
-              pill: "Failed",
-              tone: "danger",
-              hint: stepTrouble(step.id),
-              detail: step.detail,
-            };
-          return { key, label: step.label, pill: "Not checked", tone: "muted", hint: notChecked, detail: null };
-        })
-      : [];
-  return { hint, disabled: running || unsaved || waits !== null, steps };
+    : !known
+      ? verdict.line
+      : test?.ok === true
+        ? `${granted(verdict.services, verdict.bundles)}, test passed at ${clockOf(test.ranAt)}`
+        : `${granted(verdict.services, verdict.bundles)} granted to this host`;
+  return {
+    tone: known ? "success" : "muted",
+    title: known ? "Connected" : "Checking the connection",
+    busy,
+    line,
+    button: { label: "Test", does: { kind: "test" }, disabled: busy !== null || unsaved },
+    detail: null,
+    saysProxy: false,
+  };
 }
 
 /**
  * The last test as it holds for `settings`, the settings saved now: null once a setting the test reads has changed
- * since it ran, so a saved correction drops the old failure from the pill and the rows (B112).
+ * since it ran, so a saved correction drops the old failure (B112).
  */
 export function testFor(last: ConnectionTestResult | null, settings: Settings | null): ConnectionTestResult | null {
   if (last === null || settings === null) return null;
@@ -279,34 +362,202 @@ export function testFor(last: ConnectionTestResult | null, settings: Settings | 
   return same ? last : null;
 }
 
-/** The row of Store in the machine identity's form: what a press does, and whether a test follows it. */
-export interface StoreView {
-  label: string;
-  hint: string;
-  tests: boolean;
+/** Whether the last test, as it holds for `settings`, failed. */
+export function testFailed(last: ConnectionTestResult | null, settings: Settings | null): boolean {
+  return testFor(last, settings)?.ok === false;
+}
+
+/** Whether the tab shows the form that connects: while anything the connection test needs is missing or wrong. */
+export function asksToConnect(settings: Settings): boolean {
+  return testProblems(settings).length > 0;
+}
+
+/** The client ID and secret as typed. They stand in one object outside React's state, which `connect` empties. */
+export interface TypedPair {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** The files that hold a client ID and secret, by their paths. */
+export type CredentialFiles = Pick<Settings, "clientIdFile" | "clientSecretFile">;
+
+/** The addresses a connection needs, as typed. */
+export type Addresses = Pick<Settings, "infisicalUrl" | "projectId" | "proxyUrl">;
+
+/**
+ * Where the client ID and secret come from: typed now, stored in the app before, or files the user manages, which the
+ * settings (`paths`, as typed) name; then nothing is asked for here.
+ */
+export type PairSource = "typed" | "stored" | "files";
+
+/** `typing`: new ones are being typed over the stored ones. While the daemon's answer (`status`) is out, no file is the store's. */
+export function pairSource(paths: CredentialFiles, status: CredentialsStatus | undefined, typing: boolean): PairSource {
+  const { clientIdFile, clientSecretFile } = paths;
+  const stores = clientIdFile === status?.clientIdFile && clientSecretFile === status.clientSecretFile;
+  if ((clientIdFile !== "" || clientSecretFile !== "") && !stores) return "files";
+  return typing || (status?.storedAt ?? null) === null ? "typed" : "stored";
+}
+
+/** What each value is called where it is missing. */
+const FIELD_NAMES: Record<ConnectField, string> = {
+  infisicalUrl: "Infisical URL",
+  projectId: "project ID",
+  clientId: "client ID",
+  clientSecret: "client secret",
+  proxyUrl: "proxy URL",
+};
+
+const isTyped = (identity: TypedPair | CredentialFiles): identity is TypedPair => "clientId" in identity;
+
+/** What is still empty, as the form says it beside its button; null once all is there. */
+export function connectLacks({ infisicalUrl, projectId, proxyUrl }: Addresses, filled: PairFilled): string | null {
+  const values: Record<ConnectField, boolean> = {
+    infisicalUrl: infisicalUrl.trim() !== "",
+    projectId: projectId.trim() !== "",
+    clientId: filled.clientId,
+    clientSecret: filled.clientSecret,
+    proxyUrl: proxyUrl.trim() !== "",
+  };
+  const missing = CONNECT_FIELDS.filter((field) => !values[field]).map((field) => FIELD_NAMES[field]);
+  return missing.length === 0 ? null : `Still missing: ${listOf(missing)}`;
+}
+
+/** Whether a client ID and a secret are there, typed or in files: all the app's state knows of them. */
+export type PairFilled = Record<keyof TypedPair, boolean>;
+
+/** Why connecting stopped: under the field to blame, or beside the button where none is. */
+export interface ConnectTrouble {
+  /** Whether something the test found is wrong, or it passed and only what comes after it failed. */
+  at: "test" | "save";
+  field: ConnectField | null;
+  text: string;
+}
+
+/** A failed test of entered values as the form says it. */
+function connectTrouble(result: ConnectionTestResult, entered: EnteredConnection): ConnectTrouble {
+  const step = result.steps.find((s) => s.status === "failed")?.id ?? "run";
+  const { field } = result;
+  const said = (text: string): ConnectTrouble => ({ at: "test", field, text });
+  if (step === "settings" && field !== null) {
+    const problem =
+      field === "infisicalUrl"
+        ? infisicalUrlProblem(entered.infisicalUrl)
+        : field === "proxyUrl"
+          ? proxyUrlProblem(entered.proxyUrl)
+          : null;
+    return said(problem ?? `Enter the ${FIELD_NAMES[field]}`);
+  }
+  // Typed, a value is refused for how it looks, before any login; the files are read by the daemon.
+  if (step === "credentials" && field !== null && isTyped(entered.identity))
+    return said(`This is no ${FIELD_NAMES[field]}; paste it without spaces or line breaks`);
+  return said(stepReason(step, field, { infisical: "this address", proxy: "this address" }));
+}
+
+/** What `connect` runs, one after the other. */
+export interface ConnectSteps {
+  /** Tests the values without saving any; a plugin that does not answer is a failed test. */
+  test(entered: EnteredConnection): Promise<ConnectionTestResult>;
+  /** Puts the typed pair into files of the daemon. */
+  store(pair: TypedPair): Promise<CredentialFiles>;
+  /** Writes the settings with these files; false when they could not be written. */
+  write(files: CredentialFiles): Promise<boolean>;
+  /** Every step of the test passed; from here on something is written. */
+  passed(): void;
+}
+
+/** How connecting ended; `stored` names the files once the typed pair is in them, also when the settings are not saved. */
+export interface ConnectEnd {
+  trouble: ConnectTrouble | null;
+  stored: CredentialFiles | null;
 }
 
 /**
- * What Store does with the client ID and secret typed: it stores both, and tests the connection once nothing else that
- * test reads is missing or wrong (`testProblems`). While something is, it could only fail, so none runs and the row
- * names what is missing.
+ * Connects: tests the values as typed, and only when every step passed puts the pair into its files, then writes the
+ * settings. The typed pair is emptied as soon as it is in its files; when the settings can't be written after that,
+ * those files stand in for it, so another try needs nothing typed again.
  */
-export function storeView(settings: Settings, replacing: boolean): StoreView {
-  const stored: Settings = { ...settings, clientIdFile: "stored", clientSecretFile: "stored" };
-  const waitsFor = testWaitsFor(stored);
-  const tests = waitsFor === null;
-  const waits = `The connection can be tested once ${waitsFor} too`;
-  if (replacing) {
-    const replaces = "Replaces the stored ones and revokes this host's sessions";
-    return {
-      label: "Store the new credentials",
-      hint: tests ? `${replaces}, then tests the connection` : `${replaces}. ${waits}`,
-      tests,
-    };
+export async function connect(
+  addresses: Addresses,
+  identity: TypedPair | CredentialFiles,
+  steps: ConnectSteps,
+): Promise<ConnectEnd> {
+  const entered: EnteredConnection = { ...addresses, identity: { ...identity } };
+  const result = await steps.test(entered);
+  if (!result.ok) return { trouble: connectTrouble(result, entered), stored: null };
+  steps.passed();
+  let files: CredentialFiles;
+  try {
+    files = isTyped(identity) ? await steps.store(identity) : identity;
+  } catch (error) {
+    return { trouble: { at: "save", field: null, text: messageOf(error) }, stored: null };
   }
-  return tests
-    ? { label: "Store and test", hint: "Stores both values, then tests the connection", tests }
-    : { label: "Store both values", hint: waits, tests };
+  if (isTyped(identity)) Object.assign(identity, { clientId: "", clientSecret: "" });
+  if (await steps.write(files)) return { trouble: null, stored: files };
+  return { trouble: { at: "save", field: null, text: "The settings could not be written" }, stored: files };
+}
+
+/** The last row of what is typed: what a press does or what became of it, and its one button. */
+export interface ConnectRowView {
+  title: string;
+  line: string | null;
+  /** The line says what is wrong. */
+  wrong: boolean;
+  button: string;
+  disabled: boolean;
+}
+
+/** What the row says before a press: for all five values of the form, and for a new client ID and secret alone. */
+export const CONNECT_ROWS = {
+  connect: { title: "Tests everything once, then saves", line: null, button: "Connect" },
+  replace: {
+    title: "Tests both once, then stores them",
+    line: "Replaces the stored ones and revokes this host's sessions",
+    button: "Store",
+  },
+} as const;
+
+/** `lacks`: what is still missing before a press can help, null when nothing is. */
+export function connectRow(
+  trouble: ConnectTrouble | null,
+  lacks: string | null,
+  idle: (typeof CONNECT_ROWS)[keyof typeof CONNECT_ROWS] = CONNECT_ROWS.connect,
+): ConnectRowView {
+  const disabled = lacks !== null;
+  if (trouble === null) return { ...idle, line: lacks ?? idle.line, wrong: false, disabled };
+  // What a field is to blame for stands there, and only there.
+  const text = trouble.field === null ? trouble.text : null;
+  return {
+    title:
+      trouble.at === "test" ? "Nothing is saved until every step works" : "Everything works, but it isn't saved yet",
+    line: lacks ?? text,
+    wrong: lacks === null && text !== null,
+    button: TRY_AGAIN,
+    disabled,
+  };
+}
+
+/** What a row says whose own answer could not be read; why stands in the status row alone. */
+export const NOT_READ = "Can't be read right now";
+
+/**
+ * What the Proxy CA row says while it is closed: what launches get, and before it what asks for a look. `ca` is
+ * undefined while it is read, null where it could not be. `said`: the status row says already that the proxy does not
+ * answer, so its failure is not told a second time.
+ */
+export function proxyCaLine(ca: ProxyCaStatus | undefined | null, said: boolean): RowLine {
+  if (ca === undefined) return { text: "Loading…" };
+  if (ca === null) return { text: NOT_READ };
+  if (ca.mode === "configured") return { text: "Launches get your own file" };
+  const failed = ca.error !== null && !said;
+  if (ca.mode === "missing")
+    return { look: failed ? "Could not be fetched" : "Not fetched yet", text: "Launches get no CA file until it is" };
+  const text = `Fetched from the proxy, valid until ${dayOf(ca.validTo)}`;
+  return { look: failed ? "The last check failed" : null, text };
+}
+
+/** The day of `iso` for the reader, as the Proxy CA's facts say it. */
+export function dayOf(iso: string | null): string {
+  return iso === null ? "unknown" : date(Date.parse(iso));
 }
 
 /** The number of the latest connection test, per client; the result of one before it is not shown. */

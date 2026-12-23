@@ -3,12 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import ts from "typescript";
 import { followDefaults, ownListLoss, serviceLines } from "../client/bundle-picker-view";
 import { CatalogIndex } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { DEFAULT_SETTINGS, type Settings } from "../shared/settings";
 import { updateChanged } from "../client/settings-update";
 import { propertyOptions } from "./property";
+import { functionIn, jsxIn, nodesIn, printed } from "./source-code";
 
 const service = (name: string, bundles: string[] = []): CatalogService => ({
   name,
@@ -85,6 +87,21 @@ test("Use the defaults: the question names the services that go and those that c
   assert.match((await write((v) => followDefaults(v, "shop", seen, CATALOG))) ?? "", /changed meanwhile/);
   assert.equal(doc.writes, 0);
   assert.deepEqual(doc.values.assignments.shop, ["github", "messages", "search"]);
+});
+
+test("Use the defaults: the switch has one way to delete a list, the one that wants what the question named, and only the question's button hands it that", () => {
+  const editor = functionIn("client/project-services.tsx", "ProjectServicesEditor");
+  const calls = (name: string) =>
+    nodesIn(editor)
+      .filter((n) => ts.isCallExpression(n) && printed(n.expression) === name)
+      .map(printed);
+  assert.deepEqual(calls("followDefaults"), ["followDefaults(v, projectId, seen, catalog)"]);
+  for (const other of ["setAssignment", "withoutAssignments"]) assert.deepEqual(calls(other), [], other);
+  assert.deepEqual(calls("follow"), ["follow(null)", "follow(loss)"]);
+  assert.deepEqual(
+    jsxIn(editor, "DefaultsQuestion").map((q) => [q.attributes.get("loss"), q.attributes.get("write")]),
+    [["loss", "() => follow(loss)"]],
+  );
 });
 
 test("a project's row names its services and nothing else, those not granted any more apart, and says when it has none", () => {

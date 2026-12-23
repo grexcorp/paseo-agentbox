@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
-  ExternalLink,
   Loading,
   SettingsAction,
   SettingsCard,
-  SettingsInput,
   SettingsRow,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { catalogRpc } from "../shared/rpc";
 import {
   gitUrlProblem,
@@ -37,50 +37,72 @@ import {
   type Field,
   type KeptDraft,
 } from "./draft";
-import { connectionTestRows, useConnectionTest } from "./connection-test";
-import { connectionState } from "./connection-state";
+import { useConnectionTest } from "./connection-test";
+import {
+  asksToConnect,
+  hostOf,
+  NOT_READ,
+  statusRow,
+  testFailed,
+  type StatusDoes,
+  type StatusRowView,
+} from "./connection-state";
 import { useSbLists } from "./connections-sheet-reads";
-import { CredentialsCard, useCredentialStatus } from "./credentials";
+import { count } from "./count";
+import {
+  ConnectForm,
+  CredentialsPart,
+  Opened,
+  SETTING_TEXTS,
+  SettingRow,
+  storedAtText,
+  usePair,
+  type Pair,
+} from "./credentials";
+import { CATALOG_KEY } from "./keys";
+import { List, RowMore, Section, type ListRow } from "./list";
 import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
-import { readCatalogAnew } from "./read-again";
+import { readAgainHead, readCatalogAnew, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
 import { goneProjects, removedProjectsView } from "./removed-projects";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
-import { LearnMore, Prose, SaveLine, StatusPill } from "./visuals";
-import { SAVE_TEXTS } from "./ui-texts";
+import { SPACE } from "./shapes";
+import { Facts, SaveLine, StatusPill } from "./visuals";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
-import { SETUP_GUIDE_URL } from "./setup-view";
-
-const FIELD_LABELS: Record<Field, string> = {
-  infisicalUrl: "Infisical URL",
-  projectId: "project ID",
-  proxyUrl: "proxy URL",
-  gitUrls: "Git addresses",
-  sessionTtlHours: "session lifetime",
-  clientIdFile: "client ID file",
-  clientSecretFile: "client secret file",
-  caFile: "proxy CA file",
-};
 
 /** Fields of the Infisical connection; saving one revokes every session of the host. */
-const CONNECTION_FIELDS: Field[] = ["infisicalUrl", "projectId", "clientIdFile", "clientSecretFile"];
+const CONNECTION_FIELDS: readonly Field[] = ["infisicalUrl", "projectId", "clientIdFile", "clientSecretFile"];
 
-const SECTION_FIELDS: Record<"infisical" | "proxy" | "advanced", Field[]> = {
-  infisical: ["infisicalUrl", "projectId"],
-  proxy: ["proxyUrl", "gitUrls", "sessionTtlHours"],
-  advanced: ["clientIdFile", "clientSecretFile", "caFile"],
-};
+/** The settings' rows once connected, each with the typed fields it holds. */
+const PARTS = {
+  connection: ["infisicalUrl", "projectId", "proxyUrl"],
+  credentials: ["clientIdFile", "clientSecretFile"],
+  ca: ["caFile"],
+  behavior: ["sessionTtlHours", "gitUrls"],
+} as const satisfies Record<string, readonly Field[]>;
 
-const PROJECTS_INFO =
-  "Each project's agents, terminals and setup commands get a session for exactly its bundles. " +
-  "This only separates projects whose agents cannot read each other, such as separate containers or users; " +
-  "otherwise every agent can read the others' environment, these settings and the credential files.";
+type Part = keyof typeof PARTS;
 
-function draftProblems(d: Draft): Record<string, string | null> {
+/** The fields the connection test reads: once one is saved it runs, so the status is about what is saved now. */
+const TESTED_FIELDS: readonly Field[] = [...PARTS.connection, ...PARTS.credentials];
+
+/** The fields of the form's second card; those of the connection stand in the form itself. */
+const MORE_FIELDS: readonly Field[] = [...PARTS.behavior, ...PARTS.ca, ...PARTS.credentials];
+
+/** Settings that are chosen, not typed: saved at once when connected, else with everything typed by the form. */
+type Choices = Partial<Pick<Settings, "onFailure" | "generalProxy" | "includeProjectName">>;
+
+/** What the status row and Check Again are about. */
+const STATUS_KEYS = [CATALOG_KEY];
+
+const PROJECTS_INFO = "Projects are kept apart only if their agents run in separate boxes or as separate users.";
+const LIST_NOT_READ = "The service list has not been read yet; read it again under Status";
+
+function draftProblems(d: Draft): Partial<Record<Field, string | null>> {
   const git = parseGitUrls(d.gitUrls)
     .map((u) => {
       const p = gitUrlProblem(u);
@@ -88,7 +110,7 @@ function draftProblems(d: Draft): Record<string, string | null> {
     })
     .filter(Boolean);
   return {
-    infisicalUrl: d.infisicalUrl ? infisicalUrlProblem(d.infisicalUrl) : "Required",
+    infisicalUrl: d.infisicalUrl ? infisicalUrlProblem(d.infisicalUrl) : "Enter the Infisical URL",
     proxyUrl: proxyUrlProblem(d.proxyUrl),
     sessionTtlHours: sessionTtlProblem(d.sessionTtlHours),
     gitUrls: git.length > 0 ? git.join("; ") : null,
@@ -104,11 +126,14 @@ function keepDraft(hostId: string, state: DraftState | null): void {
   else keptDrafts.delete(hostId);
 }
 
+/** What was chosen in the form per host, kept as its typed values are until it saves them all. */
+const keptChoices = new Map<string, Choices>();
+
 /**
- * Saves under way per host. The inputs stay locked while one runs, also on a page opened again
- * meanwhile, which takes up the kept draft only once the save has ended and updated it.
+ * What writes under way per host. Every control that writes stays locked while one runs, also on a page opened again
+ * meanwhile, which takes up the kept draft only once it has ended and updated it.
  */
-const savesUnderWay = new Map<string, Promise<boolean>>();
+const savesUnderWay = new Map<string, Promise<void>>();
 
 /** What Reset asks, offered while the saved settings cannot be read. */
 const RESET_SETTINGS: RemoveDialog = {
@@ -122,14 +147,26 @@ const RESET_SETTINGS: RemoveDialog = {
   working: "Restoring…",
 };
 
-const EMPTY_PATHS = { clientIdFile: "", clientSecretFile: "" } as Settings;
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url || "not set";
-  }
+/** What both views of the tab work with: the saved settings, what is typed over them, and how both are written. */
+interface Tab {
+  values: Settings;
+  /** What the fields show: the saved values with what is typed over them. */
+  current: Draft;
+  edits: DraftState | null;
+  /** The fields whose typed value is not saved. */
+  changed: readonly Field[];
+  edit(field: Field): (text: string) => void;
+  /** Drops every edit; the fields show the saved values again. */
+  discard(): void;
+  /** Something is written: every control that writes is locked. */
+  saving: boolean;
+  /** Runs what writes, with `saving` on until it has ended. */
+  lock(work: () => Promise<void>): Promise<void>;
+  update(change: (values: Settings) => Settings): Promise<boolean>;
+  /** Writes a change that settles edits, then reads the services again; `left` are the edits it leaves. True once it took. */
+  write(change: (values: Settings) => Settings, left: DraftState | null): Promise<boolean>;
+  hostId: string;
+  theme: PluginTheme;
 }
 
 export function SettingsScreen(props: PluginSurfaceProps) {
@@ -143,25 +180,13 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
-  const catalog = useCatalog();
-  const projectRefs = useProjects({ hosts: [host.id] }) as ReadonlyArray<{ id: string }>;
-  const connectionTest = useConnectionTest();
   // The edits and the saved values they started from: a save writes only the fields edited since,
-  // so it does not undo what the credentials form or another client saved in the meantime.
+  // so it does not undo what the credentials or another client saved in the meantime.
   const [edits, setEdits] = useState<DraftState | null>(null);
-  // While a save runs every control that writes the draft or the settings below is locked, so the
-  // draft cannot change before the save has ended.
+  // The draft cannot change before a write under way has ended.
   const [saving, setSaving] = useState(() => savesUnderWay.has(host.id));
-  // Refreshes under way on this page.
-  const [refreshing, setRefreshing] = useState(0);
-  // Once set up, the setup sections fold away behind one row; they stay open while not set up.
-  const [showSetup, setShowSetup] = useState(false);
-  // While not set up, Behavior and Advanced fold away behind a row of their own.
-  const [showExtras, setShowExtras] = useState(false);
-  // Inputs keep their own text; a new key resets them after save or discard.
-  const [formKey, setFormKey] = useState(0);
 
-  // Opened again while a save of the page closed before runs: locked until it has ended.
+  // Opened again while a write of the page closed before runs: locked until it has ended.
   useEffect(() => {
     let live = true;
     void savesUnderWay.get(host.id)?.then(() => {
@@ -173,13 +198,10 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   }, [host.id]);
 
   const values = settings.status === "ready" ? (settings.values as Settings) : null;
-  // Which saved projects are gone is for Paseo's own list to say, asked only when the app does not hold one of them.
-  const ownLists = Object.keys(values?.assignments ?? {});
-  const held = new Set(projectRefs.map((r) => r.id));
-  const paseoLists = useSbLists(
-    ownLists.some((id) => !held.has(id)),
-    true,
-  );
+  // The view changes only once a write has ended: one that stores a new client ID and secret first clears other paths.
+  const asks = values !== null && asksToConnect(values);
+  const [form, setForm] = useState(asks);
+  if (!saving && form !== asks) setForm(asks);
   // Settings screens get no "leave anyway?" prompt from Paseo, so unsaved edits are kept when the
   // page closes and put back over the current saved values when it opens again.
   const restored = useRef(false);
@@ -187,94 +209,14 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     if (restored.current || !values || saving) return;
     restored.current = true;
     const kept = keptDrafts.get(host.id);
-    if (!kept) return;
-    setEdits(restoreDraft(toDraft(values), kept));
-    setShowSetup(true);
-    setFormKey((k) => k + 1);
+    if (kept) setEdits(restoreDraft(toDraft(values), kept));
   }, [values, saving, host.id]);
   useEffect(() => {
     if (restored.current) keepDraft(host.id, edits);
   }, [edits, host.id]);
-  const caRows = useProxyCaRows(values?.proxyUrl ?? "", values?.caFile ?? "", theme, saving);
-  const credentials = useCredentialStatus(values ?? EMPTY_PATHS);
-  const current = edits?.draft ?? (values ? toDraft(values) : null);
-  const changed = changedFields(edits);
-  const unsaved = changed.length > 0;
-  // The identity form writes the credential paths; show them in Advanced unless the user is editing.
-  const credentialPaths = values ? `${values.clientIdFile}\n${values.clientSecretFile}` : "";
-  useEffect(() => {
-    if (!edits) setFormKey((k) => k + 1);
-  }, [credentialPaths]);
-  // A draft with nothing changed is dropped, so saved values from elsewhere show up again.
-  const edit = useCallback(
-    (key: Field) => (value: string) => {
-      setShowSetup(true);
-      setEdits((s) => withEdit(s, toDraft(values!), key, value));
-    },
-    [values],
-  );
-
-  const refreshCatalog = useCallback(async () => {
-    setRefreshing((n) => n + 1);
-    const failed = await readCatalogAnew(queryClient, () => getCatalog({ refresh: true }));
-    setRefreshing((n) => n - 1);
-    if (failed !== null) toast.error(messageOf(failed));
-  }, [getCatalog, queryClient, toast]);
-
-  /** Saves the given edited fields, or all of them; other edits stay in the draft. */
-  const save = useCallback(
-    async (only?: Field[]) => {
-      if (!edits) return;
-      const fields = changedFields(edits).filter((k) => !only || only.includes(k));
-      if (fields.length === 0) return;
-      const problems = draftProblems(edits.draft) as Partial<Record<Field, string | null>>;
-      if (fields.some((k) => problems[k])) {
-        toast.error("Fix the marked fields first");
-        return;
-      }
-      setSaving(true);
-      const next = afterSave(edits, fields);
-      const saved = (async () => {
-        const ok = await update((v) => applyDraft(v, edits.draft, fields)).catch(() => false);
-        // The page may be closed by now; the kept draft must not bring saved edits back.
-        if (ok) keepDraft(host.id, next);
-        savesUnderWay.delete(host.id);
-        return ok;
-      })();
-      savesUnderWay.set(host.id, saved);
-      const ok = await saved;
-      setSaving(false);
-      if (ok) {
-        setEdits(next);
-        if (!next) setFormKey((k) => k + 1);
-        toast.show(SAVE_TEXTS.saved, { variant: "success" });
-        setTimeout(() => void refreshCatalog(), 500);
-      } else toast.error(SETTINGS_TEXTS.notSaved);
-    },
-    [edits, update, toast, refreshCatalog, host.id],
-  );
-
-  /** Drops the edits to the given fields; the inputs show the saved values again. */
-  const discard = useCallback(
-    (only: Field[]) => {
-      if (!edits || !values) return;
-      setEdits(afterDiscard(edits, toDraft(values), only));
-      setFormKey((k) => k + 1);
-    },
-    [edits, values],
-  );
-
-  const set = useCallback(
-    (change: Partial<Settings>) => {
-      void update((v) => ({ ...v, ...change })).then((ok) => {
-        if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
-      });
-    },
-    [update, toast],
-  );
 
   if (settings.status === "loading") return <Loading />;
-  if (settings.status !== "ready" || !values || !current) {
+  if (settings.status !== "ready" || !values) {
     // The reset is shown exactly where the document is offered one (D5).
     const resetOffer = resetOffered(settings);
     return (
@@ -290,7 +232,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           {resetOffer !== null ? (
             <RemoveRow
               label="Restore the default settings"
-              hint="Clears the Agent Vault settings on this host; Claude accounts, messages and groups stay"
+              hint="Clears the Agent Vault settings; Claude accounts, messages and groups stay"
               dialog={RESET_SETTINGS}
               write={() => resetAndSay(resetOffer, toast)}
               theme={theme}
@@ -301,315 +243,448 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     );
   }
 
-  const problems = draftProblems(current);
-  const labels = (fields: Field[]) => fields.map((k) => FIELD_LABELS[k]).join(", ");
-  const revokes = (fields: Field[]) => fields.some((k) => CONNECTION_FIELDS.includes(k));
-  /** The save line at the end of a section's fields (L20): it saves and discards that section's fields only. */
-  const sectionSave = (section: keyof typeof SECTION_FIELDS) => {
-    const fields = changed.filter((k) => SECTION_FIELDS[section].includes(k));
-    return (
-      <SaveLine
-        key="save"
-        unsaved={fields.length === 0 ? null : labels(fields)}
-        hint={revokes(fields) ? "Saving revokes every session of this host" : undefined}
-        saving={saving}
-        onSave={() => void save(fields)}
-        onDiscard={() => discard(fields)}
-        theme={theme}
-      />
-    );
+  const saved = toDraft(values);
+  const changed = changedFields(edits);
+  /** Reads the services again once the server has applied what was written. */
+  const servicesChanged = () => {
+    const read = async () => {
+      const failed = await readCatalogAnew(queryClient, () => getCatalog({ refresh: true }));
+      if (failed !== null) toast.error(messageOf(failed));
+    };
+    setTimeout(() => void read(), 500);
   };
-  const stale = goneProjects(ownLists, paseoLists.latest, projectRefs);
-  const cat = catalog.data;
-  const head = connectionState(
-    cat,
-    catalog.isError ? messageOf(catalog.error) : null,
-    connectionTest.result,
-    connectionTest.settings,
-  );
-  // Projects can be listed while the service list fails or is not read yet; the dialog then says why.
-  const ready = !!cat && head.complete;
-  const catalogProblem = cat
-    ? (cat.error ?? (cat.fetchedAt ? null : "The service list has not been read yet; refresh it under Status"))
-    : null;
-  const proxyIsPlain = current.proxyUrl.startsWith("http://");
-  // Not set up: only the steps are open, in their order (Infisical, Machine identity, Proxy); Projects is not shown,
-  // Behavior and Advanced fold behind their own row. Set up, a failure to read the services keeps them folded too.
-  const notSetUp = head.steps;
-  const setupOpen = notSetUp || showSetup || unsaved;
-  const extrasUnsaved = changed.some((k) => SECTION_FIELDS.advanced.includes(k));
-  const extrasOpen = !notSetUp || showExtras || extrasUnsaved;
-  const readFailed = head.retry;
-  const formPaths = credentials.data?.inUse === true && !credentials.data.setByHand;
+  const tab: Tab = {
+    values,
+    // A field nobody edited shows what is saved now, also when that was saved after the edits began.
+    current: { ...saved, ...keptOf(edits)?.edits },
+    edits,
+    changed,
+    // A draft with nothing changed is dropped, so saved values from elsewhere show up again.
+    edit: (field) => (text) => setEdits((was) => withEdit(was, saved, field, text)),
+    discard: () => setEdits((was) => was && afterDiscard(was, saved, changedFields(was))),
+    saving,
+    lock: async (work) => {
+      setSaving(true);
+      const done = work().finally(() => savesUnderWay.delete(host.id));
+      savesUnderWay.set(host.id, done);
+      await done.finally(() => setSaving(false));
+    },
+    update,
+    write: async (change, left) => {
+      if (!(await update(change))) return false;
+      // The page may be closed by now; the kept draft must not bring saved edits back.
+      keepDraft(host.id, left);
+      setEdits(left);
+      servicesChanged();
+      return true;
+    },
+    hostId: host.id,
+    theme,
+  };
+  return form ? <NotConnected {...tab} /> : <Connected {...tab} />;
+}
 
+/** The tab while something the connection needs is missing: the form, and what else can be set behind one row. */
+function NotConnected(tab: Tab) {
+  const { values, current, changed, edit, saving, lock, update, write, hostId, theme } = tab;
+  const pair = usePair(values, current);
+  const [open, setOpen] = useState(false);
+  const [choices, setChoices] = useState<Choices>(() => keptChoices.get(hostId) ?? {});
+  const choose = (change: Choices) => {
+    const next = { ...choices, ...change };
+    keptChoices.set(hostId, next);
+    setChoices(next);
+  };
+  const shown = { ...values, ...choices };
+  const unsaved =
+    changed.some((field) => MORE_FIELDS.includes(field)) ||
+    (Object.keys(choices) as (keyof Choices)[]).some((key) => choices[key] !== values[key]);
+  const problems = draftProblems(current);
   return (
     <>
-      <SettingsSection title="Status">
-        <SettingsCard>
-          <SettingsRow label={head.label} hint={head.hint}>
-            <StatusPill tone={head.tone} label={head.pill} theme={theme} />
-          </SettingsRow>
-          {head.detail === null ? null : (
-            <LearnMore theme={theme}>
-              <Prose lines={[head.detail]} theme={theme} />
-            </LearnMore>
-          )}
-          <SettingsAction
-            label="Service list"
-            hint={
-              readFailed
-                ? "Read it again once Infisical answers"
-                : "Read again after you granted or changed bundles in Infisical"
-            }
-            actionLabel={refreshing > 0 ? "Refreshing…" : readFailed ? "Try Again" : "Refresh"}
-            disabled={refreshing > 0}
-            onPress={() => void refreshCatalog()}
-          />
-          {connectionTestRows(connectionTest, theme, unsaved)}
-        </SettingsCard>
-      </SettingsSection>
-
-      {notSetUp ? null : (
-        <SettingsSection title="Projects" info={PROJECTS_INFO}>
-          {ready ? (
-            // Cached data stays while a refetch fails, so an open dialog is not torn down.
-            <ProjectsSection
-              hostId={host.id}
-              values={values}
-              update={update}
-              services={cat.services}
-              catalogError={catalogProblem}
-              theme={theme}
-            />
-          ) : (
-            <SettingsCard>
-              {cat ? (
-                <SettingsRow
-                  label="Set up the connection first"
-                  hint="Projects get their bundles here once Status says Connected"
-                />
-              ) : catalog.isError ? (
-                <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
-              ) : (
-                <SettingsRow label="Loading…" />
-              )}
-            </SettingsCard>
-          )}
-        </SettingsSection>
-      )}
-
-      {stale.length > 0 ? (
-        <SettingsSection
-          title="Removed projects"
-          info="Projects that no longer exist on this host but still have services assigned"
-        >
-          <SettingsCard>
-            <RemoveRow
-              {...removedProjectsView(values, stale)}
-              // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
-              disabled={paseoLists.settled.state !== "read"}
-              write={async () => {
-                const ok = await update((v) => withoutAssignments(v, stale));
-                if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
-                return ok;
-              }}
-              theme={theme}
-            />
-          </SettingsCard>
-        </SettingsSection>
-      ) : null}
-
-      <SettingsSection title="Setup">
-        <SettingsCard>
-          <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
-            <ExternalLink href={SETUP_GUIDE_URL}>Setup</ExternalLink>
-          </SettingsRow>
-          {notSetUp ? null : (
-            <SettingsAction
-              label="Connection settings"
-              hint={
-                showSetup && unsaved
-                  ? "Save or discard your changes before you hide them"
-                  : `${hostOf(values.infisicalUrl)} · proxy ${hostOf(values.proxyUrl)} · Infisical, machine identity, proxy, behavior and advanced`
-              }
-              actionLabel={setupOpen ? "Less" : "More"}
-              disabled={setupOpen && unsaved}
-              onPress={() => setShowSetup(!setupOpen)}
-            />
-          )}
-        </SettingsCard>
-      </SettingsSection>
-
-      <SoftPart open={setupOpen}>
-        <SettingsSection title="Infisical" info="Where the Agent Vault project lives">
-          <SettingsCard key={`infisical-${formKey}`}>
-            <SettingsInput
-              label="Infisical URL"
-              hint="app.infisical.com, eu.infisical.com or your own instance"
-              initialValue={current.infisicalUrl}
-              placeholder="e.g. https://app.infisical.com"
-              onChangeText={edit("infisicalUrl")}
-              disabled={saving}
-              error={problems.infisicalUrl}
-            />
-            <SettingsInput
-              label="Agent Vault project ID"
-              hint="Project settings in Infisical"
-              initialValue={current.projectId}
-              placeholder="e.g. 2f9c41d0-1b7e-…"
-              onChangeText={edit("projectId")}
-              disabled={saving}
-            />
-            {sectionSave("infisical")}
-          </SettingsCard>
-        </SettingsSection>
-
-        <SettingsSection
-          title="Machine identity"
-          info="An Infisical machine identity with Universal Auth, added to the Agent Vault project as Member, with the bundles this host may hand out granted to it"
-        >
-          <CredentialsCard
-            theme={theme}
-            values={values}
-            update={update}
-            afterStore={(saved) => {
-              setShowSetup(true);
-              connectionTest.stored(saved);
-            }}
-          />
-        </SettingsSection>
-
-        <SettingsSection title="Proxy">
-          <SettingsCard key={`proxy-${formKey}`}>
-            <SettingsInput
-              label="Proxy URL"
-              hint={
-                proxyIsPlain
-                  ? "Without TLS the session token crosses the network in clear text. Use this only in a private network."
-                  : "Scheme, host and port"
-              }
-              initialValue={current.proxyUrl}
-              placeholder="e.g. http://192.0.2.10:17323"
-              onChangeText={edit("proxyUrl")}
-              disabled={saving}
-              error={problems.proxyUrl}
-            />
-            {caRows}
-            <SettingsInput
-              label="Git addresses through the proxy"
-              hint="Separate several with commas, such as https://github.com/acme/, https://git.example.com/. Other addresses connect directly. Needs Git 2.31 or later."
-              initialValue={current.gitUrls}
-              onChangeText={edit("gitUrls")}
-              disabled={saving}
-              error={problems.gitUrls}
-            />
-            <SettingsInput
-              label="Session lifetime in hours"
-              hint="A session is reused until less than half of it is left"
-              initialValue={current.sessionTtlHours}
-              onChangeText={edit("sessionTtlHours")}
-              disabled={saving}
-              error={problems.sessionTtlHours}
-            />
-            {sectionSave("proxy")}
-          </SettingsCard>
-        </SettingsSection>
-
-        {notSetUp ? (
-          <SettingsSection title="More settings">
-            <SettingsCard>
-              <SettingsAction
-                label="Behavior and advanced"
-                hint={
-                  extrasOpen && extrasUnsaved
-                    ? "Save or discard your changes before you hide them"
-                    : "What happens when no session can be fetched, the credential files and the proxy CA's path"
-                }
-                actionLabel={extrasOpen ? "Less" : "More"}
-                disabled={extrasOpen && extrasUnsaved}
-                onPress={() => setShowExtras(!extrasOpen)}
-              />
-            </SettingsCard>
-          </SettingsSection>
-        ) : null}
-
-        <SoftPart open={extrasOpen}>
-          <SettingsSection title="Behavior">
-            <SettingsCard>
-              <SettingsSelect
-                label="When no session can be fetched"
-                value={values.onFailure}
-                options={[
-                  { label: "Start without services", value: "start-without" },
-                  { label: "Refuse the start", value: "block" },
-                ]}
-                onValueChange={(onFailure) => set({ onFailure })}
-                disabled={saving}
-                hint="Starting without services is the safe default: no access, and the panel shows the error"
-              />
-              <SettingsSwitch
-                label="Also set as general proxy"
-                hint="Adds HTTPS_PROXY, HTTP_PROXY and CA variables. If the proxy only lets service hosts through, agents can no longer reach their own model."
-                value={values.generalProxy}
-                onValueChange={(generalProxy) => set({ generalProxy })}
-                disabled={saving}
-              />
-              <SettingsSwitch
-                label="Project name in Infisical"
-                hint="Writes the Paseo project name into the session label and metadata, which stay in Infisical's logs"
-                value={values.includeProjectName}
-                onValueChange={(includeProjectName) => set({ includeProjectName })}
-                disabled={saving}
-              />
-            </SettingsCard>
-          </SettingsSection>
-
-          <SettingsSection
-            title="Advanced"
-            info="Only needed when you manage the credential files yourself, or agents see the CA at another path"
-          >
-            <SettingsCard key={`advanced-${formKey}`}>
-              <SettingsInput
-                label="Client ID file"
-                hint={
-                  formPaths
-                    ? "Written by the Machine identity form; delete the credentials there to set your own file"
-                    : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
-                }
-                initialValue={current.clientIdFile}
-                placeholder="e.g. /run/secrets/client-id"
-                onChangeText={edit("clientIdFile")}
-                disabled={saving}
-              />
-              <SettingsInput
-                label="Client secret file"
-                hint={
-                  formPaths
-                    ? "Written by the Machine identity form. The settings hold the path only, never the secret."
-                    : "The settings hold the path only, never the secret"
-                }
-                initialValue={current.clientSecretFile}
-                placeholder="e.g. /run/secrets/secret"
-                onChangeText={edit("clientSecretFile")}
-                disabled={saving}
-              />
-              <SettingsInput
-                label="Proxy CA file, as agents see it"
-                hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
-                initialValue={current.caFile}
-                placeholder="e.g. /etc/ssl/proxy-ca.pem"
-                onChangeText={edit("caFile")}
-                disabled={saving}
-              />
-              <SettingsRow
-                label="Host ID"
-                hint={`${cat?.hostId ?? "…"}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
-              />
-              {sectionSave("advanced")}
-            </SettingsCard>
-          </SettingsSection>
-        </SoftPart>
-      </SoftPart>
+      <ConnectForm
+        addresses={current}
+        edit={edit}
+        pair={pair}
+        wrongElsewhere={
+          problems.gitUrls != null || problems.sessionTtlHours != null
+            ? "Fix the marked value under More settings"
+            : null
+        }
+        update={update}
+        write={async (files) => {
+          // Also the addresses nobody edited: the test passed with these, whatever another client saved meanwhile.
+          const fields = [...new Set([...changed, ...PARTS.connection])];
+          const ok = await write((v) => ({ ...applyDraft(v, current, fields), ...choices, ...files }), null);
+          if (ok) keptChoices.delete(hostId);
+          return ok;
+        }}
+        lock={lock}
+        locked={saving}
+        theme={theme}
+      />
+      <List
+        rows={[
+          openingRow({
+            key: "more",
+            title: "More settings",
+            line: { text: "Session lifetime, Git addresses, certificate, behavior" },
+            open,
+            held: unsaved ? "Connect saves what you changed here too" : null,
+            onToggle: () => setOpen(!open),
+            part: (
+              <Opened theme={theme}>
+                {typedLine(tab, "sessionTtlHours")}
+                {typedLine(tab, "gitUrls")}
+                {typedLine(tab, "caFile")}
+                {chosenLines(shown, choose, saving)}
+                {typedLine(tab, "clientIdFile")}
+                {typedLine(tab, "clientSecretFile")}
+              </Opened>
+            ),
+          }),
+        ]}
+        room={TOGGLES}
+        lines="paseo"
+        theme={theme}
+      />
     </>
   );
+}
+
+/** The tab once connected: how the connection is, each project's services, then the settings, folded away. */
+function Connected(tab: Tab) {
+  const { values, current, edits, changed, discard, saving, lock, update, write, hostId, theme } = tab;
+  const toast = useToast();
+  const catalog = useCatalog();
+  const again = useReadAgain(STATUS_KEYS);
+  const test = useConnectionTest();
+  const pair = usePair(values, current);
+  const unsaved = changed.length > 0;
+  const proxyCa = useProxyCaRows(values.proxyUrl, values.caFile, theme, saving);
+  const status = statusRow({
+    cat: catalog.data,
+    failed: catalog.isError ? messageOf(catalog.error) : null,
+    last: test.result,
+    settings: values,
+    proxyWorked: proxyCa.worked,
+    testing: test.running,
+    reading: again.disabled,
+    unsaved,
+  });
+  const ca = proxyCa.row(status.saysProxy);
+  // Which saved projects are gone is for Paseo's own list to say, asked only when the app does not hold one of them.
+  const projectRefs = useProjects({ hosts: [hostId] }) as ReadonlyArray<{ id: string }>;
+  const ownLists = Object.keys(values.assignments);
+  const loaded = new Set(projectRefs.map((r) => r.id));
+  const paseoLists = useSbLists(
+    ownLists.some((id) => !loaded.has(id)),
+    true,
+  );
+  const stale = goneProjects(ownLists, paseoLists.latest, projectRefs);
+  // The rows opened by a press; one that holds something not saved is open too.
+  const [opened, setOpened] = useState<ReadonlySet<Part>>(new Set());
+  const open = (part: Part, on: boolean) =>
+    setOpened((was) => new Set(on ? [...was, part] : [...was].filter((other) => other !== part)));
+  // The field the status row asked for, counted, so another press asks again.
+  const [asked, setAsked] = useState<{ field: Field; round: number } | null>(null);
+
+  const press = (what: StatusDoes) => {
+    switch (what.kind) {
+      case "test":
+        return void test.run();
+      case "read":
+        return again.press();
+      case "credentials":
+        pair.replace(true);
+        return open("credentials", true);
+      case "change":
+        setAsked((was) => ({ field: what.field, round: (was?.round ?? 0) + 1 }));
+        return open(what.field === "gitUrls" ? "behavior" : "connection", true);
+    }
+  };
+  const readAll = () => {
+    again.press();
+    // A test that failed runs again too: what it found may have been put right outside Paseo.
+    if (testFailed(test.result, values)) void test.run();
+  };
+  const choose = (change: Choices) =>
+    void update((v) => ({ ...v, ...change })).then((ok) => {
+      if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
+    });
+  const save = () =>
+    void lock(async () => {
+      if (edits === null) return;
+      const ok = await write((v) => applyDraft(v, current, changed), afterSave(edits, changed));
+      if (!ok) return void toast.error(SETTINGS_TEXTS.notSaved);
+      const complete = !asksToConnect(applyDraft(values, current, changed));
+      if (complete && changed.some((field) => TESTED_FIELDS.includes(field))) void test.run();
+    });
+
+  const typed = (field: Field) => typedLine(tab, field, asked?.field === field ? asked.round : 0);
+  /** The settings' row `part`, held open while something typed in it is not saved. */
+  const row = (
+    part: Part,
+    says: Pick<ListRow, "title" | "line" | "notes">,
+    opens: ReactElement,
+    more: { held?: string | null; after?: ReactNode } = {},
+  ) =>
+    openingRow({
+      key: part,
+      ...says,
+      open: opened.has(part),
+      held: changed.some((field) => (PARTS[part] as readonly Field[]).includes(field))
+        ? "Save or discard your changes before you close this"
+        : (more.held ?? null),
+      onToggle: () => {
+        setAsked(null);
+        open(part, !opened.has(part));
+      },
+      part: opens,
+      after: more.after,
+    });
+  const cat = catalog.data;
+  const problems = draftProblems(current);
+  const rows = [
+    row(
+      "connection",
+      { title: "Connection", line: { text: `${hostOf(values.infisicalUrl)}, proxy ${hostOf(values.proxyUrl)}` } },
+      <Opened theme={theme}>
+        {typed("infisicalUrl")}
+        {typed("projectId")}
+        {typed("proxyUrl")}
+        <Facts
+          facts={[{ label: "Host ID", value: `${cat?.hostId ?? "…"}, in each session's metadata in Infisical` }]}
+          theme={theme}
+        />
+      </Opened>,
+    ),
+    row(
+      "credentials",
+      { title: "Credentials", line: { text: credentialsLine(pair) } },
+      <CredentialsPart
+        values={values}
+        pair={pair}
+        update={update}
+        // What was typed for files of the user's own goes with them: saved later, it would clear the new ones.
+        write={(files) =>
+          write((v) => ({ ...v, ...files }), edits && afterDiscard(edits, toDraft(values), PARTS.credentials))
+        }
+        lock={lock}
+        locked={saving}
+        paths={[typed("clientIdFile"), typed("clientSecretFile")]}
+        theme={theme}
+      />,
+      {
+        held:
+          pair.filled.clientId || pair.filled.clientSecret
+            ? "Store or cancel the new ones before you close this"
+            : null,
+      },
+    ),
+    row(
+      "ca",
+      { title: "Proxy CA", line: ca.line, notes: ca.notes },
+      <Opened theme={theme}>
+        {ca.part}
+        {typed("caFile")}
+      </Opened>,
+    ),
+    row(
+      "behavior",
+      { title: "Behavior", line: { text: behaviorLine(values) } },
+      <Opened theme={theme}>
+        {typed("sessionTtlHours")}
+        {typed("gitUrls")}
+        {chosenLines(values, choose, saving)}
+      </Opened>,
+      {
+        // The last row of the card, under whichever row holds the fields.
+        after: unsaved ? (
+          <Opened theme={theme}>
+            <SaveLine
+              unsaved={changed.map((field) => SETTING_TEXTS[field].title).join(", ")}
+              hint={
+                changed.some((field) => CONNECTION_FIELDS.includes(field))
+                  ? "Saving revokes every session of this host"
+                  : undefined
+              }
+              saving={saving}
+              locked={changed.some((field) => problems[field] != null)}
+              onSave={save}
+              onDiscard={discard}
+              theme={theme}
+            />
+          </Opened>
+        ) : null,
+      },
+    ),
+  ];
+  return (
+    <>
+      <Section title="Status" action={readAgainHead({ ...again, press: readAll })} theme={theme}>
+        <List
+          rows={[statusListRow(status, press, theme)]}
+          // What is typed and not saved comes first: its Save is the main button then.
+          next={status.tone === "danger" && !unsaved ? "status" : null}
+          lines="paseo"
+          theme={theme}
+        />
+      </Section>
+
+      <SettingsSection title="Projects" info={PROJECTS_INFO}>
+        <ProjectsSection
+          hostId={hostId}
+          values={values}
+          update={update}
+          services={cat?.services ?? []}
+          known={cat?.fetchedAt != null}
+          catalogError={cat ? (cat.error ?? (cat.fetchedAt ? null : LIST_NOT_READ)) : LIST_NOT_READ}
+          theme={theme}
+        />
+        {stale.length > 0 ? (
+          <View style={{ marginTop: SPACE.m }}>
+            <SettingsCard>
+              <RemoveRow
+                {...removedProjectsView(values, stale)}
+                // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
+                disabled={paseoLists.settled.state !== "read"}
+                write={async () => {
+                  const ok = await update((v) => withoutAssignments(v, stale));
+                  if (!ok) toast.error(SETTINGS_TEXTS.notSaved);
+                  return ok;
+                }}
+                theme={theme}
+              />
+            </SettingsCard>
+          </View>
+        ) : null}
+      </SettingsSection>
+
+      <Section title="Settings" theme={theme}>
+        <List rows={rows} room={TOGGLES} lines="paseo" theme={theme} />
+      </Section>
+    </>
+  );
+}
+
+/** Both words of a row that opens, so its button keeps its width. */
+const TOGGLES = [{ label: "More" }, { label: "Less" }];
+
+/**
+ * A row that opens a part under itself, by its button. While that part holds something not saved it is shown and can't
+ * be closed, and the row's quiet line says what settles it (`held`); so nothing typed is ever out of sight.
+ */
+function openingRow({
+  key,
+  title,
+  line,
+  notes,
+  open,
+  held,
+  onToggle,
+  part,
+  after = null,
+}: Pick<ListRow, "key" | "title" | "line" | "notes"> & {
+  open: boolean;
+  held: string | null;
+  onToggle(): void;
+  part: ReactElement;
+  /** Stands under the row whether it is open or not. */
+  after?: ReactNode;
+}): ListRow {
+  const shown = open || held !== null;
+  return {
+    key,
+    title,
+    line: held === null ? line : { text: held },
+    notes,
+    action: { label: shown ? "Less" : "More", disabled: held !== null, onPress: onToggle },
+    below: (
+      <>
+        <SoftPart open={shown}>{part}</SoftPart>
+        {after}
+      </>
+    ),
+  };
+}
+
+/** The line of a typed setting in what a row opens. `asked`: how often the status row asked for it, 0 for never. */
+function typedLine({ current, edit, saving, theme }: Tab, field: Field, asked = 0): ReactElement {
+  return (
+    <SettingRow
+      // Asked for it is a new one each time, so it is ready to type in again.
+      key={`${field}-${asked}`}
+      field={field}
+      value={current[field]}
+      onChange={edit(field)}
+      error={draftProblems(current)[field] ?? null}
+      disabled={saving}
+      focus={asked > 0}
+      theme={theme}
+    />
+  );
+}
+
+/** The lines of the settings that are chosen, not typed. */
+function chosenLines(values: Settings, choose: (change: Choices) => void, disabled: boolean): ReactElement[] {
+  return [
+    <SettingsSelect
+      key="onFailure"
+      label="When no session can be fetched"
+      value={values.onFailure}
+      options={[
+        { label: "Start without services", value: "start-without" },
+        { label: "Refuse the start", value: "block" },
+      ]}
+      onValueChange={(onFailure) => choose({ onFailure })}
+      disabled={disabled}
+      hint="Without services is the safe default: no access, and the panel says why"
+    />,
+    <SettingsSwitch
+      key="generalProxy"
+      label="Also set as general proxy"
+      hint="Agents may lose their own model if the proxy lets only service hosts through"
+      value={values.generalProxy}
+      onValueChange={(generalProxy) => choose({ generalProxy })}
+      disabled={disabled}
+    />,
+    <SettingsSwitch
+      key="includeProjectName"
+      label="Project name in Infisical"
+      hint="Writes it into each session's label and metadata, which stay in Infisical's logs"
+      value={values.includeProjectName}
+      onValueChange={(includeProjectName) => choose({ includeProjectName })}
+      disabled={disabled}
+    />,
+  ];
+}
+
+/** The one row that says how the connection is, why, and what comes next (`statusRow`). */
+function statusListRow(
+  { tone, title, busy, line, button, detail }: StatusRowView,
+  press: (does: StatusDoes) => void,
+  theme: PluginTheme,
+): ListRow {
+  return {
+    key: "status",
+    lead: { tone },
+    title,
+    line: busy === null ? { text: line } : { state: { word: busy, dot: "busy" } },
+    action: { label: button.label, disabled: button.disabled, onPress: () => press(button.does) },
+    ...(detail === null ? {} : { more: <RowMore notes={[detail]} actions={[]} theme={theme} /> }),
+  };
+}
+
+/** What the Credentials row says while it is closed. */
+function credentialsLine({ source, status }: Pair): string {
+  if (status === undefined) return "Loading…";
+  if (status === null) return NOT_READ;
+  if (source === "files") return "Files you manage";
+  return status.storedAt === null ? "Not stored" : `Stored on ${storedAtText(status.storedAt)}`;
+}
+
+/** What the Behavior row says while it is closed. */
+function behaviorLine({ sessionTtlHours, gitUrls }: Settings): string {
+  return `Sessions of ${count(sessionTtlHours, "hour")}, ${count(gitUrls.length, "Git address", "Git addresses")}`;
 }

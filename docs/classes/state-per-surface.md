@@ -89,10 +89,10 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   say the same, for every document's switch and place of the job and every job status", "MS1: the job card says Working
   only once the checklist under it is done: for everything that can lack, its pill is the Overview's, and a step left is
   counted" (`test/sb-messages-view.test.ts`)
-- "one state of the Agent Vault connection: for any settings, service list and last test, the status pill never says
-  Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", "the
-  status names what the saved settings lack, not what the service list read before them says: with the client ID and
-  secret stored only the proxy URL is left, and with that saved too it is set up" (`test/connection-state.test.ts`)
+- "one state of the Agent Vault connection: for any settings, service list and last test, the Overview's pill and the
+  tab's status row agree, and neither says it works after a failed test", "the status names what the saved settings lack,
+  not what the service list read before them says: with the client ID and secret stored only the proxy URL is left, and
+  with that saved too it is set up" (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
   yet" (`test/box-state.test.ts`)

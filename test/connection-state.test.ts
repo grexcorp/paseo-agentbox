@@ -1,21 +1,42 @@
-// The Agent Vault connection's one state (client/connection-state.ts): the page's status pill, the Overview's tile and
-// the test's rows, from the service list and the last connection test.
+// The Agent Vault connection's one state (client/connection-state.ts): the tab's status row and the Overview's tile, from
+// the service list and the last connection test; and how the form connects and what it says when it does not.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { QueryClient } from "@tanstack/react-query";
 import {
-  catalogTrouble,
+  asksToConnect,
+  connect,
+  CONNECT_ROWS,
   connectionState,
+  connectLacks,
+  connectRow,
   credentialsReplaced,
+  dayOf,
   listedServices,
-  storeView,
+  pairSource,
+  proxyCaLine,
+  statusRow,
   testBegins,
-  testView,
+  testFailed,
+  type ConnectSteps,
+  type CredentialFiles,
+  type PairSource,
+  type StatusRowView,
 } from "../client/connection-state";
 import { CONNECTION_TEST_KEY } from "../client/keys";
 import { DEFAULT_SETTINGS, testedSettings, type Settings } from "../shared/settings";
-import type { CatalogResult, ConnectionTestResult, TestStep } from "../shared/rpc";
+import {
+  CONNECT_FIELDS,
+  type CatalogFailure,
+  type CatalogResult,
+  type ConnectField,
+  type ConnectionTestResult,
+  type CredentialsStatus,
+  type EnteredConnection,
+  type ProxyCaStatus,
+  type TestStep,
+} from "../shared/rpc";
 import { propertyOptions } from "./property";
 
 const RAN_AT = "2026-12-21T10:00:00.000Z";
@@ -44,7 +65,7 @@ const step = (id: string, label: string, status: TestStep["status"], detail: str
 /** The test as the audit met it: every step up to the proxy passed, the proxy answered 404. */
 const PROXY_404: ConnectionTestResult = {
   ok: false,
-  field: null,
+  field: "proxyUrl",
   ranAt: RAN_AT,
   ranWith: {},
   steps: [
@@ -55,36 +76,44 @@ const PROXY_404: ConnectionTestResult = {
   ],
 };
 
-test("after a test that failed at the proxy, the status pill is not Ready but the failure, naming the step, as the test's rows say", () => {
+/** The status row for these, idle and with nothing typed. */
+const row = (
+  cat: CatalogResult | undefined,
+  failed: string | null,
+  last: ConnectionTestResult | null,
+  settings: Settings,
+  now: Partial<Parameters<typeof statusRow>[0]> = {},
+) =>
+  statusRow({
+    cat,
+    failed,
+    last,
+    settings,
+    proxyWorked: false,
+    testing: false,
+    reading: false,
+    unsaved: false,
+    ...now,
+  });
+
+test("after a test that failed at the proxy, the Overview's pill is not Ready but the failure, and the status row says the same reason with the button that puts it right", () => {
   const head = connectionState(CONNECTED, null, PROXY_404, SET_UP);
-  assert.notEqual(head.pill, "Ready");
-  assert.equal(head.tone, "danger");
-  assert.equal(head.pill, "Test failed");
-  assert.equal(head.hint, "Proxy: The proxy does not answer as an Agent Vault proxy. Check the proxy URL.");
-  // The raw message stands once, behind Details under the failed step's row, not again under the pill.
-  assert.equal(head.detail, null);
-  const rows = testView(PROXY_404, SET_UP, false, false);
-  assert.match(rows.hint, /^Failed at /);
-  // Each step a pill of fixed words; the failed one a plain sentence with the raw message behind Details, a step not
-  // checked with its reason (F18).
-  assert.deepEqual(
-    rows.steps.map((s) => [s.label, s.pill, s.hint, s.detail]),
-    [
-      ["Required settings", "OK", undefined, null],
-      ["Login to Infisical", "OK", undefined, null],
-      [
-        "Proxy",
-        "Failed",
-        "The proxy does not answer as an Agent Vault proxy. Check the proxy URL.",
-        "The proxy answered 404",
-      ],
-      ["Test session", "Not checked", "Not checked because the proxy failed first.", null],
-    ],
-  );
-  for (const row of rows.steps) assert.doesNotMatch(row.label, /[✓✗–]|^- /);
-  // A test that passed leaves the pill to the service list.
-  assert.equal(connectionState(CONNECTED, null, { ...PROXY_404, ok: true, steps: [] }, SET_UP).pill, "Ready");
+  assert.deepEqual([head.tone, head.pill], ["danger", "Test failed"]);
+  assert.equal(head.hint, "No Agent Vault proxy answers at 192.0.2.10:17323");
+  const status = row(CONNECTED, null, PROXY_404, SET_UP);
+  assert.deepEqual([status.tone, status.title, status.line], ["danger", "Not connected", head.hint]);
+  assert.deepEqual(status.button, {
+    label: "Change Address",
+    does: { kind: "change", field: "proxyUrl" },
+    disabled: false,
+  });
+  // The raw message stands once, where the row is opened.
+  assert.equal(status.detail, "The proxy answered 404");
+  // A test that passed leaves the verdict to the service list.
+  const passed = { ...PROXY_404, ok: true, field: null, steps: [] };
+  assert.equal(connectionState(CONNECTED, null, passed, SET_UP).pill, "Ready");
   assert.equal(connectionState(CONNECTED, null, null, SET_UP).pill, "Ready");
+  assert.match(row(CONNECTED, null, passed, SET_UP).line, /^0 services in 0 bundles, test passed at /);
 });
 
 const anyStatus = fc.constantFrom<TestStep["status"]>("ok", "failed", "skipped");
@@ -92,125 +121,251 @@ const anyTest: fc.Arbitrary<ConnectionTestResult | null> = fc.option(
   fc.record({
     ok: fc.boolean(),
     ranAt: fc.constant(RAN_AT),
-    field: fc.constant(null),
+    field: fc.constantFrom(null, ...CONNECT_FIELDS),
     ranWith: fc.constant({}),
     steps: fc.array(
       fc
-        .tuple(fc.constantFrom("settings", "login", "proxy", "session", "run"), anyStatus, fc.option(fc.string()))
+        .tuple(
+          fc.constantFrom("settings", "credentials", "login", "catalog", "services", "proxy", "session", "run"),
+          anyStatus,
+          fc.option(fc.string()),
+        )
         .map(([id, status, detail]) => step(id, id.toUpperCase(), status, detail)),
       { maxLength: 5 },
     ),
   }),
+);
+const anyFailure = fc.constantFrom<CatalogFailure>(
+  { kind: "unreachable", status: null },
+  { kind: "unavailable", status: 503 },
+  { kind: "denied", status: 401 },
+  { kind: "denied", status: 403 },
+  { kind: "not-granted", status: 400 },
+  { kind: "refused", status: 404 },
+  { kind: "other", status: null },
 );
 const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
   fc.record({
     services: fc.constant([]),
     fetchedAt: fc.option(fc.constant("2026-12-21T09:59:00.000Z")),
     error: fc.option(fc.constantFrom("Infisical did not answer")),
-    failure: fc.option(fc.constant({ kind: "unreachable" as const, status: null })),
+    failure: fc.option(anyFailure),
     configProblems: fc.array(fc.constantFrom("Set the Infisical URL"), { maxLength: 1 }),
     hostId: fc.constant("host-a"),
   }) as fc.Arbitrary<CatalogResult>,
   { nil: undefined },
 );
 
+const GIT_WRONG: Settings = { ...SET_UP, gitUrls: ["ssh://git.example.com"] };
+
 /** The saved settings: complete, or with one or everything the connection needs missing or not valid. */
 const anySettings = fc.constantFrom<Settings>(
   SET_UP,
+  GIT_WRONG,
   DEFAULT_SETTINGS,
   { ...SET_UP, proxyUrl: "" },
   { ...SET_UP, clientSecretFile: "" },
   { ...SET_UP, infisicalUrl: "http://infisical.example.com" },
 );
 
-test("one state of the Agent Vault connection: for any settings, service list and last test, the status pill never says Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", () => {
+test("one state of the Agent Vault connection: for any settings, service list and last test, the Overview's pill and the tab's status row agree, and neither says it works after a failed test", () => {
   fc.assert(
     fc.property(
       anyCatalog,
       fc.option(fc.constant("Cannot reach the daemon")),
       anyTest,
       anySettings,
-      (cat, failed, last, settings) => {
+      fc.record({ testing: fc.boolean(), reading: fc.boolean(), unsaved: fc.boolean(), proxyWorked: fc.boolean() }),
+      (cat, failed, last, settings, now) => {
         const head = connectionState(cat, failed, last, settings);
-        const rows = testView(last, settings, false, false);
         // Not set up exactly when a saved setting is missing or wrong, whatever the list says, as it was read before.
         if (failed === null) assert.equal(head.pill === "Not set up", settings !== SET_UP);
         assert.equal(head.steps, failed === null && settings !== SET_UP);
-        const testFailed = rows.hint.startsWith("Failed at ");
-        assert.equal(testFailed, last !== null && !last.ok);
-        if (testFailed) {
-          assert.notEqual(head.pill, "Ready");
-          assert.notEqual(head.tone, "success");
-          const at = last!.steps.find((s) => s.status === "failed");
-          // The pill is one of the fixed words (F16) and the line under it names the step, unless the page could not ask
-          // the plugin or the settings are not set up yet.
-          if (at !== undefined && failed === null && cat !== undefined && settings === SET_UP) {
-            assert.equal(head.pill, "Test failed");
-            assert.ok(head.hint.startsWith(`${at.label}: `), head.hint);
-          }
-        }
+        // The form stands in the status row's place while the test could not even run.
+        if (asksToConnect(settings)) return;
+        const status = row(cat, failed, last, settings, now);
+        assert.equal(status.tone === "success", head.tone === "success");
+        assert.equal(
+          status.title,
+          head.tone === "success" ? "Connected" : head.tone === "muted" ? "Checking the connection" : "Not connected",
+        );
+        if (head.tone === "danger") assert.equal(status.line, head.hint);
+        if (last !== null && !last.ok && cat !== undefined && failed === null) assert.equal(status.tone, "danger");
+        // One short thought, its button in reach unless something runs or, for a test, a typed value waits to be saved.
+        assert.ok(status.line.length <= 80 && !/[.!]$/.test(status.line), status.line);
+        const waits = now.testing || now.reading || (now.unsaved && status.button.label === "Test");
+        assert.equal(status.button.disabled, waits);
+        assert.equal(status.busy !== null, now.testing || now.reading);
       },
     ),
-    propertyOptions({ seed: 20261221, numRuns: 300 }),
+    propertyOptions({ seed: 20261221, numRuns: 1000 }),
   );
 });
 
 /** The service list as read when Infisical failed: the raw message and its kind. */
-const failedCatalog = (failure: NonNullable<CatalogResult["failure"]>, error: string): CatalogResult =>
-  ({ ...CONNECTED, fetchedAt: null, error, failure }) as CatalogResult;
+const failedCatalog = (failure: CatalogFailure, error: string, fetchedAt: string | null = null): CatalogResult =>
+  ({ ...CONNECTED, fetchedAt, error, failure }) as CatalogResult;
 
-test("F19: a failed read of the service list says one plain sentence per kind of failure, the raw message only as the detail", () => {
-  const cases: [NonNullable<CatalogResult["failure"]>, string, RegExp][] = [
+test("F19: a failed read of the service list says one plain sentence per kind of failure and the one button that helps, the raw message only as the detail", () => {
+  const retry = { label: "Try Again", does: { kind: "read" } };
+  const project = { label: "Change Project ID", does: { kind: "change", field: "projectId" } };
+  const noProject = "No Agent Vault project with this ID that the identity is a member of";
+  const cases: [CatalogFailure, string, string, object][] = [
     [
       { kind: "unavailable", status: 503 },
       "Infisical refused GET /api/v1/agent-vault/services (HTTP 503)",
-      /^Infisical is not reachable \(503\)\./,
+      "Infisical doesn't answer right now (503)",
+      retry,
     ],
     [
       { kind: "denied", status: 401 },
       "Infisical refused GET /api/v1/agent-vault/services: bad token",
-      /^Infisical refused the machine identity \(401\)\./,
+      "Infisical refused this ID and secret; repeated failures lock it for minutes",
+      { label: "Change Credentials", does: { kind: "credentials" } },
     ],
     [
       { kind: "denied", status: 403 },
-      "Infisical refused GET /api/v1/agent-vault/services: forbidden",
-      /^Infisical refused the machine identity \(403\)\./,
+      "Infisical refused GET /api/v1/agent-vault/services: ProjectMembershipNotFound",
+      noProject,
+      project,
     ],
     [
       { kind: "not-granted", status: 400 },
       "Infisical refused GET /api/v1/agent-vault/services: ServiceNotGranted",
-      /^A service is no longer granted to this host's identity\./,
+      "A service is no longer granted; grant its bundle again in Infisical",
+      retry,
     ],
     [
       { kind: "unreachable", status: null },
       "Infisical is not reachable at http://192.0.2.10 (ECONNREFUSED)",
-      /^Infisical cannot be reached or did not answer in time\./,
+      "No Infisical answers at app.infisical.com",
+      { label: "Change Address", does: { kind: "change", field: "infisicalUrl" } },
     ],
     [
       { kind: "refused", status: 404 },
       "Infisical refused GET /api/v1/agent-vault/services (HTTP 404)",
-      /^Infisical refused the service list \(404\)\. Check the Agent Vault project ID\./,
+      noProject,
+      project,
     ],
-    [
-      { kind: "other", status: null },
-      "Cannot read the client secret file",
-      /^The service list could not be read\. Details says why\./,
-    ],
+    [{ kind: "other", status: null }, "Cannot read the client secret file", "The service list can't be read", retry],
   ];
-  for (const [failure, raw, sentence] of cases) {
-    const head = connectionState(failedCatalog(failure, raw), null, null, SET_UP);
-    assert.equal(head.pill, "Error");
-    assert.match(head.hint, sentence);
-    assert.ok(!head.hint.includes("/api/"), head.hint);
-    assert.equal(head.detail, raw);
-    assert.equal(catalogTrouble(failure), head.hint);
-    // Try Again is named only where a later read can work.
-    if (["other", "denied", "refused", "not-granted"].includes(failure.kind))
-      assert.doesNotMatch(head.hint, /Try Again/);
+  for (const [failure, raw, sentence, button] of cases) {
+    const cat = failedCatalog(failure, raw);
+    const head = connectionState(cat, null, null, SET_UP);
+    assert.deepEqual([head.pill, head.hint, head.detail], ["Error", sentence, raw]);
+    const status = row(cat, null, null, SET_UP);
+    assert.deepEqual([status.line, status.detail], [sentence, raw]);
+    assert.deepEqual(status.button, { ...button, disabled: false });
   }
 });
 
-test("B112: a test's result holds only for the settings it ran with: once corrected settings are saved, the pill no longer shows the old failure", () => {
+test("an address that worked before is not to blame when Infisical or the proxy is down: the status row offers to try again, in the list's failure and in the test's", () => {
+  const read = "2026-12-21T09:59:00.000Z";
+  const down = failedCatalog({ kind: "unreachable", status: null }, "raw", read);
+  const status = row(down, null, null, SET_UP);
+  assert.deepEqual([status.line, status.button.does], ["Infisical doesn't answer right now", { kind: "read" }]);
+  const login: ConnectionTestResult = {
+    ...PROXY_404,
+    field: "infisicalUrl",
+    steps: [step("login", "Login to Infisical", "failed", "raw")],
+  };
+  for (const cat of [down, CONNECTED, failedCatalog({ kind: "unavailable", status: 503 }, "raw")]) {
+    const tested = row(cat, null, login, SET_UP);
+    assert.deepEqual(
+      [tested.line, tested.button],
+      ["Infisical doesn't answer right now", { label: "Try Again", does: { kind: "test" }, disabled: false }],
+    );
+  }
+  // The proxy's CA was fetched from this address before: the proxy is down, and the button tests again.
+  const proxyDown = row(CONNECTED, null, PROXY_404, SET_UP, { proxyWorked: true });
+  assert.deepEqual(
+    [proxyDown.line, proxyDown.button, proxyDown.saysProxy],
+    [
+      "No Agent Vault proxy answers at 192.0.2.10:17323",
+      { label: "Try Again", does: { kind: "test" }, disabled: false },
+      true,
+    ],
+  );
+  assert.deepEqual(row(CONNECTED, null, login, SET_UP, { proxyWorked: true }).saysProxy, false);
+  // One that never gave a list is: its row opens the address.
+  const wrong = row(failedCatalog({ kind: "unreachable", status: null }, "raw"), null, login, SET_UP);
+  assert.deepEqual(
+    [wrong.line, wrong.button.does],
+    ["No Infisical answers at app.infisical.com", { kind: "change", field: "infisicalUrl" }],
+  );
+});
+
+/** The proxy's CA as fetched, its last check failed. */
+const CA: ProxyCaStatus = {
+  mode: "fetched",
+  path: "/data/proxy-ca.pem",
+  fingerprint: "SHA256:00",
+  validTo: "2126-01-02T00:00:00.000Z",
+  fetchedAt: RAN_AT,
+  changed: null,
+  error: "The proxy answered 404",
+  plainHttp: false,
+};
+
+test("each kind of failure is one line with one button, and its reason stands once in the tab: the Proxy CA's row does not say again that the proxy does not answer", () => {
+  const listed = (failure: CatalogFailure) => row(failedCatalog(failure, "raw"), null, null, SET_UP);
+  const kinds: [string, StatusRowView, string, string][] = [
+    [
+      "a wrong address",
+      listed({ kind: "unreachable", status: null }),
+      "No Infisical answers at app.infisical.com",
+      "Change Address",
+    ],
+    [
+      "the proxy",
+      row(CONNECTED, null, PROXY_404, SET_UP),
+      "No Agent Vault proxy answers at 192.0.2.10:17323",
+      "Change Address",
+    ],
+    [
+      "Infisical is down",
+      listed({ kind: "unavailable", status: 503 }),
+      "Infisical doesn't answer right now (503)",
+      "Try Again",
+    ],
+    [
+      "the plugin is silent",
+      row(undefined, "Request timed out", null, SET_UP),
+      "The plugin didn't answer",
+      "Try Again",
+    ],
+  ];
+  for (const [kind, status, line, button] of kinds) {
+    assert.deepEqual([status.title, status.line, status.button.label], ["Not connected", line, button], kind);
+    assert.equal(status.saysProxy, kind === "the proxy", kind);
+  }
+  const valid = `Fetched from the proxy, valid until ${dayOf(CA.validTo)}`;
+  assert.deepEqual(proxyCaLine(CA, false), { look: "The last check failed", text: valid });
+  assert.deepEqual(proxyCaLine(CA, true), { look: null, text: valid });
+  const missing: ProxyCaStatus = { ...CA, mode: "missing", path: null, fingerprint: null, validTo: null };
+  const none = "Launches get no CA file until it is";
+  assert.deepEqual(proxyCaLine(missing, false), { look: "Could not be fetched", text: none });
+  assert.deepEqual(proxyCaLine(missing, true), { look: "Not fetched yet", text: none });
+  // Read or not: a row that waits says so, and one that could not be read does not wait for ever.
+  assert.deepEqual(proxyCaLine({ ...CA, error: null }, false), { look: null, text: valid });
+  assert.deepEqual(proxyCaLine({ ...CA, mode: "configured" }, false), { text: "Launches get your own file" });
+  assert.deepEqual(
+    [proxyCaLine(undefined, false), proxyCaLine(null, false)],
+    [{ text: "Loading…" }, { text: "Can't be read right now" }],
+  );
+});
+
+test("a plugin that does not answer, and an address for Git that is not valid: one line, one button each", () => {
+  const silent = row(undefined, "Request timed out", null, SET_UP);
+  assert.deepEqual([silent.button.does, silent.detail], [{ kind: "read" }, "Request timed out"]);
+  const git = row(CONNECTED, null, null, GIT_WRONG);
+  assert.deepEqual(
+    [git.line, git.button.label, git.button.does],
+    ["ssh://git.example.com: Use https:// or http://", "Change Address", { kind: "change", field: "gitUrls" }],
+  );
+});
+
+test("B112: a test's result holds only for the settings it ran with: once corrected settings are saved, the old failure is gone", () => {
   const before: Settings = {
     ...SET_UP,
     infisicalUrl: "https://infisical.example.com",
@@ -218,14 +373,20 @@ test("B112: a test's result holds only for the settings it ran with: once correc
   };
   const ran: ConnectionTestResult = { ...PROXY_404, ranWith: testedSettings(before) };
   assert.equal(connectionState(CONNECTED, null, ran, before).pill, "Test failed");
-  assert.equal(testView(ran, before, false, false).steps.length, 4);
-  // The proxy URL corrected and saved, the service list read: the old failure is gone, from the pill and the rows.
+  assert.equal(row(CONNECTED, null, ran, before).title, "Not connected");
+  assert.equal(testFailed(ran, before), true);
+  // The proxy URL corrected and saved, the service list read: the old failure is gone, from the Overview and the row.
   const saved: Settings = { ...before, proxyUrl: "https://192.0.2.10:17323" };
   assert.equal(connectionState(CONNECTED, null, ran, saved).pill, "Ready");
-  assert.deepEqual(testView(ran, saved, false, false), {
-    hint: "One login and a test session that is revoked right away",
-    disabled: false,
-    steps: [],
+  assert.equal(testFailed(ran, saved), false);
+  assert.deepEqual(row(CONNECTED, null, ran, saved), {
+    tone: "success",
+    title: "Connected",
+    busy: null,
+    line: "0 services in 0 bundles granted to this host",
+    button: { label: "Test", does: { kind: "test" }, disabled: false },
+    detail: null,
+    saysProxy: false,
   });
   // A setting the test does not read leaves it standing; before the settings are read, no test holds.
   assert.equal(
@@ -244,10 +405,7 @@ const BEFORE_STORE: CatalogResult = {
 
 test("the status names what the saved settings lack, not what the service list read before them says: with the client ID and secret stored only the proxy URL is left, and with that saved too it is set up", () => {
   const stored = connectionState(BEFORE_STORE, null, null, { ...SET_UP, proxyUrl: "" });
-  assert.deepEqual(
-    [stored.pill, stored.hint, stored.steps],
-    ["Not set up", "Set the proxy URL. The sections below go in order.", true],
-  );
+  assert.deepEqual([stored.pill, stored.hint, stored.steps], ["Not set up", "Set the proxy URL.", true]);
   const all = connectionState(BEFORE_STORE, null, null, SET_UP);
   assert.deepEqual([all.pill, all.steps], ["Checking", false]);
   // Known from the settings alone, before the list is read; and only while they are not read does the list's word hold.
@@ -255,88 +413,222 @@ test("the status names what the saved settings lack, not what the service list r
   assert.equal(connectionState(BEFORE_STORE, null, null, null).pill, "Not set up");
 });
 
-test("Store tests the connection only when nothing else it needs is missing; else it names what is missing, as that test could only fail", () => {
-  const fresh: Settings = { ...SET_UP, clientIdFile: "", clientSecretFile: "" };
-  assert.deepEqual(storeView(fresh, false), {
-    label: "Store and test",
-    hint: "Stores both values, then tests the connection",
-    tests: true,
-  });
-  // As the audit met it: the steps go Infisical, Machine identity, Proxy, so the proxy URL is still missing at Store.
-  assert.deepEqual(storeView({ ...fresh, proxyUrl: "" }, false), {
-    label: "Store both values",
-    hint: "The connection can be tested once the proxy URL is set too",
-    tests: false,
-  });
-  assert.equal(
-    storeView({ ...fresh, projectId: "", proxyUrl: "" }, false).hint,
-    "The connection can be tested once the Agent Vault project ID and the proxy URL are set too",
-  );
-  assert.equal(
-    storeView({ ...fresh, infisicalUrl: "http://infisical.example.com" }, false).hint,
-    "The connection can be tested once the wrong settings are corrected too",
-  );
-  // Replacing says what goes; with the setup complete the test follows.
-  assert.deepEqual(storeView(SET_UP, true), {
-    label: "Store the new credentials",
-    hint: "Replaces the stored ones and revokes this host's sessions, then tests the connection",
-    tests: true,
-  });
-  assert.equal(
-    storeView({ ...SET_UP, proxyUrl: "" }, true).hint,
-    "Replaces the stored ones and revokes this host's sessions. The connection can be tested once the proxy URL is set too",
-  );
-});
-
-test("F19, F20: the state says what the Agent Vault page opens: only the steps while not set up, the setup folded and Try Again when the services cannot be read", () => {
-  const notSetUp = connectionState(CONNECTED, null, null, { ...SET_UP, projectId: "" });
-  assert.deepEqual([notSetUp.steps, notSetUp.retry], [true, false]);
-  assert.doesNotMatch(notSetUp.hint, /Projects/);
-  const unreadable = connectionState(
-    failedCatalog({ kind: "unavailable", status: 503 }, "Infisical refused GET /x (HTTP 503)"),
-    null,
-    null,
-    SET_UP,
-  );
-  assert.deepEqual([unreadable.steps, unreadable.retry], [false, true]);
+test("F20: the tab shows the form exactly while the connection test could only fail for what the settings lack; a failure to read the services or a wrong address for Git does not bring it back", () => {
+  assert.equal(asksToConnect(DEFAULT_SETTINGS), true);
+  for (const lacks of ["infisicalUrl", "projectId", "clientIdFile", "clientSecretFile", "proxyUrl"] as const)
+    assert.equal(asksToConnect({ ...SET_UP, [lacks]: "" }), true, lacks);
+  assert.equal(asksToConnect({ ...SET_UP, infisicalUrl: "http://infisical.example.com" }), true);
+  assert.equal(asksToConnect(SET_UP), false);
+  assert.equal(asksToConnect(GIT_WRONG), false);
+  const unreadable = failedCatalog({ kind: "unavailable", status: 503 }, "Infisical refused GET /x (HTTP 503)");
+  const state = connectionState(unreadable, null, null, SET_UP);
+  assert.deepEqual([state.steps, state.retry, state.complete], [false, true, true]);
   const noPlugin = connectionState(undefined, "Cannot reach the daemon", null, SET_UP);
-  assert.deepEqual([noPlugin.steps, noPlugin.retry], [false, true]);
-  const connected = connectionState(CONNECTED, null, null, SET_UP);
-  assert.deepEqual([connected.steps, connected.retry], [false, false]);
-  const reading = connectionState(undefined, null, null, SET_UP);
-  assert.deepEqual([reading.steps, reading.retry], [false, false]);
-});
-
-test("F20: Projects wait for the settings, not for the last request: a connection that lacks something is not complete, also while the plugin cannot be asked", () => {
-  for (const failed of [null, "Cannot reach the daemon"]) {
-    assert.equal(connectionState(CONNECTED, failed, null, { ...SET_UP, projectId: "" }).complete, false, `${failed}`);
-    assert.equal(connectionState(CONNECTED, failed, null, SET_UP).complete, true, `${failed}`);
+  assert.deepEqual([noPlugin.steps, noPlugin.retry, noPlugin.complete], [false, true, true]);
+  for (const cat of [CONNECTED, undefined]) {
+    const fine = connectionState(cat, null, null, SET_UP);
+    assert.deepEqual([fine.steps, fine.retry], [false, false]);
   }
+  for (const failed of [null, "Cannot reach the daemon"])
+    assert.equal(connectionState(CONNECTED, failed, null, { ...SET_UP, projectId: "" }).complete, false, `${failed}`);
 });
 
-test("Store and test whenever the test can pass: an address for Git that is not valid keeps the connection from being set up, but the test does not read it", () => {
-  const git: Settings = { ...SET_UP, gitUrls: ["ssh://git.example.com"] };
-  assert.equal(connectionState(CONNECTED, null, null, git).pill, "Not set up");
-  assert.equal(storeView({ ...git, clientIdFile: "", clientSecretFile: "" }, false).tests, true);
-  assert.equal(testView(null, git, false, false).disabled, false);
+const ADDRESSES = {
+  infisicalUrl: "https://infisical.example.com",
+  projectId: "vault-project",
+  proxyUrl: "http://192.0.2.10:17323",
+};
+const FILES = { clientIdFile: "/data/client-id", clientSecretFile: "/data/client-secret" };
+const PASSED: ConnectionTestResult = { ok: true, field: null, steps: [], ranAt: RAN_AT, ranWith: {} };
+const failedAt = (id: string, field: ConnectField | null): ConnectionTestResult => ({
+  ...PASSED,
+  ok: false,
+  field,
+  steps: [step(id, id, "failed")],
 });
 
-test("Test waits until the settings it reads are set, as it could only fail before, and names them itself, also while the row above says something else", () => {
-  const waits = (settings: Settings) => {
-    const { hint, disabled } = testView(null, settings, false, false);
-    assert.equal(disabled, true);
-    return hint;
+/** What `connect` runs, with each call noted in order. */
+function daemon(result: ConnectionTestResult, { stores = true, writes = true } = {}) {
+  const calls: string[] = [];
+  const seen: { entered: EnteredConnection[]; written: object[] } = { entered: [], written: [] };
+  const steps: ConnectSteps = {
+    test: async (entered) => {
+      calls.push("test");
+      seen.entered.push(entered);
+      return result;
+    },
+    passed: () => void calls.push("passed"),
+    store: async () => {
+      calls.push("store");
+      if (!stores) throw new Error("The folder can't be written");
+      return FILES;
+    },
+    write: async (files) => {
+      calls.push("write");
+      seen.written.push(files);
+      return writes;
+    },
   };
-  assert.equal(waits({ ...SET_UP, proxyUrl: "" }), "Once the proxy URL is set");
-  assert.equal(
-    waits({ ...SET_UP, projectId: "", proxyUrl: "" }),
-    "Once the Agent Vault project ID and the proxy URL are set",
+  return { calls, seen, steps };
+}
+const typedPair = () => ({ clientId: "typed-id", clientSecret: "typed-secret" });
+
+test("Connect tests first, then stores the client ID and secret, then writes the settings; the typed pair is emptied once it is in its files", async () => {
+  const { calls, seen, steps } = daemon(PASSED);
+  const pair = typedPair();
+  assert.deepEqual(await connect(ADDRESSES, pair, steps), { trouble: null, stored: FILES });
+  assert.deepEqual(calls, ["test", "passed", "store", "write"]);
+  assert.deepEqual(seen, { entered: [{ ...ADDRESSES, identity: typedPair() }], written: [FILES] });
+  assert.deepEqual(pair, { clientId: "", clientSecret: "" });
+  // Files the user manages, or stored before, are tested and kept: nothing is stored.
+  const files = daemon(PASSED);
+  assert.deepEqual(await connect(ADDRESSES, FILES, files.steps), { trouble: null, stored: FILES });
+  assert.deepEqual(files.calls, ["test", "passed", "write"]);
+});
+
+test("Connect: while a step fails nothing is stored or written, and what was typed stays; each failure stands under the one field to blame, in one short line, and beside the button only when none is", async () => {
+  const cases: [string, ConnectField | null, string][] = [
+    ["login", "infisicalUrl", "No Infisical answers at this address"],
+    ["catalog", "infisicalUrl", "No Infisical answers at this address"],
+    ["catalog", "projectId", "No Agent Vault project with this ID that the identity is a member of"],
+    ["services", "clientId", "This identity has no services; grant it a bundle in Infisical"],
+    ["credentials", "clientId", "This is no client ID; paste it without spaces or line breaks"],
+    ["credentials", "clientSecret", "This is no client secret; paste it without spaces or line breaks"],
+    ["login", "clientSecret", "Infisical refused this ID and secret; repeated failures lock it for minutes"],
+    ["proxy", "proxyUrl", "No Agent Vault proxy answers at this address"],
+    ["session", null, "Only the test session failed; try again, else check the identity's bundles"],
+    ["login", null, "Infisical asks to wait after too many requests"],
+    ["run", null, "The plugin didn't answer"],
+  ];
+  for (const [id, field, text] of cases) {
+    const { calls, steps } = daemon(failedAt(id, field));
+    const pair = typedPair();
+    const { trouble, stored } = await connect(ADDRESSES, pair, steps);
+    assert.deepEqual(calls, ["test"], id);
+    assert.deepEqual([pair, stored], [typedPair(), null]);
+    assert.deepEqual(trouble, { at: "test", field, text });
+    assert.ok(text.length <= 80, text);
+    const last = connectRow(trouble, null);
+    assert.deepEqual(last, {
+      title: "Nothing is saved until every step works",
+      line: field === null ? text : null,
+      wrong: field === null,
+      button: "Try Again",
+      disabled: false,
+    });
+  }
+  // The daemon's own check of the addresses, in the words the settings say them with.
+  const wrong: [Partial<typeof ADDRESSES>, ConnectField, string][] = [
+    [{ infisicalUrl: "infisical" }, "infisicalUrl", "Enter a URL such as https://app.infisical.com"],
+    [{ infisicalUrl: "http://infisical.example.com" }, "infisicalUrl", "Use https://; plain http only for localhost"],
+    [{ proxyUrl: "ftp://192.0.2.10" }, "proxyUrl", "Use http:// or https://"],
+    [{ projectId: "" }, "projectId", "Enter the project ID"],
+  ];
+  for (const [values, field, text] of wrong) {
+    const { trouble } = await connect(
+      { ...ADDRESSES, ...values },
+      typedPair(),
+      daemon(failedAt("settings", field)).steps,
+    );
+    assert.deepEqual(trouble, { at: "test", field, text });
+  }
+  // Files the daemon can't read are no value typed wrong.
+  const { trouble } = await connect(ADDRESSES, FILES, daemon(failedAt("credentials", "clientSecret")).steps);
+  assert.equal(trouble?.text, "The daemon can't read the files with the client ID and secret");
+});
+
+test("Connect: when only the settings can't be written the row says so, and another try needs nothing typed again: the stored files stand in", async () => {
+  const { steps } = daemon(PASSED, { writes: false });
+  const pair = typedPair();
+  const first = await connect(ADDRESSES, pair, steps);
+  assert.deepEqual(first.stored, FILES);
+  assert.deepEqual(pair, { clientId: "", clientSecret: "" });
+  assert.deepEqual(connectRow(first.trouble, null), {
+    title: "Everything works, but it isn't saved yet",
+    line: "The settings could not be written",
+    wrong: true,
+    button: "Try Again",
+    disabled: false,
+  });
+  const again = daemon(PASSED);
+  assert.deepEqual(await connect(ADDRESSES, first.stored!, again.steps), { trouble: null, stored: FILES });
+  assert.deepEqual(again.calls, ["test", "passed", "write"]);
+  // A pair the daemon could not put into files stays typed, and no setting is written.
+  const full = daemon(PASSED, { stores: false });
+  const kept = typedPair();
+  const end = await connect(ADDRESSES, kept, full.steps);
+  assert.deepEqual([full.calls, kept, end.stored], [["test", "passed", "store"], typedPair(), null]);
+  assert.deepEqual(end.trouble, { at: "save", field: null, text: "The folder can't be written" });
+});
+
+test("Connect waits and names what is still empty; blanks count as empty", () => {
+  const none = { clientId: false, clientSecret: false };
+  const all = { clientId: true, clientSecret: true };
+  const empty = { infisicalUrl: "https://app.infisical.com", projectId: " ", proxyUrl: "" };
+  const lacks = connectLacks(empty, none);
+  assert.equal(lacks, "Still missing: project ID, client ID, client secret and proxy URL");
+  assert.deepEqual(connectRow(null, lacks), {
+    title: "Tests everything once, then saves",
+    line: lacks,
+    wrong: false,
+    button: "Connect",
+    disabled: true,
+  });
+  assert.ok(connectLacks({ ...empty, infisicalUrl: "" }, none)!.length <= 80);
+  assert.equal(connectLacks(ADDRESSES, { ...all, clientSecret: false }), "Still missing: client secret");
+  assert.equal(connectLacks(ADDRESSES, all), null);
+  assert.equal(connectRow(null, null).disabled, false);
+  // A value emptied after a failed try is named too, and the button waits for it.
+  const after = connectRow({ at: "test", field: "proxyUrl", text: "x" }, "Still missing: proxy URL");
+  assert.deepEqual([after.button, after.disabled, after.line], ["Try Again", true, "Still missing: proxy URL"]);
+});
+
+test("a new client ID and secret say before the press what becomes of the stored ones, and after one that failed that nothing changed", () => {
+  const said = (...of: [Parameters<typeof connectRow>[0], string | null]) => connectRow(...of, CONNECT_ROWS.replace);
+  assert.deepEqual(said(null, null), {
+    title: "Tests both once, then stores them",
+    line: "Replaces the stored ones and revokes this host's sessions",
+    wrong: false,
+    button: "Store",
+    disabled: false,
+  });
+  const lacks = connectLacks(ADDRESSES, { clientId: true, clientSecret: false });
+  assert.deepEqual([said(null, lacks).line, said(null, lacks).disabled], ["Still missing: client secret", true]);
+  const failed = said({ at: "test", field: "clientSecret", text: "x" }, null);
+  assert.deepEqual(
+    [failed.title, failed.line, failed.button],
+    ["Nothing is saved until every step works", null, "Try Again"],
   );
-  assert.equal(waits({ ...SET_UP, proxyUrl: "ftp://192.0.2.10" }), "Once the wrong settings are corrected");
-  assert.equal(testView(null, SET_UP, false, false).disabled, false);
-  // Locked while it runs and while typed values are not saved, as it reads the saved ones.
-  assert.equal(testView(null, SET_UP, true, false).disabled, true);
-  assert.equal(testView(null, SET_UP, false, true).disabled, true);
+});
+
+/** Where the daemon says the client ID and secret are; `storedAt` null while none are stored in the app. */
+const storedIn = (storedAt: string | null): CredentialsStatus => ({
+  ...FILES,
+  dir: "/data",
+  storedAt,
+  inUse: storedAt !== null,
+  setByHand: false,
+});
+
+test("the client ID and secret are asked for only where they are typed: never while the settings name files of the user's own, nor over stored ones until new ones are typed", () => {
+  const none: CredentialFiles = { clientIdFile: "", clientSecretFile: "" };
+  const own: CredentialFiles = { clientIdFile: "/run/secrets/client-id", clientSecretFile: "/run/secrets/secret" };
+  const cases: [CredentialFiles, CredentialsStatus | undefined, boolean, PairSource][] = [
+    [none, storedIn(null), false, "typed"],
+    [FILES, storedIn(RAN_AT), false, "stored"],
+    [FILES, storedIn(RAN_AT), true, "typed"],
+    // Stored, but the settings could not be written after that: nothing is typed again.
+    [none, storedIn(RAN_AT), false, "stored"],
+    // Deleted, while the settings still name them.
+    [FILES, storedIn(null), false, "typed"],
+    [own, storedIn(null), false, "files"],
+    [own, storedIn(RAN_AT), true, "files"],
+    [{ ...own, clientSecretFile: "" }, storedIn(null), false, "files"],
+    // Before the daemon has answered, files the settings name are asked for by nobody.
+    [FILES, undefined, false, "files"],
+  ];
+  for (const [paths, status, typing, source] of cases)
+    assert.equal(pairSource(paths, status, typing), source, JSON.stringify([paths, status?.storedAt, typing]));
 });
 
 test("a new client ID and secret drop the last test's result, and that of a test still running, as it was for the ones before though no setting shows it", () => {
