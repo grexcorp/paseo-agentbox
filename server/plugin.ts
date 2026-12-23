@@ -847,7 +847,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           throw new RpcError(logLine`The settings document is invalid; fix or reset it first`);
         const saved = state.values as Settings;
         const values = entered === undefined ? saved : withEntered(saved, entered);
-        const identity = entered?.identity ?? null;
+        const identity = entered?.identity;
         const result = await runConnectionTest(values, {
           entered: entered !== undefined,
           hostId: manager.hostId,
@@ -857,7 +857,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
             values.caFile || entered !== undefined
               ? undefined
               : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
-          readCredentials: async (settings) => (identity === null ? credentials.read(settings) : enteredPair(identity)),
+          readCredentials: async (settings) =>
+            identity !== undefined && "clientId" in identity ? enteredPair(identity) : credentials.read(settings),
           ...deps.connectionTest,
         });
         const failed = result.steps.find((s) => s.status === "failed");
@@ -984,7 +985,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const state = await settingsHandle.read();
       if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
         throw new RpcError(
-          logLine`The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.`,
+          logLine`The credential files are set by hand. Clear both of their paths in the settings to store the credentials here.`,
         );
       }
       // Refused values change nothing: checked before the old client is set aside.

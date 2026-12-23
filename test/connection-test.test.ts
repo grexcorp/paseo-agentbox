@@ -360,11 +360,18 @@ test("connection test of entered values: two at once with different values each 
   await stop();
 });
 
-test("connection test of entered values: with credential files set by hand it reads those", async () => {
-  const { h, stop } = start();
-  await startedUp();
-  const result = await h.rpc("agentbox.test-connection", { entered: { ...ENTERED(), identity: null } });
-  assert.equal(result.ok, true, JSON.stringify(result.steps));
+test("connection test of entered values: credential files named in the app are read as entered, before any setting names them", async () => {
+  const { h, stop, enter } = await notSetUp();
+  const before = h.settings();
+  const files = { clientIdFile: join(h.dir, "client-id"), clientSecretFile: join(h.dir, "client-secret") };
+  const passed = await enter({ identity: files });
+  assert.equal(passed.ok, true, JSON.stringify(passed.steps));
+  const missing = await enter({ identity: { ...files, clientSecretFile: join(h.dir, "not-there") } });
+  assert.deepEqual([failed(missing).id, missing.field, failed(missing).detail], ["credentials", "clientSecret", null]);
+  const none = await enter({ identity: { ...files, clientIdFile: "" } });
+  assert.deepEqual([failed(none).id, none.field], ["settings", "clientId"]);
+  assert.deepEqual(h.settings(), before);
+  assert.equal(mock.activeSessions().length, 0);
   await stop();
 });
 

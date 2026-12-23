@@ -57,17 +57,18 @@ class StepFailure extends Error {}
 
 /**
  * The saved settings with the values entered in the app in their place, for a test of them. An entered pair stands for
- * its files by a word that is never read, so the required settings are judged as with saved ones.
+ * its files by a word that is never read, so the required settings are judged as with saved ones; files entered are
+ * read as saved ones are.
  */
 export function withEntered(saved: Settings, entered: EnteredConnection): Settings {
   const { infisicalUrl, projectId, proxyUrl, identity } = entered;
   const files =
-    identity === null
-      ? {}
-      : {
+    "clientId" in identity
+      ? {
           clientIdFile: identity.clientId.trim() && "entered",
           clientSecretFile: identity.clientSecret.trim() && "entered",
-        };
+        }
+      : { clientIdFile: identity.clientIdFile.trim(), clientSecretFile: identity.clientSecretFile.trim() };
   return { ...saved, infisicalUrl, projectId, proxyUrl, ...files };
 }
 

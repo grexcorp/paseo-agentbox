@@ -143,14 +143,17 @@ export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
 export type ConnectionTestAnswer = z.input<typeof connectionTestResultSchema>;
 
 /**
- * Values typed but not saved. `identity` is null while the settings name credential files, which the test then reads;
- * the client ID and secret typed travel in this call only and are kept nowhere.
+ * Values typed but not saved. `identity` is the client ID and secret typed, which travel in this call only and are kept
+ * nowhere, or the files that hold them, which the test then reads: those stored in the app, or files of the user's own.
  */
 const enteredConnectionSchema = z.object({
   infisicalUrl: z.string().max(2048),
   projectId: z.string().max(256),
   proxyUrl: z.string().max(2048),
-  identity: z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }).nullable(),
+  identity: z.union([
+    z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }),
+    z.object({ clientIdFile: z.string().max(1024), clientSecretFile: z.string().max(1024) }),
+  ]),
 });
 export type EnteredConnection = z.output<typeof enteredConnectionSchema>;
 
