@@ -374,12 +374,12 @@ work), each with its state from the route module shared with the Messages tab (`
 `client/sb-routes.ts`, Not working with the server's note where a message does not reach its receiving project, such as
 one whose name Paseo lists for another project too (MT2), which needs the Agent Vault document as each reads it, so
 both check a project's messages service alike: the Messages checklist and tile count a route as working exactly when
-Connections shows it Working), a project Paseo no longer lists by its ID, and each in its projects' lists (out, in,
+Connections shows it as working, without a pill), a project Paseo no longer lists by its ID, and each in its projects' lists (out, in,
 within).
 A route that does not work is a row with its reason, by the project that lacks the messages service where that is why;
 while the job is not here
 (inactive-safe: with routes or none, messages on or off, the one table's sentence and every route's state its phase's,
-`phaseView`: Off and This job is off where it was turned off, Checking or Unknown while where the job is is read or
+`phaseView`: Off and This job is off where it was turned off, Checking or Not checked while where the job is is read or
 can't be read), messages are off,
 a read of the Messages tab keeps the routes from being checked (the Agent Vault settings say it by their own notice,
 MT2) or the part still applies a change of the messages settings (`applying` of the model), one sentence says so once

@@ -150,7 +150,12 @@ export class SetupReader {
     ]);
     const facts: HostFacts = {
       podman: { onPath, info },
-      image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable },
+      image: {
+        present: line?.present ?? null,
+        building: line?.job?.state === "running",
+        askFirst: line?.askFirst === true,
+        buildable,
+      },
     };
     this.open = this.options.hostCloses(facts) ? null : { facts, at };
     return facts;

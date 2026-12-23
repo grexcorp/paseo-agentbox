@@ -10,7 +10,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { quoted, SUMMARY_TEXTS } from "./ui-texts";
+import { quoted, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -68,7 +68,13 @@ export const BOX_TEXTS = {
     takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
     loads: {
       label: "Downloads",
-      value: "A Node base system, Git, Claude Code and Codex, by Podman from the internet",
+      value:
+        "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
+    },
+    /** What agreeing once means for the builds after it (invariant B38). */
+    later: {
+      label: "From then on",
+      value: "The plugin builds the image by itself whenever it's missing, also a new version's after an update",
     },
     /** Only with an own Containerfile, by the daemon's variable that names it. */
     adds: { label: "Adds", value: "This computer's own additions on top (AGENTBOX_BOX_CONTAINERFILE)" },
@@ -104,7 +110,7 @@ export const BOX_TEXTS = {
   noName: "Its folder name can't be a box name",
   ambiguous: "Two projects have this folder name, so no box is shown",
   shared: "Shared box",
-  sharedHint: "Used by projects that have no box of their own",
+  sharedHint: "Used by starts without a project",
   noProject: "Not used by a project",
   /**
    * The word a row's line shows while a job of this action is under way, also in the Connections tab's box column; the
@@ -131,12 +137,37 @@ export const BOX_TEXTS = {
   create: "Create Box",
   preview: "Preview",
   previewFailed: "The preview didn't open. Try again.",
+  /** An opened row's line for the box's preview `nth`, the first one's without a number. */
+  previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
+  /** The opened row's button for the box's preview `nth`, from the second on. */
+  previewNth: (nth: number) => titleCase(`Preview ${nth}`),
+  /** The box was made with another number of previews than set now. */
+  previewsDiffer: (has: number, set: number) =>
+    `Has ${has}, the setting says ${set}. Choose Set Up Again… to change it.`,
+  settings: {
+    title: "Settings",
+    previews: "Preview addresses per box",
+    previewsHint: "For new boxes, and for others after Set Up Again…",
+    notSaved: "The setting wasn't saved. Try again.",
+    unread: "The setting can't be read",
+    unreadHint: "Until it can, a box made or set up again gets 1 preview address",
+    reload: "Reload",
+    restore: "Restore the default setting",
+    restoreHint: "Back to 1 preview address per box; the boxes stay as they are",
+    resetDialog: {
+      open: "Reset…",
+      title: "Restore the Default Setting?",
+      text: ["The number of preview addresses goes back to 1. Your boxes keep theirs until they are set up again."],
+      confirm: "Restore Default",
+      working: "Restoring…",
+    },
+  },
 
   facts: {
     folder: "Project folder",
     name: "Box name",
     update: "Update",
-    preview: "Preview address",
+    previews: "Preview addresses",
     state: "Reported state",
     error: "Last error",
     services: "Agent Vault services",
@@ -185,16 +216,19 @@ export const BOX_TEXTS = {
   boxThere: (name: string, shared: boolean) =>
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. Open its row and choose Set Up Again… to fix this.`
-      : `Couldn't create ${quoted(name)}: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
-  /** The box's preview port is taken on the host. */
-  portTaken: (verb: string, name: string, port: number | null) =>
-    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one, then try again.`,
+      : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
+  /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
+  portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
+    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses below" : ""}, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
   /** *Create Box*, or *Set Up Again* in box mode, could not replace a hard link with a copy (B188): the log names the file. */
   linkedFiles: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.`,
+  /** A box needs the image, and the user never agreed to its build (B38); the tab's own button asks first. */
+  buildNotAllowed: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}: the box image isn't built yet. Press Build Image… in the setup of this tab, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
@@ -338,6 +372,11 @@ export const BOX_TEXTS = {
         value: "Only Claude and Codex; the setup turns every other one off in Paseo's config",
       },
       folder: { label: "Paseo's folder", value: "Handed to the boxes' user" },
+      /** The setup's confirm agrees to the image build too, as box mode builds the image at its start (B38). */
+      image: {
+        label: "Box image",
+        value: `Built once Paseo runs again, where it's missing; takes ${BUILD_TAKES}, and a few GB of disk space`,
+      },
       /** The daemon's systemd user service the setup stops, as the box mode line names it. */
       stops: (unit: string) => ({
         label: "Paseo's service",

@@ -599,8 +599,7 @@ Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a 
 Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
-draws it. A notice above a list is a card too (`NoticeCard`). What a press does for a whole section of lists stands in
-that section's head, which is no `Button` (L26).
+draws it. What a press does for a whole section of lists stands in that section's head, which is no `Button` (L26).
 
 **Test:**
 

@@ -47,10 +47,19 @@ export const MAX_CATALOG = 1000;
  * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
  * (`unreadReason` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), one whose
  * certificate this host does not trust (`certificate`), an answer of 500 or more (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
- * of Infisical (`refused`, 400 or more), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
+ * of Infisical (`refused`, 400 or more), a stored pair entered for another address (`other-address`), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
  */
 export const catalogFailureSchema = z.object({
-  kind: z.enum(["unreachable", "certificate", "unavailable", "denied", "not-granted", "refused", "other"]),
+  kind: z.enum([
+    "unreachable",
+    "certificate",
+    "unavailable",
+    "denied",
+    "not-granted",
+    "refused",
+    "other-address",
+    "other",
+  ]),
   status: z.number().int().nullable(),
 });
 export type CatalogFailure = z.output<typeof catalogFailureSchema>;
@@ -138,10 +147,10 @@ export type ConnectField = (typeof CONNECT_FIELDS)[number];
 
 /**
  * Why a step of the connection test failed where its field alone does not say it: the daemon host does not trust the
- * certificate at that address (`certificate`), or the identity is granted more services than the plugin reads
- * (`many-services`, `MAX_CATALOG`).
+ * certificate at that address (`certificate`), the identity is granted more services than the plugin reads
+ * (`many-services`, `MAX_CATALOG`), or the stored pair was entered for another Infisical address (`other-address`).
  */
-export const TEST_CAUSES = ["certificate", "many-services"] as const;
+export const TEST_CAUSES = ["certificate", "many-services", "other-address"] as const;
 export type TestCause = (typeof TEST_CAUSES)[number];
 
 export const connectionTestResultSchema = z.object({
@@ -239,6 +248,8 @@ export const saveCredentialsRpc = defineRpc({
   input: z.object({
     clientId: z.string().max(1024),
     clientSecret: z.string().max(4096),
+    /** The Infisical they were entered for and tested at: the plugin sends them to no other. */
+    infisicalUrl: z.string().max(2048),
     /**
      * The settings name files of the user's own, and the app has them name the stored ones right after this: without
      * it such a save is refused, with it those files stay in use until the settings are written.

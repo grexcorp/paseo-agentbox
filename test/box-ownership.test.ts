@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   existsSync,
+  copyFileSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -46,7 +47,7 @@ function world() {
   const paseoHome = join(root, "paseo");
   const ca = join(root, "ca.pem");
   for (const dir of [run, home, join(paseoHome, "uploads")]) mkdirSync(dir, { recursive: true });
-  writeFileSync(ca, "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n");
+  copyFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), ca);
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
   const projects: ProjectFolder[] = PROJECTS.map((p) => ({ id: p.id, rootPath: join(root, "code", p.rel) }));
   for (const p of projects) mkdirSync(p.rootPath, { recursive: true });
@@ -64,7 +65,7 @@ function world() {
     daemonEnv,
     profile: profileOf(daemonEnv),
     lifetime: new Lifetime(),
-    caFile: async () => ca,
+    caFile: async () => ({ path: ca, fetched: false }),
     log: (m) => logs.push(m),
   });
   const list = async (): Promise<readonly ProjectFolder[]> => projects;

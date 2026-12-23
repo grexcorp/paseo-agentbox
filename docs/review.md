@@ -40,13 +40,16 @@ review by a reviewer who has not seen the first review's findings.
 ### Prompt
 
 ```
-Review this repository (a Paseo plugin that hands out short-lived Infisical Agent Vault sessions
-to agents). Do not change any file; report only.
+Review this repository (a Paseo plugin that runs every agent, terminal and command in a rootless Podman box
+and hands out short-lived Infisical Agent Vault sessions to agents). Do not change any file; report only.
 
-Read first: README.md and docs/ (setup, security, reference, limits, claude-accounts, messages), CONTRIBUTING.md, docs/classes/ (one file per known class), docs/invariants/ (one file per area, listed in docs/invariants.md).
+Read first: README.md, docs/guide/ and docs/ (setup, security, hardening, reference, limits, claude-accounts, messages), CONTRIBUTING.md, docs/classes/ (one file per known class), docs/invariants/ (one file per area, listed in docs/invariants.md).
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
+Every start runs behind the plugin's own starter (server/launches.ts, server/own-starter.ts, server/setup-checklist.ts;
+invariants LW2 to LW6 and OS1 to OS12). In box mode (box-mode/, the invariants with BM) the daemon itself runs in the
+host user's rootless namespace.
 The box overview and actions (behind one interface, server/boxes.ts: server/box-command.ts,
 server/box-source.ts, server/box-actions.ts, server/podman-boxes.ts, server/built-in-boxes.ts; with
 shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Podman from the daemon's PATH, show the boxes it lists and create,
@@ -108,7 +111,9 @@ Without a reproduction, list it separately under "unproven", at most 5.
 Severity:
 - blocker: an agent gets access it should not have, a session stays active after revoke/stop/
   connection change/credential change without the log saying so, a token or secret leaves the
-  process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
+  process (logs, errors, RPC answers, settings), or the plugin hangs or crashes.
+  For the boxes: a start runs on the host outside its box, or a box reaches a file, a secret or a service of the host
+  or of another box that docs/security.md says it cannot. For the box
   overview and actions: the daemon runs a program other than the `podman` on its PATH (through `systemd-run` only as
   invariant OS9 says), or with
   arguments other than its fixed ones (invariants B27 to B30) built from what the plan builder
@@ -116,7 +121,7 @@ Severity:
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log, an error, an RPC answer or a job (other than the checked
   fields of the box list), or is shown as anything but plain text; or a preview link that is not https
-  (other than `<base>:<port>/` with a port from 47100 to 47199 and the preview base, `http://127.0.0.1`
+  (other than `<base>:<port>/` with a port from 47100 to 47199 or 27100 to 27499 and the preview base, `http://127.0.0.1`
   unless the daemon's `AGENTBOX_PREVIEW_BASE` names another) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, Podman or its jobs).
   For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a

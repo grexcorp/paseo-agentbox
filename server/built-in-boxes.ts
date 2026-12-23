@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   BOX_NAME_TAKEN,
   BUILD_FAILED,
+  BUILD_NOT_ALLOWED,
   NO_BOX,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
@@ -15,7 +16,14 @@ import {
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
-import { boxRecordText, BOXES_FOLDER, parseBoxRecord, RECORD_FILE, type BoxRecord } from "../shared/box-record";
+import {
+  boxRecordText,
+  BOXES_FOLDER,
+  parseBoxRecord,
+  previewPorts,
+  RECORD_FILE,
+  type BoxRecord,
+} from "../shared/box-record";
 import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import type { HomeWithoutRecord } from "../shared/rpc";
@@ -40,6 +48,8 @@ import {
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
+import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
+import { readCertificates, type CaFile } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -66,6 +76,7 @@ import {
   podmanMadeByArgv,
   podmanRmMadeArgv,
   runRefusal,
+  takenPort,
   type BoxSetup,
   type PodmanArgv,
   type ReadOnlyMount,
@@ -145,15 +156,21 @@ export interface BuiltInBoxesOptions {
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
   profile: HostProfile;
-  /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
-  caFile: () => Promise<string>;
+  /** The CA file launches get now (the setting, else the one fetched from the proxy), or null for none. */
+  caFile: () => Promise<CaFile | null>;
+  /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
+  previews?: (() => Promise<number>) | undefined;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
 }
 
-/** The largest CA file box mode copies: its text goes to the helper container as one argument. */
-const CA_MAX_BYTES = 64 * 1024;
+/** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
+const CA_MAX_BYTES = 1024 * 1024;
+/** The same in box mode, where the certificates go to the helper container as one argument. */
+const CA_MAX_BYTES_BOX_MODE = 64 * 1024;
+/** The copy of the CA's certificates in the plugin's data folder that boxes outside box mode mount. */
+export const BOX_CA_FILE = "box-proxy-ca.pem";
 
 /** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
 const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
@@ -256,6 +273,8 @@ const historyTaken: Failed = {
   failure: "sharedHistoryName",
   reason: outside("another box's project folder has the project folder's chat history name"),
 };
+/** The ends of a Podman step that was cut off, so what it did until then is not known. */
+const CUT_OFF: ReadonlySet<RunFailure> = new Set<RunFailure>(["timeout", "signal", "tooMuchOutput", "stopped"]);
 /** A container of the box's name is there already, as an action's outcome. */
 const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
 /** What lies at the place of the box's home is a link or a file, as an action's outcome. */
@@ -271,7 +290,8 @@ const timedOut = (left: Deadline): Failed => ({
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again* and *Create Box*: its fixed reason as the job's. */
-const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
+const BUILD_FAILURES: Record<ImageJobFailure | typeof BUILD_NOT_ALLOWED, RunFailure> = {
+  [BUILD_NOT_ALLOWED]: "buildNotAllowed",
   [BUILD_FAILED]: "imageBuildFailed",
   "timed out": "timeout",
   "ended by a signal": "signal",
@@ -282,7 +302,7 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
 };
 
 /** An image build that did not end done, as an action's outcome. */
-const buildFailed = (failure: ImageJobFailure): Failed => ({
+const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
   kind: "failed",
   failure: BUILD_FAILURES[failure],
   reason: logLine`image build: ${outside(failure)}`,
@@ -663,6 +683,43 @@ export class BuiltInBoxes {
   }
 
   /**
+   * How a creation of the box `name` for the project `projectId` ends when the box is there already, before anything of
+   * it is marked or changed: null when it is not (no record, or no container Podman's list gives as the box; one that
+   * only has its name is not the box; `source` is the one reader of that list). `nameTaken` for the box's own
+   * project, `otherProjectData` for another, and
+   * failed when the list or the project cannot be told. Never throws.
+   */
+  async alreadyThere(
+    name: string,
+    projectId: string | null,
+    projects: () => Promise<readonly ProjectFolder[]>,
+    source: Pick<BoxSource, "read">,
+  ): Promise<Failed | null> {
+    if (!(await this.hasRecord(name))) return null;
+    const list = await source.read();
+    if (!list.available) {
+      // The list does not say why: a stop, a refused Podman (B16, B26) or none there ends the next step alike.
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+      const why = await this.containerThere(name, left);
+      left.release();
+      if (typeof why !== "boolean" && why.kind === "failed") return why;
+      return { kind: "failed", failure: "cannotStart", reason: outside("the box list could not be read") };
+    }
+    if (!list.boxes.some((box) => box.name === name)) return null;
+    let project: string | null = null;
+    if (projectId !== null) {
+      const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+      const all = await left.run(left.ms, projects).catch(() => []);
+      left.release();
+      const found = all.find((p) => p.id === projectId);
+      if (found === undefined) return noFolder("no such project");
+      project = found.rootPath;
+    }
+    const own = await this.ofProject(name, project);
+    return "notThis" in own ? { kind: "failed", failure: "otherProjectData", reason: outside(own.why) } : nameTaken;
+  }
+
+  /**
    * Creates the box `name` for the Paseo project `projectId`, which `projects` lists, with `choice` for a home no record
    * gives to a project (`keptHome`); with `projectId` null the
    * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
@@ -844,6 +901,19 @@ export class BuiltInBoxes {
   }
 
   /**
+   * Whether Podman says, after a step of the box `name` that failed, that no container of the box is there; false when
+   * it does not say. With a limit of its own, as the job's may have passed.
+   */
+  private async containerGone(name: string): Promise<boolean> {
+    const left = this.options.command.deadline(BOX_TIMEOUT_MS);
+    try {
+      return (await this.containerThere(name, left)) === false;
+    } finally {
+      left.release();
+    }
+  }
+
+  /**
    * In box mode, does with a home at the place of the box `name` that no record gives to a project what the user chose
    * (B29): `takeOver` leaves it there, and the record the creation then writes makes it the project's; `setAside` renames
    * it, so the box begins empty. Only a real folder, and only once Podman said that no container of the name is there.
@@ -967,6 +1037,8 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const previews = await this.previews(left);
+    if (typeof previews !== "number") return previews;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
@@ -1029,6 +1101,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        previews,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1153,6 +1226,8 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const previews = await this.previews(left);
+    if (typeof previews !== "number") return previews;
     // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
     const found = project === null ? null : await this.worktreesFolder(name, project);
     if (this.boxMode && found !== null && found !== record.worktrees) {
@@ -1187,6 +1262,8 @@ export class BuiltInBoxes {
     if (rm !== null) {
       if (old !== null) await this.dropHomeCopy(name);
       if (worktrees !== record.worktrees) await this.writeRecord(name, record);
+      // Podman may have removed the box all the same, as when the step was cut off after that.
+      if (await this.containerGone(name)) await markMissing(boxStateFolder(this.options.data, name));
       return rm;
     }
     this.renewing.delete(name);
@@ -1206,6 +1283,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        previews,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1215,11 +1293,11 @@ export class BuiltInBoxes {
     );
     if (run !== null) {
       // The old box went before the run, and the container of a refused run goes too (`runStep`): the box is missing,
-      // so its next start makes it; for pasta too old its starts say why.
+      // so its next start makes it; for pasta too old its starts say why. A run cut off may have made the new one.
       const state = boxStateFolder(this.options.data, name);
       const failure = run.kind === "failed" ? run.failure : null;
       if (failure === "pastaTooOld") await markMissing(state, CREATE_PASTA_TOO_OLD);
-      else if (run.kind === "refused" || failure === "nameTaken" || failure === "portTaken") await markMissing(state);
+      else if (failure === null || !CUT_OFF.has(failure) || (await this.containerGone(name))) await markMissing(state);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);
@@ -1350,7 +1428,7 @@ export class BuiltInBoxes {
   /**
    * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
    * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
-   * build under way joined, B150): with an own Containerfile both images, also when only the own one is missing. When
+   * build under way joined, B150; none before the user agreed to builds, B38): with an own Containerfile both images, also when only the own one is missing. When
    * it is there, nothing is built. The neutral box joins a build but starts none after a failed one (`Boxes.neutralHeld`
    * says when one does); decided here, right before the build would start, as one under way may fail meanwhile. The
    * build runs within its own limit, not the job's. Ends with the image and, after a build, the ms that were left of the
@@ -1398,6 +1476,12 @@ export class BuiltInBoxes {
     return built.ok ? built.image : buildFailed(built.failure);
   }
 
+  /** How many previews the box gets, read before anything of a box is made or goes; or how the job ends once its time is up. */
+  private async previews(left: Deadline): Promise<number | Failed> {
+    const read = await left.wait(() => this.options.previews?.() ?? Promise.resolve(1), { resolve: null });
+    return read ?? timedOut(left);
+  }
+
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
   private async seccomp(): Promise<SeccompProfilePath | Failed> {
     const path = await writeSeccompProfile(this.options.data);
@@ -1439,7 +1523,7 @@ export class BuiltInBoxes {
     if (why === "pastaTooOld")
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
     if (why === "portTaken") {
-      const { port } = setup;
+      const port = takenPort(result.stderr, previewPorts(setup.port, setup.previews));
       return { kind: "failed", failure: why, reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`, port };
     }
     return refused("run", result.code);
@@ -1646,42 +1730,57 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The proxy's CA, read-only on the path the launches name, when they get one and it is a file. In box mode the box
-   * mounts the host user's copy (the profile's `caCopyFolder`) instead, which a helper container writes now; a CA file
-   * where a box can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the
-   * helper's step when it did not end 0. Never throws.
+   * The proxy's CA, read-only on the path the launches name, when they get one. The box never mounts the file itself but
+   * a copy that holds only its certificates (`readCertificates`): in box mode the host user's (the profile's
+   * `caCopyFolder`), which a helper container writes now, else one in the data folder, where the CA the plugin fetched lies
+   * as such already. A CA file a setting names in the data folder is refused, and in box mode one where a box can write
+   * (a data root, the box homes). Ends with the mounts, or with why the copy could not be written. Never throws.
    */
   private async ca(left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
-    const { profile, log } = this.options;
-    const file = await this.options.caFile().catch(() => "");
-    if (file === "") return [];
-    if (!this.boxMode) {
-      if (mountable(file) && (await isFile(file))) return [{ source: file, target: file }];
-      log(logLine`box new: the proxy's CA file is not there, the box gets none`);
-      return [];
-    }
+    const { data, profile, log } = this.options;
+    const ca = await this.options.caFile().catch(() => null);
+    if (ca === null) return [];
+    const file = ca.path;
     if (!mountable(file) || !(await isFile(file))) {
       log(logLine`box new: the proxy's CA file is not there, the box gets none`);
       return [];
     }
     // Where it really lies is checked first, and only that file is read, following no link.
-    const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
     const where = await real(file);
-    if (writable.some((folder) => inside(where, folder))) {
-      log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
+    if (!ca.fetched && inside(where, await real(data.dir))) {
+      log(logLine`box new: the proxy's CA file lies in the plugin's own data folder, the box gets none`);
       return [];
     }
-    const text = await readCa(where).catch(() => null);
-    if (text === null) {
-      log(logLine`box new: the proxy's CA file is not one box mode copies, the box gets none`);
+    if (this.boxMode) {
+      const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
+      if (writable.some((folder) => inside(where, folder))) {
+        log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
+        return [];
+      }
+    }
+    const read = await readCertificates(where, this.boxMode ? CA_MAX_BYTES_BOX_MODE : CA_MAX_BYTES);
+    if (!read.ok) {
+      log(logLine`box new: the proxy's CA file ${read.why}, the box gets none`);
       return [];
+    }
+    if (!this.boxMode) {
+      // The plugin wrote it as a certificate itself, and a renewed one reaches the box with its next start.
+      if (ca.fetched) return [{ source: file, target: file }];
+      const copy = join(data.dir, BOX_CA_FILE);
+      try {
+        await data.write(copy, read.pem, 0o644);
+      } catch (error) {
+        const reason = logLine`the copy of the proxy's CA: ${outside(errorCode(error))}`;
+        return { kind: "failed", failure: "cannotStart", reason };
+      }
+      return [{ source: copy, target: file }];
     }
     const folder = await this.copyFolder();
     if (folder === null) {
       log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
       return [];
     }
-    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, text), left);
+    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, read.pem), left);
     if (copy !== null) return copy;
     return [{ source: join(folder, CA_COPY_FILE), target: file }];
   }
@@ -1767,25 +1866,6 @@ function isFile(path: string): Promise<boolean> {
     (st) => st.isFile(),
     () => false,
   );
-}
-
-/**
- * The text of the CA file `file`, opened without following a link, or null when it is no regular file, is larger
- * than `CA_MAX_BYTES` or holds other than printable ASCII and line ends, as a PEM file does.
- */
-async function readCa(file: string): Promise<string | null> {
-  // Without blocking: a FIFO in its place is refused below, never waited on.
-  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
-  try {
-    if (!(await handle.stat()).isFile()) return null;
-    const buffer = Buffer.alloc(CA_MAX_BYTES + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > CA_MAX_BYTES) return null;
-    const text = buffer.subarray(0, bytesRead).toString("latin1");
-    return /^[\t\r\n\x20-\x7e]*$/.test(text) ? text : null;
-  } finally {
-    await handle.close();
-  }
 }
 
 /** Whether `path`, or the nearest folder above it that is there, is reached without links. Never throws. */

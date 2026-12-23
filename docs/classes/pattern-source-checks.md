@@ -12,110 +12,98 @@ held in a constant went unread; the count of fixed waits took a polling loop onl
 **How it is handled:**
 
 What a source check guards against: the usual ways a contributor writes the thing by mistake (another import form, a
-renamed or re-exported name, a value handed on under a name of its own), not hostile code in the repo, which is for
-the review ([docs/review.md](../review.md)); an exotic form (`Reflect.get`, a name built from parts) is no gap in a
-check.
-A source check reads code as the TypeScript compiler parses it (`parseSource` and `nodesIn` in `test/source-code.ts`):
-it reads syntax, not text, so a comment or a string is no code to it, and a name counts however it is quoted, spaced
-or nested.
-Most read one file at a time without types; the checks that follow a name by what it stands for read the client as one
-program with the type checker (`clientProgram` and `declaredAt` in `test/client-program.ts`).
-A check reads every script file, not only `.ts` and `.tsx` (`sourcesIn` in `test/sources.ts`), and one that holds for
-all of the plugin's code reads what its package ships (`shippedSources`).
-Each follows a name only as far as its check says: settings writes are found by one reader, `writesIn` in
-`test/source-code.ts`, which follows import and export aliases and destructuring but not a computed key or a value
-handed on under a name of its own; JSX is read by `jsx`, `jsxIn`, `childrenOf` (an element's or a fragment's
-children), `objectOf` and `printed` in the same file, an attribute or a style key by its name and a value as the
-compiler prints it, so the order of attributes and keys, spacing and comments do not count; what each check sees is in
-its comment.
-P5's check of the stop path is gone: the stop is built so it can only wait through the stop's deadline
-([stop-await-without-deadline](stop-await-without-deadline.md)).
-Parsing now: OT2's check of every regex in the shipped code and the
-scripts (`test/regex-source.test.ts`); N7's import graph and its settings writes, each with the top-level declaration
-it lies in (`test/connections-page.test.ts`); "D4: every save or reset of a settings document in client/ goes through
-updateDocument or resetDocument" and "one home per text: the failed settings save and reset are each written once, in
-client/settings-update.ts", and with the type checker "D4: no screen acts on a write's answer itself: no function in
-client/*.tsx both writes and closes its dialog or empties a field" (a write by the type of its answer, by the Boxes
-dialogs' names `apply`, `clear` and `changeGroups`, or the dialog hook's `send`; a state setter by its type; a
-callback chained on a write with then, catch or finally counts as the function's body; no branch is read) and "D5: a
-screen shows a reset only from its offer: in client/ no offer taken with ! where there may be none, and no status
-compared with the literal invalid outside client/settings-update.ts" (a non-null assertion by the type of what it
-asserts, a status by its name; no branch is read) (`test/settings-update.test.ts`); "a change of several steps is
-built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of
-the groups" (`test/client.tree.test.ts`); the check of an opened card's edge against the theme's border, with the type
+renamed or re-exported name, a value handed on under a name of its own), not hostile code in the repo, which is for the
+review ([docs/review.md](../review.md)); an exotic form (`Reflect.get`, a name built from parts) is no gap in a check. A
+source check reads code as the TypeScript compiler parses it (`parseSource` and `nodesIn` in `test/source-code.ts`): it
+reads syntax, not text, so a comment or a string is no code to it, and a name counts however it is quoted, spaced or
+nested. Most read one file at a time without types; the checks that follow a name by what it stands for read the client
+as one program with the type checker (`clientProgram` and `declaredAt` in `test/client-program.ts`). A check reads every
+script file, not only `.ts` and `.tsx` (`sourcesIn` in `test/sources.ts`), and one that holds for all of the plugin's
+code reads what its package ships (`shippedSources`). Each follows a name only as far as its check says: settings writes
+are found by one reader, `writesIn` in `test/source-code.ts`, which follows import and export aliases and destructuring
+but not a computed key or a value handed on under a name of its own; JSX is read by `jsx`, `jsxIn`, `childrenOf` (an
+element's or a fragment's children), `objectOf` and `printed` in the same file, an attribute or a style key by its name
+and a value as the compiler prints it, so the order of attributes and keys, spacing and comments do not count; what each
+check sees is in its comment. P5's check of the stop path is gone: the stop is built so it can only wait through the
+stop's deadline ([stop-await-without-deadline](stop-await-without-deadline.md)). Parsing now: OT2's check of every regex
+in the shipped code and the scripts (`test/regex-source.test.ts`); N7's import graph and its settings writes, each with
+the top-level declaration it lies in (`test/connections-page.test.ts`); "D4: every save or reset of a settings document
+in client/ goes through updateDocument or resetDocument" and "one home per text: the failed settings save and reset are
+each written once, in client/settings-update.ts", and with the type checker "D4: no screen acts on a write's answer
+itself: no function in client/*.tsx both writes and closes its dialog or empties a field" (a write by the type of its
+answer, by the Boxes dialogs' names `apply`, `clear` and `changeGroups`, or the dialog hook's `send`; a state setter by
+its type; a callback chained on a write with then, catch or finally counts as the function's body; no branch is read)
+and "D5: a screen shows a reset only from its offer: in client/ no offer taken with ! where there may be none, and no
+status compared with the literal invalid outside client/settings-update.ts" (a non-null assertion by the type of what it
+asserts, a status by its name; no branch is read) (`test/settings-update.test.ts`); "a change of several steps is built
+with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the
+groups" (`test/client.tree.test.ts`); the check of an opened card's edge against the theme's border, with the type
 checker through any name that holds the theme's colours (`themeBorders`, over every client file of the Boxes,
-Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line
-check, which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import
-or a const, a name that holds the stronger colours, and refuses them handed on, with each file's line taken from the
-screens' import graphs
-(`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
-through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
-declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
-through the type scale's `px` and the variables a size names (in a screen the text and field blocks' style types and
-the import allowlist also refuse a size by hand, L10's test in `test/import-allowlist.test.ts`); L1's More check (a
-More's lines found by type and handed only to `Facts`); L1's shape of the
-panel and of a line; L4's account piece without a mark; the check that a `WordSlot` hides its
-sizers and that none of them can be pressed or focused, following the consts its sizers name (`test/look.test.ts`);
-L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import name, through a namespace or run-time
-import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
-name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
-client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, and a member or destructured name of what `require()` and `import()` return, to its module, keeps
-`Animated` to `client/soft.tsx`, the one home that moves a value (L11), and keeps a More line's measures to
-`client/visuals.tsx` and a pill's and an account mark's to the building blocks, so a view sized as a More line
-anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check
-of the threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed
-waits in the tests (`test/harness.test.ts`,
-the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line and its check that a More line
-is read as `spokenLine` words it, worked out once for the wide and the stacked line (`test/look.test.ts`); N8's check
-that the Connections page is divided by one call, N12's checks of the frame behind its cards and the check of what its
-two dialogs write (`test/connections-page.test.ts`); the check that the tabs and the
-overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's checks of the heads and
-of the summary line, and L10's field height check, with the type checker through a style's spreads, both sides of a
-choice, a const and the function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and
-the view that holds one, and L11's checks of its five places and that no part
-that opens stands in a container with a gap (`test/look.test.ts`).
-Also parsed: L13's count of main buttons per card (the card an action stands in found as L22 finds it) and
-its check of a button or switch built by hand; L15's time check, also over the shared code the client reaches; L18's
-title check and L23's edge check, with the type checker; L22's check that every action stands in a card, following
-consts, props and call sites (`test/look.test.ts`); L19's and L20's word checks and their checks of `LearnMore` and of
-the screens that take `SaveLine`, and L21's placeholder check, with the type checker (`test/ui-texts.test.ts`).
-These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
-in a comment and replaced (`commentedOut` in `test/source-code.ts`): N8's check of the page's division and the check
-of a route's two reads (`test/connections-page.test.ts`), L2's check (`test/look.test.ts`), and TH3's check of the
-registration (`test/sb-threads-view.test.ts`).
-Run, not read, where the order of what happens is the rule: `mounted` (`test/source-code.ts`) takes a component or a
-hook of a `.tsx` file out of its source and runs it, its state kept from call to call, and the test presses what it
-draws and sees what it writes: a project's sheet with its question (`test/connections.sheet.test.ts`), the page's two
-dialogs, the rows of its card, a line of its lists and the hook that keeps a list's place
-(`test/connections-page.test.ts`).
-L1's checks of More's panel and lines, L9's checks of the mark and its places, and the checks of a jump line and of a
-More line's spoken value read their functions by `functionIn` from the file as it is; the checks with the type checker
-(the card edge, L7's card line, L6's labels, L3's radius, L10's type size, L1's More check and L10's field height
-check, which reads every client file through the program) and the others read whole files or the program; where one is
-shown to fail on code of its own, that test is named in the last column.
-Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
-links and settings documents (`test/connections-page.test.ts`), "one home
-per text: Add an account, the Claude accounts title and Services are each written once"
-(`test/client.tree.test.ts`) and the checks of the search field and of the switch, which read the piece's code
-(`component` in `test/connections.fixtures.ts`; `test/look.test.ts`); the ban on SVG outside its one file in `client/`
-(`test/client.tree.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
-names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
-and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
-B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's two named
-pieces, L5's checks of a More line and a tile, and a folding section's count pill of L8 (`test/look.test.ts`); the
-one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
-`podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
-Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another
-way. One home for counting words is held by the lint rule `invariant/count-words`
-([lint-rules/count-words.mjs](../../lint-rules/count-words.mjs)), the dialogs' one home for the limits (G1) by
-`invariant/g1-limits` ([lint-rules/g1-limits.mjs](../../lint-rules/g1-limits.mjs)), no clock time on the daemon (C9)
-by `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), raw time only in
-the real time adapter by `invariant/raw-time` ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), caps only
-through `shared/capped.ts` (SB2, R1) by `invariant/sb2-r1-caps`
-([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)) and the words the Claude accounts texts avoid by
-`invariant/claude-accounts-words` ([lint-rules/claude-accounts-words.mjs](../../lint-rules/claude-accounts-words.mjs)),
-all run by `npm run lint`.
+Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line check,
+which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import or a
+const, a name that holds the stronger colours, and refuses them handed on, with each file's line taken from the screens'
+import graphs (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript
+checker, also through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type
+checker by the declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type
+checker through the type scale's `px` and the variables a size names (in a screen the text and field blocks' style types
+and the import allowlist also refuse a size by hand, L10's test in `test/import-allowlist.test.ts`); L1's More check (a
+More's lines found by type and handed only to `Facts`); L1's shape of the panel and of a line; L4's account piece
+without a mark; the check that a `WordSlot` hides its sizers and that none of them can be pressed or focused, following
+the consts its sizers name (`test/look.test.ts`); L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under
+any import name, through a namespace or run-time import of Paseo's UI module), and its checks of the mark's shape and of
+the places it stands, also the places that name a project through `ProjectName` (`test/project-mark.test.ts`); L12's
+import allowlist, which follows each name a client file takes through renamed, default and namespace imports, a
+namespace's members, re-exports and other client files, and a member or destructured name of what `require()` and
+`import()` return, to its module, keeps `Animated` to `client/soft.tsx`, the one home that moves a value (L11), and
+keeps a More line's measures to `client/visuals.tsx` and a pill's and an account mark's to the building blocks, so a
+view sized as a More line anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check of the
+threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the
+tests (`test/harness.test.ts`, the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line
+and its check that a More line is read as `spokenLine` words it, worked out once for the wide and the stacked line
+(`test/look.test.ts`); N8's check that the Connections page is divided by one call, N12's checks of the frame behind its
+cards and the check of what its two dialogs write (`test/connections-page.test.ts`); the check that the tabs and the
+overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's checks of the heads and of
+the summary line, and L10's field height check, with the type checker through a style's spreads, both sides of a choice,
+a const and the function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view
+that holds one, and L11's checks of its five places and that no part that opens stands in a container with a gap
+(`test/look.test.ts`). Also parsed: L13's count of main buttons per card (the card an action stands in found as L22
+finds it) and its check of a button or switch built by hand; L15's time check, also over the shared code the client
+reaches; L18's title check and L23's edge check, with the type checker; L22's check that every action stands in a card,
+following consts, props and call sites (`test/look.test.ts`); L19's and L20's word checks and their checks of
+`LearnMore` and of the screens that take `SaveLine`, and L21's placeholder check, with the type checker
+(`test/ui-texts.test.ts`). These read their functions by `functionIn`, which also takes code in hand, and are shown to
+fail on a rule kept only in a comment and replaced (`commentedOut` in `test/source-code.ts`): N8's check of the page's
+division and the check of a route's two reads (`test/connections-page.test.ts`), L2's check (`test/look.test.ts`), and
+TH3's check of the registration (`test/sb-threads-view.test.ts`). Run, not read, where the order of what happens is the
+rule: `mounted` (`test/source-code.ts`) takes a component or a hook of a `.tsx` file out of its source and runs it, its
+state kept from call to call, and the test presses what it draws and sees what it writes: a project's sheet with its
+question (`test/connections.sheet.test.ts`), the page's two dialogs, the rows of its card, a line of its lists and the
+hook that keeps a list's place (`test/connections-page.test.ts`). L1's checks of More's panel and lines, L9's checks of
+the mark and its places, and the checks of a jump line and of a More line's spoken value read their functions by
+`functionIn` from the file as it is; the checks with the type checker (the card edge, L7's card line, L6's labels, L3's
+radius, L10's type size, L1's More check and L10's field height check, which reads every client file through the
+program) and the others read whole files or the program; where one is shown to fail on code of its own, that test is
+named under *Covered by*. Still by pattern, each to move to the parser when it is next changed, except where said: N7's
+searches for requests, links and settings documents (`test/connections-page.test.ts`), "one home per text: Add an
+account, the Claude accounts title and Services are each written once" (`test/client.tree.test.ts`) and the checks of
+the search field and of the switch, which read the piece's code (`component` in `test/connections.fixtures.ts`;
+`test/look.test.ts`); the ban on SVG outside its one file in `client/` (`test/client.tree.test.ts`), deliberately a
+search of the text, stricter than a parse: a comment or a string that names SVG fails it too, and it stays so (L12's
+import allowlist also refuses SVG by its module and its elements); B13 and "the fixed reasons also used as log text are
+each written once in the sources" (`test/shipped.tree.test.ts`); B9, B18, G7 (`test/client.tree.test.ts`) and the texts
+and layout checks (`test/boxes.view.test.ts`); L4's two named pieces, L5's checks of a More line and a tile, and a
+folding section's count pill of L8 (`test/look.test.ts`); the one helper of the device settings
+(`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for `podman unshare` and `chown`, which
+finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`). Most search a whole file for a name,
+so a comment or string only makes them fail; they miss a name reached another way. One home for counting words is held
+by the lint rule `invariant/count-words` ([lint-rules/count-words.mjs](../../lint-rules/count-words.mjs)), the dialogs'
+one home for the limits (G1) by `invariant/g1-limits` ([lint-rules/g1-limits.mjs](../../lint-rules/g1-limits.mjs)), no
+clock time on the daemon (C9) by `invariant/c9-clock-time`
+([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), raw time only in the real time adapter by
+`invariant/raw-time` ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), caps only through `shared/capped.ts`
+(SB2, R1) by `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)) and the words the
+Claude accounts texts avoid by `invariant/claude-accounts-words`
+([lint-rules/claude-accounts-words.mjs](../../lint-rules/claude-accounts-words.mjs)), all run by `npm run lint`.
 
 **Covered by:**
 

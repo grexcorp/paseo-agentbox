@@ -65,7 +65,9 @@ import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
-import { CREATE_IMAGE_FAILED } from "../server/box-lock";
+import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
+import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
+import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED } from "../server/box-lock";
 import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -473,7 +475,7 @@ function launchesIn(
   const lifetime = new Lifetime();
   const data = join(host.dir, "data");
   const folder = new DataFolder(data, lifetime);
-  const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => "", log });
+  const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => null, log });
   t.after(() => boxes.settled());
   const netGuardPaths = netGuardFixture(netGuard);
   const checklist = SetupChecklist.onHost({
@@ -481,6 +483,7 @@ function launchesIn(
     profile,
     command: boxes.command,
     image: boxes.image,
+    consent: boxes.image.consent,
     connection: () => ({
       infisical: { configured: true, failed: false, answered: true },
       proxy: { configured: true, failed: false, caReady: true },
@@ -1149,6 +1152,73 @@ test("LW3 B150: after a failed image build a start without a project is refused,
   const project = (await boxes.answer()).jobs.find((j) => j.name === "a");
   assert.equal(project?.reason, "build failed");
   assert.equal(podmanStarts(runtime, "build"), 2);
+});
+
+test("B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is built or made; once agreed, starts build as before", async (t) => {
+  const runtime = tempDir("av-lw-ask-");
+  writeFileSync(join(runtime, "podman-never-built"), "");
+  const { host, run, boxes, data, logs } = launchesIn(t, { box: false, env: { XDG_RUNTIME_DIR: runtime } });
+  const folder = join(tempDir("av-lw-ask-project-"), "a");
+  mkdirSync(folder);
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest({ cwd: folder })],
+    ["agent.open.before", openRequest({ workspaceId: null })],
+    ["terminal.create.before", terminal()],
+  ] as const) {
+    await assert.rejects(run(hook, request), (error: Error) => error.message === BUILD_IMAGE_FIRST, hook);
+  }
+  // Create Box sent past the tab, whose button asks: the job says why, and nothing of the box is made.
+  assert.deepEqual(
+    boxes.act({ action: "new", name: "a", project: "prj-a" }, async () => [{ id: "prj-a", rootPath: folder }]),
+    { ok: true },
+  );
+  await boxes.settled();
+  assert.equal((await boxes.answer()).jobs.find((j) => j.name === "a")?.reason, BUILD_NOT_ALLOWED);
+  assert.equal(podmanStarts(runtime, "build") + podmanStarts(runtime, "run"), 0);
+  assert.equal(existsSync(join(data, "boxes", "a", "box.json")), false);
+  assert.ok(
+    logs.some((l) => l.includes("image (imageNotAllowed)")),
+    logs.join(" | "),
+  );
+
+  // Agreed, with a build that failed: the next start builds by itself.
+  writeFileSync(join(runtime, "podman-build"), "fail");
+  assert.deepEqual(boxes.buildImage(), { ok: true });
+  await boxes.settled();
+  rmSync(join(runtime, "podman-build"));
+  assert.ok((await run("agent.open.before", openRequest({ cwd: folder }))).wrap);
+  await boxes.settled();
+  assert.equal(podmanStarts(runtime, "build"), 2);
+});
+
+test("B191: in box mode the plugin's start and its upkeep build nothing before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral box", async (t) => {
+  const root = tempDir("av-lw-ask-mode-");
+  const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
+  writeFileSync(join(runtime, "podman-never-built"), "");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
+  const { launches, boxes, data, logs } = launchesIn(t, { box: false, env });
+  const tick = async () => {
+    await launches.keepNeutral();
+    await boxes.settled();
+  };
+  const mark = join(data, "boxes", "none", "creating");
+  for (let n = 0; n < 3; n++) await tick();
+  assert.equal(podmanStarts(runtime, "build"), 0);
+  assert.equal(readFileSync(mark, "utf8"), CREATE_NOT_ALLOWED);
+  assert.ok(existsSync(join(data, NEUTRAL_START_FILE)));
+  assert.ok(!logs.some((l) => l.startsWith("box action")), logs.join(" | "));
+
+  assert.deepEqual(boxes.buildImage(), { ok: true });
+  await boxes.settled();
+  await tick();
+  assert.equal(existsSync(mark), false);
+  assert.equal(podmanStarts(runtime, "build"), 1);
 });
 
 test("LW3: in built-in mode the first starts of a project without its box start one creation job and wait for it; a creation that failed is tried again at the next start", async (t) => {

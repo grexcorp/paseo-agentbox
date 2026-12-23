@@ -5,6 +5,7 @@ import {
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  BUILD_NOT_ALLOWED,
   LINKED_FILES,
   OTHER_PROJECTS_DATA,
   PREVIEW_PORT_TAKEN,
@@ -16,7 +17,8 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
-import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
+import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -122,6 +124,8 @@ export type RowAct =
   | { kind: "setUp" | "delete"; name: string }
   | { kind: "create"; project: string; home: HomeWithoutRecord }
   | { kind: "move"; group: string; title: string }
+  /** The image's build dialog, which a new box's button opens while the user was not asked yet (B38). */
+  | { kind: "image" }
   | { kind: "clearGroups" }
   | { kind: "readGroups" };
 
@@ -261,9 +265,16 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
     case BOX_NAME_TAKEN:
       return BOX_TEXTS.boxThere(called(name), name === NO_BOX);
     case PREVIEW_PORT_TAKEN:
-      return BOX_TEXTS.portTaken(BOX_TEXTS.verbs[action], called(name), port ?? null);
+      return BOX_TEXTS.portTaken(
+        BOX_TEXTS.verbs[action],
+        called(name),
+        port ?? null,
+        port !== undefined && port <= MORE_PREVIEW_PORTS.last,
+      );
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
+    case BUILD_NOT_ALLOWED:
+      return BOX_TEXTS.buildNotAllowed(BOX_TEXTS.verbs[action], called(name));
     case LINKED_FILES:
       return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
     default:
@@ -331,7 +342,8 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
 /**
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
  * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
- * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did.
+ * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did. While
+ * the image has to be built and the user never agreed to that (`askFirst`), it opens the build dialog (B38).
  */
 function nextButton(
   { projectId }: RowBase,
@@ -341,6 +353,7 @@ function nextButton(
   preview: PreviewLink | null,
   home: HomeWithoutRecord | null,
   asked: boolean,
+  askFirst: boolean,
 ): RowButton | null {
   const stops = box !== null && boxNoNetwork(box);
   if (busy === "new")
@@ -350,6 +363,7 @@ function nextButton(
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
   if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
   if (busy !== null) return null;
+  if (box === null && projectId !== null && askFirst) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
   // The project by its id: the plugin makes the box for exactly this project's folder.
   if (box === null && projectId !== null && home !== null)
     return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
@@ -383,14 +397,21 @@ function boxRow(
   previewBase: PreviewBase,
   home: HomeWithoutRecord | null = null,
   asked = false,
+  askFirst = false,
+  previewsSet: number | null = null,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const update = box !== null && boxUpdate(box);
   const running = box !== null && boxRuns(box);
-  const address = box === null ? null : safePreview(box.preview, previewBase);
+  const addresses = (box === null ? [] : previewsOf(box)).flatMap((value) => safePreview(value, previewBase) ?? []);
   const reported = box === null ? null : boxStateFact(box);
-  const preview = running && address !== null ? { address, base: previewBase } : null;
-  const button = nextButton(base, name, box, busy, preview, home, asked);
+  const [preview = null, ...more] = running ? addresses.map((address) => ({ address, base: previewBase })) : [];
+  // The first one is the row's own button; like it, none while the box is busy or without a network.
+  const further = (busy !== null || (box !== null && boxNoNetwork(box)) ? [] : more).map((link, index): RowButton => ({
+    label: BOX_TEXTS.previewNth(index + 2),
+    act: { kind: "preview", name, link },
+  }));
+  const button = nextButton(base, name, box, busy, preview, home, asked, askFirst);
   const plain = plainRow(base, {
     state: boxLine(box, busy),
     look: update ? BOX_TEXTS.updateAvailable : null,
@@ -410,11 +431,15 @@ function boxRow(
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
       ...(update ? [{ label: BOX_TEXTS.facts.update, value: BOX_TEXTS.updateHow }] : []),
-      ...(address === null ? [] : [{ label: BOX_TEXTS.facts.preview, value: address }]),
+      ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
+      ...(previewsSet === null || addresses.length === 0 || addresses.length === previewsSet
+        ? []
+        : [{ label: BOX_TEXTS.facts.previews, value: BOX_TEXTS.previewsDiffer(addresses.length, previewsSet) }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
     buttons: [
+      ...further,
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
       ...(box !== null && acts ? [setUp] : []),
       ...plain.buttons,
@@ -535,6 +560,8 @@ export function boxesView(
   answer: Known<BoxesResult>,
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
+  /** How many previews a box made now gets (`shared/box-settings.ts`); null while that is not read. */
+  previewsSet: number | null = null,
 ): BoxesView {
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
   const twice =
@@ -602,6 +629,8 @@ export function boxesView(
       list.previewBase,
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
+      list.image?.askFirst === true,
+      previewsSet,
     );
   });
   const others = read.others.map((box) =>
@@ -612,6 +641,10 @@ export function boxesView(
       box,
       activityOf(box.name, read, tab, attachmentsOld, box),
       list.previewBase,
+      null,
+      false,
+      false,
+      previewsSet,
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).

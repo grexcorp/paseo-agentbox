@@ -107,10 +107,9 @@ A write under way when the stop ends is waited for before the stop returns, so n
 When the process ends during a credential save or deletion, between its files, the next start never logs in with a
 client ID and secret that were not stored together: a save writes a fingerprint of the pair first and a deletion removes
 it last, and a pair that does not match its fingerprint is refused with "The stored client ID and secret do not belong
-together; store them again" in the catalog, the status and the connection test, holding neither value.
-A half-deleted pair has a file missing and cannot log in.
-A pair without a fingerprint is refused the same way: a save writes it first and a deletion removes it last, so such a
-pair comes only from data of the old package.
+together; store them again" in the catalog, the status and the connection test, holding neither value. A half-deleted
+pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
+and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart.
 
 **Test:**

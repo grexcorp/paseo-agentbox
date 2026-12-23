@@ -23,7 +23,7 @@ import {
   type BoxAction,
   type BoxJob,
 } from "../shared/box-actions";
-import { BOX_NAME_PATTERN } from "../shared/boxes";
+import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
@@ -107,7 +107,7 @@ function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
     daemonEnv,
     profile: hostProfile(daemonEnv),
     lifetime: new Lifetime(),
-    caFile: async () => "",
+    caFile: async () => null,
     log: (m) => logs.push(m),
     cgroup: async () => cgroup,
   });
@@ -141,6 +141,7 @@ function jobsWith(
   const state = tempDir("av-box-state-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn,
     stateFolder: (name) => join(state, name),
     log: (m) => logs.push(m),
@@ -541,6 +542,7 @@ function heldJobs(options: { now?: () => number; limit?: number; kept?: number; 
   const stateRoot = tempDir("av-box-held-");
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: () => undefined }),
     builtIn: builtInBoxesFor(command, {}),
     stateFolder: (name) => join(stateRoot, name),
     log: () => undefined,
@@ -994,6 +996,50 @@ test("B91: through the plugin, the boxes answer names the preview base of the da
     logs.filter((line) => line.includes("preview base")),
     [],
   );
+});
+
+test("B197: the setting's number is checked on the daemon: a box gets what is saved and valid, else one preview with a log line, and the answer lists them all", async () => {
+  for (const [saved, urls] of [
+    [undefined, null],
+    [{ previews: 1 }, null],
+    [{ previews: 3 }, "http://127.0.0.1:47100 http://127.0.0.1:27100 http://127.0.0.1:27101"],
+    ...[0, 6, 2.5, "3", null].map((previews) => [{ previews }, null] as const),
+  ] as const) {
+    const said = JSON.stringify(saved);
+    const dir = runDir();
+    writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+    const { h, stop, logs } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+    if (saved !== undefined) h.setBoxSettings(saved);
+    const rootPath = join(dir, "web");
+    mkdirSync(rootPath);
+    h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+    assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" }), {
+      ok: true,
+    });
+    const { jobs } = await untilIdle(h);
+    assert.deepEqual([jobs[0]?.state, jobs[0]?.reason], ["done", null], `${said}: ${logs.join("\n")}`);
+    const run = podmanRuns(dir).find(({ argv }) => argv[0] === "run" && argv[1] === "--detach")!.argv;
+    assert.deepEqual(
+      run.filter((arg) => arg.startsWith("--env=PREVIEW_URLS=")),
+      urls === null ? [] : [`--env=PREVIEW_URLS=${urls}`],
+      said,
+    );
+    const valid = saved === undefined || saved.previews === 1 || saved.previews === 3;
+    const unread = logs.filter((line) => line.includes("the boxes' settings could not be read"));
+    assert.equal(unread.length, valid ? 0 : 1, said);
+    // The list as Podman gives it with the labels of that run.
+    const labels = Object.fromEntries(
+      run.filter((arg) => arg.startsWith("--label=")).map((arg) => arg.slice("--label=".length).split("=")),
+    ) as Record<string, string>;
+    writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", { Labels: labels })]));
+    const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+    assert.deepEqual(
+      previewsOf(answer.boxes[0]!).map((address) => address.replace(/\/$/, "")),
+      urls?.split(" ") ?? ["http://127.0.0.1:47100"],
+      said,
+    );
+    await stop();
+  }
 });
 
 test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {

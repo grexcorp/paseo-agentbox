@@ -805,7 +805,11 @@ export class World {
         const save = e.t === "credSave";
         const op = this.op(tag, "credentials", (x) => x.asked < (op.end ?? Infinity));
         const call = save
-          ? this.h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET })
+          ? this.h.rpc("agentbox.credentials.save", {
+              clientId: CLIENT_ID,
+              clientSecret: CLIENT_SECRET,
+              infisicalUrl: this.mocks[mockOf(this.conn)].url,
+            })
           : this.h.rpc("agentbox.credentials.delete", {});
         this.track(
           call

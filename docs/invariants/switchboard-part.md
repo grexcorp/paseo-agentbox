@@ -100,10 +100,9 @@ resolved as a prefix of another agent's was acted on as that agent.
 
 Once the job is this plugin's (`jobAssigned`, MT6), the part does the job only while the listen port is its own (TK4):
 every decision before a write and the badge ask `doesTheJob` (`server/switchboard/index.ts`), which is `jobAssigned` and
-`portFor` together.
-Until the first bind after a start has been tried the port counts as not the part's; a change RPC (`token.set`, the
-settings screen's delete) therefore first waits, within its time limit, for the settings applies under way (`applied`),
-so it never refuses as a job not here only because that bind has not come yet.
+`portFor` together. Until the first bind after a start has been tried the port counts as not the part's; a change RPC
+(`token.set`, the *Connections* page's delete) therefore first waits, within its time limit, for the settings applies
+under way (`applied`), so it never refuses as a job not here only because that bind has not come yet.
 
 **Test:**
 

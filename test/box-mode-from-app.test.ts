@@ -23,6 +23,7 @@ import {
   cliPathCommand,
   setupReport,
 } from "../shared/setup-checklist";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   BOX_MODE_RUN_MS,
@@ -497,6 +498,23 @@ test("seam 1: the button starts setup.sh in its own unit with fixed arguments fr
     "codex",
   ]);
   assert.doesNotMatch(started(host)!.join("\n"), /elsewhere/);
+});
+
+test("B191: the button notes the agreement to the image build before the setup starts, as its dialog says what is downloaded; a press that is refused notes none", async (t) => {
+  const refused = readyHost();
+  delete refused.env[BOX_MODE_ROOTS_VAR];
+  const no = start(t, refused).h;
+  assert.deepEqual(await press(no), { ok: false, reason: "unavailable" });
+  assert.equal(existsSync(join(no.dir, "data", BUILD_CONSENT_FILE)), false);
+
+  const host = readyHost();
+  // The setup copies the data folder as soon as it runs: the stand-in ends well only when the note is there then.
+  const { h } = start(t, host);
+  const note = join(h.dir, "data", BUILD_CONSENT_FILE);
+  const stub = join(host.bin, "systemd-run");
+  const check = `[ "$2" = --pipe ] || [ -f "${note}" ] || exit 1`;
+  writeFileSync(stub, readFileSync(stub, "utf8").replace("\n", `\n${check}\n`));
+  assert.deepEqual(await press(h), { ok: true });
 });
 
 test("seam 1: the button passes --provider claude and --provider codex, none of Paseo's other providers", async (t) => {

@@ -13,8 +13,6 @@
   name it.
 - A session holds at most 50 services, and an assignment at most 50 entries; a whole bundle counts as one.
 - Whole bundles are matched by name: after renaming a bundle in Infisical, switch it on again under its new name.
-- Assignments with whole bundles need this version or later. Switch bundles off before going back to an older
-  version, or its settings check rejects the document.
 - Assigned services and bundles that are no longer granted are left out of new sessions and listed in the panel.
 - A plugin reload or daemon restart ends all sessions. Paseo then reopens running agents before their next
   prompt with a new session; a running step is not interrupted.
@@ -25,18 +23,27 @@
   leftovers. Give such machines different names.
 - Paseo reports an untrusted workspace after creating it (`workspace.create.after`) and does not wait for
   plugins. A launch that comes right with the creation can start before the mark is recorded and get a session.
-- The fetched proxy CA is kept in one file. After the proxy URL changes, agents started before keep that path,
-  which then holds the new proxy's CA; restart them. The connection test stores the CA it fetched from the
-  saved proxy URL, also before the plugin has applied that URL.
-<a id="paseo-version-checked-on-install"></a>
+- <a id="proxy-ca-in-a-box"></a>The proxy CA reaches a box when it is made or set up again. Press *Set Up Again* for each
+  box made before the plugin had a CA, after a change of a file set by hand, and in box mode after every change; until
+  then its agents don't trust the proxy's new certificate. Outside box mode a renewed CA the plugin fetched itself reaches
+  a box when the box is stopped and started again. The
+  connection test stores the CA it fetched from the saved proxy URL, also before the plugin has applied that URL.
 
-- Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) only when the plugin is
-  installed or updated, not when it loads: after Paseo is downgraded the plugin still runs. The checklist *Setup*
-  therefore checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
+<a id="paseo-version-checked"></a>
+
+- Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) when the plugin is
+  installed, when it is updated and each time it loads. An install or update that does not fit is refused, and an update
+  leaves the plugin as it was. An installed plugin that no longer fits, after Paseo is downgraded, does not load:
+  outside box mode Paseo then starts agents, terminals and commands on the host, without a box, until Paseo is updated
+  again. An app older than that version does not show the plugin's pages; the daemon's part still runs. The checklist
+  *Setup* checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
   number ([Recommended hardening](hardening.md#standard-paseo-wrap)).
 - Claude accounts: a limit is seen only after an agent's turn has failed, subagents' limits are not seen on their
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).
+
+- The *Boxes* tab lists only the plugin's own boxes, with their preview addresses. A starter of your own that wraps the starts
+  can't report its boxes or their addresses to it; its agents are told of `PREVIEW_URL` and `PREVIEW_URLS` all the same.
 
 ## Messages and scheduled runs
 
@@ -46,9 +53,9 @@
 - While messages are on with a listen address and port set, the plugin does the job only once that port is its own:
   while another program holds it, none of the job is done, tidying up scheduled runs included, and the *Messages* tab
   says so.
-- Right after a start with a listen address and port set, the port counts as not the plugin's until it has tried to
-  bind it: for that moment no run is tidied up and no agent gets a badge, and a change (the service token, a delete on
-  the settings screen) waits for that bind.
+- Right after a start with messages on and a listen address and port set, the port counts as not the plugin's until it
+  has tried to bind it: for that moment no run is tidied up and no agent gets a badge, and a change (the service token,
+  the delete of an agent schedule) waits for that bind.
 - Each scheduled run is handled at most once, also across restarts; right before each step (the push, the archive
   of the run, the archive of its workspace) the run is read again, and when anything changed or Paseo does not answer
   in time the step is not taken and the log says why. Paseo has no lock, so two short windows remain: a change made
@@ -82,7 +89,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   commands or the controls starts `codex app-server` unwrapped and has it read the project folder's configuration and
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
-  docs/security.md, "Box mode: what a project names"). Box mode runs no other provider (the next item).
+  [Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)). Box mode runs no other provider (the next item).
 - Providers but Claude Code and Codex. Paseo 0.22.4 turns on copilot, opencode, pi and the providers
   of its built-in plugins (antigravity, fx, goose, hermes, hoplite, muse, mistral-vibe) by itself and asks each whose program it finds on the
   daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
@@ -113,15 +120,14 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `GIT_CEILING_DIRECTORIES` does not stop it: Git still finds the `.git` of the folder it starts in. Git's check of
   the folder's owner ("dubious ownership") does not stop it either: Paseo sets `GIT_DIR` itself for some calls, and
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
-  (docs/security.md, "Box mode: Paseo's own Git").
+  ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)).
 - `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; before
   Paseo 0.22.4 without a hook, since then (getpaseo/paseo#14382) through `command.run.before` with purpose `port`, which also
   reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
   `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
   that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
   wrap and are refused without one, so the hooks are not their only cover: without the plugin (turned off, reloading,
-  crashed) or while Podman is missing, they fail in box mode instead of running on the host (docs/security.md, "Box
-  mode: what a project names").
+  crashed) or while Podman is missing, they fail in box mode instead of running on the host ([Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)).
 - Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
@@ -135,43 +141,46 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `gh` and `tea` read their own login from the daemon user's home and call the forge's API with it. This counts as a
   limit, not a hole: an agent picks the host name these programs see, not what they run.
 
-Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on
-the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the
-whole daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
-provider behind the wrap, so no agent of those providers has them, also one outside a box. The starter checks that
-only at each start: Paseo takes a provider's settings changed while it runs, so tools turned on again then reach the
-agents started after it until the next start refuses. Outside box mode the plugin turns nothing off itself and
-writes nothing into Paseo's `config.json`: while a provider behind the wrap (with a starter or in built-in mode) has
-them on, the setup's check "Paseo's agent tools off" is red and every start is refused
-([Recommended hardening](hardening.md#simple-agent-tools-off)). The global switch counts for every provider: in Paseo
-0.21.6 (`dist/server/server/` of `@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled &&
-initialTools.enabled` and hands it to `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the
-latter drops the tool catalog of plugin providers), and `syncAgentToolsState` does the same on a change at run time;
-`agent/agent-manager.js` then gives every session the policy `{ enabled: false }` in `prepareSessionConfig`, so
-`isGeneralPaseoToolsEnabled` is false and `resolveSessionToolSupport` delivers the tools neither natively nor over
-HTTP. One exception holds for either switch: a session with voice active gets the tools anyway
-(`generalEnabled || voiceActive` there).
+Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on the
+host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the whole
+daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
+provider behind the wrap, so no agent of those providers has them, also one outside a box. Outside box mode the plugin
+turns nothing off itself and writes nothing into Paseo's `config.json`. In either mode, while a provider behind the wrap
+has them on, also when turned on while the daemon runs, the setup's check "Paseo's agent tools off" is red and every
+start is refused ([Recommended hardening](hardening.md#simple-agent-tools-off)). Only the running plugin checks this:
+while it is turned off, reloading or crashed, an agent opened with the tools on can have them, in box mode until the
+starter's next start refuses. The global switch counts for every provider: in Paseo 0.21.6 (`dist/server/server/` of
+`@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled && initialTools.enabled` and hands it to
+`agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the latter drops the tool catalog of plugin
+providers), and `syncAgentToolsState` does the same on a change at run time; `agent/agent-manager.js` then gives every
+session the policy `{ enabled: false }` in `prepareSessionConfig`, so `isGeneralPaseoToolsEnabled` is false and
+`resolveSessionToolSupport` delivers the tools neither natively nor over HTTP. One exception holds for either switch: a
+session with voice active gets the tools anyway (`generalEnabled || voiceActive` there).
 
-In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only
-with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them apart by project
-(`file-upload/index.js` of `@getpaseo/server`; docs/setup.md, "Box mode: built-in boxes"). A box lists neither, but
-two limits stay:
+<a id="attachments"></a>
+
+Paseo keeps the files attached in the app in one folder for all projects. Outside box mode every box mounts `uploads`
+read-only as Paseo made it, so an agent can list and read what was attached in any project, as far as the daemon's umask
+lets others read. In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and
+`paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them
+apart by project (`file-upload/index.js` of `@getpaseo/server`; [Setup: Box mode: built-in
+boxes](setup.md#box-mode-built-in-boxes)). A box lists neither, but two limits stay:
 
 1. Paseo never removes old uploads. A path that once stood in a prompt stays readable for every box that knows it.
 2. Images for Codex lie under the sha256 of their content. So a box can check whether an image it already knows was
    attached anywhere.
 
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
-run that fell due while box mode was on runs once after `off` (docs/setup.md, "Box mode: set up and back").
+run that fell due while box mode was on runs once after `off` ([Setup: Box mode: set up and back](setup.md#box-mode-set-up-and-back)).
 
 After `off` and `on` again a box can get its old home back with the agents' login and chats, but Paseo's own list of
 chats, its projects and settings from the earlier box mode do not come back: they lie in the `PASEO_HOME` that `off` moved
-aside, which the boxes' user could have changed, so nothing reads it (docs/setup.md, "Box mode: set up and back").
+aside, which the boxes' user could have changed, so nothing reads it ([Setup: Box mode: set up and back](setup.md#box-mode-set-up-and-back)).
 
 In box mode, checking a pull request out into a worktree and creating one from the app do not work: Paseo needs the
 GitHub CLI (`gh`) with access on the host for both. The push before a new pull request works.
 
-In box mode, pull, push and fetch from the app run in the project's box (docs/security.md, "Box mode: Paseo's own Git"):
+In box mode, pull, push and fetch from the app run in the project's box ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)):
 
 - The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
   again. A pull or push runs at once.
@@ -189,8 +198,7 @@ In box mode, pull, push and fetch from the app run in the project's box (docs/se
 - A pull or push ends after 110 seconds, the wait for another one of the same project included. A large one runs in
   a terminal of the project.
 
-Paseo's update button works in box mode only through box mode's updater (docs/setup.md, "Box mode: Paseo's update
-button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
+Paseo's update button works in box mode only through box mode's updater ([Setup: Box mode: Paseo's update button](setup.md#box-mode-paseos-update-button)); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
 
 - It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
   (the oldest the box-mode patch fits: no older Paseo sends the port script through `command.run.before`) and never below the installed version. A nightly only
@@ -203,7 +211,6 @@ button"); without it the button shows npm's error, as the daemon cannot change t
 - One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at
   most 30 requests a minute (the button sends three), at most 4 connections at once; the unit holds the updater to
   1536 MiB of memory and 256 tasks.
-- npm runs the install scripts of that version's packages as the host user, as an update by hand does.
 - The swap needs `mv --exchange` (GNU coreutils 9.5 or later, Linux 3.15), and the stage and the install on one file
   system (the stage lies in the npm prefix). Without it the update is refused and nothing changes.
 - A worker of the daemon restarted from the files on disk runs the new version right away, without the starter's
@@ -218,8 +225,7 @@ The launch wrap itself:
 
 ## Inside a built-in box
 
-A built-in box runs with a seccomp profile that blocks new namespaces (docs/security.md, "Seccomp profile of the
-boxes"). In such a box:
+A built-in box runs with a seccomp profile that blocks new namespaces ([Security: Seccomp profile of the boxes](security.md#seccomp-profile-of-the-boxes)). In such a box:
 
 - `unshare` in every form fails with "Operation not permitted", and a `clone` with a namespace flag fails too.
 - Sandboxes that need namespaces do not start: Claude Code's own sandbox (`bwrap`) and Bubblewrap in general, and
@@ -237,9 +243,7 @@ boxes"). In such a box:
 
 ## Box mode: what the network guard costs
 
-Box mode's network guard ([Setup](setup.md#box-mode-the-network-guard)) is an nftables rule on the host that drops every
-new connection of the host user's processes to an address of the host other than loopback, and to Tailscale's service
-addresses `100.100.100.100` and `fd7a:115c:a1e0::53` except DNS on port 53. The rule matches the host
+What the rule drops stands in [Setup](setup.md#box-mode-the-network-guard). It matches the host
 user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
 user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
 the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet
@@ -277,25 +281,23 @@ The data roots are mounted `noexec` as well, and the starter refuses when they a
 (`box-mode/bin/git`) needs git 2.41 or later in `/usr/local/bin`, `/usr/bin` or `/bin`, its own copy in
 `git --exec-path`, both linked against the same loader, and a wrapper the box's uid can read and run; otherwise the
 starter refuses with a sentence of its own.
-What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
+What the wrapper closes and what not: [Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git).
 
 The setup from the app reads your login shell's `PATH` only from bash, zsh, sh and dash, and only when the shell ends
 within 3 seconds. With another shell (such as fish), a slower profile, or a start file others may write, or a zsh one of whose
 start files names another folder for its start files (`ZDOTDIR`), the `PATH` of the daemon's unit counts instead
-(docs/setup.md, "Which `PATH` counts"). A line in a file only interactive shells
+([Setup: Which `PATH` counts](setup.md#box-mode-which-path-counts)). A line in a file only interactive shells
 read (`.bashrc` behind its check for one, `.zshrc`) is not seen: the command the app copies writes to the profile.
 
-The starter also needs the socket of the host user's Podman service (`--podman-socket`), in no data root, in a folder
-only the host user may write, below folders that are each real root's or the host user's and that group and others
-cannot write unless sticky (as `/tmp`), which the boxes' user can reach; otherwise it refuses with a sentence of its own
-(docs/setup.md, "Box mode: Podman over its socket").
+The starter also needs the socket of the host user's Podman service ([Setup: Box mode: Podman over its socket](setup.md#box-mode-podman-over-its-socket)).
 
 Box mode's setup (`box-mode/setup.sh`) checks the same kernel features before it changes anything, with the same
 sentences ending in "nothing was changed." It moves only a Paseo installed with `npm install -g` as the host user, and
-only a daemon run by a systemd user unit (Paseo ships none, so the unit is named with `--old-unit`); box mode refuses
-every `portScript` without a wrap, which is the plugin's own starter of the built-in boxes. A daemon started another way
-(by hand, or by the app) is not stopped by it; stop that first. With a plugin marked `required` in Paseo, the old unit
-can stand as `failed` instead of `inactive` after `on`, with no effect on the data: systemd's stop signals the plugin
-too, and Paseo ends with 1 when the plugin ends before the daemon. After an update of the plugin in the app its copies in
-`~/.local/lib/paseo-box` stay as they were until `setup.sh update` (docs/setup.md, "Box mode: update"), which cannot
-update a plugin from a Git source, and which ends running agents and terminals, as the daemon starts anew.
+only a daemon run by a systemd user unit (Paseo ships none, so the unit is named with `--old-unit`); box mode runs a
+`portScript` only behind a plugin's wrap, such as the built-in boxes' own starter. A daemon started another way (by
+hand, or by the app) is not stopped by it; stop that first. With a plugin marked `required` in Paseo, the old unit can
+stand as `failed` instead of `inactive` after `on`, with no effect on the data: systemd's stop signals the plugin too,
+and Paseo ends with 1 when the plugin ends before the daemon. After an update of the plugin in the app its copies in
+`~/.local/lib/paseo-box` stay as they were until `setup.sh update` ([Setup: Box mode:
+update](setup.md#box-mode-update)), which cannot update a plugin from a Git source or a folder, and which ends running
+agents and terminals, as the daemon starts anew.

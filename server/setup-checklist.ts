@@ -8,6 +8,7 @@ import {
   LEAST_SETPRIV,
   SETUP_VARIABLE,
   SETUP_CHECKS,
+  BUILD_IMAGE_FIRST,
   SETUP_NOT_COMPLETE,
   setupCloses,
   type SetupLight,
@@ -15,6 +16,7 @@ import {
   type ProfileFile,
   type SetupReason,
 } from "../shared/setup-checklist";
+import type { BoxImageLine } from "../shared/box-image";
 import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
 import type { Deadline } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -156,8 +158,8 @@ export interface SetupFacts {
   inBoxMode: boolean;
   /** `info` is `refused` when the program check refused Podman. */
   podman: { onPath: boolean; info: PodmanInfo | Refused | null };
-  /** The image line of the boxes answer: present (null unknown), a build under way, and whether one could run. */
-  image: { present: boolean | null; building: boolean; buildable: boolean };
+  /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run. */
+  image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean };
   infisical: { configured: boolean; failed: boolean; answered: boolean };
   proxy: { configured: boolean; failed: boolean; caReady: boolean };
   agentTools: AgentToolsConfig | null;
@@ -219,11 +221,15 @@ function judgePodman(podman: SetupFacts["podman"]): Judged {
   return green("podmanReady");
 }
 
-/** The box image: there, being built, missing but buildable (yellow, with the build button), or neither (red). */
+/**
+ * The box image: there, being built, missing but buildable (with the build button: yellow, or red while the user has to
+ * be asked first, B38), or neither (red).
+ */
 function judgeImage(image: SetupFacts["image"]): Judged {
   if (image.present === true) return green("imageReady");
   if (image.building) return yellow("imageBuilding");
-  return image.buildable ? yellow("imageMissing") : red("imageNotBuildable");
+  if (!image.buildable) return red("imageNotBuildable");
+  return image.askFirst ? red("imageNotAllowed") : yellow("imageMissing");
 }
 
 /** The connection to Infisical as the service list last went. */
@@ -475,7 +481,7 @@ export class SetupChecklist {
 
   /**
    * The gate of one start of `hook`: while a line that closes starts is red (`startLines`), nothing starts and Paseo
-   * hears `SETUP_NOT_COMPLETE`; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
+   * hears `SETUP_NOT_COMPLETE`, or `BUILD_IMAGE_FIRST` while the image's first build is all that closes; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
    * through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
    * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every
    * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses.
@@ -484,6 +490,7 @@ export class SetupChecklist {
     const { lifetime, log, reader } = this.parts;
     // The lines that close, each as its check and reason (fixed words), so the log says which; the check that failed.
     let closing: string;
+    let sentence = SETUP_NOT_COMPLETE;
     try {
       const read = async () =>
         startLines(
@@ -512,16 +519,15 @@ export class SetupChecklist {
         }
       }
       if (!setupCloses(lines)) return;
-      closing = lines
-        .filter((line) => line.closes)
-        .map((line) => `${line.check} (${line.reason})`)
-        .join(", ");
+      const closes = lines.filter((line) => line.closes);
+      if (closes.every((line) => line.reason === "imageNotAllowed")) sentence = BUILD_IMAGE_FIRST;
+      closing = closes.map((line) => `${line.check} (${line.reason})`).join(", ");
     } catch (error) {
       log(logLine`${outside(hook)}: the setup check failed: ${failure(error)}`);
       closing = "the setup check";
     }
     log(logLine`${outside(hook)}: setup is not complete, nothing starts: ${outside(closing)}`);
-    throw new RpcError(outside(SETUP_NOT_COMPLETE));
+    throw new RpcError(outside(sentence));
   }
 
   /** *Set Up Box Mode…*: starts box mode's setup only while its line offers it, by the line's rule on facts read now. */

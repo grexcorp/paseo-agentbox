@@ -189,6 +189,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   worktree command, or a new way to start either without those two functions is a finding. The patched allocator
   carries a digest of every edit (its one added line), so its sha256 stands for the whole patch: any change to the
   patch or to the allocator needs a new hash in `box-mode/allocator-sha256.txt`.
+- **Paseo, the plugin's least version** (`requirements.paseo` in `paseo-plugin.json`, `requires` in
+  `box-mode/plugin-version.mjs`, docs/limits.md, as of 0.22.4) (premise `least-version-checked`:
+  `packages/protocol/src/plugin-requirements.ts`, `packages/server/src/server/plugins/index.ts`,
+  `packages/server/src/server/plugins/compiler-build.ts`, `packages/app/src/plugins/registry.ts`):
+  `assertPluginCompatibility` runs at install, before an update is built, and at each load, and in the app before it runs
+  the plugin's pages; a version fits when it or its release (without the prerelease part) is in the range. A check that
+  goes, or another reading of a nightly, is a finding: docs/limits.md and `requires` follow it.
 - **Paseo, a project's worktrees folder** (`server/paseo-worktrees.ts`, the mount of built-in boxes and the own
   starter's check, docs/setup.md "Built-in boxes", as of 0.21.6) (premise `worktrees-folder`:
   `packages/server/src/utils/worktree.ts`, `packages/server/src/server/config.ts`, `packages/server/src/utils/path.ts`):
@@ -288,8 +295,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`), since anything else would be bundled.
 - **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
-  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on, so the plugin's least
-  Paseo is 0.21.0 (`paseo-plugin.json`; on an older Paseo it is `undefined` and the tabs would fail to draw). Its
+  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
+  (on an older Paseo it is `undefined` and the tabs would fail to draw; `paseo-plugin.json` asks for a later one). Its
   props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
   the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It
   fetches the icon through Paseo's own cache (`packages/app/src/plugins/react-native/project-icon.tsx`,
@@ -490,6 +497,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
+- **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and
+  secret"; `machine-identities/ce/models/universal-auth.ts` and `client-secret.ts`): `randomUUID()` and
+  `randomBytes(32)` in hex. Another form, or one a caller chooses, is refused in credential files the user manages: a
+  finding.
 - **Proxy** (`Infisical/cli`): proxy credentials, the `X-Agent-Vault-*` headers, `session_invalid`, how fast a
   revoked session is refused, the CA.
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,

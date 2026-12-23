@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../box-mode/providers.mjs";
 import { tempDir } from "./temp-dir";
@@ -276,4 +276,17 @@ test("setup config: the config keeps its mode", () => {
   chmodSync(p.config, 0o644);
   assert.equal(run(p).status, 0);
   assert.equal(statSync(p.config).mode & 0o777, 0o644);
+});
+
+test("setup config: a credential file named by a link into PASEO_HOME is named by its real path, not copied", () => {
+  const p = place({ version: 1 }, {});
+  const own = join(p.home, "plugin-data", "agentbox", "credentials", "client-id");
+  mkdirSync(dirname(own), { recursive: true });
+  writeFileSync(own, "the id");
+  symlinkSync(p.home, join(p.dir, "link"));
+  const linked = own.replace(p.home, join(p.dir, "link"));
+  writeFileSync(p.settings, JSON.stringify({ version: 1, values: { clientIdFile: linked } }));
+  assert.equal(run(p).status, 0);
+  assert.equal(json(p.settings).values.clientIdFile, own);
+  assert.equal(existsSync(p.creds), false);
 });

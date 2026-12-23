@@ -60,38 +60,38 @@ output: not by name, not through `globalThis` or `global`, not by an import of `
 member of `process` other than one on the check's list of those that do not write (`process.env`, `process.kill`; so not
 `process.stderr`, `process.emitWarning` or `process._rawDebug`), not by a write to file descriptor 1 or 2, a path such
 as `/dev/stderr` or `/dev/fd/2` or a stream opened on file descriptor 1 or 2 (`fd: 2`), not by a child, and in
-`server/plugin.ts` not by the writer handed in (`deps.log`) other than as the argument of `logSink`.
-Children are an allowlist, since Node's defaults (`fork` without `silent`, `execSync` without `stdio`) hand a child the
-daemon's error output, and it holds for every file the plugin ships (by the `files` of its package.json, the app's
-included): a Node built-in (with or without `node:`, by any import, `require` or `import()`) is imported only if it is
-one the plugin uses (`crypto`, `fs`, `fs/promises`, `http`, `net`, `os`, `path`), so not `cluster` or `worker_threads`,
-whose workers and threads write to the daemon's output by default, nor `util`, whose `debuglog` writes to its error
-output, nor `vm`; a package is imported for more than its types (`import type`, `export type`) only if it is one the
-plugin uses (`SHIPPED_PACKAGES` in the check), so Paseo's server SDK only for its types, since its `spawnProcess`,
-`execCommand` and `runAcpProvider` start a program with the daemon's output and whole environment; a module is loaded
-only by a name written as it is; `child_process` only in `server/child-run.ts` (and in box mode's updater, below),
-and there only as a named `spawn`,
-called once, directly, with an options object literal of plain named properties (no spread, no computed name, no getter)
-whose one `env` is a call of `childEnv` and whose one `stdio` is an array literal of `"ignore"` and `"pipe"` (or a
-choice between the two); only the two runners, `server/box-command.ts` and `server/paseo-cli.ts`, use that module, by
-named imports only, and call its `runInGroup` directly under its own name, never hand it on (no re-export, other name or
-value of it, also not to a module that imports it from a runner); the module hands them a run's result and a cancel,
-never the process; so no starter of children is within reach outside `server/child-run.ts`; no code is made from a text
-(`eval`, `Function`, `process.getBuiltinModule`).
-One shipped file besides `server/child-run.ts` may import `spawn` from `child_process`: box mode's updater,
-`box-mode/paseo-updater.mjs`, by that exact path. It never runs in the daemon: it is the host user's own program, a
-systemd user unit ([Setup](../setup.md#box-mode-paseos-update-button)), and must start npm; LG3 guards the daemon's
-output, which it never holds. One shipped file may import `module` and `url` and load a module by a name made at run
-time: box mode's copy of Paseo's terminal worker, `box-mode/worker-copy.mjs`, by that exact path, which box mode's
-starter and its updater run as the host user to load Paseo's own copy function from the install they checked
-([Security](../security.md#box-mode-the-daemons-module-search)); it never runs in the daemon either. So no file of the
-daemon's code (`server/`, `shared/`, `index.server.ts`) loads either of the two.
-What a log line holds is not this check's: the type holds it (LG2), and a type cannot stop a way to the output.
-*Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
-thing by mistake, not against hostile code ([pattern-source-checks.md](../classes/pattern-source-checks.md)), so a
-way to the output known only at run
-time (a name or a file descriptor held in a variable, a starter of children handed in from outside, the writer read from
-`deps` under another name) is not found.
+`server/plugin.ts` not by the writer handed in (`deps.log`) other than as the argument of `logSink`. Children are an
+allowlist, since Node's defaults (`fork` without `silent`, `execSync` without `stdio`) hand a child the daemon's error
+output, and it holds for every file the plugin ships (by the `files` of its package.json, the app's included): a Node
+built-in (with or without `node:`, by any import, `require` or `import()`) is imported only if it is one the plugin uses
+(`crypto`, `fs`, `fs/promises`, `http`, `net`, `os`, `path`), so not `cluster` or `worker_threads`, whose workers and
+threads write to the daemon's output by default, nor `util`, whose `debuglog` writes to its error output, nor `vm`; a
+package is imported for more than its types (`import type`, `export type`) only if it is one the plugin uses
+(`SHIPPED_PACKAGES` in the check), so Paseo's server SDK only for its types, since its `spawnProcess`, `execCommand` and
+`runAcpProvider` start a program with the daemon's output and whole environment; a module is loaded only by a name
+written as it is; `child_process` only in `server/child-run.ts` (and in box mode's updater, below), and there only as a
+named `spawn`, called once, directly, with an options object literal of plain named properties (no spread, no computed
+name, no getter) whose one `env` is a call of `childEnv` and whose one `stdio` is an array literal of `"ignore"` and
+`"pipe"` (or a choice between the two); only the two runners, `server/box-command.ts` and `server/paseo-cli.ts`, use
+that module, by named imports only, and call its `runInGroup` directly under its own name, never hand it on (no
+re-export, other name or value of it, also not to a module that imports it from a runner); the module hands them a run's
+result and a cancel, never the process; so no starter of children is within reach outside `server/child-run.ts`; no code
+is made from a text (`eval`, `Function`, `process.getBuiltinModule`). One shipped file besides `server/child-run.ts` may
+import `spawn` from `child_process`: box mode's updater, `box-mode/paseo-updater.mjs`, by that exact path. It never runs
+in the daemon: it is the host user's own program, a systemd user unit
+([Setup](../setup.md#box-mode-paseos-update-button)), and must start npm; LG3 guards the daemon's output, which it never
+holds. One shipped file may import `module` and `url` and load a module by a name made at run time: box mode's copy of
+Paseo's terminal worker, `box-mode/worker-copy.mjs`, by that exact path, which box mode's starter and its updater run as
+the host user to load Paseo's own copy function from the install they checked
+([Security](../security.md#box-mode-the-daemons-module-search)); it never runs in the daemon either.
+`box-mode/node-paths.cjs`, by that exact path, may import `module` too: box mode's starter loads it into the daemon
+before Paseo ([Security](../security.md#box-mode-the-daemons-module-search)). So no file of the daemon's code
+(`server/`, `shared/`, `index.server.ts`) loads any of these files. What a log line holds is not this check's: the type
+holds it (LG2), and a type cannot stop a way to the output. *Narrowed:* the check reads names and literals, not values
+or types, and guards against the usual ways to write the thing by mistake, not against hostile code
+([pattern-source-checks.md](../classes/pattern-source-checks.md)), so a way to the output known only at run time (a name
+or a file descriptor held in a variable, a starter of children handed in from outside, the writer read from `deps` under
+another name) is not found.
 
 **Test:**
 

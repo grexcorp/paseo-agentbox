@@ -2,14 +2,22 @@
 
 ## Separation
 
-The per-project assignment only separates projects when **agents of different projects cannot read each
-other**, for example because each project runs in its own container or as its own user. Otherwise every agent
-can read the other agents' environment (and with it their session tokens), the plugin's settings and the
-credential files, and the assignment is a convenience, not a boundary.
+The per-project assignment only separates projects when **agents of different projects cannot read each other**, because
+each project runs in a box of its own, as with this plugin, or as its own user. Otherwise every agent can read the other
+agents' environment (and with it their session tokens), the plugin's settings and the credential files, and the
+assignment is a convenience, not a boundary.
 
-The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo
-daemon (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo
-to the host identity's trusted IPs: [Recommended hardening](hardening.md).
+A box keeps its agent in, but Paseo itself runs outside the boxes. Without [box
+mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
+on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
+can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
+are not kept apart by project either ([Limits](limits.md#attachments)). Outside box mode, when Podman disappears from
+the daemon's `PATH` while the plugin runs, an agent, terminal or command started in the next 30 seconds may still start,
+and then runs on the host as you, not in a box; after that the setup check refuses every start.
+
+The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo daemon
+(everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo to the host
+identity's trusted IPs: [Recommended hardening](hardening.md).
 
 <a id="log-lines"></a>
 
@@ -28,6 +36,23 @@ credential files you manage it empties them once the settings name the new ones;
 A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
 one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
 
+Every connected app can change the Infisical URL and the paths of credential files in the settings. What it gets by that:
+
+- **The pair stored in the app: nothing.** It counts only for the Infisical it was entered for (scheme, host and port).
+  With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works again.
+  A pair stored by an earlier version is bound to the address set at the first start after the update; when the settings
+  can't be read at that start, or don't use the pair, you enter it again.
+- **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
+  form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
+  another Paseo home's. A backup of that folder somewhere else counts as a file of yours. It cannot
+  tell which address your files are meant for, so a connected app can have a pair in files the daemon can read sent to a server
+  of its choice, and so also a UUID and 64 hex digits that are something else. If that matters to you, enter the pair in
+  the app instead of naming files, and set the identity's
+  [trusted IPs](hardening.md#simple-host-identity), so a stolen pair logs in from nowhere else.
+- **The proxy's address: session tokens.** The proxy never gets the client ID or secret. But a start after a change of
+  the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
+  the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
+
 ## Harden the host identity
 
 Moved to [Recommended hardening](hardening.md#simple-host-identity).
@@ -41,8 +66,8 @@ account names and the switch log, never a question, an answer or a token. `CLAUD
 account, it grants nothing: whoever reaches the gateway reaches every account on it, and an agent can set the
 variable itself. Separate accounts at the gateway, not in the plugin.
 
-For an agent with an account in a built-in box the plugin also sets the account's gateway route
-(`ANTHROPIC_BASE_URL`) and the text `placeholder` as the token (`ANTHROPIC_AUTH_TOKEN`), so the gateway address in the
+For an agent with an account in a built-in box the plugin also sets the account's gateway route and a placeholder as the
+token ([Claude accounts](claude-accounts.md#built-in-boxes)), so the gateway address in the
 settings decides where the Claude requests of those agents go, with all they hold of the project. Whoever can change
 the plugin's settings (every connected app) can change it, and so can another plugin whose hook runs after this one.
 No Claude token goes into the box; what is kept out stands at invariant OS8.
@@ -59,8 +84,9 @@ the daemon user, without a shell, in the folder `/`, and gets only the few varia
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
 (invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
 into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
-B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
-trustworthy as those sources.
+B28). It downloads the base system and the tools from Docker Hub, Debian's package servers and npm at build time; the image
+is only as trustworthy as those sources. So the first build on a host runs only after the user agreed in a dialog that
+names them (invariant B38).
 
 <a id="own-files"></a>
 
@@ -72,7 +98,8 @@ as a private key, into every box, or start a build with `RUN` lines of its choic
 change: reached without links, root's or the host user's alone to change with every folder above it (the rule of the
 program check), and neither in Paseo's home, the plugin's data folder nor (box mode) a data root or the box homes'
 folder. The build copies only the Containerfile's text into a folder of its own in the data folder, so `COPY` reaches
-nothing of the host, and it must build on the plugin's image (`FROM ${BOX_IMAGE}`). The rules files are mounted
+nothing of the host, and it must begin with `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, the plugin's image; what follows is
+the admin's own and not checked. The rules files are mounted
 read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29). The rules per box
 (`AGENTBOX_BOX_PROJECT_RULES`, in box mode the starter's argument) come the same way and keep the same rules, for the
 folder and everything in it; a box gets only its own subfolder, read-only, beside the rules for every box, which it
@@ -80,33 +107,30 @@ never replaces (invariant B35).
 
 <a id="built-in-create"></a>
 
-*Create Box* in built-in mode takes a Paseo project id with the box name; the id is only looked up in Paseo's own
-project list and never reaches a program. The box gets exactly that project's folder, reached without links, as its
-own mount point, and every other path and option is the plugin's, but for the two agent rules files and the own
-Containerfile, which the admin of the host names through the daemon's environment ([above](#own-files); invariant
-B29). A project folder that is the daemon
-user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
-or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. So is one
-that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's worktrees folder of it,
-from that box's record, links resolved), and a worktrees folder that meets another box's is not mounted, so a box made
-or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
-(invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
-set up again. The home and port a *Delete Box* without data keeps come back only to the project they were made for
-(its folder from the kept record, links resolved; a kept home without a readable record goes to none, in box mode until
-the user says in *Create Box* that it is this project's): *Create Box* for another project whose folder ends in the same
-name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
-The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
+*Create Box* takes a Paseo project id with the box name; the id is only looked up in Paseo's own project list and never
+reaches a program. The box gets exactly that project's folder, reached without links, as its own mount point, and every
+other path and option is the plugin's, but for the two agent rules files, the rules per box and the own Containerfile,
+which the admin of the host names through the daemon's environment ([above](#own-files); invariant B29). A project
+folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home
+or the data folder, or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links
+resolved. So is one that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's
+worktrees folder of it, from that box's record, links resolved), and a worktrees folder that meets another box's is not
+mounted, so a box made or set up again never writes into another box's project, whose `.git/config` and hooks that box
+and its Git run (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is
+deleted or set up again. The home and port a *Delete Box* without data keeps come back only to the project they were
+made for (its folder from the kept record, links resolved; a kept home without a readable record goes to none, in box
+mode until the user says in *Create Box* that it is this project's): *Create Box* for another project whose folder ends
+in the same name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant
+B29). The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
 Claude names as another box's project folder (`/code/a-b` and `/code/a/b`), so Paseo never reads or rewinds one box's
-chats as another's (invariant B29).
-*Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
-names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
-and after that the other box can be set up again too. Owners change once, when the box
-is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
-user's, go to the box's user, recursively but without following a link (`chown -R -P -h`).
-A hard link in the project folder is the same file as its other links, in another project or in pnpm's store, so before
-that every such file is replaced with a copy of its own; one that cannot be ends *Create Box* with no box made
-(invariant B37). In box mode no owner changes, but the box writes as the daemon's user, so the same is done there, in
-the worktrees folder too. Four limits stay:
+chats as another's (invariant B29). *Set Up Again* fails for a box whose project folder is, holds or lies in a folder
+the other box's record names; a box whose worktrees folder alone lies in the other box's project folder is set up again
+without mounting it, and after that the other box can be set up again too. Owners change once, when the box is made and
+only once its image is there: the box's home and the project folder, each while it is still the daemon user's, go to the
+box's user, recursively but without following a link (`chown -R -P -h`). A hard link in the project folder is the same
+file as its other links, in another project or in pnpm's store, so before that every such file is replaced with a copy
+of its own; one that cannot be ends *Create Box* with no box made (invariant B37). In box mode no owner changes, but the
+box writes as the daemon's user, so the same is done there, in the worktrees folder too. Four limits stay:
 
 - A program of yours that makes a hard link to a file of the project between that check and the box's start, as a
   `git clone` of the project into another folder does, shares that file with the box. So let nothing work on the project
@@ -126,14 +150,14 @@ home with `rm -rf`, which removes a link and never what it points to, and each h
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon
 user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
 helpers, includes or addresses with
-tokens. The preview port is published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
+tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
 port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded into that box alone, and never one that is
 taken or one of the other [preview ports](setup.md#built-in-boxes) (invariant OS12).
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
 `git config --global`, so the plugin never writes into a home the box's user has had (invariant B30).
 
-The history link is a boundary of Stage 1 in built-in mode without box mode, as on agentbox, and closed in box mode
+The history link is a boundary of Stage 1 without box mode, and closed in box mode
 (below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` (of the project folder, and of each
 worktree's working folder a start ran in) points into the box's home, which the
 box's user owns, so the box can put a link of its own there, and without box mode Paseo then reads (and on a rewind
@@ -144,6 +168,9 @@ In box mode ([Setup](setup.md#box-mode-built-in-boxes), invariants B29 and BM18)
 the box homes' folder is a data root of its own, apart from the others, and Paseo's git may not write there. The
 starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
 its home: there the boundary of the history link above is closed.
+
+Every connected app can set the path of the proxy's CA file, so a box never gets that file, only the certificates in it,
+written anew; a file with anything else in it but comments and empty lines is refused (invariant B29).
 
 The proxy's CA reaches a box in box mode only as the host user's copy beside the Podman socket, mounted read-only
 ([Setup](setup.md#box-mode-built-in-boxes); the exact rules are invariant B29): the daemon is the boxes' user, so a
@@ -157,33 +184,39 @@ daemon controls Podman over its socket anyway ([Box mode: Podman socket](#box-mo
 <a id="box-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change `podman` (and `systemd-run` where it is used), so that no other
-user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
-not be writable by group or others. The exact rule is invariant B26. A program that
-fails is not started: the tab's setup shows the step *A program isn't safe to start*, an action fails as one
-that could not start, and only the daemon log names the path and why. The check runs before each start, so a
-repaired program runs again without a restart; it does not close the moment between the check and the start.
+user can swap it for theirs. The file and every folder above it (also where a symlink points) have to belong to root or
+the daemon user, and group and others must not be able to write them; `/tmp`-like folders (root's, with the sticky bit)
+count as safe above it. Every folder of the `PATH` it gets, where it finds its helpers, has to pass too, and there a
+sticky folder such as `/tmp` does not count as safe; a folder that is not there yet passes when nobody else could make it
+(such as `~/.local/bin`), and an empty or relative `PATH` entry or a symlink that points nowhere or to no folder is
+refused. The exact rule is invariant B26. A program that fails is not started; how that shows and how to put it right:
+[Setup](setup.md#boxes). The check runs before each start, so a repaired program runs again without a restart; it does not
+close the moment between the check and the start.
 
 <a id="box-arguments"></a>
 
-An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the
-name; *Create Box* also names a project id, which is only looked up), or `rm NAME --data`. One function builds it; the
-request can bring nothing else: no path, no further argument, no setting. The name has to match the box name pattern;
-`--data` comes only with `rm`. `rm none` is never run, with or without `--data`. The Podman calls each action makes
-are fixed (invariants B27, B29 and B30).
+An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name;
+*Create Box* also names a project id, which is only looked up, and for a box home already there one of two words, take
+it over or set it aside), or `rm` with the option to delete the box's data too. One function builds it; the request can
+bring nothing else: no path, no further argument, no setting. The name has to match the box name pattern; the option
+comes only with `rm`. `rm none` is never run, with or without it. The Podman calls each action makes are fixed
+(invariants B27, B29 and B30).
 
 <a id="box-delete"></a>
 
-Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
-password can create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's
-home and history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
-terminal runs in the box (invariant B32).
-With that option on, the app unlocks *Delete Box and Chats* only once the box name is typed exactly
-(invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
-daemon's password can send `rm NAME --data` to the action RPC directly, and the server asks for no name.
+Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's password can
+create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home and
+history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
+terminal runs in the box (invariant B32). With that option on, the app unlocks *Delete Box and Chats* only once the box
+name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
+daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
 
 <a id="box-output"></a>
 
-Podman's output never reaches the log, an answer or an error, except the checked fields of the box list.
+The output of the Podman calls behind the list and the actions never reaches the log, an answer or an error, except the
+checked fields of the box list. The one place where a box's own words get out: in box mode, what Git and a repository's
+hooks print in the box when the app fetches, pulls or pushes goes to the app, and the error of a failed background fetch
+as one line to the daemon log, the session token taken out ([Paseo's own Git](#box-mode-paseos-own-git)).
 The box list is checked strictly (invariants B1 and B27): an entry with one invalid value is dropped whole. Of an
 action's output at most 64 KiB is read and dropped; the app gets only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened. The one
@@ -197,11 +230,10 @@ another in the daemon's environment, never in the app: an address at which the h
 
 ### Seccomp profile of the boxes
 
-Every box the plugin makes or sets up again in built-in mode runs with the plugin's own seccomp profile
-(`server/box-seccomp.json`, invariant B31), not Podman's default. It is Podman's default profile of
-`containers-common` 0.70.0 (the file `common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag
-`common/v0.70.0`, kept as `test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on
-a host:
+Every box the plugin makes or sets up again runs with the plugin's own seccomp profile (`server/box-seccomp.json`,
+invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
+`common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag `common/v0.70.0`, kept as
+`test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on a host:
 
 - `unshare` fails with `EPERM` (`SCMP_ACT_ERRNO`, `errnoRet` 1).
 - `clone3` fails with `ENOSYS` (`errnoRet` 38), so the C library falls back to `clone`; its flags lie in a struct a
@@ -226,14 +258,14 @@ the profile does not hold. It stays as measured; CI checks it on x86_64.
 
 ## The own starter
 
-In built-in mode the plugin puts its own starter in front of every start of the three launch hooks
-(`server/launches.ts`, invariant LW3) and fails closed (invariant LW2); no setting names a program, a path or an
-argument, so a connected app cannot pick what every start runs behind. The own starter belongs to the daemon's user,
-as the plugin does, so whoever runs as that user (the daemon, this plugin, a program that broke out of a box onto the
-host) could swap it: the *Boxes* tab says this Stage 1 boundary (invariant LW4). The plugin is not the only guard: without
-it, or with it turned off, Paseo starts agents with its own provider command, so a hardened host has to make sure on
-its own that no agent starts outside a box. Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
-what Paseo runs on the host"); the wrap does not reach those.
+The plugin puts its own starter in front of every start of the three launch hooks (`server/launches.ts`, invariant LW3)
+and fails closed (invariant LW2); no setting names a program, a path or an argument, so a connected app cannot pick what
+every start runs behind. The own starter belongs to the daemon's user, as the plugin does, so whoever runs as that user
+(the daemon, this plugin, a program that broke out of a box onto the host) could swap it: the *Boxes* tab says this
+Stage 1 boundary (invariant LW4). The plugin cannot be the only guard: without it, or with it turned off, Paseo starts
+agents with its own provider command, so a hardened host has to make sure on its own that no agent starts outside a box.
+Paseo runs some programs with no hook at all ([Limits: Boxes: what Paseo runs on the
+host](limits.md#boxes-what-paseo-runs-on-the-host)); the wrap does not reach those.
 
 Into the box go only variables with a row in one table (invariant OS10): the plugin's own, and what Paseo sets for this
 kind of start (switches for Claude Code, the agent's and the worktree's ids and paths, a terminal's colours). Never a
@@ -258,9 +290,8 @@ Paseo gives plugins no API for its schedules, so the parts of the plugin that li
 Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as
 the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
 make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
-group of its own, with only `PATH`, `HOME` (in box mode `/nonexistent` instead) and `PASEO_HOME` of the daemon's
-environment ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
-or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
+group of its own, with only the few variables [Setup](setup.md#paseo-cli) lists: so the CLI never acts for an agent or in
+a workspace, never reaches another daemon, and gets no password and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
 turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
 schedule list, for the owner's schedules screen, never a create or a delete (invariant SC2).
@@ -293,22 +324,22 @@ log names the path and why (invariant PC8). A `paseo` found nowhere still fails 
 
 ## Scheduled runs
 
-Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label
-`paseo.schedule-id`, which Paseo's scheduler sets on the agent it starts, and archives a silent run with its
-workspace. A run of an agent schedule is bound to its project by the schedule's signed mark (SS2); a run of a
-schedule the owner listed is taken as its label names it, since the part cannot check it against the schedule's own
-runs. Paseo reserves labels starting with `paseo.` only against callers that are agents: its caller policy refuses
-them when the request names a calling agent through `callerAgentId` (Paseo 0.21.6,
-`server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used by the agent tools in
-`server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets the owner's policy,
-which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent (`server/session.js` lines
-3906-3914, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
-Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's rights on the
-daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. Agents do not
-reach the daemon: its socket is not in the box, Paseo's agent tools are off and the host's address is blocked, and
-stage 1 does not mount the socket either. This is a boundary of Paseo, not a check of the plugin; the upstream watch
-checks it again when Paseo changes its reserved labels or how `callerAgentId` is set
-(invariants SR1 to SR11).
+The Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label `paseo.schedule-id`, which
+Paseo's scheduler sets on the agent it starts, and archives a silent run with its workspace. A run of an agent schedule
+is bound to its project by the schedule's signed mark (SS2); a run of a schedule the owner switched *Tidy up* on for is
+taken as its label names it, since the part cannot check it against the schedule's own runs. Paseo reserves labels
+starting with `paseo.` only against callers that are agents: its caller policy refuses them when the request names a
+calling agent through `callerAgentId` (Paseo 0.21.6, `server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used
+by the agent tools in `server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets
+the owner's policy, which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent
+(`server/session.js` lines 3906-3914, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the
+client sends itself. Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's
+rights on the daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. An agent
+in a box gets none of these rights: the daemon's socket is not in the box, Paseo's agent tools are off, and the box does
+not reach the host's loopback. The host's other addresses are closed to it only by box mode's network guard, so without
+the guard keep the daemon on loopback or a socket ([Recommended hardening](hardening.md#simple-host-address)). This is a
+boundary of Paseo, not a check of the plugin; the upstream watch checks it again when Paseo changes its reserved labels
+or how `callerAgentId` is set (invariants SR1 to SR11).
 
 A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first
 `ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon
@@ -316,15 +347,16 @@ or the next turn handler (invariant SR9, which says how much that is).
 
 ## Messages listener
 
-Once the job is this plugin's (MT6) and stage 2 is on, the Switchboard part listens on the
-one address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`,
-so the listener is reachable only where the owner chose (the same host, a private network or a tunnel). Each
-agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent ID under the part's secret; a request counts only with the
-service token (stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the
-agent as Paseo has it then, not archived and placed in a project. Every failed check gets the same 404 body, so a
-request learns nothing of which one failed; the few refusals told apart, and their statuses, are one table
-([Messages](messages.md#status-codes), SL8). The listener closes when the plugin's stop begins, when the document is
-invalid or cannot be read, and when the job is turned off (invariants SL1 to SL9).
+Once the job is this plugin's (MT6) and messages between projects are on, the Switchboard part listens on the one
+address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`, so the
+listener is reachable only at the address the owner chose; what kind of network that is, the plugin cannot tell ([The
+path to the listener](messages.md#the-path-to-the-listener)). Each agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent
+ID under the part's secret; a request counts only with the service token (stored as its SHA-256 hash, compared in
+constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
+project. Every failed check gets the same 404 body, so a request learns nothing of which one failed; the few refusals
+told apart, and their statuses, are one table ([Messages](messages.md#status-codes), SL8). The listener closes when the
+plugin's stop begins, when the document is invalid or cannot be read, and when the job is turned off (invariants SL1 to
+SL9).
 
 Another program may hold the listen port: the part then does none of the job until the port is its own, and the
 same holds with keys this start refused (invariant TK4). With keys refused, new keys fix it (see the reference,
@@ -389,7 +421,8 @@ logins does. So that no box and nobody else can have code of theirs run this way
 - The shell runs in a systemd user unit of its own, which systemd kills after 3 seconds with everything the profile
   started, and without `BASH_ENV`, `ENV` and `ZDOTDIR`, which name further files to run.
 - Its output counts only as one `PATH` without control characters between two marks made anew each time, of at most
-  64 KiB in all. No program is looked up on that `PATH`, and no unit or file keeps it.
+  64 KiB in all. No program is looked up on that `PATH`; it is only handed to the setup you start, as an argument in that
+  setup's own systemd unit, to be judged there.
 - It never runs in box mode, never at an agent's start, and never while anything else the setup needs is missing.
 
 What the setup says when it fails is text from outside too: the app shows it as plain text of at most 400 characters in
@@ -409,7 +442,8 @@ with what it allows fixed by the starter once at the start, never by a setting:
   loader, run directly, would load any program file it is given (a textconv or external diff set to the loader gets a
   path from the repository); the starter mounts the data roots `noexec` for the daemon, so the kernel refuses to map
   a program the box wrote.
-- **Write**, create, remove and rename only below the box's data roots, and write `/dev/null`. A `.git` file
+- **Write**, create, remove and rename only below the data roots, but never in the box homes' folder, and write
+  `/dev/null`. A `.git` file
   `gitdir: <folder outside>`, or a `commondir` that points out of the data roots, makes git fail (the commit, stash or
   worktree action shows its error in the app) instead of writing there.
 - **No transport** (`GIT_ALLOW_PROTOCOL` empty, which the repository's config cannot widen, unlike `protocol.allow`):
@@ -422,8 +456,9 @@ with what it allows fixed by the starter once at the start, never by a setting:
   - The project is the one whose folder, or whose worktrees folder, holds the working folder with its links resolved.
     What `.git` says never counts, so a `gitdir:` into another project reaches neither its box nor its session.
   - Hooks, credential helpers and `core.sshCommand` of the repository run in the box, as they do for an agent there.
-  - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. Without
-    Infisical it does not start. A folder of or inside an untrusted workspace, of whatever
+  - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. While
+    Infisical does not answer it does not start; where Agent Vault is not set up, git runs in the box without a session. A
+    folder of or inside an untrusted workspace, of whatever
     project, and one Paseo lists no workspace for get no session.
   - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
     wrapper, an argument, the log or an answer.
@@ -437,7 +472,7 @@ with what it allows fixed by the starter once at the start, never by a setting:
   behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
   another form.
 - Without Landlock at run time setpriv fails and git does not run; the starter refuses a kernel below Landlock ABI 2
-  (docs/limits.md, "Box mode: what the kernel must offer"), and a wrapper the box's uid could not run (the `PATH`
+  ([Limits: Box mode: what the kernel must offer](limits.md#box-mode-what-the-kernel-must-offer)), and a wrapper the box's uid could not run (the `PATH`
   lookup would skip it and find the real git).
 - Git's commands that are shell scripts (`submodule`, `filter-branch` and the like) and git-lfs do not run.
 
@@ -453,11 +488,11 @@ What it does not close:
 
 ## Box mode: Podman socket
 
-In box mode (`box-mode/paseo-daemon.sh`) the daemon and every program it starts reach your rootless Podman over its
-API socket ([Setup](setup.md#box-mode-podman-over-its-socket)). Whoever can open that socket can do everything your
-Podman can: start a container with any of your files mounted, and uid 0 in such a container is you. So the daemon,
-and every terminal and agent it runs, holds your user's rights through Podman. No proxy in front
-of the socket limits that reliably, and the plugin does not try.
+In box mode (`box-mode/paseo-daemon.sh`) the daemon and every program it starts reach your rootless Podman over its API
+socket ([Setup](setup.md#box-mode-podman-over-its-socket)). Whoever can open that socket can do everything your Podman
+can: start a container with any of your files mounted, and uid 0 in such a container is you. So the daemon, and every
+program it starts on the host, outside a box, holds your user's rights through Podman. No proxy in front of the socket
+limits that reliably, and the plugin does not try.
 
 What holds the line:
 
@@ -497,8 +532,8 @@ boxes' uid, with a time limit; a record it cannot trust keeps every copy and doe
 ## Box mode: Paseo's update button
 
 Box mode's updater (`box-mode/paseo-updater.mjs`, [Setup](setup.md#box-mode-paseos-update-button)) runs as you and
-changes Paseo's install, which the daemon cannot. It is a boundary: the daemon, and every terminal, agent and box
-command it runs, may send it a line.
+changes Paseo's install, which the daemon cannot. It is a boundary: the daemon, and every program it starts on the host,
+may send it a line.
 
 What the daemon may do through it:
 
@@ -524,7 +559,7 @@ The socket is the boxes' user's alone (mode 600, handed over by the starter); no
 other host user opens it, and boxes never mount it. The updater's own files and the folder they lie in must be yours
 alone: in the plugin's folder in `PASEO_HOME` the boxes' user could change them, so they run from a copy.
 
-What it does not close: the version itself. Any release the registry names as `latest`, at or above the installed one,
+What it does not close: the version itself. Any release the updater takes ([which](limits.md#boxes-what-paseo-runs-on-the-host))
 installs, with the install scripts of its packages run as you, as an update by hand does. The registry and npm's
 integrity check are trusted, as for every install of Paseo.
 
@@ -551,8 +586,8 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
 - **Terminals and `paseo.json`'s worktree commands run only behind a plugin's wrap.** Every terminal (the app's, a
   script's, one of `worktree.terminals`) goes through the `terminal.create.before` hook, every `worktree.setup` and
   `worktree.teardown` command through `command.run.before`. Without a wrap Paseo started them in the daemon: while
-  Agentbox is turned off, `pluginsEnabled` is off, the plugin reloads, updates, failed to start or crashed (`required`
-  does not hold: turning a plugin off drops it), or Podman is missing from the daemon's `PATH`. The same patch makes
+  Agentbox is turned off, `pluginsEnabled` is off, or the plugin reloads, updates, failed to start or crashed (`required`
+  does not hold: turning a plugin off drops it). The same patch makes
   Paseo's terminal hook (`withTerminalCreateHook`) and its one step before each worktree command
   (`prepareLifecycleCommand`, also for a teardown no hook was asked for) refuse a start without a wrap. A refused
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
@@ -626,46 +661,50 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   it. In box mode, its network guard (`box-mode/net-guard.sh`, run once with sudo,
   [Setup](setup.md#box-mode-the-network-guard)) drops every new connection of the host user's processes, pasta among
   them, to an address of the host other than loopback, and to Tailscale's service addresses (`100.100.100.100` and
-  `fd7a:115c:a1e0::53`, where the host's Tailscale answers with its web client) except DNS on port 53
-  ([what it costs](limits.md#box-mode-what-the-network-guard-costs)), also for boxes made
-  before it (but not their way to the host's
-  loopback, where an older Podman maps their gateway: [Setup](setup.md#box-mode-the-network-guard) says to make them
-  anew). A built-in box adds pasta's `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in
+  `fd7a:115c:a1e0::53`, where the host's Tailscale answers with its web client) except DNS on port 53 ([what it
+  costs](limits.md#box-mode-what-the-network-guard-costs)), also for boxes made before it (but not their way to the
+  host's loopback, where an older Podman maps their gateway: [Setup](setup.md#box-mode-the-network-guard) says to make
+  them anew). A built-in box adds pasta's `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in
   `server/podman-boxes.ts`), so no address in the box is mapped to the host's loopback or to
   `host.containers.internal`'s 169.254.1.2 (invariant BM36). The test tries, from a built-in box under the guard and
   with the daemon listening on `0.0.0.0`, loopback, `localhost`, `host.containers.internal`, 169.254.1.2, every local
   IPv4 address of the host, the box's gateway and name servers, the Unix sockets the daemon listens on (named and
   abstract) and the Podman socket: none connects. The messages listener binds one address in the daemon's network
-  namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup's check
-  *Box mode* is red and closes every start through Paseo's launch hooks; what Paseo starts without them still runs
-  in the neutral box, which then reaches the host's addresses too ([Setup](setup.md#box-mode-the-network-guard)). Not
-  covered: pasta options of the host's `containers.conf` (`pasta_options`) other than the two map options, which the
-  box's own options override: `-T` there would forward ports of the box's loopback to the host's loopback, which the
-  guard leaves open.
-- **Files:** a box mounts only its project, its worktrees, its home and Paseo's two attachment folders (below), never
+  namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup's check *Box
+  mode* is red and closes every start through Paseo's launch hooks, and the plugin's starter refuses what Paseo starts
+  without them ([Setup](setup.md#box-mode-the-network-guard)). Both look at the guard's unit and its rules file, since
+  the loaded rules can't be read without root: they do not notice rules flushed by hand (`nft flush ruleset`). The rules
+  then stay gone, with the check green, until the unit loads them again
+  (`sudo systemctl restart paseo-box-net-guard.service`). Not covered: pasta options of the host's `containers.conf` (`pasta_options`) other than
+  the two map options, which the box's own options override: `-T` there would forward ports of the box's loopback to the
+  host's loopback, which the guard leaves open.
+- **Files:** a box mounts only its project, its worktrees, its home, Paseo's two attachment folders and the copies named
+  below, never
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
   mode's setup puts there) or the folders of the host user's that
-  hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). What a
-  box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
+  hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). Of these last
+  it gets only the copies in `proxy-ca` beside the Podman socket, each mounted read-only: the proxy's CA, the agents'
+  rules and the box's own part of the rules per box. What a box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
   (`noexec`, the [git wrapper](#box-mode-paseos-own-git) and the [patched allocator](#box-mode-what-a-project-names));
   setup refuses data roots a box could rename and swap for a link, also below a folder it may write.
 - **Attachments:** Paseo hands an agent a file attached in the app, or an image for Codex, only as a path in
-  `PASEO_HOME/uploads` or `PASEO_HOME/paseo-attachments`, so a box mounts these two folders (the owner's exception to
-  box mode's rule that no box mounts anything in `PASEO_HOME`; what the plugin keeps there: invariant BM28). It is
-  safe because of the mode `0300`: on disk the box has the daemon's uid, but it runs without capabilities, the mount
-  is read-only and the [seccomp profile](#seccomp-profile-of-the-boxes) allows it no user namespace of its own, so
-  the missing read right holds for it too. With Paseo's agent tools on, a box could read the upload
-  paths of other projects' chats; box mode turns them off (next point). Two limits stay: old uploads stay readable to
-  a box that knows their path, and a box can test whether an image it knows was attached
-  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
-- **Paseo's agent tools:** Paseo hands its tools to an agent unless its provider's `paseoTools.enabled` is false,
-  and `list_agents`, `get_agent_activity` and `send_agent_prompt` reach every agent on the host, so a box would read
-  other projects' chats with their upload paths and prompt their agents. Box mode's setup turns them off for each
-  provider it puts behind its guard, and the starter refuses to start while a provider behind the guard (its command
-  starts with `no-host-start`, also through `extends`, read by the plugin's one reader of Paseo's config) has them on
-  (invariant BM26). Paseo turns them off only per
-  provider, not per agent, and the starter checks only at the start: tools turned on again while the daemon runs
-  reach new agents until the next start ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+  `PASEO_HOME/uploads` or `PASEO_HOME/paseo-attachments`, so a box mounts these two folders (an exception to box mode's
+  rule that no box mounts anything in `PASEO_HOME`; what the plugin keeps there: invariant BM28). It is safe because of
+  the mode `0300`: on disk the box has the daemon's uid, but it runs without capabilities, the mount is read-only and
+  the [seccomp profile](#seccomp-profile-of-the-boxes) allows it no user namespace of its own, so the missing read right
+  holds for it too. With Paseo's agent tools on, a box could read the upload paths of other projects' chats; box mode
+  turns them off (next point). Two limits stay: old uploads stay readable to a box that knows their path, and a box can
+  test whether an image it knows was attached ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+- **Paseo's agent tools:** Paseo hands its tools to an agent unless its provider's `paseoTools.enabled` is false, and
+  `list_agents`, `get_agent_activity` and `send_agent_prompt` reach every agent on the host, so a box would read other
+  projects' chats with their upload paths and prompt their agents. Box mode's setup turns them off for each provider it
+  puts behind its guard, and the starter refuses to start while a provider behind the guard (its command starts with
+  `no-host-start`, also through `extends`, read by the plugin's one reader of Paseo's config) has them on (invariant
+  BM26). Paseo turns them off only per provider or for the whole daemon, not per agent. Turned on again while the daemon
+  and the plugin run, they close every start of an agent, a terminal or a command until they are off again: the plugin
+  reads Paseo's config anew at each one, also outside box mode ([Setup](setup.md#setup-checklist)). Without the plugin
+  (turned off, reloading, crashed) nothing checks them until the starter's next start: an agent opened then starts in
+  the neutral box `none` and can have them.
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
   only the host user or root can change, and setup and the starter check that. `setup.sh update` takes new files only
   from npm, never from `PASEO_HOME`, which the boxes' user writes. For a plugin from Paseo's plugin directory the daemon

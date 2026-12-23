@@ -24,12 +24,22 @@
 // and, should they be turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`).
 // The credential files the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600),
 // which lies in PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host
-// user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named
+// user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is, and one
+// named by a link into it is named by its real path. A provider named
 // twice counts once; one other than claude and codex is refused.
 // The credential copies go into <state>, a file of the host user's outside PASEO_HOME. With <state> there already it
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   fitsOverride,
@@ -127,23 +137,30 @@ function read(given) {
   const settings = readObject(settingsPath, undefined);
   const values = settings && isObject(settings.values) ? settings.values : undefined;
   const copies = [];
+  const inHome = {};
   for (const key of CREDENTIAL_KEYS) {
     const path = values?.[key];
     if (typeof path !== "string" || path === "" || path.startsWith(`${given.home}/`)) continue;
     let text;
     try {
+      // By a link into PASEO_HOME: no copy, which would take the plugin's stored pair for files of the user's own.
+      const real = realpathSync(path);
+      if (real.startsWith(`${given.home}/`)) {
+        inHome[key] = real;
+        continue;
+      }
       text = readFileSync(path);
     } catch {
       refuse(`cannot read the credential file ${path}`);
     }
     copies.push({ key, old: path, name: `${key}-${basename(path)}`, text });
   }
-  return { configPath, settingsPath, config, settings, values, copies, commands };
+  return { configPath, settingsPath, config, settings, values, copies, inHome, commands };
 }
 
 function on(given) {
   if (existsSync(given.state)) return;
-  const { configPath, settingsPath, config, settings, values, copies, commands } = read(given);
+  const { configPath, settingsPath, config, settings, values, copies, inHome, commands } = read(given);
   for (const copy of copies) copy.copy = join(given.creds, copy.name);
 
   // What it copied: the mark that `on` ran.
@@ -170,7 +187,8 @@ function on(given) {
   // The state first: a stop after it leaves no second run to change the config twice.
   writeJson(given.state, state);
   writeJson(configPath, config);
-  if (copies.length > 0) writeJson(settingsPath, settings);
+  if (values !== undefined) Object.assign(values, inHome);
+  if (copies.length > 0 || Object.keys(inHome).length > 0) writeJson(settingsPath, settings);
 }
 
 const given = parse(process.argv.slice(2));

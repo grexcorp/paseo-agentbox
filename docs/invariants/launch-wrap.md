@@ -22,11 +22,11 @@ In built-in mode (LW3, with Podman or without), a start that comes once the plug
 never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `SetupChecklist.gate` in
 `server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agentbox: setup is not
-complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
+complete. Open Setup to see what is missing."), or `BUILD_IMAGE_FIRST` when the image's first build alone closes (B38), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
-is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built
+is missing, not rootless or older than 4.2.0, or the image is missing and the user never agreed to its build (B38) or it cannot be built
 (an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
 While no provider of Paseo is on (each turned off or its program not found), the line "Paseo can wrap" is red too
 (`wrapNoProvider`) but closes nothing: no agent starts then, and terminals and commands still start behind the wrap
@@ -79,7 +79,8 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
-Only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
+Before the user agreed to the image build no box gets a creation job for an image that is missing (invariant B38).
+After that only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
 a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
 build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
 starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds
@@ -111,7 +112,7 @@ project`, and no session is made; it never goes into the neutral box. Outside bo
 neutral box, without a session.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
-(`info`, `image exists`). The tab's starter line: invariant LW4.
+(`info`, `image exists`, and `images` while the image is missing and no agreement is noted, B38). The tab's starter line: invariant LW4.
 
 **Test:**
 
@@ -159,13 +160,12 @@ list: with a Podman the check refuses, the setup checklist refuses every start (
 
 ### LW5
 
-In built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault)
-starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
-`server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
-the workspace's project gets the sentence's reason as its last error.
-A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the opened last row
-of the *Boxes* tab's setup says in general that such a plugin stops every open.
-A plugin that sets no wrap changes nothing, before or after the vault.
+In built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault) starts
+nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agentbox:",
+`server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and the
+workspace's project gets the sentence's reason as its last error. A plugin that sets its wrap after the vault fails the
+start in Paseo; the vault does not see it, so the opened last row of the *Boxes* tab's setup says in general that such a
+plugin stops every open. A plugin that sets no wrap changes nothing, before or after the vault.
 
 **Test:**
 
@@ -359,7 +359,7 @@ Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSIO
 While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
 starter holds the box shared, says once on its error output that the box is being created
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
-`missing` (the creation failed; `missing: image build failed` and `missing: pasta too old` each with a sentence that
+`missing` (the creation failed; `missing: image build failed`, `missing: image build not allowed yet` and `missing: pasta too old` each with a sentence that
 says so and what to do), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
 as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start
@@ -497,16 +497,16 @@ other services; only `127.0.0.1`; only a port of `SERVICE_PORTS`; the target is 
 What the box sends back is not trusted: a frame that breaks the rules ends the helper's connections, and what it can make
 the starter keep is bounded, for each connection and for the frames that wait for a helper that does not read; a frame
 counts more than its data, so many small ones are bounded too.
-A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`) that is not the box's own start nothing
+A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`, `MORE_PREVIEW_PORTS`) that is not the box's own start nothing
 in the box, with one sentence that names the port.
 Every preview port is refused, not only those of boxes that are there: one is kept for a box also while it has no
-container, and the next box made takes its port without a look whether it is free.
+container, and the next box made takes its ports without a look whether it is free.
 No port is shared (`SO_REUSEPORT`), taken over or replaced.
-The box's own preview port as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
+One of the box's own preview ports as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
 as `0.0.0.0`, which that way needs.
 A box without a preview (`no-preview`) gets no listener; the service gets its variables, and its terminal says that it
 cannot be reached.
-Both are read from the box's preview port label once the box runs; a list that cannot be read starts nothing.
+Both are read from the box's preview port labels once the box runs; a list that cannot be read starts nothing.
 At any end of the starter, a SIGKILL too, the port is free and its connections are gone, as the kernel closes them; at a
 signal or a lost parent the port is freed first, before the session is ended.
 The helper ends when the starter says so, with its input, or after at most 12 s without a sign of life.

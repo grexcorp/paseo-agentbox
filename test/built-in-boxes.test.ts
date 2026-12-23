@@ -25,6 +25,7 @@ import {
   BUILT_IN_RENEW_TIMEOUT_MS,
 } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
+import { BoxSource } from "../server/box-source";
 import {
   CREATE_IMAGE_FAILED,
   CREATE_MISSING,
@@ -37,11 +38,19 @@ import {
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
-import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import {
+  BOX_CA_FILE,
+  boxStateFolder,
+  BuiltInBoxes,
+  transcriptsSlug,
+  type ProjectFolder,
+} from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { logLine } from "../server/log-text";
 import { createPlugin } from "../server/plugin";
 import {
+  BOX_LABEL,
   BOX_OPTIONS,
   CA_COPY_FILE,
   COPY_SCRIPT,
@@ -53,6 +62,7 @@ import {
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
 import {
+  boxJobSchema,
   NO_BOX,
   OTHER_PROJECTS_DATA,
   NO_SYSTEMD_RUN,
@@ -63,6 +73,7 @@ import {
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
+  STOPPED_WITH_PLUGIN,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
@@ -91,7 +102,7 @@ import { tempDir } from "./temp-dir";
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
 /** The CA file's text in every world. */
-const CA_PEM = "-----BEGIN CERTIFICATE-----\nnot a real CA\n-----END CERTIFICATE-----\n";
+const CA_PEM = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 /** The profile as the package holds it. */
 const SECCOMP_PACKAGE_FILE = join(import.meta.dirname, "..", "server", "box-seccomp.json");
 /** What the Podman stand-in prints on both outputs of every step but the list. */
@@ -106,9 +117,18 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
-  more: { buildMs?: number; clock?: Clock; cgroup?: string; systemdRun?: boolean; dataUid?: number } = {},
+  more: {
+    buildMs?: number;
+    clock?: Clock;
+    cgroup?: string;
+    systemdRun?: boolean;
+    dataUid?: number;
+    env?: NodeJS.ProcessEnv;
+    /** How many previews a box gets, asked at each `podman run`; not given to the boxes when unset. */
+    previews?: () => number | Promise<number>;
+  } = {},
 ) {
-  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid } = more;
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid, previews } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -145,6 +165,7 @@ function world(
           CONTAINER_HOST: `unix://${join(root, "podman.sock")}`,
         }
       : {}),
+    ...more.env,
   };
   const logs: string[] = [];
   const command = new BoxCommand({
@@ -166,11 +187,13 @@ function world(
     image,
     daemonEnv,
     profile: profileOf(daemonEnv),
-    caFile: async () => ca,
+    caFile: async () => ({ path: ca, fetched: false }),
+    ...(previews === undefined ? {} : { previews: async () => previews() }),
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
     command,
+    source: new BoxSource({ command, log: (m) => logs.push(m) }),
     builtIn,
     stateFolder: (name) => boxStateFolder(data, name),
     log: (m) => logs.push(m),
@@ -225,6 +248,8 @@ function world(
     paseoHome,
     dataDir,
     ca,
+    /** The copy of its certificates a box outside box mode mounts. */
+    caCopy: join(dataDir, BOX_CA_FILE),
     project,
     projects,
     image,
@@ -291,7 +316,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       `--volume=${worktrees}:${worktrees}`,
       `--volume=${home}:/home/node`,
       `--volume=${uploads}:${uploads}:ro`,
-      `--volume=${w.ca}:${w.ca}:ro`,
+      `--volume=${w.caCopy}:${w.ca}:ro`,
       `--workdir=${web}`,
       BOX_IMAGE,
     ],
@@ -532,7 +557,7 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
     assert.deepEqual([job.state, job.reason], ["done", null], why);
     const run = w.podmanRuns().find((argv) => argv[0] === "run");
     assert.ok(run);
-    assert.deepEqual(volumesOf(run), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.ca], why);
+    assert.deepEqual(volumesOf(run), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.caCopy], why);
     assert.ok(w.logs.includes(`box: no worktrees folder to mount, ${why}`), `${why}: ${w.logs.join(" | ")}`);
     assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, null);
     // Nothing is made through the link.
@@ -781,15 +806,21 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   }
 });
 
-test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async () => {
+test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async (t) => {
   const w = world();
+  // Also after a failed assertion: the build that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   writeFileSync(join(w.run, "podman-build"), "gate");
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   const job = join(w.dataDir, "boxes", "web", JOB_FILE);
-  await until(() => existsSync(job), "the job file is written");
-  assert.equal(readFileSync(job, "utf8"), holderOf(process.pid));
+  // The file is there before its text: a starter that reads it empty has its session file there already, and the job
+  // reads those only after its text.
+  await until(
+    () => existsSync(job) && readFileSync(job, "utf8") === holderOf(process.pid),
+    "the job file names the daemon",
+  );
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
@@ -1118,6 +1149,105 @@ test("B27: a run Podman refuses for the box's name or its preview port says so w
   assert.ok(w.logs.includes(`box action: new web: failed (${BOX_NAME_TAKEN})`), w.logs.join("\n"));
   assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), there);
   assert.ok(!`${w.logs.join("\n")}${JSON.stringify(w.actions.list())}`.includes("PODMAN-OUTPUT-MARKER"));
+});
+
+test("B197 B27: a further preview port that is taken is named, the box's first one when Podman names none of its own", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 3 });
+  w.project("web");
+  for (const [said, port] of [
+    [27101, 27101],
+    [27103, 47100],
+    [47101, 47100],
+  ] as const) {
+    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE.replaceAll("47100", String(said)));
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, port], String(said));
+    assert.equal(boxJobSchema.parse(job).port, port);
+  }
+});
+
+/** What the last `podman run` of `runs` gives a box of its previews. */
+const previewArgs = (runs: string[][]) =>
+  runs
+    .filter(([step, detach]) => step === "run" && detach === "--detach")
+    .at(-1)!
+    .filter((arg) => /^--(publish|env=PREVIEW|label=.*preview)/.test(arg));
+
+test("B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and all on 127.0.0.1", async () => {
+  for (const boxMode of [false, true]) {
+    let previews = 1;
+    const origin = "https://host.example.com";
+    const env = { AGENTBOX_PREVIEW_BASE: origin };
+    const w = world(undefined, undefined, boxMode, { previews: () => previews, env });
+    w.project("api");
+    w.project("web");
+    const args = (first: number, more: number[]) => {
+      const ports = [first, ...more];
+      const urls = ports.map((port) => `${origin}:${port}`);
+      return [
+        `--label=paseo-agentbox.preview-port=${first}`,
+        ...(more.length === 0 ? [] : [`--label=paseo-agentbox.more-preview-ports=${more.join(",")}`]),
+        ...ports.map((port) => `--publish=127.0.0.1:${port}:${port}`),
+        `--env=PREVIEW_URL=${urls[0]}`,
+        ...(more.length === 0 ? [] : [`--env=PREVIEW_URLS=${urls.join(" ")}`]),
+      ];
+    };
+    const act = async (request: Record<string, unknown>) => {
+      const job = await w.act(request);
+      assert.deepEqual([job.state, job.reason], ["done", null], w.logs.join("\n"));
+      return previewArgs(w.podmanRuns());
+    };
+    assert.deepEqual(await act({ action: "new", name: "api", project: "prj_api" }), args(47100, []));
+    previews = 5;
+    assert.deepEqual(
+      await act({ action: "new", name: "web", project: "prj_web" }),
+      args(47101, [27104, 27105, 27106, 27107]),
+    );
+    const record = readFileSync(w.record("web"), "utf8");
+    for (const [count, more] of [
+      [2, [27104]],
+      [1, []],
+      [3, [27104, 27105]],
+    ] as const) {
+      previews = count;
+      assert.deepEqual(await act({ action: "renew", name: "web" }), args(47101, [...more]), `${count}`);
+      assert.equal(readFileSync(w.record("web"), "utf8"), record, "the record keeps the first port alone");
+    }
+    // Deleted with its data, all its ports are free again: the next box gets them.
+    assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+    w.project("new");
+    assert.deepEqual(await act({ action: "new", name: "new", project: "prj_new" }), args(47101, [27104, 27105]));
+  }
+});
+
+test("B197: a number that never comes ends Set Up Again as timed out, with the old box as it was", async () => {
+  const time = manualClock();
+  let asked: (() => void) | null = null;
+  const w = world(undefined, undefined, false, {
+    clock: time.clock,
+    previews: () => {
+      if (asked === null) return 1;
+      asked();
+      return new Promise<number>(() => {});
+    },
+  });
+  w.project("web");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  w.podmanRuns();
+  const stuck = new Promise<void>((resolve) => (asked = resolve));
+  const renewed = w.builtIn.renew("web", 60_000);
+  await stuck;
+  time.advance(60_000);
+  const outcome = await renewed;
+  assert.deepEqual([outcome.kind, outcome.kind === "failed" && outcome.failure], ["failed", "timeout"]);
+  assert.ok(!w.podmanRuns().some(([step]) => step === "rm" || step === "run"), "nothing of the box went");
+});
+
+test("B197: the shared box gets as many preview addresses as set, too", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  await w.actions.ensure(NO_BOX, null, async () => []);
+  await w.actions.settled();
+  assert.ok(previewArgs(w.podmanRuns()).includes("--env=PREVIEW_URLS=http://127.0.0.1:47100 http://127.0.0.1:27100"));
 });
 
 test("B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a taken name are not known", async () => {
@@ -1728,7 +1858,7 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   assert.ok(!volumeSources(run!).includes(w.ca));
 
   // Set Up Again copies the CA the launches get now, before it replaces the box.
-  const renewed = "-----BEGIN CERTIFICATE-----\nrenewed\n-----END CERTIFICATE-----\n";
+  const renewed = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
   writeFileSync(w.ca, renewed);
   const again = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([again.state, again.reason], ["done", null]);
@@ -1780,7 +1910,7 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
     data,
     daemonEnv: w.daemonEnv,
     profile: profileOf(w.daemonEnv),
-    caFile: async () => fetched,
+    caFile: async () => ({ path: fetched, fetched: true }),
     log: (m) => logs.push(m),
   });
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -1893,7 +2023,7 @@ test("B29: outside box mode the attachment folders are neither made nor changed 
 });
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */
-function builtInWith(w: ReturnType<typeof world>, ca: string) {
+function builtInWith(w: ReturnType<typeof world>, ca: string, fetched = false) {
   const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
   const logs: string[] = [];
@@ -1903,31 +2033,157 @@ function builtInWith(w: ReturnType<typeof world>, ca: string) {
     data,
     daemonEnv: w.daemonEnv,
     profile: profileOf(w.daemonEnv),
-    caFile: async () => ca,
+    caFile: async () => ({ path: ca, fetched }),
     log: (m) => logs.push(m),
   });
   return { builtIn, logs };
 }
 
-test("B29: outside box mode a CA file of any size and bytes is mounted on its own path, as before", async () => {
-  const w = world();
-  w.project("web");
-  const bundle = join(w.root, "bundle.pem");
-  writeFileSync(bundle, Buffer.concat([Buffer.from(CA_PEM), Buffer.alloc(70 * 1024, 0xe9)]));
-  const { builtIn } = builtInWith(w, bundle);
-  const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { kind: "done" });
-  const run = w.podmanRuns().find((argv) => argv[0] === "run");
-  assert.ok(run?.includes(`--volume=${bundle}:${bundle}:ro`), JSON.stringify(run));
+test("B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it", async () => {
+  const SECRET = "SECRET-MARKER-51c0";
+  const key = `-----BEGIN PRIVATE KEY-----\n${SECRET}\n-----END PRIVATE KEY-----\n`;
+  const cases: Array<[string, string]> = [
+    ["a stored secret", `${SECRET}\n`],
+    ["a private key", key],
+    ["a certificate with its private key", CA_PEM + key],
+    ["a certificate with other text", `${CA_PEM}${SECRET}\n`],
+    [
+      "a certificate block with other content",
+      `-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n-----END CERTIFICATE-----\n`,
+    ],
+    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`],
+  ];
+  for (const boxMode of [true, false]) {
+    for (const [what, text] of cases) {
+      const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      const file = join(w.root, "chosen");
+      writeFileSync(file, text);
+      const { builtIn, logs } = builtInWith(w, file);
+      assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+      const argvs = JSON.stringify(w.podmanRuns());
+      assert.ok(!argvs.includes(SECRET) && !argvs.includes(btoa(SECRET)), label);
+      assert.ok(!argvs.includes(file), label);
+      assert.ok(!logs.join("\n").includes(SECRET), label);
+      assert.ok(
+        logs.includes(
+          "box new: the proxy's CA file holds something other than readable certificates, comments and empty lines, the box gets none",
+        ),
+        `${label}: ${logs.join("\n")}`,
+      );
+    }
+  }
 });
 
-test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCII, or a FIFO, is not copied and the box gets none", async () => {
-  const cases: Array<[string, (file: string) => void]> = [
-    ["large", (file) => writeFileSync(file, CA_PEM.repeat(Math.ceil((64 * 1024 + 1) / CA_PEM.length)))],
-    ["bytes", (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`)],
-    ["fifo", (file) => execFileSync("mkfifo", [file])],
+test("B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in the data folder", async () => {
+  const other = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
+  for (const boxMode of [true, false]) {
+    const label = boxMode ? "box mode" : "outside box mode";
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const bundle = join(w.root, "bundle.pem");
+    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n# two\n${other}`);
+    const { builtIn, logs } = builtInWith(w, bundle);
+    assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
+    const copy = boxMode ? join(w.root, "proxy-ca", CA_COPY_FILE) : w.caCopy;
+    assert.ok(run?.includes(`--volume=${copy}:${bundle}:ro`), `${label}: ${JSON.stringify(run)} ${logs.join("\n")}`);
+    assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
+    assert.equal(lstatSync(copy).mode & 0o777, 0o644, label);
+  }
+});
+
+test("B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA", async () => {
+  for (const boxMode of [true, false]) {
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const own = join(w.dataDir, "proxy-ca.pem");
+    mkdirSync(w.dataDir, { recursive: true, mode: 0o700 });
+    writeFileSync(own, CA_PEM);
+    const link = join(w.root, "link.pem");
+    symlinkSync(own, link);
+    const folderLink = join(w.root, "folder-link");
+    symlinkSync(w.dataDir, folderLink);
+    for (const [i, file] of [own, link, join(folderLink, "proxy-ca.pem")].entries()) {
+      const { builtIn, logs } = builtInWith(w, file);
+      const name = `web${i}`;
+      w.project(name);
+      const result = await builtIn.create(name, `prj_${name}`, async () => w.projects, 10_000);
+      assert.deepEqual(result, { kind: "done" }, file);
+      assert.ok(!w.podmanRuns().some((argv) => argv.some((a) => a.includes(file) || a === CA_PEM)), file);
+      assert.ok(
+        logs.includes("box new: the proxy's CA file lies in the plugin's own data folder, the box gets none"),
+        logs.join("\n"),
+      );
+    }
+  }
+});
+
+test("B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start", async () => {
+  const w = world();
+  w.project("web");
+  const fetched = join(w.dataDir, "proxy-ca.pem");
+  mkdirSync(w.dataDir, { recursive: true, mode: 0o700 });
+  writeFileSync(fetched, CA_PEM);
+  const { builtIn } = builtInWith(w, fetched, true);
+  assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${fetched}:${fetched}:ro`), JSON.stringify(run));
+});
+
+test("B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was", async () => {
+  const w = world();
+  w.project("web");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  w.podmanRuns();
+  rmSync(w.caCopy);
+  mkdirSync(join(w.caCopy, "in-the-way"), { recursive: true });
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["failed", "could not start"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build"],
+  );
+});
+
+test("B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not", async () => {
+  for (const [size, taken] of [
+    [70 * 1024, true],
+    [1024 * 1024 + 1, false],
+  ] as const) {
+    const w = world();
+    w.project("web");
+    const bundle = join(w.root, "bundle.pem");
+    writeFileSync(bundle, CA_PEM + "\n".repeat(size - CA_PEM.length));
+    const { builtIn, logs } = builtInWith(w, bundle);
+    assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" });
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.equal(run?.includes(`--volume=${w.caCopy}:${bundle}:ro`), taken, String(size));
+    assert.equal(
+      logs.includes("box new: the proxy's CA file is larger than 1024 KiB, the box gets none"),
+      !taken,
+      String(size),
+    );
+  }
+});
+
+test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the box gets none", async () => {
+  const cases: Array<[string, (file: string) => void, string]> = [
+    [
+      "large",
+      (file) => writeFileSync(file, CA_PEM.repeat(Math.ceil((64 * 1024 + 1) / CA_PEM.length))),
+      "is larger than 64 KiB",
+    ],
+    ["empty", (file) => writeFileSync(file, "# a comment\n\n"), "holds no certificate"],
+    [
+      "bytes",
+      (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`),
+      "holds something other than readable certificates, comments and empty lines",
+    ],
+    ["fifo", (file) => execFileSync("mkfifo", [file]), "is not there"],
   ];
-  for (const [label, make] of cases) {
+  for (const [label, make, why] of cases) {
     const w = world(undefined, undefined, true);
     w.project("web");
     const file = join(w.root, "odd.pem");
@@ -1942,12 +2198,7 @@ test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCI
       label,
     );
     assert.ok(!runs[1]!.some((a) => a.endsWith(`:${file}:ro`)), label);
-    // A FIFO is no file at all; the others are files box mode does not hand the helper.
-    const line =
-      label === "fifo"
-        ? "box new: the proxy's CA file is not there, the box gets none"
-        : "box new: the proxy's CA file is not one box mode copies, the box gets none";
-    assert.ok(logs.includes(line), label);
+    assert.ok(logs.includes(`box new: the proxy's CA file ${why}, the box gets none`), label);
   }
 });
 
@@ -2008,7 +2259,7 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
       data,
       daemonEnv: w.daemonEnv,
       profile: profileOf(w.daemonEnv),
-      caFile: async () => w.ca,
+      caFile: async () => ({ path: w.ca, fetched: false }),
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -2614,7 +2865,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       data,
       daemonEnv: w.daemonEnv,
       profile: profileOf(w.daemonEnv),
-      caFile: async () => file,
+      caFile: async () => ({ path: file, fetched: false }),
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
@@ -2919,7 +3170,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   );
   assert.deepEqual(runs[1], ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", home]);
   const run = runs[2]!;
-  assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.ca]);
+  assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.caCopy]);
   assert.ok(run.includes("--workdir=/home/node"), run.join(" "));
   assert.ok(run.includes(`--name=${containerName(NO_BOX)}`));
   assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null, worktrees: null });
@@ -2928,7 +3179,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
 
   assert.equal((await w.act({ action: "renew", name: NO_BOX })).state, "done");
   const renewRun = w.podmanRuns().find((argv) => argv[0] === "run")!;
-  assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.ca]);
+  assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.caCopy]);
   // Only the neutral box goes without a project.
   assert.deepEqual(await w.actions.ensure("web", null, async () => w.projects), { ok: false, reason: "noProject" });
 });
@@ -2986,6 +3237,130 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
   assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
+});
+
+/** Podman has the box `name`'s container now, as the plugin made it, or (`foreign`) one without the box's label. */
+function containerThere(run: string, name: string, foreign = false): void {
+  const id = "c".repeat(64);
+  writeFileSync(join(run, "podman-containers"), `${JSON.stringify({ id, name: containerName(name), run: "first" })}\n`);
+  const labels = foreign ? {} : { [BOX_LABEL]: name };
+  const entry = { Names: [containerName(name)], State: "running", Image: BOX_IMAGE, Labels: labels };
+  writeFileSync(join(run, "podman-ps.json"), JSON.stringify([entry]));
+}
+
+for (const boxMode of [false, true]) {
+  const mode = boxMode ? " box mode" : "";
+  test(`B33${mode}: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list can't be read; a foreign container of its name is not the box`, async () => {
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
+    const create = { action: "new", name: "web", project: "prj_web" };
+    assert.equal((await w.act(create)).state, "done");
+    containerThere(w.run, "web");
+    const record = readFileSync(w.record("web"), "utf8");
+    w.podmanRuns();
+
+    const again = await w.act(create);
+    assert.deepEqual([again.state, again.reason], ["failed", BOX_NAME_TAKEN]);
+    assert.equal(existsSync(mark), false, "the box is not marked missing");
+    assert.deepEqual(
+      w.podmanRuns().map((argv) => argv[0]),
+      ["ps"],
+    );
+
+    const other = join(w.root, "code", "other", "web");
+    mkdirSync(other, { recursive: true });
+    w.projects.push({ id: "prj_other_web", rootPath: other });
+    const others = await w.act({ ...create, project: "prj_other_web" });
+    assert.deepEqual([others.state, others.reason], ["failed", OTHER_PROJECTS_DATA]);
+    assert.equal(existsSync(mark), false, "another project's Create Box marks nothing");
+
+    writeFileSync(join(w.run, "podman-ps"), "fail\n");
+    assert.equal((await w.act(create)).state, "failed");
+    assert.equal(existsSync(mark), false, "not known whether the box is there: nothing marked");
+    rmSync(join(w.run, "podman-ps"));
+    const podman = w.command.podman.bind(w.command);
+    w.command.podman = async () => ({ ok: false, kind: "stopped", reason: logLine`planted` });
+    assert.equal((await w.act(create)).reason, STOPPED_WITH_PLUGIN, "the reason of a list that fails stays");
+    w.command.podman = podman;
+    assert.equal(existsSync(mark), false);
+    assert.equal(readFileSync(w.record("web"), "utf8"), record);
+
+    containerThere(w.run, "web", true);
+    const foreign = await w.act(create);
+    assert.deepEqual([foreign.state, foreign.reason], ["failed", BOX_NAME_TAKEN]);
+    assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING, "a foreign container is not the box");
+  });
+}
+
+test("B33: a start that found the box missing just before another start's creation ended goes into that box and makes none, the shared box too; one of another project is refused", async () => {
+  const w = world();
+  w.project("web");
+  for (const [name, project] of [
+    ["web", "prj_web"],
+    [NO_BOX, null],
+  ] as const) {
+    const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
+    assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    containerThere(w.run, name);
+    w.podmanRuns();
+    assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    assert.equal(existsSync(mark), false, name);
+    assert.equal(w.actions.list().find((job) => job.name === name)?.state, "done", name);
+    assert.ok(!w.podmanRuns().some((argv) => argv[0] === "run"), name);
+  }
+  containerThere(w.run, "web");
+  const other = join(w.root, "other", "web");
+  mkdirSync(other, { recursive: true });
+  w.projects.push({ id: "prj_other_web", rootPath: other });
+  const refused = await w.actions.ensure("web", "prj_other_web", async () => w.projects);
+  assert.equal(refused.ok, false);
+  await w.actions.settled();
+  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
+});
+
+test("B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one whose new container is there, or whose old one stays, does not", async () => {
+  const manual = manualClock();
+  const w = world(undefined, undefined, false, { clock: manual.clock });
+  w.project("web");
+  const podman = w.command.podman.bind(w.command);
+  const failure = (kind: "cannotStart" | "timeout") => ({ ok: false as const, kind, reason: logLine`planted` });
+  for (const [name, project] of [
+    ["web", "prj_web"],
+    [NO_BOX, null],
+  ] as const) {
+    const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
+    await w.actions.ensure(name, project, async () => w.projects);
+    await w.actions.settled();
+    /** Set Up Again with the step `step` ending as `kind`, after `before`; whether the box is marked missing then. */
+    const renewed = async (step: "run" | "rm", kind: "cannotStart" | "timeout", before?: () => void) => {
+      rmSync(mark, { force: true });
+      containerThere(w.run, name);
+      w.command.podman = async (argv, limits) => {
+        if (argv[0] !== step) return podman(argv, limits);
+        before?.();
+        // Cut off by the job's own limit.
+        if (kind === "timeout") manual.advance(BUILT_IN_RENEW_TIMEOUT_MS);
+        return failure(kind);
+      };
+      const job = await w.act({ action: "renew", name });
+      w.command.podman = podman;
+      assert.equal(job.state, "failed");
+      return existsSync(mark) && readFileSync(mark, "utf8") === CREATE_MISSING;
+    };
+    const gone = () => writeFileSync(join(w.run, "podman-containers"), "");
+    assert.equal(await renewed("run", "cannotStart"), true, `${name}: Podman did not start`);
+    assert.equal(await renewed("run", "timeout"), true, `${name}: cut off before the new container`);
+    assert.equal(
+      await renewed("run", "timeout", () => containerThere(w.run, name)),
+      false,
+      `${name}: cut off after it`,
+    );
+    assert.equal(await renewed("rm", "timeout", gone), true, `${name}: rm cut off, the container gone`);
+    assert.equal(await renewed("rm", "timeout"), false, `${name}: rm cut off, the container there`);
+  }
 });
 
 test("B33: while another job runs on the box, a start's creation is refused as busy", async () => {

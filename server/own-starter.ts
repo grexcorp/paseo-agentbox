@@ -1,6 +1,8 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
+import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
+import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxNameOf, PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
@@ -11,12 +13,14 @@ import {
   BUILT_IN_NEW_TIMEOUT_MS,
   containerName,
   CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
   JOB_FILE,
   NO_NETWORK_FILE,
   PODMAN_LIST_ARGV,
+  MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
   SESSIONS_FOLDER,
   transcriptsInBox,
@@ -59,10 +63,10 @@ import { START_ENV_SOURCE } from "./start-env-source";
  * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
  *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
  *    in it. A check that gives no answer refuses nothing.
- * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the box's preview port label, then listens
+ * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the box's preview port labels, then listens
  *    on 127.0.0.1 of the host at the service's port and forwards into this box alone (server/service-forward.mjs, whose
  *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or a preview port not the
- *    box's own, starts nothing. The box's own preview port Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
+ *    box's own, starts nothing. The box's own preview ports Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
  *    A box without a preview gets no listener, and the starter says so.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
@@ -308,10 +312,11 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
     "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
   imageFailed:
     "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
+  buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
-  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" for it in paseo.json.`,
+  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last} and ${MORE_PREVIEW_PORTS.first} to ${MORE_PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" or "servicePorts" for it in paseo.json.`,
   previewUnread: "the box's preview port could not be read, so the service does not start.",
   noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
   netGuard:
@@ -346,6 +351,7 @@ const NO_NETWORK_FILE = ${JSON.stringify(NO_NETWORK_FILE)};
 const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
 const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
+const CREATE_NOT_ALLOWED = ${JSON.stringify(CREATE_NOT_ALLOWED)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
@@ -362,7 +368,8 @@ const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
 const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
-const PREVIEW_PORTS = ${JSON.stringify(PREVIEW_PORTS)};
+const MORE_PREVIEW_PORTS_LABEL = ${JSON.stringify(MORE_PREVIEW_PORTS_LABEL)};
+const PREVIEW_RANGES = ${JSON.stringify([PREVIEW_PORTS, MORE_PREVIEW_PORTS])};
 const RELAY_PROGRAM = ${JSON.stringify(SERVICE_FORWARD_SOURCE)};
 const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
@@ -519,6 +526,7 @@ const parentGone = () => {
     }
     if (content === CREATE_PASTA_TOO_OLD) fail("pasta");
     if (content === CREATE_IMAGE_FAILED) fail("imageFailed");
+    if (content === CREATE_NOT_ALLOWED) fail("buildNotAllowed");
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
@@ -562,8 +570,8 @@ if (routes.status === 0) {
 const sessionId = randomBytes(8).toString("hex");
 const pidFile = SESSION_PID_PREFIX + sessionId;
 
-// 2c. A service's port, by the label the box's preview port stands in: that one Podman publishes already, which reaches no
-// 127.0.0.1 in the box. The others of that range stay free for the boxes: one is kept for a box also while it has no
+// 2c. A service's port, by the labels the box's preview ports stand in: those Podman publishes already, which reaches no
+// 127.0.0.1 in the box. The others of those ranges stay free for the boxes: one is kept for a box also while it has no
 // container, and the next box made takes its port without a look whether it is free.
 let forward = null;
 if (options.servicePort !== null) {
@@ -578,9 +586,9 @@ if (options.servicePort !== null) {
   const own = box.Labels[PREVIEW_PORT_LABEL];
   const port = options.servicePort;
   if (own === undefined) say("noPreview");
-  else if (own === String(port)) sessionEnv.HOST = "0.0.0.0";
+  else if ([own, ...(box.Labels[MORE_PREVIEW_PORTS_LABEL] ?? "").split(",")].includes(String(port))) sessionEnv.HOST = "0.0.0.0";
   else {
-    if (port >= PREVIEW_PORTS.first && port <= PREVIEW_PORTS.last) fail("previewPort");
+    if (PREVIEW_RANGES.some(({ first, last }) => port >= first && port <= last)) fail("previewPort");
     const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process, setInterval);";
     const NOTE_SCRIPT = 'echo $$ > "$1"; shift; exec "$@"';
     // Only while the noted pid is still the helper's.
@@ -819,6 +827,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
+  buildNotAllowed: outside(BUILD_IMAGE_FIRST),
   outside: logLine`Agentbox: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   systemdRun: logLine`Agentbox: systemd-run is missing or did not pass the check, so the box would lose its network when Paseo restarts and nothing starts. The daemon log says why.`,
@@ -878,7 +887,7 @@ export class OwnStarter {
    * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
    * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
    * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing, also while the box
-   * is missing because the image build failed (`Boxes.neutralHeld`, B150)
+   * is missing because the user never agreed to the image build (B38) or it failed (`Boxes.neutralHeld`, B150)
    * or its old home could not be copied (`Boxes.takeOverFailed`, B29). One at a time: a call while one runs joins it. Throws as `writeNeutralStart` does.
    */
   keepNeutral(): Promise<void> {

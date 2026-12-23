@@ -261,7 +261,7 @@ export function usageProblem(
 export const ACCOUNTS_INFO: readonly string[] = [
   "Each account is a Claude subscription your gateway knows by name. The gateway holds its login; the plugin holds no token.",
   "An agent that opens gets its project's own account, else the active one. A running agent keeps its account until it is opened again.",
-  `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV}; your launcher maps it to the account's way through the gateway. The plugin's own boxes need no launcher.`,
+  `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV} and sets the account's way through the gateway in its box.`,
   `Every ${CHECK_EVERY} the plugin sends each account the smallest possible question and reads only the limits from the answer: the share used and when it resets. It keeps these numbers, never a question or an answer.`,
 ];
 
@@ -296,6 +296,9 @@ function editOf<Values extends object>(change: Partial<Values>, problems: Edit<V
   return { change, unsaved: names.length === 0 ? null : names.join(", "), problems };
 }
 
+/** Whether the date `day` (YYYY-MM-DD) is in the calendar: a Date takes February 31 as March 3. */
+const isDay = (day: string) => new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+
 /** What the texts typed into an opened account change in it. */
 export function accountEdit(
   account: ClaudeAccount,
@@ -303,13 +306,16 @@ export function accountEdit(
 ): Edit<Pick<ClaudeAccount, "label" | "tokenCreated">> {
   const label = (typed.label ?? account.label).trim().slice(0, 64).trim();
   const tokenCreated = (typed.tokenCreated ?? account.tokenCreated).trim();
+  const changed = tokenCreated !== account.tokenCreated;
   const date = claudeAccountSchema.shape.tokenCreated.safeParse(tokenCreated);
+  // Only here, not in the schema: a day like February 31 saved before would make all the settings invalid.
+  const noDay = changed && date.success && tokenCreated !== "" && !isDay(tokenCreated);
   return editOf<Pick<ClaudeAccount, "label" | "tokenCreated">>(
     {
       ...(label === account.label ? {} : { label }),
-      ...(tokenCreated === account.tokenCreated ? {} : { tokenCreated }),
+      ...(changed ? { tokenCreated } : {}),
     },
-    { tokenCreated: date.error?.issues[0]?.message ?? null },
+    { tokenCreated: noDay ? "Not a date" : (date.error?.issues[0]?.message ?? null) },
   );
 }
 

@@ -123,6 +123,7 @@ function stepReason({ step, field, cause }: FailedStep, at: { infisical: string;
     return `This host doesn't trust the certificate at ${field === "proxyUrl" ? at.proxy : at.infisical}`;
   if (cause === "many-services")
     return `This identity has more than ${MAX_CATALOG} services; grant it fewer in Infisical`;
+  if (cause === "other-address") return "This client ID and secret are for another Infisical address; enter both again";
   switch (field) {
     case "infisicalUrl":
       return `No Infisical answers at ${at.infisical}`;
@@ -148,6 +149,7 @@ const OUTAGE = "Infisical doesn't answer right now";
  * certificate not trusted (`cause`).
  */
 function fixOf({ field, cause }: Pick<FailedStep, "field" | "cause">): StatusDoes | null {
+  if (cause === "other-address") return { kind: "credentials" };
   if (cause !== null) return null;
   if (field === "infisicalUrl" || field === "proxyUrl" || field === "projectId") return { kind: "change", field };
   return field === "clientSecret" ? { kind: "credentials" } : null;
@@ -182,6 +184,8 @@ function unreadReason(
       return status === 403 ? as("catalog", "projectId") : as("login", "clientSecret");
     case "refused":
       return status === 429 ? { reason: WAIT, does: read } : { reason: `${NO_LIST}${code}`, does: test };
+    case "other-address":
+      return as("credentials", "clientSecret", "other-address");
     case "not-granted":
       return { reason: "A service is no longer granted; grant its bundle again in Infisical", does: read };
     case "other":
@@ -522,8 +526,8 @@ function connectTrouble(result: ConnectionTestResult, entered: EnteredConnection
 export interface ConnectSteps {
   /** Tests the values without saving any; a plugin that does not answer is a failed test. */
   test(entered: EnteredConnection): Promise<ConnectionTestResult>;
-  /** Puts the typed pair into files of the daemon. */
-  store(pair: TypedPair): Promise<CredentialFiles>;
+  /** Puts the typed pair into files of the daemon, for the Infisical at `infisicalUrl`, where it was tested. */
+  store(pair: TypedPair, infisicalUrl: string): Promise<CredentialFiles>;
   /** Writes the settings with these files; false when they could not be written. */
   write(files: CredentialFiles): Promise<boolean>;
   /** Every step of the test passed; from here on something is written. */
@@ -565,7 +569,7 @@ export async function connect(
   };
   let files: CredentialFiles;
   try {
-    files = isTyped(identity) ? await steps.store(identity) : identity;
+    files = isTyped(identity) ? await steps.store(identity, entered.infisicalUrl) : identity;
   } catch (error) {
     return { trouble: notSaved(messageOf(error)), stored: null };
   }

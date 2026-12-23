@@ -32,7 +32,7 @@ JSON to the boxes answer: nothing writes it back to text in between.
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
 characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
 `<base>:<port>/` with the preview base it is checked at (B34, `http://127.0.0.1` by default) and a port of
-`PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other host (`localhost`, IPv6, `127.0.0.2`),
+`PREVIEW_PORTS` or `MORE_PREVIEW_PORTS` (`shared/box-record.ts`, the one home of the ranges), so no other host (`localhost`, IPv6, `127.0.0.2`),
 port, path, query, fragment, user name or password gets through; another spelling of that same address (`127.1`,
 `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
 parsing writes it; checking it again keeps it.
@@ -274,7 +274,8 @@ The screen sends an action only through one function whose parameter is the view
 `client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
 anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
 The screen hands on only the request a view-model object holds (a button's, a dialog's), and it has no select that could
-send one.
+send one: the tab's one select, the boxes' setting, stands in a component of its own (`client/box-settings.tsx`) that
+writes its settings document and knows no request.
 
 **Test:**
 
@@ -477,7 +478,7 @@ every other container is skipped and counted, and output that is not a JSON arra
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
 is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
-(the job and the log line with the port, from the box's own record). After any other refusal than the taken name the
+(the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
@@ -509,15 +510,16 @@ The box image of the built-in Podman way (`server/box-image.ts`). Its name is `l
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
 characters a tag cannot hold become `-`), so a box is up to date
 exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
-A build starts only through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and
+A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and, once the user
+agreed (B38), through *Set Up Again* (B30) and through the making of a box while the image is missing (B29). The call
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
-without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
+without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null), `askFirst` (B38) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
-both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is
+both. It opens the build dialog (`imageBuildDialog`: what the build does, about how long it takes, what it downloads from where); a failed build is
 told by its fixed reason in plain words in the step's line; while a build runs the line says so with a spinner, its
 button can't be pressed, and the list is read every 2 s.
 
@@ -604,7 +606,7 @@ again on the chain that writes records, so two creations at once never both take
 link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
 whose working folder has such a name starts nothing (LW3).
 Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
-`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
+`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, once the user agreed to builds (B38), as the image line's
 job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
 missing), and the box start from the image it made; a build that does not end done ends the job
 `failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
@@ -619,7 +621,7 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
-as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
+as `/home/node`, Paseo's uploads folder and the certificates of the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
@@ -663,8 +665,15 @@ The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
 BM28).
 The launches' CA file
-is never mounted itself: when it is a regular file that (links resolved) lies outside every data root and the box
-homes' folder, read there without following a link, of at most 64 KiB of printable ASCII and line ends, and the folder
+a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
+certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
+(links resolved), without following a link; one with anything but readable certificates, comments (`#`) and empty lines
+(a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
+plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
+the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
+file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
+as it was). Only the CA the plugin fetched itself, which it writes as a certificate alone, is mounted there from its own
+file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
 nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
 --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
@@ -834,11 +843,21 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   helper runs" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
   already at the first Create Box" (`test/built-in-boxes.test.ts`)
-- "B29 box mode: a CA file larger than 64 KiB, with other than printable ASCII, or a FIFO, is not copied and the box
-  gets none" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the
+  box gets none" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
   where a box writes" (`test/built-in-boxes.test.ts`)
-- "B29: outside box mode a CA file of any size and bytes is mounted on its own path, as before"
+- "B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it"
+  (`test/built-in-boxes.test.ts`)
+- "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
+  the data folder" (`test/built-in-boxes.test.ts`)
+- "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"
+  (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start"
+  (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was"
+  (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
@@ -906,7 +925,9 @@ folder) and which goes once that `exec` ends 0, at creation or here; then a miss
 it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
-(a refused `run` as B29 says; the box is then marked missing, so its next start makes it); a Git identity
+(a refused `run` as B29 says; the box is then marked missing, so its next start makes it, as after a `run` that did
+not start; after a `run` that was cut off, or an `rm` that failed, only once `container exists` ends 1, which the
+plugin's stop leaves unasked: then the box stays unmarked); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -924,6 +945,8 @@ built-in mode only, that the image is built anew first and about how long that t
   fails ends it refused" (`test/built-in-boxes.test.ts`)
 - "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next
   start makes it" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one
+  whose new container is there, or whose old one stays, does not" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
@@ -1004,7 +1027,10 @@ whose process is gone or whose pid another process has now) counts as `missing`,
 creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
-makes up for. *Delete Box* without data marks the box `missing` too (the
+makes up for. A creation of a box that is there marks and changes nothing: with a record, no mark and Podman's list (B27's) naming the
+box, it ends `failed` as `a container of the box's name is already there` (for another project as another project's box
+data), for a start of its project done; a list that fails ends it failed too. A container that only has the box's
+name is not the box. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
 folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
@@ -1020,7 +1046,11 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
   a start's creation is refused as busy", "B33: a start never joins
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
-  of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
+  of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark",
+  "B33 box mode: a second Create Box changes nothing of the box that is there, whichever project asks, nor when Podman's list
+  can't be read; a foreign container of its name is not the box" (also outside box mode), "B33: a start that found the box
+  missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
+  another project is refused"
   (`test/built-in-boxes.test.ts`)
 
 ### B34
@@ -1168,3 +1198,75 @@ What stays open is in docs/security.md, "Box overview and actions".
   replaced is no fault, and a tree deeper than any project's ends as too deep, with few folders open", "B188: a folder with a hard link that is moved while the links
   are replaced, also to where was looked already, gets its copies all the same" (`test/data-dir.test.ts`; the other user is one the
   test names, as it has only its own)
+
+### B38
+
+The plugin downloads software for the box image only after the user of the host agreed once (ticket B191). They agree by the
+confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
+it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
+The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). A box image of any version
+in Podman (`localhost/paseo-agentbox-box`, or the own one built on it) counts as agreed and is noted then. A note that cannot be read or says something else is no
+agreement. While Podman gives no list of its images it is not known: a box's build then ends as `could not start`, with one log line, but no
+start is closed for it, so an update turns nothing off. `setup.sh on` in a terminal is none: it asks nothing and names no
+download.
+Before that `BoxImage.fresh`, the one way a box gets a build, ends as `image build not allowed yet` and starts none, so neither a
+start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. While the image is missing then (the image line's `askFirst`), its
+check is red and closes every start (`imageNotAllowed`), and a start refused for it alone hears `BUILD_IMAGE_FIRST`, which leads to *Build Image*; the neutral box's mark
+says the same to the starts without a hook (OS7). *Create Box…* opens the build dialog.
+Afterwards the plugin builds a missing image by itself, also a new version's.
+
+**Test:**
+
+- "B191: until the user agreed once on this host nothing builds the image but the build dialog, whose confirm is kept in
+  the data folder", "B191: an agreement stands also when the build it was given for fails", "B191: a box image of an
+  earlier version counts as an agreement and is noted, so it holds once that image is gone", "B191: another image, a
+  note that can't be read or says something else are no agreement", "B191: while Podman gives no list of its images nothing
+  is built, but the user is not taken for one who never agreed; the log says it once, and a stop is told as one"
+  (`test/box-image.test.ts`)
+- "B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is
+  built or made; once agreed, starts build as before", "B191: in box mode the plugin's start and its upkeep build nothing
+  before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral
+  box" (`test/launch-wrap.test.ts`)
+- "B191: the image's first build closes starts and sends the user to Build Image; with Podman to be put right first, to
+  Setup" (`test/setup-checklist.test.ts`)
+- "B191: the button notes the agreement to the image build before the setup starts, as its dialog says what is
+  downloaded; a press that is refused notes none" (`test/box-mode-from-app.test.ts`)
+- "B191: a box not made as the user never agreed to the image build refuses the start with the sentence that leads to
+  Build Image" (`test/own-starter.test.ts`)
+- "B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which
+  says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too"
+  (`test/boxes.view.test.ts`)
+
+### B39
+
+How many previews a box gets is one number for the host (`shared/box-settings.ts`, 1 to `PREVIEWS_MAX`, by default 1), checked by
+the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up Again*, a missing box's start and the
+shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
+The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
+follow from it alone. No two boxes share one, the record keeps only the first, and a number that goes down and up
+gives the same ones back.
+With one preview the argv is B29's, byte for byte. With more, each port is published as B29's is (`127.0.0.1` alone), the label
+`paseo-agentbox.more-preview-ports` names the further ones with a comma between, `PREVIEW_URL` stays the first address and
+`PREVIEW_URLS` holds all with a space between, at the base of B34. `no-preview` (B35) leaves out all of it.
+The box list takes the further ports only as that label is written for the box's own first port, else the box has its first
+preview alone; the answer holds each to `safePreview` (B2), and the tab shows each and opens one only while the box runs and
+is not busy (B9). An opened row says when the box has another number than is set.
+
+**Test:**
+
+- "B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, and each
+  has an address", "B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has
+  its first one alone", "B197 B2: one unsafe further preview skips the box's entry, and the boxes answer refuses it"
+  (`test/boxes.test.ts`)
+- "B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and
+  all on 127.0.0.1", "B197: the shared box gets as many preview addresses as set, too", "B197 B27: a further preview port
+  that is taken is named, the box's first one when Podman names none of its own", "B197: a number that never comes ends
+  Set Up Again as timed out, with the old box as it was" (`test/built-in-boxes.test.ts`)
+- "B197: the setting's number is checked on the daemon: a box gets what is saved and valid, else one preview with a log
+  line, and the answer lists them all" (`test/boxes-interface.test.ts`)
+- "B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label"
+  (`test/own-files.test.ts`)
+- "B197 B9: every preview of a running box shows as a line of the opened row; the row's button opens the first, one of the
+  opened row's each further one", "B197: a box with another number of previews than set says so in its opened row; one
+  without a preview, or while the setting is not read, says nothing", "B197: a further preview port that is taken names
+  the other way out, a lower number; the first one does not" (`test/boxes.view.test.ts`)

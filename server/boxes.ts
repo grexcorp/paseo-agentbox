@@ -6,9 +6,10 @@ import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
-import { CREATE_IMAGE_FAILED, creationMark, markMissing, networkLost } from "./box-lock";
+import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxSource } from "./box-source";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
+import type { CaFile } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
@@ -32,6 +33,7 @@ export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits, type W
 export { BUILT_IN_NEW_TIMEOUT_MS } from "./box-actions";
 export {
   CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
@@ -50,6 +52,7 @@ export {
   PODMAN_LIST_ARGV,
   podmanOnPath,
   podmanOnPathNow,
+  MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
 } from "./podman-boxes";
 
@@ -60,8 +63,10 @@ export interface BoxesOptions {
   profile: HostProfile;
   /** The runs' deadlines; its stop kills the runs under way and keeps new ones from starting. */
   lifetime: Registrar;
-  /** The CA file a new box gets: the one launches get now. */
-  caFile: () => Promise<string>;
+  /** The CA file whose certificates a new box gets: the one launches get now, null for none. */
+  caFile: () => Promise<CaFile | null>;
+  /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
+  previews?: (() => Promise<number>) | undefined;
   log: (line: LogText) => void;
   now?: () => number;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
@@ -79,10 +84,19 @@ export type StartPrepared =
 
 /**
  * Why a start in a box cannot go on: the program check refused Podman (`programRefused`), the scope its network needs
- * can't be had (`systemdRun`, `podmanScope`), or as the own starter says.
+ * can't be had (`systemdRun`, `podmanScope`), the user was not asked yet for the image build its box needs
+ * (`buildNotAllowed`, B38), or as the own starter says.
  */
 export type StartRefusal =
-  "outside" | "programRefused" | "systemdRun" | "otherBox" | "sharedHistory" | "busy" | "notCreated" | "imageFailed";
+  | "outside"
+  | "programRefused"
+  | "systemdRun"
+  | "otherBox"
+  | "sharedHistory"
+  | "busy"
+  | "notCreated"
+  | "imageFailed"
+  | "buildNotAllowed";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -116,7 +130,7 @@ export class Boxes {
   private readonly actions: BoxActions;
 
   constructor(private readonly options: BoxesOptions) {
-    const { data, daemonEnv, profile, lifetime, caFile, log, now } = options;
+    const { data, daemonEnv, profile, lifetime, caFile, previews, log, now } = options;
     const timing = now === undefined ? {} : { now };
     this.command = new BoxCommand({ daemonEnv, profile, lifetime, cgroup: options.cgroup });
     const command = this.command;
@@ -126,9 +140,20 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
     this.source = new BoxSource({ command, currentImage: () => this.image.listImage(), log, ...timing });
     // Set Up Again builds the image through the image line's build.
-    this.builtIn = new BuiltInBoxes({ command, data, image: this.image, daemonEnv, profile, caFile, log, own });
+    this.builtIn = new BuiltInBoxes({
+      command,
+      data,
+      image: this.image,
+      daemonEnv,
+      profile,
+      caFile,
+      previews,
+      log,
+      own,
+    });
     this.actions = new BoxActions({
       command,
+      source: this.source,
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
@@ -176,7 +201,7 @@ export class Boxes {
     await Promise.all([this.actions.settled(), this.image.settled()]);
   }
 
-  /** Builds the box image; answers at once, the build's progress comes with the answer's image line. */
+  /** The build the user confirmed (`BoxImage.build`); answers at once, its progress comes with the answer's image line. */
   buildImage(): BoxActionAnswer {
     return this.image.build();
   }
@@ -222,14 +247,17 @@ export class Boxes {
   }
 
   /**
-   * Whether the missing neutral box is not to be created now (B150): the last image build failed and the image is not
-   * there. Only the image line's button, a project's box or a new start of the plugin builds again then, never a start
-   * without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
+   * Whether the missing neutral box is not to be created now: the image is not there, and the user never agreed to its
+   * build (B38), or the last build failed (B150). Before the agreement only the build dialog builds; after a failed build
+   * its button, a project's box or a new start of the plugin does, never a start without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
    */
   async neutralHeld(): Promise<boolean> {
-    if (this.image.job()?.state !== "failed" || (await this.image.read())?.present === true) return false;
+    const image = await this.image.read();
+    const asks = image?.askFirst === true;
+    if (!asks && (this.image.job()?.state !== "failed" || image?.present === true)) return false;
     const state = boxStateFolder(this.options.data, NO_BOX);
-    if ((await creationMark(state)) !== "running") await markMissing(state, CREATE_IMAGE_FAILED);
+    if ((await creationMark(state)) !== "running")
+      await markMissing(state, asks ? CREATE_NOT_ALLOWED : CREATE_IMAGE_FAILED);
     return true;
   }
 
@@ -243,7 +271,7 @@ export class Boxes {
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
-   * check, a missing box gets the creation job of *Create
+   * check, a missing box whose image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
    * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
    * names the start in the log.
@@ -292,6 +320,13 @@ export class Boxes {
       };
     const scope = await podmanScope(this.options);
     if (!scope.ok) return { ok: false, refusal: "systemdRun", why: scope.reason };
+    // No creation job where it could only end without an image; the neutral start file's starter says it by its mark.
+    if (missing && !start.forFile && mark !== "running" && (await this.image.read())?.askFirst === true)
+      return {
+        ok: false,
+        refusal: "buildNotAllowed",
+        why: logLine`the box ${outside(box)} is not created: the image build is not allowed yet`,
+      };
     const held = missing && box === NO_BOX && mark !== "running" && (await this.neutralHeld());
     if (held && !start.forFile)
       return {

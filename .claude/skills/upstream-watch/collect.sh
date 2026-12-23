@@ -132,7 +132,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-protocol.diff packages/protocol/src || return 1
   diff_to paseo "$from" "$newest" paseo-host.diff packages/server/src/server/plugins || return 1
   diff_to paseo "$from" "$newest" paseo-ids.diff packages/server/src/server/workspace-registry-model.ts || return 1
-  diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json || return 1
+  diff_to paseo "$from" "$newest" paseo-app.diff packages/app/package.json packages/app/src/plugins/registry.ts || return 1
   diff_to paseo "$from" "$newest" paseo-project-icon.diff packages/app/src/plugins/react-native/project-icon.tsx \
     packages/app/src/components/project-icon-view.tsx || return 1
   diff_to paseo "$from" "$newest" paseo-theme.diff packages/app/src/plugins/theme.ts packages/app/src/styles/theme.ts \
@@ -248,7 +248,7 @@ audit() {
 
 # --- Infisical backend and docs, and the proxy in the CLI -----------------------------------------
 # What the plugin uses from Infisical and the proxy (docs/infisical-api.md; see SKILL.md step 2).
-INFISICAL_ANY='url: "|universal-auth|/revoke|"mine"|totalCount|hostPattern|accessBundles|ServiceNotGranted|ServiceHostConflict|ProjectMembershipNotFound|ValidationFailure|RateLimit|rateLimit|writeLimit|x-agent-vault|X-Agent-Vault|session_invalid|host_not_allowed|brokered|passthrough|[Pp]oll[A-Z_ ]?[Ii]nterval|deprecat|BREAKING'
+INFISICAL_ANY='url: "|clientId: |randomBytes|universal-auth|/revoke|"mine"|totalCount|hostPattern|accessBundles|ServiceNotGranted|ServiceHostConflict|ProjectMembershipNotFound|ValidationFailure|RateLimit|rateLimit|writeLimit|x-agent-vault|X-Agent-Vault|session_invalid|host_not_allowed|brokered|passthrough|[Pp]oll[A-Z_ ]?[Ii]nterval|deprecat|BREAKING'
 INFISICAL_REMOVED='metadata|ttl|label|expiresAt|token|projectId|offset|limit|status|scope|services|revoke|poll|blocked|certificate'
 infisical_side() {
   last=$(state infisical); from=${last:-$INFISICAL_BASELINE}
@@ -261,6 +261,7 @@ infisical_side() {
   R=backend/src/ee/routes/v1/agent-vault-routers
   diff_to infisical "$from" "$newest" infisical-api.diff \
     $R/agent-vault-session-router.ts $R/agent-vault-service-router.ts $R/agent-vault-schemas.ts \
+    backend/src/domains/platform/machine-identities/ce/models/universal-auth.ts backend/src/domains/platform/machine-identities/ce/models/client-secret.ts \
     $R/agent-vault-router-fns.ts backend/src/server/routes/v1/identity-universal-auth-router.ts \
     backend/src/ee/services/agent-vault-session/agent-vault-session-service.ts \
     backend/src/ee/services/agent-vault-session/agent-vault-session-types.ts \

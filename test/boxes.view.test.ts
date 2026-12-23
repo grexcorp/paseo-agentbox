@@ -103,6 +103,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
+import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -318,7 +319,7 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
     view.others.map((r) => [r.key, r.title, r.line.text, r.line.state?.word, previewLink(r)]),
     [
       ["box:worker", "worker", "Not used by a project", "Stopped", null],
-      ["box:none", "Shared box", "Used by projects that have no box of their own", "Running", null],
+      ["box:none", "Shared box", "Used by starts without a project", "Running", null],
       [
         "box:docs",
         "docs",
@@ -352,6 +353,79 @@ test("B9: a preview shows only as an address safePreview keeps, also when the an
   const local = shop("http://127.0.0.1:47100");
   assert.deepEqual(previewLink(local), { address: "http://127.0.0.1:47100/", base: DEFAULT_PREVIEW_BASE });
   assert.deepEqual(fact(local, "Preview address"), ["http://127.0.0.1:47100/"]);
+});
+
+test("B197 B9: every preview of a running box shows as a line of the opened row; the row's button opens the first, one of the opened row's each further one", () => {
+  const at = (port: number) => `http://127.0.0.1:${port}/`;
+  const shop = (patch: Partial<Box>, set: number | null = null, list: Partial<BoxesResult> = {}) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop", { preview: at(47100), morePreviews: [at(27100), at(27101)], ...patch })], list),
+      undefined,
+      undefined,
+      set,
+    ).projects[0]!;
+  const lines = (r: BoxRow) =>
+    r.facts.filter((f) => f.label.startsWith("Preview address")).map((f) => [f.label, f.value]);
+  const opens = (r: BoxRow) =>
+    r.buttons.flatMap(({ label, act }) => (act?.kind === "preview" ? [[label, act.name, act.link.address]] : []));
+  const row = shop({}, 3);
+  assert.equal(previewLink(row)?.address, at(47100));
+  const named = [
+    ["Preview address", at(47100)],
+    ["Preview address 2", at(27100)],
+    ["Preview address 3", at(27101)],
+  ];
+  assert.deepEqual(lines(row), named);
+  assert.deepEqual(opens(row), [
+    ["Preview 2", "web-shop", at(27100)],
+    ["Preview 3", "web-shop", at(27101)],
+  ]);
+  // Nothing opens in a box that is stopped, busy or without a network; its addresses stay named.
+  const busy = { jobs: [job("web-shop", { state: "running", endedAt: null })] };
+  for (const [what, quiet] of [
+    ["stopped", shop({ state: "exited" })],
+    ["busy", shop({}, null, busy)],
+    ["no network", shop({ noNetwork: true })],
+  ] as const)
+    assert.deepEqual([previewLink(quiet), opens(quiet), lines(quiet)], [null, [], named], what);
+  // An unsafe one, in an answer that bypassed the schema, is neither shown nor opened.
+  const unsafe = shop({ morePreviews: ["javascript:alert(1)"] });
+  assert.deepEqual([lines(unsafe), opens(unsafe)], [named.slice(0, 1), []]);
+});
+
+test("B197: a box with another number of previews than set says so in its opened row; one without a preview, or while the setting is not read, says nothing", () => {
+  const says = (patch: Partial<Box>, set: number | null) =>
+    fact(
+      boxesView(PROJECTS, answer([box("web-shop", patch)]), undefined, undefined, set).projects[0]!,
+      "Preview addresses",
+    );
+  const preview = "http://127.0.0.1:47100/";
+  assert.deepEqual(says({ preview }, 3), ["Has 1, the setting says 3. Choose Set Up Again… to change it."]);
+  assert.deepEqual(says({ preview, morePreviews: ["http://127.0.0.1:27100/"] }, 1), [
+    "Has 2, the setting says 1. Choose Set Up Again… to change it.",
+  ]);
+  for (const [patch, set] of [
+    [{ preview }, 1],
+    [{ preview }, null],
+    [{}, 5],
+  ] as const)
+    assert.deepEqual(says(patch, set), []);
+});
+
+test("B197: a further preview port that is taken names the other way out, a lower number; the first one does not", () => {
+  const says = (port: number) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  const start = "Couldn't set up “web-shop”: another program or box uses its preview port";
+  assert.deepEqual(says(27101), [
+    `${start} 27101. Stop that one or set fewer preview addresses below, then try again.`,
+  ]);
+  assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
 });
 
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
@@ -585,7 +659,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a box of this name is there already. Open its row, choose Delete Box… and keep its chats, then choose Create Box.",
+      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.",
     ],
   ]);
   assert.deepEqual(outcome({ action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
@@ -2226,8 +2300,12 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
 });
 
 /** An image in the box list's answer: there or not, with its latest build. */
-const listed = (present: boolean | null, job: NonNullable<BoxesResult["image"]>["job"] = null, own = false) =>
-  answer([], { image: { present, own, job } });
+const listed = (
+  present: boolean | null,
+  job: NonNullable<BoxesResult["image"]>["job"] = null,
+  own = false,
+  askFirst = false,
+) => answer([], { image: { present, own, askFirst, job } });
 const imageLine = (light: SetupLine["light"], reason: SetupReason) => setupRead([setupLine("image", light, reason)]);
 const RUNNING = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
 /** The one button that builds the image, wherever it stands. */
@@ -2304,6 +2382,48 @@ test("B28 B150: a failed build says why in plain words by its fixed reason and o
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
 });
 
+test("B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too", () => {
+  const asks = listed(false, null, false, true);
+  const closed = setupRead([{ ...setupLine("image", "red", "imageNotAllowed"), closes: true }]);
+  const said = setupView(closed, asks).steps[0]?.line.text ?? "";
+  assert.match(said, /downloads software.*Agents can't start until then/);
+  // A build that failed says why, also when the agreement could not be noted (a full disk).
+  const broken = {
+    state: "failed" as const,
+    reason: "could not start" as const,
+    startedAt: iso(CHECKED),
+    endedAt: iso(CHECKED),
+  };
+  const { text } = setupView(closed, listed(false, broken, false, true)).steps[0]?.line ?? {};
+  assert.ok(text?.includes(BOX_TEXTS.image.failed["could not start"]), String(text));
+  const step = setupView(imageLine("red", "imageNotAllowed"), asks);
+  assert.deepEqual([step.steps[0]?.title, step.steps[0]?.button], ["Build the box image", BUILD]);
+  // While the checks can't be shown, the box list alone tells the same; a build under way is told as such.
+  assert.equal(
+    setupView(imageLine("red", "imageNotAllowed"), listed(false, RUNNING)).steps[0]?.line.state?.dot,
+    "busy",
+  );
+
+  const view = boxesView(
+    PROJECTS,
+    answer([], {
+      image: { present: false, own: false, askFirst: true, job: null },
+      homesWithoutRecord: [keptHome("web-shop")],
+    }),
+  );
+  for (const project of ["Web shop", "Research notes"])
+    assert.deepEqual(row(view, project).button, { label: "Create Box…", act: { kind: "image" } });
+  assert.equal(row(boxesView(PROJECTS, listed(false)), "Research notes").button?.act?.kind, "send");
+
+  for (const said of [saidBy(imageBuildDialog()), saidBy(boxModeDialog(null))]) {
+    for (const part of ["Docker Hub", "Debian", "Claude Code and Codex from npm", "by itself whenever it's missing"])
+      assert.ok(said.includes(part), `${part}: ${said}`);
+  }
+  const failed = job("web-shop", { action: "new", state: "failed", reason: BUILD_NOT_ALLOWED });
+  const [notice] = row(boxesView(PROJECTS, answer([], { jobs: [failed] })), "Web shop").notices;
+  assert.match(notice?.text ?? "", /Press Build Image…/);
+});
+
 /** All a dialog says: its sentences, then its facts. */
 const saidBy = (dialog: { text: string; facts: ReadonlyArray<{ label: string; value: string }> }) =>
   [dialog.text, ...dialog.facts.map((fact) => `${fact.label}: ${fact.value}`)].join(" ");
@@ -2351,7 +2471,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     boxesView(
       PROJECTS,
       answer([box("web-shop")], {
-        image: { present: true, own: false, job: null },
+        image: { present: true, own: false, askFirst: false, job: null },
         jobs: [job("web-shop", { action: "renew", state: "failed", reason: "build failed" })],
       }),
     ),
@@ -2945,7 +3065,17 @@ test("the box mode dialog says what box mode is, that it runs only Claude and Co
   assert.deepEqual([dialog.title, dialog.text], [B.title, B.what]);
   assert.match(B.what, /restarts Paseo, and the app connects again/);
   // What it means, a line each: what ends, the providers, whose folder it is then, the service, a failure, the way back.
-  assert.deepEqual(dialog.facts, [B.ends, B.providers, B.folder, B.stops("paseo.service"), B.fails, B.back]);
+  assert.deepEqual(dialog.facts, [
+    B.ends,
+    B.providers,
+    B.folder,
+    B.image,
+    BOX_TEXTS.image.loads,
+    BOX_TEXTS.image.later,
+    B.stops("paseo.service"),
+    B.fails,
+    B.back,
+  ]);
   assert.match(B.ends.value, /^Agents and terminals end/);
   assert.match(B.providers.value, /^Only Claude and Codex; the setup turns every other one off/);
   assert.match(B.fails.value, /everything is put back/);

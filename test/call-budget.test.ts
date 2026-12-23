@@ -280,6 +280,7 @@ const ANY_INPUT = {
   dismissChange: true,
   clientId: "id-new",
   clientSecret: "secret-new",
+  infisicalUrl: "https://infisical.example.com",
   account: "a",
 };
 

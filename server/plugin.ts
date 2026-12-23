@@ -37,9 +37,11 @@ import {
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
+import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
+import type { CaFile } from "./ca-file";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { EnteredValueError, runConnectionTest, type ConnectionTestDeps, withEntered } from "./connection-test";
@@ -65,6 +67,11 @@ import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
 const HOOK_BUDGET_MS = 10_000;
+/**
+ * How long a refresh of the service list waits for a settings change under way and its own read: past the read's own
+ * time limit (`Catalog`), so what became of the read is known by then, and within `PASEO_REQUEST_BUDGET_MS`.
+ */
+const REFRESH_MS = 20_000;
 /**
  * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
  * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
@@ -247,6 +254,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
+  const boxSettings = host.registerSettings(boxSettingsDefinition);
+  /** How many previews a box made now gets: as saved; the default, with a log line, where that cannot be read. */
+  const previewsNow = async (): Promise<number> => {
+    const state = await boxSettings.read().catch(() => null);
+    if (state?.status === "ready") return (state.values as BoxSettings).previews;
+    log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
+    return DEFAULT_BOX_SETTINGS.previews;
+  };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
@@ -261,7 +276,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     daemonEnv,
     profile,
     lifetime: stop,
-    caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
+    caFile: boxCaFile,
+    previews: previewsNow,
     log,
     now,
   });
@@ -278,7 +294,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
   // by the guard, and Paseo's provider entry shows an error until its next refresh. A write that throws logs one line per
   // failing spell; a creation of `none` that fails in its job logs as every box action does, at each tick it is tried:
-  // after a failed image build none, until the image is there (`Boxes.neutralHeld`).
+  // before the user agreed to the image build, and after a failed one, none until the image is there
+  // (`Boxes.neutralHeld`).
   const inBoxMode = profile.kind === "boxMode";
   let neutralFailed = false;
   const keepNeutral = () =>
@@ -299,6 +316,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     command: boxes.command,
     image: boxes.image,
+    consent: boxes.image.consent,
     connection: () => setupConnection(connection),
     now,
     log,
@@ -632,6 +650,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const changes = new SerialQueue();
   let applyQueued: Promise<void> | null = null;
+  const bindPair = (settings: Settings | null) =>
+    credentials
+      .bindOnce(settings)
+      .catch((error: unknown) => log(logLine`could not note the address of the stored credentials: ${failure(error)}`));
 
   /**
    * Applies the settings as saved, in the next turn; calls while that turn waits share it. The turn of a `retry` applies
@@ -643,7 +665,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
-          const state = await readToApply(retry);
+          const state = await readToApply(retry).catch(async (error: unknown) => {
+            await bindPair(null);
+            throw error;
+          });
+          await bindPair(state.status === "ready" ? (state.values as Settings) : null);
           if (state.status === "ready") await apply(state.values as Settings, retry);
           else log(logLine`the settings document is invalid; fix it in the plugin settings`);
           // Only now every read of this turn has answered.
@@ -724,6 +750,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return proxyCa.pathFor(s.proxyUrl);
   }
 
+  /** The same for a new box, with whether the plugin fetched it itself. */
+  async function boxCaFile(): Promise<CaFile | null> {
+    const s = connection?.settings;
+    const path = s ? await caFileFor(s) : "";
+    return path === "" ? null : { path, fetched: !s?.caFile };
+  }
+
   /** A start that comes once the stop has begun is refused, so none runs unwrapped. */
   const closedWhenStopped = () => true;
 
@@ -796,33 +829,38 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(catalogRpc, async ({ refresh }) => {
-    // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
-    // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
-    if (refresh)
-      await stop
-        .within(hookBudget, changes.idle(), timeout(logLine`the settings were not applied within 10 s`))
-        .catch(() => undefined);
-    const vault = connection?.vault;
-    if (vault) {
-      try {
+    const asked = connection?.vault;
+    let unanswered = false;
+    try {
+      // Read again after a save, it is about the connection as saved: a change of it under way (its sessions are still
+      // being revoked) ends first, so the answer is never the old connection's as if it were the new one's.
+      if (refresh)
+        await stop.within(
+          REFRESH_MS,
+          changes.idle().then(() => connection?.vault?.catalog.refresh()),
+          timeout(logLine`Infisical did not answer in time`),
+        );
+      else if (connection?.vault)
         await stop.within(
           hookBudget,
-          refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
+          connection.vault.catalog.get(60_000),
           timeout(logLine`Infisical did not answer within 10 s`),
         );
-      } catch {
-        // The snapshot carries the error.
-      }
+    } catch {
+      // The snapshot carries the error, but for a refresh still under way.
+      unanswered = refresh === true;
     }
     // The connection as it is now: it may have changed during the read.
     const current = connection;
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
+    // The list from before is not passed off as read anew. Before the first list the app asks again by itself.
+    const late = unanswered && current?.vault === asked && snap?.error === null && snap.fetchedAt !== null;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
-      error: snap?.error ?? null,
-      failure: snap?.failure ?? null,
+      error: late ? logLine`Infisical did not answer in time` : (snap?.error ?? null),
+      failure: late ? { kind: "unreachable" as const, status: null } : (snap?.failure ?? null),
       configProblems: problems,
       hostId: manager.hostId,
     };
@@ -896,6 +934,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // or the stored credentials changed since that run began, or it tests other values entered in the app.
   let testRun: { key: string; promise: Promise<ConnectionTestAnswer> } | null = null;
   host.handle(testConnectionRpc, async ({ entered }) => {
+    // A pair of an earlier version is bound to its address with the first load.
+    await initialLoad;
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();
@@ -1041,7 +1081,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return credentialsStatus(state.status === "ready" ? (state.values as Settings) : null);
   });
 
-  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, besideOwnFiles }) =>
+  host.handle(saveCredentialsRpc, ({ clientId, clientSecret, infisicalUrl, besideOwnFiles }) =>
     credentialChange(async () => {
       const state = await settingsHandle.read();
       const own = state.status === "ready" && credentials.setByHand(state.values as Settings);
@@ -1052,10 +1092,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       }
       // Refused values change nothing: checked before the old client is set aside.
       credentials.check(clientId, clientSecret);
+      credentials.checkAddress(infisicalUrl);
       const { unrevoked, setAside } = await setAsideOldCredentials();
       let saved = false;
       try {
-        const stored = await credentials.save(clientId, clientSecret);
+        const stored = await credentials.save(clientId, clientSecret, infisicalUrl);
         saved = true;
         log(logLine`stored new client credentials in ${outside(credentials.dir)}`);
         return { ...stored, unrevoked };

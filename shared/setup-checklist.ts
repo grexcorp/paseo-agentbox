@@ -156,6 +156,9 @@ export const SETUP_SENTENCES = Object.freeze({
   imageReady: "The box image of this plugin version is there.",
   imageBuilding: "The box image is being built.",
   imageMissing: "The box image isn't built yet: build it here, or the first box builds it.",
+  /** The first build of a host waits for the user (invariant B38); the build dialog says what it downloads. */
+  imageNotAllowed:
+    "The box image isn't built yet, and no agent starts without it: build it here. That downloads software, so the plugin asks you first.",
   imageNotBuildable: "The box image is missing and can't be built.",
   /**
    * The Podman and image lines while Podman did not answer the box list: the app says it from the box list, never the
@@ -306,6 +309,11 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     title: "Build the box image",
     why: `Takes ${IMAGE_BUILD_USUALLY}`,
     means: "Otherwise the first box builds it",
+    act: "build",
+  },
+  imageNotAllowed: {
+    title: "Build the box image",
+    why: "It downloads software, so you're asked first",
     act: "build",
   },
   imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },
@@ -503,6 +511,10 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
+
+/** What a start hears while only the image's first build, which waits for the user, closes starts (invariant B38). */
+export const BUILD_IMAGE_FIRST =
+  "Agentbox: the box image isn't built yet, so nothing starts. Open the Boxes tab and press Build Image: it says what is downloaded and asks first.";
 
 /** Each light's word in the report, for a line that does not close starts. */
 export const SETUP_LIGHT_WORDS = Object.freeze({

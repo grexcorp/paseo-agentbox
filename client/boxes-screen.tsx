@@ -28,6 +28,7 @@ import {
   type MoveChoice,
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
+import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import {
   boxesView,
@@ -102,10 +103,8 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "clearGroups" }>
+  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "image" | "clearGroups" }>
   | { kind: "groups" }
-  /** The box image's build, asked before it starts. */
-  | { kind: "image" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
   | null;
@@ -170,7 +169,14 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
-  const view = boxesView(projects, answer, tab, groups);
+  const boxSettings = useBoxSettings();
+  const view = boxesView(
+    projects,
+    answer,
+    tab,
+    groups,
+    boxSettings.saved.state === "read" ? boxSettings.saved.value.previews : null,
+  );
   const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
@@ -346,6 +352,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
+      <BoxSettingsSection {...boxSettings} theme={theme} />
       {dialog?.kind === "create" ? (
         <CreateModal
           key={dialog.home.name}

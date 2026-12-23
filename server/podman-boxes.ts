@@ -1,10 +1,10 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
-import { CONTAINER_PREFIX } from "../shared/box-record";
-import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
+import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
+import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import { BOX_IMAGE, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
@@ -18,6 +18,8 @@ import type { SeccompProfilePath } from "./box-seccomp";
 export const BOX_LABEL = "paseo-agentbox.box";
 /** The label with a built-in box's preview port, in decimal, which the box list reports as its preview. */
 export const PREVIEW_PORT_LABEL = "paseo-agentbox.preview-port";
+/** The label with a box's further preview ports, in decimal with a comma between; only on a box that has some. */
+export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
@@ -172,6 +174,15 @@ export function runRefusal(stderr: string): "pastaTooOld" | "nameTaken" | "portT
   return null;
 }
 
+/**
+ * Which of the box's own `ports` pasta says it could not bind, in a `run`'s error output with `runRefusal` "portTaken";
+ * the first where it names none of them. Pure.
+ */
+export function takenPort(stderr: string, ports: readonly number[]): number {
+  const named = [...stderr.matchAll(/\bFailed to bind port (\d{1,5})\b/gi)].map((match) => Number(match[1]));
+  return named.find((port) => ports.includes(port)) ?? ports[0]!;
+}
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
@@ -232,8 +243,11 @@ export interface BoxSetup {
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
+  /** How many preview addresses the box gets, 1 to `PREVIEWS_MAX`: `port`, and what follows from it (`previewPorts`). */
+  previews: number;
   /**
-   * Whether the box gets its preview: the port published, `PREVIEW_URL` and the label the list shows the link by. False
+   * Whether the box gets its previews: the ports published, `PREVIEW_URL` (with more than one also `PREVIEW_URLS`, all
+   * of them with a space between) and the labels the list shows the links by. False
    * for a box whose project rules ask for none (`server/project-rules.ts`); its record keeps the port all the same.
    * Unset: true.
    */
@@ -259,6 +273,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     home,
     readOnly,
     port,
+    previews,
     preview = true,
     previewBase: base,
     seccomp,
@@ -274,7 +289,10 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     ...readOnly.flatMap(({ source, target }) => [source, target]),
   ];
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
-  if (previewAddress(base, port) === null) throw new Error("not a preview port");
+  // Throws for a port or a number that is none, also for a box without a preview.
+  const ports = previewPorts(port, previews);
+  const urls = ports.map((p) => `${base}:${p}`);
+  const several = preview && previews > 1;
   return podman([
     "run",
     "--detach",
@@ -282,10 +300,12 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--label=${BOX_LABEL}=${name}`,
     `--label=${RUN_LABEL}=${run}`,
     ...(preview ? [`--label=${PREVIEW_PORT_LABEL}=${port}`] : []),
+    ...(several ? [`--label=${MORE_PREVIEW_PORTS_LABEL}=${ports.slice(1).join(",")}`] : []),
     ...BOX_OPTIONS,
     "--security-opt",
     `seccomp=${seccomp}`,
-    ...(preview ? [`--publish=127.0.0.1:${port}:${port}`, `--env=PREVIEW_URL=${base}:${port}`] : []),
+    ...(preview ? [...ports.map((p) => `--publish=127.0.0.1:${p}:${p}`), `--env=PREVIEW_URL=${urls[0]}`] : []),
+    ...(several ? [`--env=PREVIEW_URLS=${urls.join(" ")}`] : []),
     `--env=HOME=${BOX_HOME}`,
     ...(project === null ? [] : [`--volume=${project}:${project}`]),
     ...(worktrees === null ? [] : [`--volume=${worktrees}:${worktrees}`]),
@@ -572,6 +592,11 @@ export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
   return podman(["image", "exists", image]);
 }
 
+/** Lists the repository of each box image of the plugin, also with own additions, of any version (`BuildConsent`), one a line. Pure. */
+export function podmanPluginImagesArgv(): PodmanArgv {
+  return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}*:*`, "--format={{.Repository}}"]);
+}
+
 /** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */
 export const PODMAN_INFO_ARGV: PodmanArgv = podman(["info", "--format", "json"]);
 
@@ -624,7 +649,7 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * counted; so are all entries of a name that more than one valid entry claims (which of them is right is not guessed),
  * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers. Output that is not a JSON
  * array gives no list. Never throws; names no part of the output itself. `image` is the image boxes start from now
- * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's preview is its port's address
+ * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
  * at `base` (the host profile's `preview`).
  */
 export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): BoxList {
@@ -658,17 +683,27 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
   const name = labels[BOX_LABEL];
   if (typeof name !== "string") return null;
   if (!Array.isArray(Names) || Names.length !== 1 || Names[0] !== containerName(name)) return null;
+  const previews = previewsOfLabels(labels[PREVIEW_PORT_LABEL], labels[MORE_PREVIEW_PORTS_LABEL], base);
   return {
     name,
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
     imageCurrent: image !== null && Image === image,
-    preview: previewOf(labels[PREVIEW_PORT_LABEL], base),
+    preview: previews[0] ?? null,
+    ...(previews.length > 1 ? { morePreviews: previews.slice(1) } : {}),
   };
 }
 
-/** The preview of a preview port label: only a port of `PREVIEW_PORTS` written as `podmanRunArgv` writes it, else null. */
-function previewOf(label: unknown, base: PreviewBase): string | null {
-  if (typeof label !== "string" || !/^[1-9][0-9]{0,4}$/.test(label)) return null;
-  return previewAddress(base, Number(label));
+/**
+ * The previews of a box's port labels, only as `podmanRunArgv` writes them: `port` a port of `PREVIEW_PORTS`, else none;
+ * `more` the further ones that follow from it, else only the first.
+ */
+function previewsOfLabels(port: unknown, more: unknown, base: PreviewBase): string[] {
+  if (typeof port !== "string" || !/^[1-9][0-9]{0,4}$/.test(port)) return [];
+  const first = Number(port);
+  if (first < PREVIEW_PORTS.first || first > PREVIEW_PORTS.last) return [];
+  const all = previewPorts(first, PREVIEWS_MAX);
+  const count = typeof more === "string" ? more.split(",").length + 1 : 1;
+  const ports = more === all.slice(1, count).join(",") ? all.slice(0, count) : [first];
+  return ports.map((p) => previewAddress(base, p)!);
 }

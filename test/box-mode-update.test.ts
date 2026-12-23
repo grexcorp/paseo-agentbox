@@ -20,6 +20,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Readable } from "node:stream";
+import { assertPluginCompatibility } from "@getpaseo/protocol/plugin-requirements";
+import { FLOOR } from "../box-mode/paseo-updater.mjs";
 import { answer, plainLine } from "../box-mode/plugin-version.mjs";
 import { compareExact, exactVersion } from "../shared/exact-version.mjs";
 import { PATCHED_FILES } from "./box-mode-install";
@@ -769,4 +771,21 @@ test("setup B170: versions are compared as semver does, and only exact ones are 
     assert.equal(exactVersion(no), undefined, JSON.stringify(no));
   assert.equal(answer("package", '{"name":"other","version":"1.0.0"}'), undefined);
   assert.equal(plainLine("one\n\u001b[31mtwo\u0007\u202e x\n\n"), "two   x");
+});
+
+test("setup: update takes and refuses the same Paseo as Paseo's own check, a nightly as its release", () => {
+  const manifest = readFileSync(join(import.meta.dirname, "..", "paseo-plugin.json"), "utf8");
+  const { requirements } = JSON.parse(manifest) as { requirements: { paseo: string } };
+  const taken = (version: string) => {
+    try {
+      assertPluginCompatibility({ id: "agentbox", requirements, version, runtime: "daemon" });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const versions = ["0.21.6", "0.22.3", "0.22.4-nightly.20261222.3", FLOOR, "0.22.4", "0.22.5-nightly.20261223.3"];
+  assert.deepEqual(versions.map(taken), [false, false, true, true, true, true]);
+  for (const version of versions)
+    assert.equal(answer("requires", manifest, version), taken(version) ? "" : "0.22.4 or later", version);
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NO_BOX, PREVIEW_PORTS } from "./box-record";
+import { isPreviewPort, NO_BOX } from "./box-record";
 import { BOX_NAME_PATTERN } from "./boxes";
 
 /*
@@ -139,6 +139,8 @@ export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] 
 
 /** A run the plugin's stop ended, or that was asked for after it began; also the runner's reason. */
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
+/** The user of this host never agreed to the image build (invariant B38), so nothing was built. */
+export const BUILD_NOT_ALLOWED = "image build not allowed yet";
 /** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
 export const BUILD_FAILED = "build failed";
 /** Built-in way: the host's own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`) cannot be used; nothing of it built. */
@@ -223,6 +225,8 @@ export const BOX_JOB_FAILURES = [
   "no project folder",
   /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
   BUILD_FAILED,
+  /** Built-in way: the image is missing and the user never agreed to its build (B38). */
+  BUILD_NOT_ALLOWED,
   OWN_CONTAINERFILE_INVALID,
   OWN_BUILD_FAILED,
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
@@ -246,8 +250,8 @@ export const boxJobSchema = z.object({
   state: z.enum(BOX_JOB_STATES),
   /** Only for `failed`, and for `refused` the step of Podman (`PODMAN_STEP_REFUSED`). */
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
-  /** Only with `PREVIEW_PORT_TAKEN`: the box's preview port, from the plugin's own record. */
-  port: z.number().int().min(PREVIEW_PORTS.first).max(PREVIEW_PORTS.last).optional(),
+  /** Only with `PREVIEW_PORT_TAKEN`: which of the box's own preview ports (`takenPort`). */
+  port: z.number().refine(isPreviewPort).optional(),
   startedAt: z.string(),
   /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
   asked: z.literal(true).optional(),

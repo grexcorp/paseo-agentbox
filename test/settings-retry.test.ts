@@ -211,7 +211,7 @@ test("S8: a connection change taken back after its read failed connects anew, no
 async function startStoredUnread() {
   const run = start({ failing: false });
   const { h } = run;
-  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, infisicalUrl: mock.url };
   const stored = (await h.rpc("agentbox.credentials.save", { ...pair, besideOwnFiles: true })) as {
     clientIdFile: string;
     clientSecretFile: string;
@@ -357,11 +357,13 @@ test("S8, C16: while the settings reads go on failing, each document says it onc
   assert.equal(reads, 12, "no read after the stop");
 });
 
-test("C16: a retry whose read still answers from before a change does not undo that change", async () => {
-  /** While set, a read of the Claude accounts settings answers what was saved as it began, only once released. */
-  let holding = false;
+/**
+ * `start` with reads of the Claude accounts settings a test can hold: one made while `hold(true)`, or from the start with
+ * `holding`, answers what was saved as it began, only once released.
+ */
+function startHolding(options: { failing: boolean }, holding = false) {
   const held: Array<() => void> = [];
-  const { h, open, advance, unread, stop } = start({ failing: true }, (harness) => {
+  const run = start(options, (harness) => {
     const register = harness.server.registerSettings.bind(harness.server);
     harness.server.registerSettings = (definition) => {
       const handle = register(definition);
@@ -375,13 +377,18 @@ test("C16: a retry whose read still answers from before a change does not undo t
       return { ...handle, read: read as typeof handle.read };
     };
   });
+  return { ...run, held, hold: (on: boolean) => void (holding = on) };
+}
+
+test("C16: a retry whose read still answers from before a change does not undo that change", async () => {
+  const { h, open, advance, unread, stop, held, hold } = startHolding({ failing: true });
   try {
     await unread("claude");
     h.fail["settings.read"] = false;
-    holding = true;
+    hold(true);
     advance(PAST_RETRY_MS);
     await until(() => held.length === 1, "the retry reads the settings");
-    holding = false;
+    hold(false);
     h.setClaudeSettings({ activeAccount: "b" });
     await until(async () => (await open()).account === "b", "the change is applied");
     held[0]!();
@@ -389,6 +396,38 @@ test("C16: a retry whose read still answers from before a change does not undo t
     await open();
     assert.equal((await open()).account, "b", "the retry's older answer does not count");
   } finally {
+    await stop();
+  }
+});
+
+test("C16: of two changes the one saved last counts, also when the read of the earlier one answers after its own", async () => {
+  const { h, open, stop, held, hold } = startHolding({ failing: false });
+  try {
+    assert.equal((await open()).account, "a");
+    hold(true);
+    h.setClaudeSettings({ activeAccount: "b" });
+    await until(() => held.length === 1, "the first change is read");
+    hold(false);
+    h.setClaudeSettings({ accounts: [account("a"), account("c")], activeAccount: "c" });
+    await until(async () => (await open()).account === "c", "the second change is applied");
+    held[0]!();
+    await open();
+    assert.equal((await open()).account, "c", "the older answer does not count");
+  } finally {
+    await stop();
+  }
+});
+
+test("C16: a change saved while the plugin's start still reads the settings leaves no agent's start without an account", async () => {
+  const { h, open, stop, held } = startHolding({ failing: false }, true);
+  try {
+    await until(() => held.length === 1, "the plugin's start reads the settings");
+    h.setClaudeSettings({ accounts: [account("a"), account("b"), account("c")] });
+    const opening = open();
+    held[0]!();
+    assert.equal((await opening).account, "a");
+  } finally {
+    held.forEach((release) => release());
     await stop();
   }
 });
