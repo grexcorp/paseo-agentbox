@@ -33,7 +33,9 @@ exchange() {
 
 # Writes to disk what lies in LIB, the units' folder and beside Paseo, before the journal says it is there or done.
 flush() {
-  sync -f "$work" "$units" ${paseo_live:+"$paseo_live"}
+  sync -f "$work" "$units"
+  # Paseo may have been moved or removed since an update was cut off.
+  [ ! -e "${paseo_live:-}" ] || sync -f "$paseo_live"
 }
 
 # Removes what an update made beside the files in use.

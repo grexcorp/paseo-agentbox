@@ -375,7 +375,7 @@ async function stageMain(argv) {
   const late = () => fail(`the download of Paseo ${version} was stopped or took longer than 10 minutes`);
   // npm runs in a process group of its own: a signal to this one ends it too, so it writes nothing after setup is gone.
   const stopped = new AbortController();
-  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) process.once(signal, () => stopped.abort());
+  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM", "SIGQUIT"]) process.once(signal, () => stopped.abort());
   const made =
     isRelease(version) || isNightly(version)
       ? await stagePaseo({

@@ -34,6 +34,7 @@ import {
   REFUSED,
   unitsDir,
 } from "./box-mode-machine";
+import { until } from "./harness";
 import { installDir } from "./install-dir";
 
 const OLD = "1.7.0-rc.1";
@@ -605,6 +606,17 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
     assert.deepEqual(lefts(m), []);
   });
 
+  it("an update cut off, and Paseo gone since: the next update still puts the host's files back", async () => {
+    const m = await checks.fresh((plugin) => newPatch(plugin, unpatched));
+    note(m, "fault", "1 KILL");
+    assert.notEqual((await update(m)).status, 0);
+    renameSync(m.server, `${m.server}-gone`);
+    const r = await update(m);
+    assert.notEqual(r.status, 0);
+    assert.equal(existsSync(join(libDir(m), "update", "changing")), false, r.stderr);
+    assert.deepEqual(hostVersion(m), [OLD, OLD]);
+  });
+
   it("a Paseo npm cannot give is refused, nothing changed", async () => {
     const m = await checks.fresh((plugin) => newPatch(plugin, unpatched));
     throughButton(m);
@@ -651,6 +663,8 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       });
       assert.notEqual(r.status, 0);
       if (how === "SIGKILL") {
+        // Paseo's update runs on without setup: its end, before this machine's folder goes to the next case.
+        await until(() => read(m, "plugin-version") === NEW, "the update of the plugin ended");
         const off = await run(m, libSetup(m), ["off"]);
         assert.equal(off.status, 0, off.stderr);
         assert.equal(existsSync(join(libDir(m), "box-mode")), false);
