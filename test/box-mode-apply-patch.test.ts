@@ -267,6 +267,16 @@ test("apply-patch: a Paseo that changes how a worktree command starts is a misfi
       "lifecycleCommandInvocation = (command) => command;\nasync function getAvailablePort() {",
     ],
     [
+      "the start replaced elsewhere in the file",
+      "async function getAvailablePort() {",
+      "execLifecycleCommand = other;\nasync function getAvailablePort() {",
+    ],
+    [
+      "the step that asks the hook replaced elsewhere in the file",
+      "async function getAvailablePort() {",
+      "prepareLifecycleCommand = other;\nasync function getAvailablePort() {",
+    ],
+    [
       "a second start in the child's error handler",
       '        child.on("error", (error) => {\n',
       '        child.on("error", (error) => {\n            run("/bin/sh", ["-c", options.command]);\n',

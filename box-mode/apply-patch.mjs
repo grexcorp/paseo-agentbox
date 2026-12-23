@@ -406,9 +406,9 @@ const TEARDOWN_RUN = `    for (const [index, cmd] of teardownCommands.entries())
 /**
  * What holds each worktree command behind the wrap `prepareLifecycleCommand` gave: only read, each text as often as the
  * number says. Whole are setup's and teardown's runs, the start, the function that puts a command behind the wrap, and
- * the imports these take. The numbers leave the file no second use of `applyLaunchWrap`, `lifecycleCommandInvocation`,
- * `buildStringCommandShellInvocation` and `spawnProcess`, and none of `execCommand` and node's `child_process`. Not
- * checked: a start of another name, outside these texts.
+ * the imports of what builds the command, wraps it and starts it. The numbers leave the file no further use of these
+ * functions, nor of `prepareLifecycleCommand`, and none of `execCommand` and node's `child_process`. Not checked: a
+ * start by another name, outside these texts.
  */
 const LIFECYCLE_RUN = [
   [`import { applyLaunchWrap } from "./launch-wrap.js";`, 1],
@@ -425,6 +425,8 @@ const LIFECYCLE_RUN = [
   [LIFECYCLE_START, 1],
   [SETUP_RUN, 1],
   [TEARDOWN_RUN, 1],
+  ["prepareLifecycleCommand", 3],
+  ["execLifecycleCommand", 3],
   ["applyLaunchWrap", 2],
   ["lifecycleCommandInvocation", 2],
   ["buildStringCommandShellInvocation", 2],

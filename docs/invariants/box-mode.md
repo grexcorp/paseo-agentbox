@@ -787,7 +787,7 @@ loaded, a hook that answers without a wrap). That holds for a terminal of the ap
 teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
 reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
 patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
-code, when anything changes in how setup and teardown run a command (from the hook's answer through the start), in the
+code, when anything changes in how setup and teardown run a command (from the loop's head through the start), in the
 function that starts it (`execLifecycleCommand`) or in the one that puts it behind the wrap, or when Paseo's
 `utils/worktree.js` takes what these start with from another module, names it a second time, or names `execCommand` or
 `child_process` at all (`LIFECYCLE_RUN`). The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
