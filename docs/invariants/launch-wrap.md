@@ -207,7 +207,7 @@ Podman gets only the box runner's variables (B4; and with `--container-host`, in
 daemon's `HOME`, `BOX_MODE_PODMAN_ENV`) and the named ones, whose values it takes from its environment; no argument
 carries a value, the daemon's own variables (`HOME` outside box mode, `PASEO_HOME`) never reach Podman, and none of
 them reaches the box.
-The starter ends with the session's exit code.
+The starter ends with the session's exit code, once nothing the session started runs in the box (OS4).
 
 **Test:**
 
@@ -225,7 +225,10 @@ runs no Podman. A file names a live process only while a process with its pid an
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
 defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
 job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.
-The session file stands while the session runs and is gone after any end.
+The session file means that something of the session may still run in the box: the starter removes it only once nothing
+of it does (OS4), else its watcher after its own tries, so it is gone after any end.
+It holds the box only while the starter lives: once the starter was killed hard or gave up on a Podman that does not
+answer, a job on the box may begin while the watcher still ends the session.
 
 **Test:**
 
@@ -264,13 +267,28 @@ the host.
 
 ### OS4
 
-The own starter stays the parent and ends the session in the box on any end of its own: on SIGTERM, SIGINT or SIGHUP,
-and once its parent is gone, it sends TERM to the session's process group in the box (`podman exec` of a kill, the
-session's pid noted by the shell in the box), KILL after a grace.
+The own starter stays the parent and ends the session in the box, with every process the session started there, on any
+end: on SIGTERM, SIGINT or SIGHUP, once its parent is gone, once Podman's client ends (which alone does not end the
+session), and once the command ends by itself, as its background commands may run on.
+It sends them TERM (`podman exec` of one script, which the watcher runs too) and KILL after a grace, until none is left;
+only then it removes its session file and ends, with the command's code.
+A process is the session's by the mark the shell in the box sets before it becomes the command (`SESSION_MARK_ENV` with
+the session's random id), which all it starts inherit, whatever their process group, kernel session or parent; by the
+noted pid with its start time; and, for one that changed its environment, as a child of such a process or in the kernel
+session of one.
+So another session of the same box is never met.
+Each call of Podman has a limit, and all of the starter's end one of 30 s, well below the 90 s systemd gives a unit to
+stop: when Podman does not answer, the starter ends all the same and leaves its session file to the watcher, which tries
+once more.
+When only a process above the starter's parent ends (the daemon above its terminal worker), the session runs on.
+This holds for the commands of a worktree (setup, teardown, a port script) as for agents and terminals.
+Known limit: a process that left its parent and kernel session is not found, and runs on, when its environment no longer
+shows the mark: it removed it, wrote its process title over it (as some daemons do), or keeps it from being read
+(`ssh-agent`).
 The terminal of a service gets HUP in place of TERM: an interactive shell ignores TERM, and the service would hold its
 port in the box until the KILL (invariant OS12).
 An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
-session, reading a pipe only the starter holds. When the starter's process ends and its session file still names it,
+session, reading a pipe only the starter holds; it ignores the TERM systemd sends to every process of the unit. When the starter's process ends and its session file still names it,
 the watcher ends the session in the box the same way (its TERM waits up to the grace for the shell in the box to note
 its pid) and then removes the file, only while it still names the starter.
 
@@ -280,7 +298,20 @@ its pid) and then removes the file, only while it still names the starter.
   gone ends the session in the box", "OS4: a starter killed with SIGKILL leaves no session running in the box: its
   watcher ends it and removes the session file", "OS4: a starter killed with SIGKILL before the session in the box
   noted its pid still ends that session: its watcher waits for the pid", "OS4: the watcher of a starter killed hard
-  removes only its own session file, never one a later starter of the same pid wrote" (`test/own-starter.test.ts`)
+  removes only its own session file, never one a later starter of the same pid wrote", "OS4 B161: TERM to the starter,
+  Podman's client and the watcher at once, as systemd ends the daemon's unit, ends a session that ignores TERM by KILL,
+  and only then the starter", "OS4 B161: the end of Podman's client alone ends the session in the box", "OS4 B161:
+  background commands in process groups of their own, also with their parent gone, end with the session: at a signal, and
+  at its normal end, whose code stays the command's", "OS4 B161: a child in the session's own process group ends with it,
+  also where the box's sh is dash", "OS4 B161: a process that cleared its environment ends with the session while its
+  parent, or its kernel session, is the session's", "OS4 B161: a process that starts another and ends while the look at
+  the box's processes runs does not hide it", "OS4 B161: a program whose first thread has ended while another runs on
+  ends with the session", "OS4 B161: TERM to all three, then SIGKILL to the starter before the
+  grace is over: the watcher ends the session and removes its file", "OS4 B161: when a process above the starter's parent
+  ends (the daemon above its terminal worker), the session runs on and takes input", "OS4 B161: while Podman does not
+  answer, the starter still ends, well below the 90 s systemd waits for a unit" (`test/own-starter.test.ts`)
+- "OS4 B161 built-in mode in box mode: a terminal's background command in a session of its own ends with the terminal, and
+  another terminal's runs on" (`test/box-mode/own-starter.test.ts`)
 
 ### OS5
 
@@ -311,6 +342,7 @@ The starter passes a named variable only when its own environment holds it, and 
 zone (Node's, from `/etc/localtime`).
 An account name the account name rule refuses fails the open.
 Claude's route and token: invariant OS8.
+Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSION` (invariant OS4).
 
 **Test:**
 
