@@ -746,7 +746,7 @@ $2
       *) no "could not check whether $bin comes first in your PATH" ;;
     esac
     [ -z "$where" ] ||
-      no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
+      no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app while it can't read your login shell's PATH, in the PATH of the daemon's unit)"
   fi
 
   # ------------------------------------------------------------------------------------------------ on: the steps ---
