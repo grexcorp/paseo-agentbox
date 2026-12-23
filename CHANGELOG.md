@@ -55,7 +55,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   holds one). Before, times in a box stood in UTC and an agent's requests to Switchboard failed for lack of a badge
   (invariant OS6).
 - Setup checklist: the line *Paseo can wrap starts* is red while Paseo finds no provider it can start, and says to
-  install Claude Code or Codex on the host, which Paseo needs also when the agents run in boxes. Before, the checklist
+  install Claude Code or Codex on the host (Paseo needs it also when the agents run in boxes) or to turn it on. Before, the checklist
   was green and no agent could start. The line closes no start for this: terminals and commands go on.
 - Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
   lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then

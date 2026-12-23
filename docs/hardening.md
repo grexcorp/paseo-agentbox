@@ -95,7 +95,8 @@ setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#set
 Every start goes behind the plugin's wrap (the plugin's own starter), and only a provider
 whose entry in Paseo's provider list says it applies a launch wrap does so. The checklist reads that list rather than a
 version number; a provider that cannot apply the wrap closes every start until Paseo is updated or the provider is
-turned off ([Limits](limits.md#paseo-version-checked-on-install)).
+turned off ([Limits](limits.md#paseo-version-checked-on-install)). When Paseo finds no provider it can start, see
+[Setup](setup.md#setup-checklist).
 
 <a id="standard-rootless-podman"></a>
 

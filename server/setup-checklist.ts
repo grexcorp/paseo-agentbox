@@ -31,8 +31,8 @@ import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
  * imports them (lint rule `invariant/setup-readers`, invariant LW6).
  *
  * Each judge is a small pure function from facts read on the host to a light and one fixed sentence; `setupLines` puts
- * them together and says which red closes every start. Which red closes: "Paseo can wrap", Podman and the image
- * always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
+ * them together and says which red closes every start. Which red closes: "Paseo can wrap" (but not while no
+ * provider is on), Podman and the image always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
  * it refuses a start (a failed read of Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools
  * whenever a provider is behind a wrap. Admin group and Git identity never close and are yellow at most (the Git identity red only while the program check
  * refuses Git); box mode

@@ -300,13 +300,15 @@ pi as enabled until told otherwise, installed or not; one it reports `unavailabl
 
 **Install Claude Code or Codex on the host too.** Paseo looks for each provider's program (`claude`, `codex`) on the
 daemon's `PATH` and offers no agent of a provider without it, also when the agent runs in a box. The host's program
-never runs the agent of a built-in box, the image's own does; it serves only Paseo's
-[own checks and lists](limits.md#boxes-what-paseo-runs-on-the-host). While no provider counts as on, the line "Paseo can
-wrap starts" is red and says "Paseo found no provider it can start" with what to install (`wrapNoProvider` in
-`shared/setup-checklist.ts`); this closes no start, so terminals and commands go on.
+does not run the agent of a built-in box, the image's own does; what Paseo runs with the host's is in
+[Limits](limits.md#boxes-what-paseo-runs-on-the-host). For a provider with a `command` of its own in Paseo's config
+Paseo looks for that command's first word instead; in box mode that is the guard the setup puts there. While no
+provider counts as on, the line "Paseo can wrap starts" is red and says what to do (`wrapNoProvider` in
+`shared/setup-checklist.ts`); this closes no start, so terminals and commands go on. Paseo keeps what it found: after
+the install, refresh its providers or restart the daemon, or the line stays red until Paseo looks again by itself.
 
-Right after the daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
-loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
+Right after the daemon starts, Paseo still looks for its providers' programs: while a provider that would get the
+agent tools is still loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
 starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)). In box
 mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while its state
 cannot be read.

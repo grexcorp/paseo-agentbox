@@ -98,7 +98,7 @@ export const SETUP_SENTENCES = Object.freeze({
   wrapReady: "Every enabled provider of Paseo applies the plugin's wrap.",
   wrapMissing: "A provider of Paseo cannot apply a launch wrap: update Paseo, or turn that provider off.",
   wrapNoProvider:
-    "Paseo found no provider it can start: install Claude Code or Codex on the host, on the daemon's PATH, also when your agents run in boxes.",
+    "Paseo found no provider it can start: install Claude Code or Codex on the host, on the daemon's PATH, or turn it on in Paseo, then refresh Paseo's providers. The host needs it also when your agents run in boxes.",
   wrapUnknown: "Paseo's provider list could not be read.",
   wrapOtherProvider: "Box mode runs only Claude and Codex: turn the other providers off in Paseo's config.json.",
   podmanReady: "Podman runs rootless in a version that builds the box image.",

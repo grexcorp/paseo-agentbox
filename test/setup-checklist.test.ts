@@ -239,7 +239,8 @@ test("B151: with every provider off or its program not found, Paseo can wrap is 
   // In box mode another provider on, without Claude and Codex, stays its own reason.
   const other = providerFacts([p("claude", "unavailable"), p("codex", "unavailable"), p("pi", "ready")]);
   assert.deepEqual(await wrapLine(other, true), { light: "red", reason: "wrapOtherProvider" });
-  assert.match(SETUP_SENTENCES.wrapNoProvider, /install Claude Code or Codex on the host/);
+  // Both causes have their fix, and the step after it: Paseo keeps its list until it is refreshed.
+  assert.match(SETUP_SENTENCES.wrapNoProvider, /install Claude Code or Codex on the host.* or turn it on .* refresh/);
 });
 
 test("B151: a wrap missing, a provider list unread and another provider in box mode still close every start", async () => {

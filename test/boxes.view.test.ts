@@ -2361,6 +2361,8 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   );
   // A red Problem line keeps the card open (F14); only Not ready counts its lines, so no head says "2 Problem" (L17).
   assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem" }, false]);
+  // B151: the summary names the word the red line carries.
+  assert.match(problem.summary ?? "", /marked .*Problem/);
   assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
 
   const closed = setupView(
