@@ -83,7 +83,7 @@ const STOP_BUDGET_MS = 1_800;
  */
 const STOP_READ_MS = 300;
 /** How long the setup checklist's read may take: below Paseo's 30 s for a plugin call, past the 10 s of `podman info`. */
-const SETUP_READ_MS = 20_000;
+export const SETUP_READ_MS = 20_000;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */

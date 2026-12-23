@@ -87,6 +87,7 @@ import {
   BOX_MODE_OFFERED,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
+  PROFILE_FILES,
   PROGRAM_CHECK_ANCHOR,
   SETUP_ANCHORS,
   SETUP_SENTENCES,
@@ -2780,6 +2781,42 @@ test("after a box mode setup that failed, its opened step says where the reason 
     more: "On this computer, journalctl --user -u agentbox-box-mode-setup.service says why.",
     link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`,
   });
+});
+
+test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be put back, asks for a command to copy and offers no setup; one there already, or a PATH only the daemon's unit can change, leads to the docs", () => {
+  const stepOf = (reason: SetupReason, light: SetupLine["light"], more: Partial<SetupLine> = {}) => {
+    const { steps } = setupView(setupRead([{ ...setupLine("boxMode", light, reason), ...more }]), LISTED);
+    assert.equal(steps.length, 1, reason);
+    return steps[0]!;
+  };
+  const copy = (text: string) => ({ label: "Copy Command", does: { kind: "copy", text }, disabled: false });
+  for (const profile of PROFILE_FILES) {
+    const { tone, button } = stepOf("boxModeNoCliPath", "yellow", { profile });
+    assert.deepEqual(
+      [tone, button],
+      ["warning", copy(`(echo; echo 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"') >> ~/${profile}`)],
+    );
+  }
+  const stuck = stepOf("boxModeSetupStuck", "red", { said: "start box mode" });
+  assert.deepEqual([stuck.tone, stuck.button], ["danger", copy("~/.local/lib/paseo-box/box-mode/setup.sh off")]);
+  const docs = { kind: "docs", link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}` };
+  for (const reason of ["boxModeSetUpAlready", "boxModeNoCliPathUnit"] as const) {
+    const { tone, button } = stepOf(reason, "yellow");
+    assert.deepEqual([tone, button], ["warning", { label: "Show How", does: docs, disabled: false }], reason);
+  }
+});
+
+test("B175: what the setup itself said stands in the opened step alone, never in the row, the summary or the report", () => {
+  const said = "Box mode setup: a sentence with /home/user/secret in it; nothing was changed.";
+  for (const reason of ["boxModeSetupRefused", "boxModeSetupPutBack", "boxModeSetupStuck"] as const) {
+    const view = setupView(setupRead([{ ...setupLine("boxMode", "yellow", reason), said }]), LISTED);
+    const [step] = view.steps;
+    assert.ok(step?.opens && "more" in step.opens, reason);
+    assert.equal(step.opens.said, said);
+    const { opens: _opens, ...row } = step;
+    assert.ok(!JSON.stringify([row, { ...view, steps: [] }]).includes("secret"), reason);
+    assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), reason);
+  }
 });
 
 test("B106: the setup: the box mode line names the variable whose value box mode does not take, after its sentence", () => {

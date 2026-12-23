@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, SETUP_READ_MS } from "../server/plugin";
 import {
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
@@ -25,6 +25,7 @@ import {
 } from "../shared/setup-checklist";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
+  BOX_MODE_RUN_MS,
   unitRunsDaemon,
   PLUGIN_ID,
   setupEnd,
@@ -34,7 +35,7 @@ import {
   type PlanFacts,
 } from "../server/box-mode-setup";
 import { daemonUnit } from "../server/daemon-unit";
-import { pathBetween } from "../server/login-path";
+import { LOGIN_RUN_MS, pathBetween } from "../server/login-path";
 import { netGuardCovers } from "../server/net-guard-reader.mjs";
 import type { KernelFacts } from "../server/setup-checklist";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
@@ -846,6 +847,11 @@ test("B175: the PATH stands between the two marks, whatever the profile prints a
   assert.equal(pathBetween("hello M\n/a:/b c\nM\nbye", "M"), "/a:/b c");
   for (const output of ["", "M\nM\n", "M\n/a\n", "M\n/a\u0007\nM\n", "M\n/a\n/b\nM\n", "M\n/a\nM\nM\n"])
     assert.equal(pathBetween(output, "M"), null, JSON.stringify(output));
+});
+
+test("B175: the button's four runs in a row end before the app is told that the setup did not start", () => {
+  // The reads, the login shell, reset-failed and systemd-run.
+  assert.ok(BOX_MODE_RUN_MS + LOGIN_RUN_MS + BOX_MODE_RUN_MS + BOX_MODE_RUN_MS < SETUP_READ_MS);
 });
 
 test("B175: a dollar sign in the login shell's PATH is doubled for systemd", () => {
