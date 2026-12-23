@@ -1288,6 +1288,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "HOME_CHOICES",
       "HomeChoice",
       "KEPT_WITHOUT_RECORD",
+      "LINKED_FILES",
       "OTHER_PROJECTS_DATA",
       "PREVIEW_PORT_TAKEN",
       "SHARED_HISTORY_NAME",

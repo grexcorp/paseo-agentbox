@@ -41,7 +41,7 @@ import {
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
-import type { DataFolder } from "./data-dir";
+import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
@@ -807,6 +807,27 @@ export class BuiltInBoxes {
     }
   }
 
+  /**
+   * Replaces each hard link in the `folder` a new box gets with a copy (`DataFolder.ownFiles`, B188): the box could else
+   * write the file's other links, in another project or a package store. Null when done, else how the job ends.
+   */
+  private async ownFiles(folder: string, left: Deadline): Promise<Failed | null> {
+    const { command, data } = this.options;
+    try {
+      await data.ownFiles(folder, () => !left.passed && !command.stopping);
+      return null;
+    } catch (error) {
+      if (command.stopping) return { kind: "failed", failure: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+      if (left.passed) return timedOut(left);
+      const { path, why } = error instanceof NotOwnFile ? error : { path: folder, why: errorCode(error) };
+      return {
+        kind: "failed",
+        failure: "linkedFiles",
+        reason: logLine`no copy of its own for ${outside(path)}: ${outside(why)}`,
+      };
+    }
+  }
+
   /** Whether Podman has a container of the box `name`, running or not; else how a job ends that has to know. */
   private async containerThere(name: string, left: Deadline): Promise<boolean | BoxOutcome> {
     const code = await this.exit(podmanContainerExistsArgv(name), left);
@@ -938,11 +959,18 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
+    // gives it, in box mode, where the daemon is the boxes' user, all it mounts writable of what was there before.
+    const writable = this.boxMode ? [project, found] : [ownedByDaemon ? project : null];
+    for (const folder of writable) {
+      const linked = folder === null ? null : await this.ownFiles(folder, left);
+      if (linked !== null) return linked;
+    }
     // Before the record is written: from then on the home at its place is the project's.
     const kept = own.record === null && project !== null ? await this.keptHome(name, choice, left) : { aside: null };
     if ("kind" in kept) return kept;
 
-    const found = project === null ? null : await this.worktreesFolder(name, project);
     const chosen = await this.port(own, found);
     if ("kind" in chosen) {
       // No record was written: the home comes back, so the next *Create Box* asks again.

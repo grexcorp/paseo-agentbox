@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import {
   chmod,
   lstat,
@@ -14,6 +14,7 @@ import {
   symlink,
   unlink,
   utimes,
+  type FileHandle,
 } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { DATA_FOLDER } from "../shared/box-record";
@@ -138,6 +139,31 @@ export class DataFolder {
     });
   }
 
+  /**
+   * Makes every regular file in the folder `path` that has more than one link a file of its own (`ownCopy`), so nothing
+   * done to the folder's files reaches one outside it. Follows no link: each folder is opened without following one
+   * and its entries are reached through that open folder, so one swapped meanwhile leads nowhere else. Goes over the
+   * folder again until nothing was left to copy, at most `OWN_PASSES` times. Throws `NotOwnFile` at what cannot get
+   * a copy, with that file as it was; the copies made until then stay, as each has the content of its file. Rejects
+   * with `ETIMEDOUT` once `goesOn` says false, checked before each entry and each piece of a file.
+   */
+  ownFiles(path: string, goesOn: () => boolean): Promise<void> {
+    return this.landing.land(async () => {
+      const piece = Buffer.allocUnsafe(COPY_PIECE);
+      for (let pass = 0; pass < OWN_PASSES; pass++) {
+        const root = await openFolder(Buffer.from(path), Buffer.from(path));
+        try {
+          // A folder above it was put aside for a link.
+          if ((await readlink(throughFd(root))) !== path) throw new NotOwnFile(path, "changed meanwhile");
+          if ((await ownFilesIn(root, Buffer.from(path), goesOn, piece)) === 0) return;
+        } finally {
+          await root.close();
+        }
+      }
+      throw new NotOwnFile(path, "changed meanwhile");
+    });
+  }
+
   /** Renames the folder `from` to `to` in one step; rejects with `EEXIST` when anything is at `to`, which stays. */
   moveFolder(from: string, to: string): Promise<void> {
     return this.landing.land(async () => {
@@ -203,6 +229,153 @@ function inTimeOnly(goesOn: () => boolean): void {
   if (!goesOn()) throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
 }
 
+/** How often `ownFiles` goes over a folder whose files get new links meanwhile. */
+const OWN_PASSES = 5;
+/** How many entries of a folder `ownFiles` looks at at once. */
+const LOOKS_AT_ONCE = 64;
+
+/** What `ownFiles` could not make the folder's own: the file or folder, and an error's code or a fixed word. */
+export class NotOwnFile extends Error {
+  constructor(
+    readonly path: string,
+    readonly why: string,
+  ) {
+    super("not a file of its own");
+  }
+}
+
+/** `error`, met at `shown`, as `NotOwnFile`; the end of the time stays what it is. */
+function notOwn(shown: Buffer, error: unknown): unknown {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  if (error instanceof NotOwnFile || code === "ETIMEDOUT") return error;
+  // No folder any more, or a link: it was swapped since it was looked at.
+  const swapped = code === "ELOOP" || code === "ENOTDIR" || code === "ENOENT";
+  return new NotOwnFile(shown.toString(), swapped ? "changed meanwhile" : (code ?? "unknown"));
+}
+
+/** The path through which the open `handle` is reached whatever its own path leads to by now. */
+const throughFd = (handle: FileHandle) => `/proc/self/fd/${handle.fd}`;
+
+/** Opens the folder `path`, never a link; `shown` is its path for a message. */
+async function openFolder(path: Buffer, shown: Buffer): Promise<FileHandle> {
+  try {
+    return await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch (error) {
+    throw notOwn(shown, error);
+  }
+}
+
+/** Gives the files in the open `folder`, and in every folder below, copies of their own; how many it made (`ownFiles`). */
+async function ownFilesIn(folder: FileHandle, shown: Buffer, goesOn: () => boolean, piece: Buffer): Promise<number> {
+  const at = Buffer.from(throughFd(folder));
+  const names = await readdir(at, { encoding: "buffer" }).catch((error: unknown) => {
+    throw notOwn(shown, error);
+  });
+  let copies = 0;
+  for (let i = 0; i < names.length; i += LOOKS_AT_ONCE) {
+    inTimeOnly(goesOn);
+    const some = names.slice(i, i + LOOKS_AT_ONCE);
+    const looks = await Promise.all(some.map((name) => lookAt(below(at, name), below(shown, name))));
+    for (const [n, name] of some.entries()) {
+      inTimeOnly(goesOn);
+      const st = looks[n];
+      const path = below(at, name);
+      const entry = below(shown, name);
+      if (!st) continue;
+      if (st.isDirectory()) {
+        const child = await openFolder(path, entry);
+        try {
+          copies += await ownFilesIn(child, entry, goesOn, piece);
+        } finally {
+          await child.close();
+        }
+      } else if (st.nlink > 1n && !st.isSymbolicLink()) {
+        // A socket, pipe or device has no content to copy. A link's own owner opens nothing.
+        if (!st.isFile()) throw new NotOwnFile(entry.toString(), "no regular file");
+        try {
+          if (await ownCopy(at, name, st, goesOn, piece)) copies++;
+        } catch (error) {
+          throw notOwn(entry, error);
+        }
+      }
+    }
+  }
+  return copies;
+}
+
+/** The entry at `path` itself, null when it is gone. */
+async function lookAt(path: Buffer, shown: Buffer): Promise<BigIntStats | null> {
+  try {
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return null;
+    throw notOwn(shown, error);
+  }
+}
+
+/** The error of a file that is another by now, or another's; `notOwn` names the file. */
+const swappedMeanwhile = () => Object.assign(new Error("changed meanwhile"), { code: "ENOENT" });
+
+/** Whether `a` and `b` are the same file with the same content, as far as its size and time tell. */
+const sameFile = (a: BigIntStats, b: BigIntStats) =>
+  a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs;
+
+/**
+ * Puts a copy of the file `name` in the folder `at`, seen as `seen`, in its place, with its mode and times: written beside
+ * it, then renamed over it. Throws, with nothing left beside it, when another file took its place or it changed while
+ * it was copied. False when its other links are gone by now.
+ */
+async function ownCopy(
+  at: Buffer,
+  name: Buffer,
+  seen: BigIntStats,
+  goesOn: () => boolean,
+  piece: Buffer,
+): Promise<boolean> {
+  const path = below(at, name);
+  const temp = below(at, Buffer.from(`.agentbox-${randomBytes(8).toString("hex")}.tmp`));
+  const source = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = await source.stat({ bigint: true });
+    if (!sameFile(before, seen)) throw swappedMeanwhile();
+    if (before.nlink === 1n) return false;
+    const target = await open(temp, "wx", 0o600);
+    try {
+      try {
+        await copyContent(source, target, goesOn, piece);
+        await target.chmod(Number(before.mode & 0o7777n));
+        await target.utimes(Number(before.atimeNs) / 1e9, Number(before.mtimeNs) / 1e9);
+      } finally {
+        await target.close();
+      }
+      const now = await lstat(path, { bigint: true });
+      if (!sameFile(await source.stat({ bigint: true }), before) || !sameFile(now, before)) throw swappedMeanwhile();
+      await rename(temp, path);
+    } catch (error) {
+      await unlink(temp).catch(() => undefined);
+      throw error;
+    }
+    return true;
+  } finally {
+    await source.close();
+  }
+}
+
+/** Writes what the open file `source` holds from where it stands into `target`, piece by piece. */
+async function copyContent(
+  source: FileHandle,
+  target: FileHandle,
+  goesOn: () => boolean,
+  piece: Buffer,
+): Promise<void> {
+  for (;;) {
+    const { bytesRead } = await source.read(piece, 0, piece.length, null);
+    if (bytesRead === 0) return;
+    await target.writeFile(piece.subarray(0, bytesRead));
+    inTimeOnly(goesOn);
+  }
+}
+
 /** The entries of `folder`, each with its path; as bytes, as a file name need not be UTF-8. */
 async function entriesOf(folder: Buffer): Promise<{ name: Buffer; path: Buffer }[]> {
   const names = await readdir(folder, { encoding: "buffer" });
@@ -241,12 +414,7 @@ async function copyFile(from: Buffer, to: Buffer, goesOn: () => boolean, piece: 
     if (!st.isFile()) return;
     const target = await open(to, "wx", 0o600);
     try {
-      for (;;) {
-        const { bytesRead } = await source.read(piece, 0, piece.length, null);
-        if (bytesRead === 0) break;
-        await target.writeFile(piece.subarray(0, bytesRead));
-        inTimeOnly(goesOn);
-      }
+      await copyContent(source, target, goesOn, piece);
       await target.chmod(st.mode & 0o7777);
       await target.utimes(st.atimeMs / 1000, st.mtimeMs / 1000);
     } finally {

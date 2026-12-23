@@ -73,6 +73,8 @@ export type RunFailure =
   | "portTaken"
   /** Built-in way, a new box: another box's project folder has the chat history name of its project folder (B29). */
   | "sharedHistoryName"
+  /** Built-in way, a new box: a hard link in the project folder could not be replaced with a copy (B188). */
+  | "linkedFiles"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
   /** Built-in way: the host's own Containerfile cannot be used (`server/own-files.ts`): nothing of it built or run. */

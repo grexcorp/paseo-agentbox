@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -13,9 +14,10 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   BOX_ACTION_TIMEOUT_MS,
   BoxActions,
@@ -329,6 +331,43 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   assert.ok(lstatSync(worktrees).isDirectory());
   assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees });
   assert.deepEqual(w.logs, ["box action: new web: done"]);
+});
+
+/** Runs the `chown` the plugin gave Podman for real, to this user's own IDs: the kernel notes it in a file's ctime. */
+function realChown(argv: string[]) {
+  const own = `${process.getuid!()}:${process.getgid!()}`;
+  const args = argv.slice(2).map((arg) => (arg === "1001:1001" ? own : arg));
+  const run = spawnSync("chown", args, { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+/** A file of another project that `inside` (in a project) is a hard link to, as pnpm's store and `git clone` make them. */
+function linkedOutside(root: string, inside: string, text = "module.exports = 1;\n"): string {
+  const file = join(root, "elsewhere", basename(inside));
+  mkdirSync(dirname(file), { recursive: true });
+  mkdirSync(dirname(inside), { recursive: true });
+  writeFileSync(file, text, { mode: 0o640 });
+  utimesSync(file, 1_000_000, 1_000_001.5);
+  linkSync(file, inside);
+  return file;
+}
+
+test("B188: Create Box gives the box's user no file outside the project folder that a hard link in it leads to", async () => {
+  const w = world();
+  const web = w.project("web");
+  const inside = join(web, "node_modules", "dep", "index.js");
+  const outsideFile = linkedOutside(w.root, inside);
+  const before = lstatSync(outsideFile, { bigint: true });
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  realChown(w.podmanRuns().find((argv) => argv[1] === "chown")!);
+  writeFileSync(inside, "the box's\n");
+  const after = lstatSync(outsideFile, { bigint: true });
+  // The one change the other file may see is its link going.
+  assert.equal(after.nlink, 1n);
+  assert.notEqual(lstatSync(inside, { bigint: true }).ino, after.ino);
+  assert.equal(readFileSync(outsideFile, "utf8"), "module.exports = 1;\n");
+  assert.equal(after.mtimeNs, before.mtimeNs);
 });
 
 test("B29: no mount of a box lies above its project folder, and none names paseo.json on its own", async () => {

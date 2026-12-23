@@ -192,6 +192,9 @@ export const BOX_TEXTS = {
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
+  /** *Create Box* could not replace a hard link in the project folder with a copy (B188): the log names the file. */
+  linkedFiles: (name: string) =>
+    `Couldn't create ${quoted(name)}: a file in this project's folder is shared with another folder through a hard link and couldn't be replaced with a copy. The daemon log names the file and says why, for example no disk space. Fix that, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
