@@ -20,6 +20,7 @@ import {
   type Host,
   libSetup,
   nsOwner,
+  oldUnitPlugins,
   oldUnitWorkers,
   onArgs as onArgsOf,
   prepareHost,
@@ -84,7 +85,8 @@ async function startDiagnosis(client: Awaited<ReturnType<typeof answering>>): Pr
 
 /**
  * How the old unit ended, in one line (B147): its result and main process's exit as systemd saw them, its last journal
- * lines, and the end of the old daemon's daemon.log as `on` copied it into its state folder right after the stop.
+ * lines, and of the old daemon's daemon.log, as `on` copied it into its state folder right after the stop (before `on`
+ * as it is in PASEO_HOME), its fatal lines, which tell why it ended with 1, and its end.
  */
 function oldUnitDiagnosis(): string {
   const show = systemctl("show", OLD_UNIT, "-p", "Result,ExecMainCode,ExecMainStatus").stdout.trim();
@@ -95,10 +97,11 @@ function oldUnitDiagnosis(): string {
       encoding: "utf8",
     },
   );
-  const log = join(stateDir(host), "home", "daemon.log");
-  const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-25) : ["no daemon.log"];
+  const log = [join(stateDir(host), "home"), paseoHome].map((home) => join(home, "daemon.log")).find(existsSync);
+  const lines = log === undefined ? ["no daemon.log"] : readFileSync(log, "utf8").split("\n");
+  const fatal = lines.filter((l) => /"level":60|fatal/.test(l)).slice(-10);
   const line = (lines: string[]) => lines.map((l) => l.slice(0, 300)).join(" | ");
-  return `old unit: ${show.replace(/\n/g, " ")} || journal: ${line(`${journal.stdout}${journal.stderr}`.split("\n"))} || daemon.log: ${line(tail)}`;
+  return `old unit: ${show.replace(/\n/g, " ")} || journal: ${line(`${journal.stdout}${journal.stderr}`.split("\n"))} || fatal in daemon.log: ${line(fatal)} || daemon.log: ${line(lines.slice(-25))}`;
 }
 
 /** Runs `script` with sh as the boxes' user, in the daemon's user namespace: its output. */
@@ -173,6 +176,31 @@ test("box mode setup: a data root below a folder the boxes' user may write is re
   );
   assert.equal(readFileSync(join(paseoHome, "config.json"), "utf8"), config);
   assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "active");
+});
+
+test("box mode setup: the test host's old unit stops as inactive also when systemd's signal reaches its required plugin before the daemon", async () => {
+  // systemd signals every process of a unit at a stop, in no set order (B147). The signal to the plugin first, as such
+  // an order: a required plugin that ends by it, before the daemon stops its plugins itself, ends the daemon with 1.
+  const client = await answering();
+  try {
+    await until(
+      async () => (await client.listPlugins()).some((plugin) => plugin.id === "unguard" && plugin.status === "running"),
+      "the test host's required plugin runs",
+      { timeoutMs: 60_000, everyMs: 100 },
+    );
+  } finally {
+    await client.close();
+  }
+  const plugins = oldUnitPlugins(host);
+  assert.equal(plugins.length, 1, plugins.join(" "));
+  try {
+    process.kill(Number(plugins[0]), "SIGTERM");
+    assert.equal(systemctl("stop", OLD_UNIT).status, 0);
+    assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive", oldUnitDiagnosis());
+  } finally {
+    // The next test moves the running daemon.
+    systemctl("start", OLD_UNIT);
+  }
 });
 
 test("box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data", async () => {

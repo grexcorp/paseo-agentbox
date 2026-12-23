@@ -354,6 +354,24 @@ export function removeHost(host: Host): void {
 /** `/<terminal worker socket's file>` in its folder: `tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock`. */
 const TERMINAL_SOCKET_FILE_BYTES = "/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
 
+/** The pids of the processes in the old unit's cgroup whose command line `matches`. */
+function oldUnitPids(host: Host, matches: (argv: string[]) => boolean): string[] {
+  const group = systemctl("show", host.oldUnit, "--property=ControlGroup", "--value").stdout.trim();
+  const procs =
+    group === "" ? "" : sh("find", [`/sys/fs/cgroup${group}`, "-name", "cgroup.procs", "-exec", "cat", "{}", "+"]);
+  return procs.split("\n").filter((pid) => {
+    try {
+      return pid !== "" && matches(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The pids of the plugin processes of the old daemon: the test host's one plugin, `unguardPlugin`'s. */
+export const oldUnitPlugins = (host: Host): string[] =>
+  oldUnitPids(host, (argv) => argv.some((arg) => arg.endsWith("/plugins/plugin-process.js")));
+
 /**
  * The pids of the terminal workers that run in the old unit's cgroup from PASEO_HOME's copy, as Paseo starts them
  * (`<copy>/terminal-worker.mjs --paseo-terminal-worker <record id>`), once at least one runs.
@@ -362,17 +380,9 @@ export async function oldUnitWorkers(host: Host): Promise<string[]> {
   let workers: string[] = [];
   await until(
     () => {
-      const group = systemctl("show", host.oldUnit, "--property=ControlGroup", "--value").stdout.trim();
-      const procs =
-        group === "" ? "" : sh("find", [`/sys/fs/cgroup${group}`, "-name", "cgroup.procs", "-exec", "cat", "{}", "+"]);
-      workers = procs.split("\n").filter((pid) => {
-        try {
-          const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
-          const marker = argv.indexOf("--paseo-terminal-worker");
-          return marker > 0 && argv[marker - 1]!.startsWith(join(host.paseoHome, "terminal-worker") + "/");
-        } catch {
-          return false;
-        }
+      workers = oldUnitPids(host, (argv) => {
+        const marker = argv.indexOf("--paseo-terminal-worker");
+        return marker > 0 && argv[marker - 1]!.startsWith(join(host.paseoHome, "terminal-worker") + "/");
       });
       return workers.length > 0;
     },
