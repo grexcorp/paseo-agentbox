@@ -405,7 +405,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoCliPathUnit: {
     title: "Get this computer ready for box mode",
     why: "The systemd unit's PATH needs one more folder",
-    more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put ~/${BOX_MODE_LIB}/cli first in it.`,
+    more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put %h/${BOX_MODE_LIB}/cli first in it.`,
     act: "docs",
   },
   boxModeSetpriv: NO_STEP,

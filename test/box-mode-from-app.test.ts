@@ -819,7 +819,8 @@ test("B175: no login shell in box mode, nor while anything else is missing", asy
 test("B175: no start of an agent starts a login shell", async (t) => {
   const host = readyHost();
   const { h } = start(t, host);
-  await h.runHook("agent.open.before", { request: openRequest() }).catch(() => undefined);
+  // This host's setup is not complete for a start; one that goes through: test/launch-wrap.test.ts.
+  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /setup is not complete/);
   assert.equal(logins(host), 0);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.equal(logins(host), 1);

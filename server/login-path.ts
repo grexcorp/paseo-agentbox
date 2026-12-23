@@ -112,7 +112,12 @@ export async function readLoginPath(
     // A zshenv may name another folder for zsh's other start files (ZDOTDIR), which were not checked above and are not
     // the ones the app's command writes to: a zsh that reads its zshenv alone looks, before the login shell starts.
     if (!/^[\w./+-]+$/.test(program.found)) return { ok: false, reason: logLine`the path of zsh is no plain one` };
-    argv.push("-c", `if [[ -v ZDOTDIR ]]; then echo ${mark}; else exec ${program.found} -l -c '${script}'; fi`);
+    // Set only by a later file, or only in a login shell, it is seen afterwards: such a PATH does not count either.
+    const look = `if [[ -v ZDOTDIR ]]; then echo ${mark}; fi`;
+    argv.push(
+      "-c",
+      `if [[ -v ZDOTDIR ]]; then echo ${mark}; else exec ${program.found} -l -c '${script}; ${look}'; fi`,
+    );
   }
   const run = await command.runHost("systemd-run", argv, BOX_COMMAND_ENV, LOGIN_RUN);
   return run.read<LoginPath, LoginPath, LoginPath>({
@@ -120,8 +125,9 @@ export async function readLoginPath(
     failed: (reason) => ({ ok: false, reason }),
     answer: ({ code, stdout }) => {
       if (code !== 0) return { ok: false, reason: logLine`exit ${outside(code)}` };
-      if (stdout.endsWith(`${mark}\n`) && stdout.split(mark).length === 2)
-        return { ok: false, reason: logLine`zsh's own zshenv sets ZDOTDIR` };
+      // The mark alone, or once more after the PATH.
+      if (kind === "zsh" && [2, 4].includes(stdout.split(mark).length))
+        return { ok: false, reason: logLine`a start file of zsh sets ZDOTDIR` };
       const path = pathBetween(stdout, mark);
       if (path === null) return { ok: false, reason: logLine`the login shell printed no PATH` };
       const bash = BASH_PROFILES.find((name) => there.has(join(home, name))) ?? ".profile";

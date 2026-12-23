@@ -51,7 +51,7 @@ if [ "$1" = -l ]; then shift; f="\${ZDOTDIR:-$HOME}/.zprofile"; [ ! -f "$f" ] ||
 [ "$1" = -c ] && eval "$2"
 `;
 
-test("B175: zsh is read with `.zprofile`; one whose zshenv names another folder for its start files (ZDOTDIR) runs none of them and is not read", async () => {
+test("B175: zsh is read with `.zprofile`; one whose zshenv names another folder for its start files (ZDOTDIR) runs none of them and is not read, nor one where a later file does", async () => {
   const zsh = process.env.AGENTBOX_TEST_ZSH ?? join(tempDir("av-zsh-"), "zsh");
   if (process.env.AGENTBOX_TEST_ZSH === undefined) executable(zsh, ZSH);
   const home = tempDir("av-login-");
@@ -70,6 +70,12 @@ test("B175: zsh is read with `.zprofile`; one whose zshenv names another folder 
     assert.match(String(elsewhere.reason), /ZDOTDIR/);
     assert.throws(() => readFileSync(join(home, "ran")), /ENOENT/, how);
   }
+  // Set by a later start file: the PATH does not count, as the files of that folder were not checked.
+  writeFileSync(join(home, ".zshenv"), "");
+  writeFileSync(join(home, ".zprofile"), `${FIRST}ZDOTDIR=$HOME/z\n`);
+  const later = await readLoginPath({ shell: zsh, home }, [], direct);
+  assert.ok(!later.ok);
+  assert.match(String(later.reason), /ZDOTDIR/);
 });
 
 test("B175: the profile the copied command makes is one the plugin reads, also with a umask that lets the group write", async () => {

@@ -757,7 +757,8 @@ It is judged by the rule and on the `PATH` setup.sh then judges (BM21).
 A `PATH` that cannot be read gives one log line why, and the daemon's own counts.
 The shell starts only outside box mode, never at an agent's start, and only when `checkStartFile` passes every file it
 reads at its start (B26).
-A zsh whose zshenv sets `ZDOTDIR` ends before it reads that folder and counts as not read.
+A zsh whose zshenv sets `ZDOTDIR` ends before it reads that folder; set there or by a later file, the `PATH` counts as
+not read.
 It runs in a systemd user unit that ends after 3 seconds with everything the profile started.
 Its output counts as one `PATH` between two marks, without control characters, of at most 64 KiB in all.
 The button's runs together stay below the time the app waits, so no setup starts after the app was told it did not.
@@ -812,11 +813,12 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   did" in `test/box-mode-setup-from-app.test.ts`
 - "B175: the profile named is the first bash reads, `.profile` with none there and for sh; any other shell is not
   read", "B175: zsh is read with `.zprofile`; one whose zshenv names another folder for its start files (ZDOTDIR) runs
-  none of them and is not read", "B175: the profile the copied command makes is one the plugin reads, also with a umask
+  none of them and is not read, nor one where a later file does", "B175: the profile the copied command makes is one the plugin reads, also with a umask
   that lets the group write" in `test/login-path.test.ts`
 - "B175: a setup killed before it had its files in LIB begins anew at the next try; killed later, the next one is
   refused with the way back, which works" in `test/box-mode-setup-from-app.test.ts`
-- "B175: no start of an agent starts a login shell" in `test/box-mode-from-app.test.ts`
+- "B175: no start of an agent starts a login shell" in `test/box-mode-from-app.test.ts`, "B175: a start that goes
+  through never asks for the host user's login shell; the setup checklist does" in `test/launch-wrap.test.ts`
 - "B175: with a real systemd the setup's refusal is read from its ended unit, a new try replaces it, and dollar and
   percent signs reach the setup unchanged", "B175: with a real systemd the login shell's PATH is read, and a profile
   that hangs, floods or leaves processes ends in its time with nothing left" in `test/box-mode/setup.test.ts`

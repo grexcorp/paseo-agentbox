@@ -411,7 +411,9 @@ function setupLines(facts: SetupFacts): SetupLine[] {
   // The unit the setup stops goes with the button, for its dialog.
   const stops = BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   const { end, cliPath } = facts.boxMode;
-  const said = SETUP_SAYS.includes(boxMode.reason) ? (end?.said ?? null) : null;
+  // A setup that stopped halfway may be a later one than the unit's, started by hand: only its own words count.
+  const own = boxMode.reason !== "boxModeSetupStuck" || end?.kind === "left";
+  const said = SETUP_SAYS.includes(boxMode.reason) && own ? (end?.said ?? null) : null;
   const profile = boxMode.reason === "boxModeNoCliPath" && cliPath?.ok === false ? cliPath.profile : null;
   lines.push({
     ...boxMode,

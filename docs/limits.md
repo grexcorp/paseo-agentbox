@@ -269,8 +269,8 @@ starter refuses with a sentence of its own.
 What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
 
 The setup from the app reads your login shell's `PATH` only from bash, zsh, sh and dash, and only when the shell ends
-within 3 seconds. With another shell (such as fish), a slower profile, or a start file others may write, or a zsh whose
-zshenv names another folder for its start files (`ZDOTDIR`), the `PATH` of the daemon's unit counts instead
+within 3 seconds. With another shell (such as fish), a slower profile, or a start file others may write, or a zsh one of whose
+start files names another folder for its start files (`ZDOTDIR`), the `PATH` of the daemon's unit counts instead
 (docs/setup.md, "Which `PATH` counts"). A line in a file only interactive shells
 read (`.bashrc` behind its check for one, `.zshrc`) is not seen: the command the app copies writes to the profile.
 

@@ -669,6 +669,13 @@ test("B175: how the last setup ended is its own reason; one that can't be put ba
   // A setup that was killed, also once its unit is gone after a restart: never said to be set up.
   for (const over of [{ unit: "failed" } as const, {}])
     assert.deepEqual(await line({ ...over, setUp: "halfway" }), ["red", "boxModeSetupStuck", undefined, undefined]);
+  // One started by hand stopped after the app's was refused: the refusal is not its reason.
+  assert.deepEqual(await line({ ...end("refused"), setUp: "halfway" }), [
+    "red",
+    "boxModeSetupStuck",
+    undefined,
+    undefined,
+  ]);
   assert.deepEqual(await line({ setUp: "done" }), ["yellow", "boxModeSetUpAlready", undefined, undefined]);
   assert.deepEqual(await line({ unit: "failed" }), ["yellow", "boxModeFailed", undefined, undefined]);
   for (const over of [{}, { unit: "failed" } as const, end("refused"), end("back")])

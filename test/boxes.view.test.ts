@@ -2809,7 +2809,7 @@ test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be
   }
   const { line, opens } = stepOf("boxModeNoCliPathUnit", "yellow");
   assert.match(line.text ?? "", /systemd unit/);
-  assert.ok(opens !== null && "more" in opens && opens.more.includes("~/.local/lib/paseo-box/cli"));
+  assert.ok(opens !== null && "more" in opens && opens.more.includes("Put %h/.local/lib/paseo-box/cli first"));
 });
 
 test("B175: what the setup itself said stands in the opened step alone, never in the row, the summary or the report", () => {
