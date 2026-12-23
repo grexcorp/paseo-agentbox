@@ -342,6 +342,28 @@ test("built-in mode in box mode: a terminal runs in the project's box through th
     .catch(() => {});
 });
 
+test("OS4 B161 built-in mode in box mode: a terminal's background command in a session of its own ends with the terminal, and another terminal's runs on", async () => {
+  // Seconds no other test sleeps; the terminals' own shells name them too, so only the command's first word is looked for.
+  const running = (seconds: number) => inBoxRunning(`^[s]leep ${seconds} $`);
+  const open = async (seconds: number) => {
+    const created = await c().createTerminal(project, `background ${seconds}`, undefined, {
+      workspaceId: wsId,
+      command: "sh",
+      args: ["-c", `trap "" TERM HUP; (setsid sleep ${seconds} &); while :; do sleep 1; done`],
+    });
+    assert.ok(created.terminal, `${JSON.stringify(created)}\n${pluginLog()}`);
+    await until(() => running(seconds) !== "", `sleep ${seconds} runs`, { timeoutMs: 60_000, everyMs: 250 });
+    return created.terminal.id;
+  };
+  const first = await open(7161);
+  const second = await open(7162);
+  await c().killTerminal(first);
+  await until(() => running(7161) === "", "the background command ends", { timeoutMs: 30_000, everyMs: 250 });
+  assert.notEqual(running(7162), "", "the other terminal's runs on");
+  await c().killTerminal(second);
+  await until(() => running(7162) === "", "the other's ends too", { timeoutMs: 30_000, everyMs: 250 });
+});
+
 test("OS10 B165 built-in mode in box mode: a worktree's setup copies a file out of the source checkout in the box, and a terminal there knows its path", async () => {
   const opened = await c().openProject(tree);
   assert.ok(opened.workspace, JSON.stringify(opened));

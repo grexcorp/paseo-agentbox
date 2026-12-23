@@ -322,7 +322,8 @@ test("B154: podman start runs through the words of the wrap, the session itself 
   assert.deepEqual(systemdRuns(b.dir), [`${SCOPE_OPTIONS.join(" ")} ${b.podman} start ${containerName("shop")}`]);
   assert.deepEqual(
     b.runs().map((r) => r.argv[0]),
-    ["start", "exec"],
+    // The session, then the look at its end that nothing of it runs on (OS4).
+    ["start", "exec", "exec"],
   );
 });
 
@@ -677,6 +678,202 @@ test("OS4: the watcher of a starter killed hard removes only its own session fil
   assert.equal(readFileSync(mine, "utf8"), later);
 });
 
+/** The processes whose arguments hold `word`, that are children of `parent`. */
+function childrenOf(parent: number, word: string): number[] {
+  return readdirSync("/proc")
+    .filter((name) => /^[0-9]+$/.test(name))
+    .map(Number)
+    .filter((pid) => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        if (Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]) !== parent) return false;
+        return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(word);
+      } catch {
+        return false;
+      }
+    });
+}
+
+/** Whether `pid` runs: also not a process that ended and nobody has waited for yet. */
+function runs(pid: number): boolean {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A session's script: two background commands, each in a session and process group of its own, one a child of the
+ * session's shell and one whose parent has ended, then `rest`. Each notes its pid beside `file`, the session last.
+ */
+const withBackground = (file: string, rest: string, before = "") => [
+  "sh",
+  "-c",
+  `${before}
+  setsid sh -c 'echo $$ > ${file}.child; exec sleep 600' &
+  (setsid sh -c 'echo $$ > ${file}.orphan; exec sleep 600' &)
+  while [ ! -s ${file}.child ] || [ ! -s ${file}.orphan ]; do sleep 0.02; done
+  echo $$ > ${file}
+  ${rest}`,
+];
+const DEAF = `trap "" TERM HUP;`;
+const FOREVER = "while :; do sleep 0.1; done";
+
+/** A session of `b` that runs `command`, with the pids of its starter, Podman's client, watcher and processes. */
+async function sessionOf(b: Box, name: string, command: (file: string) => string[]) {
+  const file = join(b.dir, name);
+  const child = spawn(process.execPath, argv(b, command(file)), { env: b.env, stdio: "ignore" });
+  const noted = (path: string) => existsSync(path) && readFileSync(path, "utf8").endsWith("\n");
+  await until(() => noted(file), "the session runs");
+  const pids = [file, `${file}.child`, `${file}.orphan`].filter(noted).map((f) => Number(readFileSync(f, "utf8")));
+  const mine = join(b.state, "sessions", String(child.pid));
+  const [client] = childrenOf(child.pid!, "-i");
+  const [watcher] = childrenOf(child.pid!, mine);
+  assert.ok(client && watcher, "Podman's client and the watcher run");
+  return { child, file, pids, mine, client, watcher };
+}
+type Session = Awaited<ReturnType<typeof sessionOf>>;
+
+/** `end` on a session that runs `command` ends all of it, and nothing of a second session of the same box. */
+async function endsWhole(command: (file: string) => string[], end: (s: Session) => unknown) {
+  const b = box();
+  const other = await sessionOf(b, "other", (file) => withBackground(file, FOREVER));
+  const s = await sessionOf(b, "session", command);
+  try {
+    await end(s);
+    const code = await ended(s.child);
+    // The starter ends only after the session; after its SIGKILL the watcher does the same.
+    if (s.child.signalCode !== "SIGKILL")
+      assert.deepEqual(
+        [s.pids.filter(runs), existsSync(s.mine)],
+        [[], false],
+        "nothing runs, the session file is gone",
+      );
+    await until(() => !existsSync(s.mine), "the session file goes", { timeoutMs: 20_000 });
+    assert.deepEqual(s.pids.filter(runs), [], "nothing of the session runs");
+    assert.deepEqual(other.pids.filter(runs), other.pids, "the other session runs on");
+    assert.ok(existsSync(other.mine) && other.child.exitCode === null);
+    return { code, signals: b.runs().map((r) => r.argv.at(-1)) };
+  } finally {
+    for (const pid of [...s.pids, ...other.pids]) if (runs(pid)) process.kill(pid, "SIGKILL");
+    await ended(other.child);
+  }
+}
+const termAll = (s: Session) => {
+  for (const pid of [s.child.pid!, s.client!, s.watcher!]) process.kill(pid, "SIGTERM");
+};
+
+test("OS4 B161: TERM to the starter, Podman's client and the watcher at once, as systemd ends the daemon's unit, ends a session that ignores TERM by KILL, and only then the starter", async () => {
+  const { signals } = await endsWhole((file) => withBackground(file, FOREVER, DEAF), termAll);
+  assert.ok(signals.includes("TERM") && signals.includes("KILL"));
+});
+
+test("OS4 B161: the end of Podman's client alone ends the session in the box", async () => {
+  const { code } = await endsWhole(
+    (file) => withBackground(file, FOREVER),
+    (s) => process.kill(s.client!, "SIGKILL"),
+  );
+  assert.equal(code, 137);
+});
+
+test("OS4 B161: background commands in process groups of their own, also with their parent gone, end with the session: at a signal, and at its normal end, whose code stays the command's", async () => {
+  await endsWhole(
+    (file) => withBackground(file, FOREVER),
+    (s) => s.child.kill("SIGTERM"),
+  );
+  const { code } = await endsWhole(
+    (file) => withBackground(file, `while [ ! -e ${file}.quit ]; do sleep 0.02; done; exit 7`),
+    (s) => writeFileSync(`${s.file}.quit`, ""),
+  );
+  assert.equal(code, 7);
+});
+
+test("OS4 B161: a child in the session's own process group ends with it, also where the box's sh is dash", async () => {
+  await endsWhole(
+    (file) => ["sh", "-c", `sleep 600 & echo $! > ${file}.child; echo $$ > ${file}; wait; ${FOREVER}`],
+    (s) => s.child.kill("SIGTERM"),
+  );
+});
+
+test("OS4 B161: a process that cleared its environment ends with the session while its parent, or its kernel session, is the session's", async () => {
+  await endsWhole(
+    (file) => [
+      "sh",
+      "-c",
+      `env -i setsid sleep 600 & echo $! > ${file}.child
+      (env -i sleep 600 & echo $! > ${file}.orphan)
+      echo $$ > ${file}; ${FOREVER}`,
+    ],
+    (s) => s.child.kill("SIGTERM"),
+  );
+});
+
+test("OS4 B161: TERM to all three, then SIGKILL to the starter before the grace is over: the watcher ends the session and removes its file", async () => {
+  await endsWhole(
+    (file) => withBackground(file, FOREVER, DEAF),
+    async (s) => {
+      termAll(s);
+      await until(() => !runs(s.client!), "Podman's client is gone");
+      s.child.kill("SIGKILL");
+    },
+  );
+});
+
+test("OS4 B161: when a process above the starter's parent ends (the daemon above its terminal worker), the session runs on and takes input", async () => {
+  const b = box();
+  const file = join(b.dir, "session-pid");
+  const said = join(b.dir, "said");
+  const fifo = join(b.dir, "input");
+  spawnSync("mkfifo", [fifo]);
+  const command = ["sh", "-c", `echo $$ > ${file}; read -r line; echo "$line" > ${said}`];
+  // The daemon starts the worker, which starts the starter and stays; the worker reads its input from the fifo.
+  const worker = `const { spawn } = require("node:child_process");
+    const c = spawn(process.execPath, ${JSON.stringify(argv(b, command))}, { stdio: ["inherit", "ignore", "ignore"] });
+    c.on("exit", (code) => process.exit(code));`;
+  const daemon = spawn(
+    "/bin/sh",
+    ["-c", '"$1" -e "$2" <> "$3" & echo $!; wait', "sh", process.execPath, worker, fifo],
+    { env: b.env, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const workerPid = Number(await new Promise<string>((done) => daemon.stdout.once("data", (d) => done(String(d)))));
+  await until(() => existsSync(file) && readFileSync(file, "utf8").endsWith("\n"), "the session runs");
+  const session = Number(readFileSync(file, "utf8"));
+  const [starter] = childrenOf(workerPid, b.script);
+  assert.ok(starter);
+  daemon.kill("SIGKILL");
+  await ended(daemon);
+  // Longer than the starter takes to see that its own parent is gone.
+  const since = Date.now();
+  await until(() => Date.now() - since > 2500, "two looks at the parent", { timeoutMs: 5000 });
+  assert.ok(runs(starter) && runs(session), "the session runs on");
+  assert.ok(!b.runs().some((r) => r.argv.at(-1) === "TERM"));
+  writeFileSync(fifo, "hello\n");
+  await until(() => !runs(starter), "the session ends by itself", { timeoutMs: 10_000 });
+  assert.equal(readFileSync(said, "utf8"), "hello\n");
+});
+
+test("OS4 B161: while Podman does not answer, the starter still ends, well below the 90 s systemd waits for a unit", async () => {
+  const b = box();
+  // The limits as shipped; the run has a grace of 1 s in place of 5, which the limit of each call follows.
+  const grace = "const GRACE_MS = 5000;";
+  assert.equal(OWN_STARTER_SOURCE.split(grace).length, 2);
+  assert.match(OWN_STARTER_SOURCE, /^const END_MS = 30000;$/m);
+  writeFileSync(b.script, OWN_STARTER_SOURCE.replace(grace, "const GRACE_MS = 1000;"));
+  const s = await sessionOf(b, "session", (file) => withBackground(file, FOREVER));
+  writeFileSync(join(b.dir, "podman-silent"), "");
+  const since = Date.now();
+  termAll(s);
+  await ended(s.child);
+  assert.ok(Date.now() - since < 15_000, `${Date.now() - since} ms`);
+  assert.ok(existsSync(s.mine), "the session file stays for the watcher, as something may still run");
+  // Podman answers again: the watcher ends what the starter could not.
+  rmSync(join(b.dir, "podman-silent"));
+  await until(() => !existsSync(s.mine), "the watcher removes the file", { timeoutMs: 30_000 });
+  assert.deepEqual(s.pids.filter(runs), []);
+});
+
 test("OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the session runs", async () => {
   const b = box();
   const go = join(b.dir, "go");
@@ -996,7 +1193,8 @@ test("OS7: while the box is being created, two starters each say so once, wait f
       .runs()
       .map((r) => r.argv[0])
       .sort(),
-    ["exec", "exec", "start", "start"],
+    // For each its start, its session and the look at its end that nothing of it runs on (OS4).
+    ["exec", "exec", "exec", "exec", "start", "start"],
   );
   for (const s of starters) assert.equal(s.stderr(), said, "said once");
   assert.deepEqual(sessions(b), []);

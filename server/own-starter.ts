@@ -69,12 +69,15 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    variables its environment holds in the form the table of server/start-env.mjs asks for (its text is in the
  *    starter's as it is: `START_ENV_SOURCE`; a named `TZ` it lacks: the host's zone), each taken by Podman from the
  *    starter's environment (the value never stands in an argument). `-t` only when its own input is a terminal. The
- *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command; a program given as
+ *    shell in the box marks the session (`SESSION_MARK_ENV`), notes its pid and start time in
+ *    `/tmp/agentbox-session-<id>` and then becomes the command; a program given as
  *    an absolute path the box cannot run (Paseo found it on the host) is taken by its name from the box's `PATH`.
- * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
- *    (TERM to its process group, HUP for a service, KILL after a grace) and exits with the session's code. Its session file goes on
- *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
- *    session in the box and removes the file when the starter ends without doing so (SIGKILL).
+ * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, once its parent is gone, or once Podman's exec has ended (the
+ *    command ended, or only Podman's client did), it ends every process of the session in the box: TERM (HUP for a
+ *    service), KILL after a grace. It exits with the session's code once none runs, or after a fixed limit when Podman
+ *    does not answer; its session file goes only when none runs. A watcher of its own (a shell in a session of its own
+ *    that ignores TERM and reads a pipe only the starter holds) does the same and removes the file when the starter
+ *    ends without having done so (SIGKILL, or Podman did not answer).
  * 5. Outside box mode, while the session runs, it opens the transcripts folder of its working folder (the project
  *    folder's, or a worktree's once Claude makes it) and new transcripts in the box for reading (`chmod o+rX` through
  *    `find -P`, in the box, never from the host), so the daemon user reads the history.
@@ -285,6 +288,12 @@ export const CREATE_WAIT_MS = BUILT_IN_NEW_TIMEOUT_MS + 60_000;
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
 
+/**
+ * The variable that marks each process of a session in the box with the session's id: what the session starts inherits
+ * it, so its end finds them all, also those in a process group of their own or whose parent has ended.
+ */
+export const SESSION_MARK_ENV = "AGENTBOX_SESSION";
+
 /** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
@@ -329,6 +338,7 @@ const CLAUDE_TOKEN_ENV = ${JSON.stringify(CLAUDE_TOKEN_ENV)};
 const TOKEN_PLACEHOLDER = ${JSON.stringify(TOKEN_PLACEHOLDER)};
 const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
 const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
+const SESSION_MARK_ENV = ${JSON.stringify(SESSION_MARK_ENV)};
 const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
 const JOB_FILE = ${JSON.stringify(JOB_FILE)};
 const CREATING_FILE = ${JSON.stringify(CREATING_FILE)};
@@ -341,6 +351,12 @@ const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
 const SAY = ${JSON.stringify(OWN_STARTER_SENTENCES)};
 const GRACE_MS = 5000;
+// Ending a session: one podman exec waits in the box at most twice the grace, and all of it stays far below the 90 s
+// systemd gives a unit to stop.
+const END_EXEC_MS = 2 * GRACE_MS + 2000;
+const END_MS = 30000;
+const END_TRIES = 3;
+const END_PAUSE_MS = 500;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
@@ -542,8 +558,9 @@ if (routes.status === 0) {
   if (lost) fail("noNetwork");
 }
 
-// Where the session's shell in the box notes its pid.
-const pidFile = SESSION_PID_PREFIX + randomBytes(8).toString("hex");
+// The session's id, and where its shell in the box notes its pid and start time.
+const sessionId = randomBytes(8).toString("hex");
+const pidFile = SESSION_PID_PREFIX + sessionId;
 
 // 2c. A service's port, by the label the box's preview port stands in: that one Podman publishes already, which reaches no
 // 127.0.0.1 in the box. The others of that range stay free for the boxes: one is kept for a box also while it has no
@@ -598,8 +615,13 @@ if (options.servicePort !== null) {
 
 // 3. The session in the box. Paseo looks the provider's program up on the host and hands over that absolute path; only
 // the box knows what lies there, so its shell runs the program of that name on the box's PATH when it is no program.
+// The first shell only sets the session's mark and becomes the second, which so has it from its start, before the pid
+// is noted.
+const START_TIME = 'started() { r=$(cat "/proc/$1/stat" 2>/dev/null) || return 1; r=\${r##*) }; set -- $r; echo "\${20}"; }';
+const MARK_SCRIPT = 'export ' + SESSION_MARK_ENV + '="$1"; script=$2; shift 2; exec sh -c "$script" sh "$@"';
 const SESSION_SCRIPT = [
-  'echo $$ > "$1"; shift',
+  START_TIME,
+  'echo "$$ $(started $$)" > "$1"; shift',
   'case "$1" in /*) if ! { [ -f "$1" ] && [ -x "$1" ]; }; then name=\${1##*/}; shift; set -- "$name" "$@"; fi ;; esac',
   'exec "$@"',
 ].join("\\n");
@@ -615,8 +637,10 @@ const child = spawn(
     container,
     "sh",
     "-c",
-    SESSION_SCRIPT,
+    MARK_SCRIPT,
     "sh",
+    sessionId,
+    SESSION_SCRIPT,
     pidFile,
     ...command,
   ],
@@ -624,34 +648,82 @@ const child = spawn(
 );
 child.on("error", () => fail("podman"));
 
-// 4. Ends the session in the box on any end of its own: a signal, or its parent gone. A service's shell gets HUP, as from
-// a terminal that closes: an interactive shell ignores TERM, and its service would hold the port in the box until KILL.
+// 4. Ends the session in the box, with all it started there, on any end: a signal, its parent gone, the end of Podman's
+// exec (which alone does not end the session) or of the command (whose background commands may run on). A service's
+// shell gets HUP, as from a terminal that closes: an interactive shell ignores TERM, and its service would hold the port
+// in the box until KILL.
 const END_SIGNAL = options.servicePort === null ? "TERM" : "HUP";
-const KILL_SCRIPT = 'p=$(cat -- "$1" 2>/dev/null) || exit 0; kill -"$2" -- -"$p" 2>/dev/null || kill -"$2" "$p" 2>/dev/null; exit 0';
-const killArgs = (signal, script = KILL_SCRIPT) =>
-  ["exec", "--user=" + BOX_USER, container, "sh", "-c", script, "sh", pidFile, signal];
-function killInBox(signal) {
-  spawnSync(podman, killArgs(signal), { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
-}
+// The one script that ends a session, run in the box by the starter and its watcher: LEFT_PROGRAM, file, id, seconds to wait for the
+// shell to note its pid, seconds to wait for the end, signal. Exit 0: nothing of the session runs; 3: something still
+// does; anything else: no answer. The session's processes are the noted one, those with the mark in their environment,
+// and, for one that changed its own, the children of these and the others of their kernel sessions (0: one the box
+// does not see). KILL is sent until none is left, as a process may start another meanwhile.
+const LEFT_PROGRAM = [
+  '$0 == "--" { marks = 1; next }',
+  '!marks && $1 == "State:" { state = $2 }',
+  '!marks && $1 == "Pid:" { pid = $2; parent[pid] = 0; dead[pid] = state ~ /^[ZX]/ }',
+  '!marks && $1 == "PPid:" { parent[pid] = $2 }',
+  '!marks && $1 == "NSsid:" { group[pid] = $2 }',
+  'marks && /^==> .proc.[0-9]+.environ <==$/ { split($2, path, "/"); at = path[3]; next }',
+  'marks && $0 == mark { hit[at] = 1 }',
+  'END {',
+  '  if (root != "") hit[root] = 1',
+  '  do {',
+  '    more = 0',
+  '    for (p in parent) if (p in hit && group[p] > 0) ours[group[p]] = 1',
+  '    for (p in parent) if (p + 0 > 1 && !(p in hit) && (parent[p] in hit || group[p] in ours)) { hit[p] = 1; more = 1 }',
+  '  } while (more)',
+  '  for (p in parent) if (p in hit && !dead[p]) printf "%s ", p',
+  '}',
+].join("\\n");
+const END_SCRIPT = [
+  'program=$1 file=$2 id=$3 note=$(($(date +%s) + $4)) patience=$5 signal=$6',
+  START_TIME,
+  'left() {',
+  '  root=',
+  '  if read -r p at 2>/dev/null < "$file" && [ -n "$at" ] && [ "$(started "$p")" = "$at" ]; then root=$p; fi',
+  '  { cat /proc/[0-9]*/status; echo --; head -c 4194304 /proc/[0-9]*/environ | tr "\\\\000" "\\\\n"; } 2>/dev/null |',
+  '    awk -v root="$root" -v mark="' + SESSION_MARK_ENV + '=$id" "$program"',
+  '}',
+  'while [ ! -s "$file" ] && [ "$(date +%s)" -lt "$note" ]; do sleep 0.1; done',
+  'last=$(($(date +%s) + patience)) sent=',
+  'while :; do',
+  '  pids=$(left) || exit 4',
+  '  [ -n "$pids" ] || break',
+  '  if [ -z "$sent" ] || [ "$signal" = KILL ]; then kill -s "$signal" $pids 2>/dev/null; sent=1; fi',
+  '  [ "$(date +%s)" -lt "$last" ] || exit 3',
+  '  sleep 0.1',
+  'done',
+  'rm -f -- "$file"',
+  'exit 0',
+].join("\\n");
+const GRACE_S = GRACE_MS / 1000;
+const endArgs = (noteS, patienceS, signal) =>
+  ["exec", "--user=" + BOX_USER, container, "sh", "-c", END_SCRIPT, "sh", LEFT_PROGRAM, pidFile, sessionId, String(noteS), String(patienceS), signal];
 
 // 4b. The watcher, for an end the starter cannot handle (SIGKILL): a shell in a session of its own, reading a pipe
-// only the starter holds. Its read ends when the starter's process does, in any way; if the session file still names
+// only the starter holds. It ignores the TERM systemd sends to every process of the daemon's unit, and so do the
+// Podman calls it makes. Its read ends when the starter's process does, in any way; if the session file still names
 // the starter then, the starter did not end the session itself: the watcher ends it in the box (waiting up to the grace
 // for the shell there to note its pid) and removes the file, only while it still names the starter.
-const WAIT_KILL_SCRIPT =
-  'i=0; while [ ! -s "$1" ] && [ "$i" -lt ' + GRACE_MS / 100 + ' ]; do sleep 0.1; i=$((i+1)); done; ' + KILL_SCRIPT;
 const WATCH_SCRIPT = [
-  'f=$1 me=$2 podman=$3; shift 3',
+  'trap "" TERM INT HUP',
+  'f=$1 me=$2; shift 2',
   'read -r _ || :',
   'mine() { [ "$(cat -- "$f" 2>/dev/null)" = "$me" ]; }',
   'mine || exit 0',
-  '"$podman" "$@" ' + END_SIGNAL + ' >/dev/null 2>&1',
-  'sleep ' + GRACE_MS / 1000,
-  '"$podman" "$@" KILL >/dev/null 2>&1',
+  'limit=; command -v timeout >/dev/null 2>&1 && limit="timeout -s KILL ' + END_EXEC_MS / 1000 + '"',
+  'podman=$1 signal=$2; shift 2',
+  '$limit "$podman" "$@" ' + GRACE_S + ' 0 "$signal" >/dev/null 2>&1',
+  'sleep ' + GRACE_S,
+  'for _ in ' + Array.from({ length: END_TRIES }, (_, i) => i + 1).join(" ") + '; do',
+  '  $limit "$podman" "$@" 0 ' + GRACE_S + ' KILL >/dev/null 2>&1 && break',
+  '  sleep ' + END_PAUSE_MS / 1000,
+  'done',
   'mine && rm -f -- "$f"',
 ].join("\\n");
 try {
-  const watcher = spawn("/bin/sh", ["-c", WATCH_SCRIPT, "sh", mine, me, podman, ...killArgs("", WAIT_KILL_SCRIPT).slice(0, -1)], {
+  const watcher = spawn("/bin/sh", ["-c", WATCH_SCRIPT, "sh", mine, me, podman, END_SIGNAL, ...endArgs(0, 0, "").slice(0, -3)], {
     env: podmanEnv,
     stdio: ["pipe", "ignore", "ignore"],
     detached: true,
@@ -661,22 +733,59 @@ try {
   watcher.unref();
   watcher.stdin.unref?.();
 } catch {}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let endBy = 0;
+/**
+ * One step of the end in the box; whether nothing of the session runs any more. A call Podman did not carry out is made
+ * again, as systemd's TERM to the unit may meet it too.
+ */
+async function endStep(noteS, patienceS, signal) {
+  for (let i = 0; i < END_TRIES && Date.now() < endBy; i++) {
+    if (i > 0) await pause(END_PAUSE_MS);
+    const code = await new Promise((resolve) => {
+      const call = spawn(podman, endArgs(noteS, patienceS, signal), { env: podmanEnv, stdio: "ignore" });
+      const limit = setTimeout(() => {
+        call.kill("SIGKILL");
+        resolve("limit");
+      }, Math.max(0, Math.min(END_EXEC_MS, endBy - Date.now())));
+      const done = (code) => {
+        clearTimeout(limit);
+        resolve(code);
+      };
+      call.on("error", () => done(null));
+      call.on("exit", done);
+    });
+    if (code === 0) return true;
+    if (code === 3 || code === "limit") return false;
+  }
+  return false;
+}
+const childEnded = new Promise((resolve) => {
+  child.on("exit", (code, signal) => resolve(code ?? 128 + (constants.signals[signal] ?? 0)));
+});
 let ending = false;
-function end() {
+/** Ends the session, then the starter, with the session's code; \`noted\`: its shell noted its pid, if it ever ran. */
+async function end(noted) {
   if (ending) return;
   ending = true;
+  endBy = Date.now() + END_MS;
   // First, so the port is free for the next start at once.
   forward?.close();
-  killInBox(END_SIGNAL);
-  setTimeout(() => {
-    killInBox("KILL");
-    child.kill("SIGKILL");
-  }, GRACE_MS);
+  const gone = (await endStep(noted ? 0 : GRACE_S, GRACE_S, END_SIGNAL)) || (await endStep(0, GRACE_S, "KILL"));
+  // Podman's exec ends with the session; one that does not is ended.
+  const late = setTimeout(() => child.kill("SIGKILL"), gone ? 2000 : 0);
+  const code = await childEnded;
+  clearTimeout(late);
+  // Something may still run in the box: the session file stays, so the watcher tries once more and removes it.
+  if (!gone) leave = () => {};
+  process.exit(code);
 }
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, end);
+child.on("exit", (code) => void end(code !== null));
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => void end(false));
 
 setInterval(() => {
-  if (parentGone()) end();
+  if (parentGone()) void end(false);
 }, PARENT_POLL_MS);
 
 // 5. New transcripts readable for the daemon user, inside the box (outside box mode only).
@@ -697,10 +806,6 @@ if (transcripts !== null) {
   }, TRANSCRIPTS_MS);
 }
 
-child.on("exit", (code, signal) => {
-  leave();
-  process.exit(code ?? 128 + (constants.signals[signal] ?? 0));
-});
 `;
 
 /** What Paseo hears when a start in built-in mode is refused, each after "Agentbox: "; the log says more. */

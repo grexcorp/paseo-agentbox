@@ -9,6 +9,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Built-in boxes: a restart of Paseo's service no longer leaves commands running in a box that Paseo does not know any
+  more. The end of an agent or terminal now ends everything it started in the box, background commands too; a dev
+  server that is to stay belongs in `paseo.json` as a service. No *Set Up Again* is needed (invariant OS4).
 - Built-in boxes: a service from `paseo.json` now answers at the port the app shows. It did not get `PASEO_PORT` and its other
   variables, and only the box's preview port led into the box, so its preview stayed empty. While the service runs, its
   port on the host's `127.0.0.1` is forwarded into the box; a port that is taken, below 1024 or one of the other
