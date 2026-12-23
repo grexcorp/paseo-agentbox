@@ -1213,3 +1213,33 @@ red; box mode's stage and its way back stay.
 - "box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting
   and the running box stay" in `test/box-mode/setup.test.ts`: the plugin updated alone in the app brings the sentence,
   `update` takes it away, with the real daemon and systemd
+
+### BM42
+
+`setup.sh off` cut off at any step (a signal, `kill -9`) and run again ends as one that was not: `PASEO_HOME` holds
+every file `on` copied, `PASEO_HOME` as box mode left it lies whole in one folder aside, which is noted as handed, closed
+to others and named, Paseo's files are as before the patch, and nothing else lies beside `PASEO_HOME`. The copy goes to
+its place by a rename alone. Where that cannot be (another mount), it is copied whole beside `PASEO_HOME` first, and
+`off` refuses before it changes anything when there is no room for that.
+The last whole copy in `LIB/state` is removed only by the run that put `PASEO_HOME` back from it. A run after a cut
+knows `PASEO_HOME` as put back only by the folder noted (inode and birth): then it leaves it, moves what there is of the
+copy to `LIB/kept` (closed to others) and names it. Any other `PASEO_HOME` goes aside and the whole copy is put in; where
+that cannot be, or the copy may be in part, it refuses and removes nothing. For a power cut each note and each copy is
+on the disk before the step that relies on it. A box made, or started, after the old daemon runs again is never removed
+or stopped by a run after the cut.
+*Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
+is back, and files of box mode may stay in `LIB`. A real power cut is not tested, only the order of the calls.
+*Limits (the data stays whole in one of the folders):* a disk not connected whose empty mount point is the folder
+`PASEO_HOME` lies in is not noticed, and the copy goes there; an old daemon started by hand after a cut that came before
+`PASEO_HOME` went aside is not stopped; who moves `LIB/state/home.went` away without connecting the disk, as the refusal
+offers, ends without a `PASEO_HOME`.
+
+**Test:**
+
+- "setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on …
+  file system", "setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes
+  nothing", "setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it
+  fails", "setup B189: off run again whose copy beside PASEO_HOME is gone puts the whole one back, and
+  a PASEO_HOME made since aside", "setup B189: off run again removes no copy in LIB it did not put back itself, and
+  refuses while PASEO_HOME is not the one put back",
+  "setup B189: off run again once the old daemon runs stops none of its boxes" in `test/box-mode-off-cut.test.ts`
