@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
@@ -279,6 +279,7 @@ export async function makeBuiltInBox(box: {
   sh("podman", ["unshare", "chmod", "700", data]);
   const argv = podmanRunArgv({
     name: box.name,
+    run: randomUUID(),
     project,
     worktrees: null,
     home,

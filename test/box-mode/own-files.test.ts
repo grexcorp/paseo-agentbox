@@ -7,6 +7,7 @@
 // own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
 // does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
 // skips, without Podman. B95 the same way for a box's project rules (`server/project-rules.ts`). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -145,6 +146,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
   const run = await command.podman(
     podmanRunArgv({
       name: NAME,
+      run: randomUUID(),
       project: null,
       worktrees: null,
       home,
@@ -235,6 +237,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
   const run = await command.podman(
     podmanRunArgv({
       name: RULES_NAME,
+      run: randomUUID(),
       project: null,
       worktrees: null,
       home,

@@ -2,7 +2,10 @@ import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
   boxActionPlan,
   NO_BOX,
+  BOX_NAME_TAKEN,
+  KEPT_WITHOUT_RECORD,
   OTHER_PROJECTS_DATA,
+  PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
   type BoxAction,
   type BoxActionAnswer,
@@ -312,6 +315,17 @@ function activityOf(
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
+    else if (ended === "failed" && job.reason === KEPT_WITHOUT_RECORD)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.keptWithoutRecord(called(name)), details: null });
+    else if (ended === "failed" && job.reason === BOX_NAME_TAKEN)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.boxThere(called(name), name === NO_BOX), details: null });
+    else if (ended === "failed" && job.reason === PREVIEW_PORT_TAKEN)
+      notices.push({
+        key,
+        tone: "danger",
+        text: BOX_TEXTS.portTaken(verb, called(name), job.port ?? null),
+        details: null,
+      });
     else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)), details: null });
     else if (ended === "failed")

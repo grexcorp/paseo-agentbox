@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, open, readdir, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { DATA_FOLDER } from "../shared/box-record";
 import { logLine, outside } from "./log-text";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { RpcError } from "./stop";
@@ -10,7 +11,7 @@ import { RpcError } from "./stop";
  * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agentbox`, Paseo's home as Paseo resolves it (`paseoHomeOf`).
  */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(paseoHomeOf(env), "plugin-data", "agentbox");
+  return join(paseoHomeOf(env), DATA_FOLDER);
 }
 
 /** Where writes land: the plugin's stop, which refuses them once it is over. */

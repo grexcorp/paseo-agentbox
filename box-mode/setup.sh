@@ -18,7 +18,9 @@
 # without the plugin's hook runs in the neutral box, never on the host, and every other provider is turned off in
 # Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
 # again.
-# off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, the copy of PASEO_HOME
+# The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
+# off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
+# go (their homes in --box-homes stay), the copy of PASEO_HOME
 # comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
 # config and settings with it, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
@@ -39,7 +41,7 @@ main() {
   # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
   # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
   # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs"
+  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts"
   open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
   [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
     printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2
@@ -123,6 +125,8 @@ STAT
 
   # The files of Paseo the patch changed, as `on` patched them, in sha256sum's form; only after the patch was written whole.
   patched_sums=$state/patched.sha256
+  # The boxes there were before box mode, as `on` listed them (`all_boxes`).
+  listed=$state/boxes
 
   # PASEO_HOME as box mode left it, moved aside whole into $aside: notes each of its folders as handed (setup refuses
   # to run from one), and drops the notes of folders in PASEO_HOME, which is the copy `on` made now.
@@ -147,6 +151,63 @@ STAT
     [ -z "$running" ] || podman stop $running >/dev/null
   }
 
+  # box-records.mjs with the arguments given. From a copy laid out
+  # as in the plugin, as node strips no types below a node_modules folder; the plugin's files were checked above.
+  box_records() {
+    records=$(mktemp -d) || return 1
+    if mkdir -- "$records/box-mode" "$records/shared" &&
+      cp -- "$here/box-records.mjs" "$records/box-mode/" && cp -- "$plugin/shared/box-record.ts" "$records/shared/" &&
+      "${node:-node}" --experimental-strip-types --disable-warning=ExperimentalWarning \
+        "$records/box-mode/box-records.mjs" "$@"; then
+      records_code=0
+    else
+      records_code=1
+    fi
+    rm -rf -- "$records"
+    return "$records_code"
+  }
+
+  # Every built-in box there is, also a stopped one: `<id> <container name>` per line.
+  all_boxes() {
+    podman ps -a --no-trunc --filter label=paseo-agentbox.box --format '{{.ID}} {{.Names}}'
+  }
+
+  REMOVE_FAILED="Box mode setup: could not remove every box made in box mode; it keeps its name, so where a box of that name cannot be made, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+
+  # Removes the containers of the ids $1; the box homes stay.
+  remove_boxes() {
+    # shellcheck disable=SC2086
+    [ -z "$1" ] || podman rm --force -- $1 >/dev/null
+  }
+
+  # Removes every box that was not there when `on` listed them ($listed): box mode made it. By the id, not the name: a box
+  # deleted and made anew in box mode is a box of box mode.
+  remove_new_boxes() {
+    there=$(all_boxes) || return 1
+    made=$(printf '%s\n' "$there" | awk -v listed="$listed" '
+      BEGIN { while ((got = (getline line < listed)) > 0) { split(line, part, " "); old[part[1]] = 1 } if (got < 0) exit 1 }
+      NF && !($1 in old) { print $1 }') || return 1
+    remove_boxes "$made"
+  }
+
+  # Without that list (box mode set up by an older version, or its `off` ran): removes every box recorded only in a
+  # folder `off` moved aside, not in PASEO_HOME. The others stay and are named.
+  remove_left_boxes() {
+    there=$(all_boxes) || return 1
+    told=$(printf '%s\n' "$there" | box_records left "$home" "$handed") || return 1
+    kept=$(printf '%s\n' "$told" | sed -n 's/^keep //p' | tr '\n' ' ')
+    [ -z "$kept" ] ||
+      printf '%s\n' "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+    remove_boxes "$(printf '%s\n' "$told" | sed -n 's/^remove //p')"
+  }
+
+  # Marks each box PASEO_HOME records that has no container (box mode's went, or it was deleted in box mode) as missing,
+  # so its next start makes it on its home.
+  mark_missing_boxes() {
+    there=$(all_boxes) || return 1
+    printf '%s\n' "$there" | box_records mark "$home"
+  }
+
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -169,7 +230,7 @@ STAT
     # PASEO_HOME comes back whole as `on` copied it, before it changed anything: the old daemon runs as you, and the
     # boxes' user could have written anything there (a provider's command, a plugin's code, an agent's MCP servers).
     # PASEO_HOME as box mode left it goes aside whole, beside it, with the date in its name, closed to everyone but
-    # you, and nothing reads it. Without the copy (`on` stopped before it, or an `off` before this one put it back)
+    # you; nothing in it runs, and only box-records.mjs reads its records (`left`). Without the copy (`on` stopped before it, or an `off` before this one put it back)
     # PASEO_HOME is as it was, also the homes of boxes made outside box mode, which are the box's user's: no owner
     # changes there.
     aside=
@@ -185,6 +246,18 @@ STAT
       fi
       # In the namespace: on another file system mv copies, and only its root reads and keeps files of other owners.
       podman unshare mv -T -- "$state/home" "$home"
+    fi
+    # The boxes box mode made go, `none` too, so they keep no name and no preview port; their homes stay. Before the old
+    # daemon starts, and the list goes with them: a box made after this is never taken for one of box mode's.
+    if [ -f "$listed" ] || [ -n "$aside" ]; then
+      if [ -f "$listed" ]; then
+        remove_new_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+      else
+        remove_left_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+      fi
+      mark_missing_boxes ||
+        printf '%s\n' "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
+      rm -f -- "$listed"
     fi
     if [ -d "$state/patch-backup" ]; then
       [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
@@ -702,6 +775,17 @@ STAT
   step="stop the running boxes"
   stop_boxes
 
+  # An `off` of an older version left the boxes of box mode, and PASEO_HOME knows nothing of them: their names would
+  # refuse every new box. Without a folder aside there was no box mode before, and nothing is asked.
+  if [ -f "$handed" ]; then
+    step="remove the boxes an earlier box mode left"
+    remove_left_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+  fi
+
+  step="list the boxes there are"
+  all_boxes >"$listed.new"
+  mv -- "$listed.new" "$listed"
+
   step="copy PASEO_HOME into $state/home"
   # As it is now, with the old daemon and the boxes stopped: `off` puts it back whole. As root of the namespace, which
   # reads the homes of boxes made outside box mode and keeps each file's owner.
@@ -723,6 +807,12 @@ STAT
   # start file (no-host-start), and Paseo reads its first model list before the plugin writes the file itself.
   sh "$here/neutral-start.sh" "$node" "$server" on --home "$home" --node "$node" --podman "$neutral_podman"
 
+  step="look for box homes an earlier box mode left"
+  # After the copy for `off`: PASEO_HOME outside box mode never speaks of these homes.
+  kept_homes=$(podman unshare find "$box_homes" -mindepth 1 -maxdepth 1 -printf '%f\n')
+  no_owner=$(printf '%s\n' "$kept_homes" | box_records unowned "$home")
+  box_records mark "$home" <"$listed"
+
   step="hand PASEO_HOME to the boxes' user"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"
 
@@ -738,6 +828,10 @@ STAT
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
+  # The new name holds a dot, which no box name does: under a box's name the home would be that box's. mv -T moves it into
+  # no folder that is there.
+  [ -z "$no_owner" ] ||
+    printf '%s\n' "These box homes stay in $box_homes, but setup does not know their project, so no box gets them: $(printf '%s\n' "$no_owner" | tr '\n' ' ' | sed 's/ $//'). Where Create Box refuses such a name, rename the home (podman unshare mv -T -- $box_homes/<name> $box_homes/<name>.old-$(date +%Y-%m-%d-%H%M%S)), then choose Create Box."
   # The one step that needs root, which setup leaves to the owner: box mode's network guard (net-guard.sh).
   if ! sh "$lib/box-mode/net-guard.sh" check > /dev/null 2>&1; then
     printf '%s\n' "Its network guard is off, so a box can reach the daemon over an address of the host: run sudo $lib/box-mode/net-guard.sh on --user $(id -un) (docs/setup.md, \"Box mode: the network guard\")."

@@ -46,6 +46,7 @@ import {
   containerName,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
+  RUN_LABEL,
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
@@ -54,6 +55,9 @@ import {
   OTHER_PROJECTS_DATA,
   NO_SYSTEMD_RUN,
   PASTA_TOO_OLD,
+  BOX_NAME_TAKEN,
+  KEPT_WITHOUT_RECORD,
+  PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
 } from "../shared/box-actions";
@@ -233,6 +237,14 @@ function world(
   };
 }
 
+const RUN_LABEL_ARG = /^--label=paseo-agentbox\.run=[0-9a-f-]{36}$/;
+/** `argv` without the label of its one run, which differs with every run; fails when a box's run has not exactly one. */
+function withoutRunLabel(argv: string[]): string[] {
+  if (argv[0] !== "run" || argv.includes("--rm")) return argv;
+  assert.equal(argv.filter((arg) => RUN_LABEL_ARG.test(arg)).length, 1, argv.join(" "));
+  return argv.filter((arg) => !RUN_LABEL_ARG.test(arg));
+}
+
 test("B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1", async () => {
   const w = world();
   const web = w.project("web");
@@ -242,7 +254,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   const uploads = join(w.paseoHome, "uploads");
   const worktrees = join(w.paseoHome, "worktrees", worktreesHash(web));
   const slug = transcriptsSlug(web);
-  assert.deepEqual(w.podmanRuns(), [
+  assert.deepEqual(w.podmanRuns().map(withoutRunLabel), [
     ["image", "exists", BOX_IMAGE],
     ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", home, web],
     [
@@ -708,7 +720,7 @@ test("B29: Create Box for another project of the same folder name never takes th
   }
 });
 
-test("B29: a kept home whose record is unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box mode", async () => {
+test("B29: a kept home whose record is unreadable or gone is never handed to a project either: Create Box fails as another project's box data, in box mode as kept data without a record", async () => {
   for (const boxMode of [false, true]) {
     for (const damage of ["unreadable", "gone"] as const) {
       const label = `box mode ${boxMode}, record ${damage}`;
@@ -724,7 +736,8 @@ test("B29: a kept home whose record is unreadable or gone is never handed to a p
       w.podmanRuns();
 
       const job = await w.act({ action: "new", name: "web", project: "prj_web" });
-      assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
+      const reason = boxMode ? KEPT_WITHOUT_RECORD : OTHER_PROJECTS_DATA;
+      assert.deepEqual([job.state, job.reason], ["failed", reason], label);
       assert.deepEqual(w.podmanRuns(), [], label);
       assert.equal(readFileSync(secret, "utf8"), "a login\n", label);
     }
@@ -892,7 +905,8 @@ test("B29 B150: a Podman step that fails ends the job refused with the step as i
   assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
-    ["image", "unshare", "run"],
+    // The last asks for a container the refused run left.
+    ["image", "unshare", "run", "ps"],
   );
   assert.ok(w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.run}, exit 125)`), w.logs.join("\n"));
   assert.ok(!JSON.stringify(w.actions.list()).includes(MARKER));
@@ -941,7 +955,11 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
   // The container Podman made before pasta refused goes, so the next try meets pasta again, not the name in use.
   const runs = w.podmanRuns();
   const failedRun = runs.findIndex((argv) => argv[0] === "run" && !argv.includes("--rm"));
-  assert.deepEqual(runs.slice(failedRun + 1), [["rm", "--force", "--ignore", containerName("web")]]);
+  assert.deepEqual(
+    runs.slice(failedRun + 1).map((argv) => argv[0]),
+    ["ps", "rm"],
+  );
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
   // Set Up Again meets the same pasta.
   rmSync(join(w.run, "podman-pasta"));
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -951,6 +969,42 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
   assert.deepEqual([again.state, again.reason], ["failed", PASTA_TOO_OLD]);
   // B129: the old box went before the run: its next start says pasta too, not that the box could not start.
   assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
+});
+
+const PORT_IN_USE =
+  "Error: pasta failed with exit code 1:\nFailed to bind port 47100 (Address already in use) for option (-t 127.0.0.1/47100-47100:47100-47100)";
+
+test("B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the box's own record, and nothing Podman printed reaches job or log", async () => {
+  const w = world();
+  w.project("web");
+  writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+  const port = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([port.state, port.reason, port.port], ["failed", PREVIEW_PORT_TAKEN, 47100]);
+  assert.ok(w.logs.includes(`box action: new web: failed (${PREVIEW_PORT_TAKEN}: 47100)`), w.logs.join("\n"));
+  // The refused run's container is gone, so the next try works once the port is free.
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
+  rmSync(join(w.run, "podman-run-refuses"));
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+
+  const there = `${JSON.stringify({ id: "c".repeat(64), name: containerName("web"), run: "another" })}\n`;
+  writeFileSync(join(w.run, "podman-containers"), there);
+  const name = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([name.state, name.reason, name.port], ["failed", BOX_NAME_TAKEN, undefined]);
+  assert.ok(w.logs.includes(`box action: new web: failed (${BOX_NAME_TAKEN})`), w.logs.join("\n"));
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), there);
+  assert.ok(!`${w.logs.join("\n")}${JSON.stringify(w.actions.list())}`.includes("PODMAN-OUTPUT-MARKER"));
+});
+
+test("B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a taken name are not known", async () => {
+  const w = world();
+  w.project("web");
+  const there = `${JSON.stringify({ id: "c".repeat(64), name: containerName("web"), run: "another" })}\n`;
+  writeFileSync(join(w.run, "podman-containers"), there);
+  writeFileSync(join(w.run, "podman-name-words"), "Error: some other words\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.run]);
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), there);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "rm"));
 });
 
 test("B154: with the daemon in a systemd user unit, podman run and podman start of a box run in a scope of their own, no other step does", async () => {
@@ -1560,7 +1614,7 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   );
   assert.deepEqual(runs[1], caCopyRun(w.root, renewed));
   assert.equal(readFileSync(copy, "utf8"), renewed);
-  assert.deepEqual(runs[3], run);
+  assert.deepEqual(withoutRunLabel(runs[3]!), withoutRunLabel(run!));
 });
 
 test("B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the box left as it was", async () => {
@@ -2079,10 +2133,16 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
 
   const job = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([job.state, job.reason], ["done", null]);
-  assert.deepEqual(w.podmanRuns(), [
+  // The same argv but for the label of the one run (B27), which each run has its own of.
+  const runs = w.podmanRuns();
+  const label = (argv: string[] | undefined) => argv?.find((arg) => arg.startsWith(`--label=${RUN_LABEL}=`)) ?? "";
+  const again = label(runs[2]);
+  assert.match(again, /=[0-9a-f-]{36}$/);
+  assert.notEqual(again, label(created));
+  assert.deepEqual(runs, [
     buildArgv(w.dataDir),
     ["rm", "--force", "--ignore", containerName("web")],
-    created,
+    created.map((arg) => (arg === label(created) ? again : arg)),
     gitIdentityExec("web", "name", 'Ada "the" Example', "email", ""),
   ]);
   // Port, record, link and the home's files stay as they were; the plugin wrote nothing into the home.
@@ -2141,9 +2201,24 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
+    // The refused run's container is looked for (B27); it left none.
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "rm", "run"],
+    ["build", "rm", "run", "ps"],
   );
+});
+
+test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next start makes it", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+  const taken = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([taken.state, taken.reason], ["failed", PREVIEW_PORT_TAKEN]);
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
+  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
+  rmSync(join(w.run, "podman-run-refuses"));
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
 });
 
 test("B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no project folder with nothing run", async () => {

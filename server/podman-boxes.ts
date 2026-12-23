@@ -1,6 +1,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { CONTAINER_PREFIX } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { BOX_IMAGE, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
@@ -18,8 +19,8 @@ export const BOX_LABEL = "paseo-agentbox.box";
 /** The label with a built-in box's preview port, in decimal, which the box list reports as its preview. */
 export const PREVIEW_PORT_LABEL = "paseo-agentbox.preview-port";
 
-/** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
-const CONTAINER_PREFIX = "paseo-agentbox-";
+/** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
+export const RUN_LABEL = "paseo-agentbox.run";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
@@ -151,6 +152,21 @@ export function pastaTooOld(stderr: string): boolean {
   );
 }
 
+/**
+ * Why Podman refused a box's `run`, where its error output says one of the reasons the plugin knows; else null.
+ * `pastaTooOld`: see there. `nameTaken`: a container of the name is there already ("the container name "..." is already
+ * in use by ..."). `portTaken`: pasta could not bind the published port ("Failed to bind port 47100 (Address already in
+ * use) for option (...)"). The words are Podman 5's and pasta's own (5.4.2), checked with a real Podman in
+ * test/box-mode/run-refusal.test.ts. Only searched, never passed on. Pure.
+ */
+export function runRefusal(stderr: string): "pastaTooOld" | "nameTaken" | "portTaken" | null {
+  if (pastaTooOld(stderr)) return "pastaTooOld";
+  if (/\bcontainer name "[^"\n]*" is already in use\b/.test(stderr)) return "nameTaken";
+  if (/\bFailed to bind (?:any )?port\b/i.test(stderr) || /\baddress already in use\b/i.test(stderr))
+    return "portTaken";
+  return null;
+}
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
@@ -191,6 +207,8 @@ export interface ReadOnlyMount {
 /** What a new box mounts and publishes; every path passed `mountable`. */
 export interface BoxSetup {
   name: string;
+  /** This one run (`RUN_LABEL`): a UUID no other run has. */
+  run: string;
   /**
    * The project folder, mounted on itself: the box's mount point is the folder, never one above it. Null for the
    * neutral box (`NO_BOX`), which has no project folder: its working folder is the box home.
@@ -228,8 +246,21 @@ export interface BoxSetup {
 
 /** Podman's argv that creates and starts the box `setup` names, from its image. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
-  const { name, project, worktrees, home, readOnly, port, preview = true, previewBase: base, seccomp, image } = setup;
+  const {
+    name,
+    run,
+    project,
+    worktrees,
+    home,
+    readOnly,
+    port,
+    preview = true,
+    previewBase: base,
+    seccomp,
+    image,
+  } = setup;
   if (!boxImageName(image)) throw new Error("not a box image");
+  if (!RUN_ID.test(run)) throw new Error("not a run's id");
   const paths = [
     ...(project === null ? [] : [project]),
     ...(worktrees === null ? [] : [worktrees]),
@@ -244,6 +275,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     "--detach",
     `--name=${containerName(name)}`,
     `--label=${BOX_LABEL}=${name}`,
+    `--label=${RUN_LABEL}=${run}`,
     ...(preview ? [`--label=${PREVIEW_PORT_LABEL}=${port}`] : []),
     ...BOX_OPTIONS,
     "--security-opt",
@@ -558,6 +590,21 @@ export function podmanInfo(stdout: string): { rootless: boolean; version: string
 /** Removes the box's container, also a running one. Pure. */
 export function podmanRmArgv(name: string): PodmanArgv {
   return podman(["rm", "--force", "--ignore", containerName(name)]);
+}
+
+const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const CONTAINER_ID = /^[0-9a-f]{64}$/;
+
+/** Podman's argv that prints the full id of the container the run `run` made, also a stopped one. Pure. */
+export function podmanMadeByArgv(run: string): PodmanArgv {
+  if (!RUN_ID.test(run)) throw new Error("not a run's id");
+  return podman(["ps", "--all", "--quiet", "--no-trunc", "--filter", `label=${RUN_LABEL}=${run}`]);
+}
+
+/** Removes the one container `podmanMadeByArgv`'s output `ids` names; null when it names none. Pure. */
+export function podmanRmMadeArgv(ids: string): PodmanArgv | null {
+  const id = ids.trim();
+  return CONTAINER_ID.test(id) ? podman(["rm", "--force", "--ignore", id]) : null;
 }
 
 /** Why Podman's list gives no boxes; never names any part of the output. */

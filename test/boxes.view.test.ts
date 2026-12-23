@@ -57,7 +57,10 @@ import {
   BOX_JOB_STATES,
   boxActionPlan,
   NO_BOX,
+  BOX_NAME_TAKEN,
+  KEPT_WITHOUT_RECORD,
   OTHER_PROJECTS_DATA,
+  PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
   type BoxJob,
@@ -562,6 +565,31 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
       ],
     ],
   );
+  // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
+  // to do, no Details.
+  const said = (patch: Partial<BoxJob>) =>
+    outcome({ state: "failed", ...patch }).map((n) => [n.tone, n.text, n.details]);
+  assert.deepEqual(said({ action: "new", reason: KEPT_WITHOUT_RECORD }), [
+    [
+      "danger",
+      "Couldn't create “research-notes”: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder “research-notes” among the box homes to “research-notes.old”, then choose Create Box. The old chats stay in the renamed folder.",
+      null,
+    ],
+  ]);
+  assert.deepEqual(said({ action: "new", reason: BOX_NAME_TAKEN }), [
+    [
+      "danger",
+      "Couldn't create “research-notes”: a box of this name is there already. Delete it (under More) without its chats, then choose Create Box.",
+      null,
+    ],
+  ]);
+  assert.deepEqual(said({ action: "renew", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
+    [
+      "danger",
+      "Couldn't set up “research-notes”: another program or box uses its preview port 47102. Stop that one, then try again.",
+      null,
+    ],
+  ]);
   // A project folder Claude names as another box's: says why and what to do, no Details.
   assert.deepEqual(
     outcome({ action: "new", state: "failed", reason: SHARED_HISTORY_NAME }).map((n) => [n.tone, n.text, n.details]),

@@ -46,10 +46,16 @@ export type RunFailure =
   /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
   /**
-   * Built-in way, a new box: the record a deleted box of its name kept names another project folder, or its kept home
-   * has no readable record (B29).
+   * Built-in way, a new box: the record a deleted box of its name kept names another project folder, or outside box
+   * mode its kept home has no readable record (B29).
    */
   | "otherProjectData"
+  /** Box mode, a new box: its kept home has no readable record (B29). */
+  | "keptWithoutRecord"
+  /** Built-in way: Podman has a container of the box's name already (`runRefusal` in `server/podman-boxes.ts`). */
+  | "nameTaken"
+  /** Built-in way: the box's preview port is taken on the host (`runRefusal`). */
+  | "portTaken"
   /** Built-in way, a new box: another box's project folder has the chat history name of its project folder (B29). */
   | "sharedHistoryName"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */

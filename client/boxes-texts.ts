@@ -191,6 +191,17 @@ export const BOX_TEXTS = {
   /** *Create Box* found files a deleted box of this name kept, not known as this project's (B29): nothing is handed over. */
   otherProjectsData: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
+  /** In box mode, *Create Box* found files of a box of this name that no record gives to a project (B29). */
+  keptWithoutRecord: (name: string) =>
+    `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there, and nothing says which project they belong to. Ask whoever set up this computer to rename the folder ${quoted(name)} among the box homes to ${quoted(`${name}.old`)}, then choose Create Box. The old chats stay in the renamed folder.`,
+  /** Podman has a container of the box's name already; the shared box can't be deleted, but set up again. */
+  boxThere: (name: string, shared: boolean) =>
+    shared
+      ? `Couldn't create ${quoted(name)}: it is there already from before. Set it up again (under More).`
+      : `Couldn't create ${quoted(name)}: a box of this name is there already. Delete it (under More) without its chats, then choose Create Box.`,
+  /** The box's preview port is taken on the host. */
+  portTaken: (verb: string, name: string, port: number | null) =>
+    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
