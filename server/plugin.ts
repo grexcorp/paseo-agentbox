@@ -1,3 +1,4 @@
+import { ApplyRetries, SETTINGS_RETRY_MS } from "./apply-retries";
 import { anySignal, Lifetime, type Registration } from "./lifetime";
 import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
@@ -191,6 +192,20 @@ interface WorkspaceInfo {
   projectName: string | null;
   untrusted: boolean;
   at: number;
+}
+
+/** The settings document could not be read to be applied (`cause`); a retry is set. */
+class SettingsUnreadError extends Error {
+  constructor(cause: unknown) {
+    super("the settings could not be read", { cause });
+  }
+}
+
+/** A change was saved after a retry's read began: its answer does not count, and that change has a turn of its own. */
+class RetryOvertakenError extends Error {
+  constructor() {
+    super("the settings changed while a retry read them");
+  }
 }
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
@@ -391,16 +406,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * same vault in place at once and does not hold up launches. A change of the connection itself
    * takes the host lock exclusively.
    */
-  async function apply(next: Settings): Promise<void> {
+  async function apply(next: Settings, retry: boolean): Promise<void> {
     refreshCaIfDue(next);
     if (connectionKey(next, credentialGeneration) === connection?.key) {
       applyOrdinary(next);
       return;
     }
     await lock.exclusive(async () => {
-      const latest = await savedOr(next);
+      const latest = await savedOr(next, retry);
       if (connectionKey(latest, credentialGeneration) === connection?.key) applyOrdinary(latest);
-      else await replaceConnection(latest);
+      else await replaceConnection(latest, retry);
     });
   }
 
@@ -425,9 +440,27 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${failure(error)}`));
   }
 
+  /** The next read of settings that could not be read. */
+  const retries = new ApplyRetries(() => void applySaved(true));
+
+  /**
+   * The settings document as saved, to be applied. A read that fails is thrown and sets the next one: the settings
+   * applied last go on until then (S8). So is each read of a `retry` that a change came after, as its answer may be from
+   * before that change, whose own read may fail.
+   */
+  async function readToApply(retry: boolean): ReturnType<typeof settingsHandle.read> {
+    const applying = retries.begin();
+    const state = await settingsHandle.read().catch((error: unknown) => {
+      retries.later(settingsPart, SETTINGS_RETRY_MS, applying);
+      throw new SettingsUnreadError(error);
+    });
+    if (retry && applying.superseded()) throw new RetryOvertakenError();
+    return state;
+  }
+
   /** The settings as saved, or `fallback` while the document is invalid. */
-  async function savedOr(fallback: Settings): Promise<Settings> {
-    const state = await settingsHandle.read();
+  async function savedOr(fallback: Settings, retry: boolean): Promise<Settings> {
+    const state = await readToApply(retry);
     return state.status === "ready" ? (state.values as Settings) : fallback;
   }
 
@@ -437,7 +470,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * The new connection is made from the settings as saved once the old sessions are revoked, so
    * launches waiting for the lock go on with what was saved meanwhile.
    */
-  async function replaceConnection(fallback: Settings): Promise<void> {
+  async function replaceConnection(fallback: Settings, retry = false): Promise<void> {
     // After a stop there is no connection; the stop revokes what is left.
     if (stop.begun) return;
     const old = connection?.vault;
@@ -454,7 +487,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         );
       }
     }
-    const next = await savedOr(fallback);
+    const next = await savedOr(fallback, retry).catch((error: unknown) => {
+      // The retired client gives no lasting connection: no settings have this key, so whatever is applied next connects
+      // anew, also the settings it was made from.
+      if (connection) connection = makeConnection(connection.settings, connection.vault, "");
+      throw error;
+    });
     // Nothing new after a stop began; the stop revokes what is left.
     if (stop.begun) return;
     refreshCaIfDue(next);
@@ -595,21 +633,28 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const changes = new SerialQueue();
   let applyQueued: Promise<void> | null = null;
 
-  /** Applies the settings as saved, in the next turn; calls while that turn waits share it. */
-  function applySaved(): Promise<void> {
+  /**
+   * Applies the settings as saved, in the next turn; calls while that turn waits share it. The turn of a `retry` applies
+   * nothing once a change was saved after its read began: that change has a turn of its own, whose read may fail.
+   */
+  function applySaved(retry = false): Promise<void> {
     if (!applyQueued) {
       const queued: Promise<void> = changes
         .run(async () => {
           if (applyQueued === queued) applyQueued = null;
           if (stop.begun) return;
-          const state = await settingsHandle.read();
-          if (state.status !== "ready") {
-            log(logLine`the settings document is invalid; fix it in the plugin settings`);
-            return;
-          }
-          await apply(state.values as Settings);
+          const state = await readToApply(retry);
+          if (state.status === "ready") await apply(state.values as Settings, retry);
+          else log(logLine`the settings document is invalid; fix it in the plugin settings`);
+          // Only now every read of this turn has answered.
+          retries.readEnded(false);
         })
-        .catch((error: unknown) => log(logLine`could not apply settings: ${failure(error)}`));
+        .catch((error: unknown) => {
+          if (error instanceof RetryOvertakenError) return;
+          if (!(error instanceof SettingsUnreadError)) log(logLine`could not apply settings: ${failure(error)}`);
+          else if (retries.readEnded(true))
+            log(logLine`could not read the settings, trying again until they can be read: ${failure(error.cause)}`);
+        });
       applyQueued = queued;
     }
     return applyQueued;
@@ -620,7 +665,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Paseo reruns the open hook of every live agent when the plugin starts. Hooks wait for the
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
-  const unsubscribe = settingsHandle.subscribe(() => void applySaved());
+  const unsubscribe = settingsHandle.subscribe(() => {
+    retries.changed();
+    void applySaved();
+  });
   // Not waited for: the stop's revocations do not wait for it. The plugin's own hooks hand their work on through this
   // registration.
   const settingsPart = stop.own("begin", () =>

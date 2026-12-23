@@ -11,6 +11,7 @@ import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpa
 import type { output as ZodOutput } from "zod";
 import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
+import { ApplyRetries, type Apply } from "../apply-retries";
 import type { LogText } from "../log-text";
 import type { Registration } from "../lifetime";
 import type { PaseoCalls, PluginHost } from "../stop";
@@ -123,12 +124,8 @@ export function createStage2(deps: Stage2Deps) {
   let storeRefused = false;
   /** The listen target the last apply bound or tried, and whether it found the port not the part's. */
   let port: { target: ListenTarget; taken: boolean } | null = null;
-  /** The changes of the document so far. A retry set before the last of them applies nothing (`applySaved`). */
-  let changes = 0;
-  /** Whether the last settings read failed: logged once, not again at each retry. */
-  let unread = false;
-  /** Cancels the next try, of a taken port or of settings that could not be read; a no-op while none is due. */
-  let cancelRetry: () => void = () => undefined;
+  /** The next try, of a taken port or of settings that could not be read. */
+  const retries = new ApplyRetries((of) => void applySaved(of));
 
   const handle = createRequestHandler({
     keys: () => keys,
@@ -153,10 +150,9 @@ export function createStage2(deps: Stage2Deps) {
     storeRefused = keys === null || threads === null;
     // A read that fails or runs over the limit counts as unread; a late result is ignored.
     const state = await deps.reads.settings();
-    const unreadBefore = unread;
-    unread = state.state === "unread";
+    const firstUnread = retries.readEnded(state.state === "unread");
     if (state.state === "unread") {
-      if (!unreadBefore) log(stage2Text.settingsUnread);
+      if (firstUnread) log(stage2Text.settingsUnread);
       return {
         enabled: false,
         target: null,
@@ -226,18 +222,16 @@ export function createStage2(deps: Stage2Deps) {
 
   /**
    * Applies the settings as saved, one change after another, and replaces the status. Never rejects. A retry gives the
-   * count of `changes` it was set at: once a change came after it, also while it reads the settings, it applies nothing,
-   * as that change's own apply follows; so no retry opens what a change saved meanwhile turned off.
+   * apply it is `of` (`ApplyRetries`): once a change was saved since, it applies nothing, so no retry opens what a change
+   * saved meanwhile turned off.
    */
-  function applySaved(retryOf?: number): Promise<void> {
-    const superseded = () => retryOf !== undefined && retryOf !== changes;
+  function applySaved(of?: Apply): Promise<void> {
     chain = chain
       .then(async () => {
-        if (stopped() || superseded()) return;
-        cancelRetry();
-        const seen = changes;
+        if (stopped() || of?.superseded()) return;
+        const apply = retries.begin();
         const next = await wanted();
-        if (stopped() || superseded()) return;
+        if (stopped() || of?.superseded()) return;
         enabled = next.enabled;
         anyInstructions = next.anyInstructions;
         applied = next.values;
@@ -245,11 +239,10 @@ export function createStage2(deps: Stage2Deps) {
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
         if (stopped() || closing !== null) return;
-        const again = () => void applySaved(seen);
         // The port is taken: try again, until the server holding it has stopped.
-        if (port?.taken === true) cancelRetry = deps.retry.later(deps.limits.portRetryMs, again);
+        if (port?.taken === true) retries.later(deps.retry, deps.limits.portRetryMs, apply);
         // The settings could not be read: again, until they can be; nothing listens meanwhile.
-        else if (unread) cancelRetry = deps.stop.later(deps.limits.settingsRetryMs, again);
+        else if (retries.lastReadFailed) retries.later(deps.stop, deps.limits.settingsRetryMs, apply);
       })
       .catch(async (error: unknown) => {
         enabled = false;
@@ -350,14 +343,14 @@ export function createStage2(deps: Stage2Deps) {
   let closing: Promise<void> | null = null;
   const shutdown = (): Promise<void> => {
     enabled = false;
-    cancelRetry();
+    retries.cancel();
     Promise.resolve(unsubscribe()).catch((error: unknown) => log(stage2Text.unsubscribeFailed(error)));
     return (closing ??= listener.shutdown());
   };
 
   void applySaved();
   const unsubscribe = deps.document.subscribe(() => {
-    changes++;
+    retries.changed();
     return applySaved();
   });
   // The listener closes when the stop begins, not only when the part's close() is called.
