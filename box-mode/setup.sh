@@ -5,6 +5,7 @@
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-containerfile <file>] [--box-claude-settings <file>]
 #     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider claude|codex]...
+#     [--cli-path <a PATH>]
 #   setup.sh update [--version <x.y.z>]
 #   setup.sh off
 #
@@ -19,6 +20,10 @@
 # so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other
 # provider is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`,
 # and the old unit runs again.
+# --cli-path is the PATH of your login shell, in which the CLI wrapper's folder must come first; without it, setup's own
+# PATH. It is only checked: no program is looked up on it, and neither a unit nor LIB/state holds it.
+# With BOX_MODE_SETUP_RESULT set to a file (setup-from-app.sh), an `on` that fails at a step writes there `back` or
+# `left` (everything put back, or not) and the step.
 # The box homes an earlier box mode left stay, and it names them: no box gets one, as their project is not known.
 # off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, those made in box mode
 # go (their homes in --box-homes stay), the copy of PASEO_HOME
@@ -45,7 +50,7 @@ main() {
   # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
   # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
   # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts"
+  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs shared/box-record.ts server/cli-path.mjs"
   open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
   [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
     printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2
@@ -146,6 +151,11 @@ STAT
   # The boxes there were before box mode, as `on` listed them (`all_boxes`).
   listed=$state/boxes
 
+  # Says $1 on the way back, which a line the terminal does not take any more must not end (`set -e` holds there).
+  tell() {
+    printf '%s\n' "$1" || :
+  }
+
   # PASEO_HOME as box mode left it, moved aside whole into $aside: notes each of its folders as handed (setup refuses
   # to run from one), and drops the notes of folders in PASEO_HOME, which is the copy `on` made now.
   note_handed() {
@@ -215,7 +225,7 @@ STAT
     told=$(printf '%s\n' "$there" | box_records left "$home" "$handed") || return 1
     kept=$(printf '%s\n' "$told" | sed -n 's/^keep //p' | tr '\n' ' ')
     [ -z "$kept" ] ||
-      printf '%s\n' "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+      tell "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
     remove_boxes "$(printf '%s\n' "$told" | sed -n 's/^remove //p')"
   }
 
@@ -265,7 +275,7 @@ STAT
     aside=
     if [ -d "$state/home" ]; then
       stop_boxes ||
-        printf '%s\n' "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
+        tell "Box mode setup: could not stop every running box; stop each on the Boxes tab before you use it again." >&2
       if [ -d "$home" ]; then
         # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
         podman unshare chown -R -h 0:0 "$home"
@@ -280,12 +290,12 @@ STAT
     # daemon starts, and the list goes with them: a box made after this is never taken for one of box mode's.
     if [ -f "$listed" ] || [ -n "$aside" ]; then
       if [ -f "$listed" ]; then
-        remove_new_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+        remove_new_boxes || tell "$REMOVE_FAILED" >&2
       else
-        remove_left_boxes || printf '%s\n' "$REMOVE_FAILED" >&2
+        remove_left_boxes || tell "$REMOVE_FAILED" >&2
       fi
       mark_missing_boxes ||
-        printf '%s\n' "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
+        tell "Box mode setup: could not mark the boxes that are gone; where a box does not start, choose Create Box on the Boxes tab." >&2
       rm -f -- "$listed"
     fi
     if [ -d "$state/patch-backup" ]; then
@@ -300,10 +310,10 @@ STAT
     [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
     systemctl --user start "$old_unit"
     [ -z "$aside" ] ||
-      printf '%s\n' "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
+      tell "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
     # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
-      printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+      tell "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
     [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
@@ -326,7 +336,7 @@ STAT
     update_from "$@"
   fi
   case $how in
-    on) given=$(printf '%s\n' "$@") ;;
+    on) ;;
     apply-update)
       # Called by `update` alone, from the folder it unpacked this version into, with the arguments `on` had.
       [ "$here" = "$(readlink -f -- "$work")/fresh/package/box-mode" ] && [ $# -eq 0 ] || no "run setup.sh update instead"
@@ -353,8 +363,22 @@ STAT
   own_args=
   own_paths=
   providers=
+  cli_path=
+  # on's arguments as `update` reads them again (LIB/state/args), one word a line, without --cli-path.
+  given=
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] && [ -n "$2" ] || no "$1 needs a value"
+    # These are read word for word, here and by `update`: two values in one would count as two, or as an argument.
+    case "$1" in
+      --root | --provider | --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
+        case "$2" in
+          *[[:space:]]*) no "the value of $1 holds a space, a tab or a line break, which setup cannot take; give several values each their own $1" ;;
+        esac
+        ;;
+    esac
+    [ "$1" = --cli-path ] || given="$given$1
+$2
+"
     case "$1" in
       --home) home=$2 ;;
       --root) roots="$roots $2" ;;
@@ -367,6 +391,7 @@ STAT
         own_paths="$own_paths $2"
         ;;
       --provider) providers="$providers $2" ;;
+      --cli-path) cli_path=$2 ;;
       *) no "unknown argument $1" ;;
     esac
     shift 2
@@ -374,7 +399,11 @@ STAT
   [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
     no "on needs --home, --root, --box-homes, --paseo and --old-unit"
 
-  if [ "$how" = on ] && [ -f "$state/setup.env" ]; then
+  # A setup that ended hard (a kill, a power cut) leaves LIB/state/halfway. Before it had its files in LIB it had changed
+  # nothing but its own state, and `on` begins anew; after that only `off` puts back what it did.
+  if [ "$how" = on ] && [ -f "$state/setup.env" ] && [ -e "$state/halfway" ]; then
+    [ ! -e "$lib/box-mode/setup.sh" ] || no "an earlier setup stopped halfway; run $lib/box-mode/setup.sh off first"
+  elif [ "$how" = on ] && [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
     exit 0
   fi
@@ -725,27 +754,16 @@ STAT
     fi
     # Its folder must come before every other paseo in your PATH, Paseo's own or a script of yours. A link to the wrapper
     # from an older `on` does not count: the link step removes it.
-    found_bin=0
-    before=
-    set -f
-    old_ifs=$IFS
-    IFS=:
-    for dir in $PATH; do
-      if [ "$dir" = "$bin" ]; then
-        found_bin=1
-        break
-      fi
-      [ -f "$dir/paseo" ] && [ -x "$dir/paseo" ] || continue
-      [ "$(readlink -- "$dir/paseo")" != "$lib/box-mode/paseo-cli.sh" ] || continue
-      before=$dir
-      break
-    done
-    IFS=$old_ifs
-    set +f
-    where=into
-    [ -z "$before" ] || where="before $before in"
-    [ "$found_bin" = 1 ] ||
-      no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app, in the PATH of the daemon's unit)"
+    # The rule is the setup checklist's too (server/cli-path.mjs).
+    first=$("$node" "$here/check-cli-path.mjs" "${cli_path:-$PATH}" "$lib") || first=
+    case "$first" in
+      first) where= ;;
+      missing) where=into ;;
+      "before "*) where="$first in" ;;
+      *) no "could not check whether $bin comes first in your PATH" ;;
+    esac
+    [ -z "$where" ] ||
+      no "put $bin $where your PATH, so paseo runs the CLI wrapper (in your shell's profile: export PATH=\"$bin:\$PATH\"; for the setup from the app while it can't read your login shell's PATH, in the PATH of the daemon's unit)"
   fi
 
   # ------------------------------------------------------------------------------------------------ on: the steps ---
@@ -861,6 +879,10 @@ STAT
       do_off
     ) >&2
     undone=$?
+    if [ -n "${BOX_MODE_SETUP_RESULT:-}" ]; then
+      if [ "$undone" -eq 0 ]; then ended=back; else ended=left; fi
+      printf '%s\n' "$ended" "$step" >"$BOX_MODE_SETUP_RESULT"
+    fi
     if [ "$undone" -eq 0 ]; then
       printf '%s\n' "Box mode setup: everything is back; the daemon runs as $old_unit again." >&2
     else
@@ -875,7 +897,9 @@ STAT
   mkdir -p -- "$state"
   chmod 755 -- "$lib"
   chmod 700 -- "$state"
-  printf '%s\n' "$given" >"$state/args"
+  # There until every step went through, for the next `on` and the setup checklist (server/box-mode-setup.ts).
+  : >"$state/halfway"
+  printf '%s' "$given" >"$state/args"
   write_state
   trap on_exit EXIT
 
@@ -952,6 +976,7 @@ STAT
 
   step="start box mode"
   start_box_mode
+  rm -f -- "$state/halfway"
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."

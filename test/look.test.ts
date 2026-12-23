@@ -1,4 +1,4 @@
-// The one look of every tab (invariants L1 to L26): the More panel, the summary line, the card radius, the
+// The one look of every tab (invariants L1 to L28): the More panel, the summary line, the card radius, the
 // account piece, the pill on a phone, the map's count and names, the type scale and the one list, read from the source
 // as the other source checks.
 import { test } from "node:test";
@@ -2527,6 +2527,55 @@ test("L26: the distance check finds a padding, a margin, a gap or a least height
   );
 });
 
+test("L28: a section being read shows its title and grey rows, each as high as a list's row, and a screen reader hears one word instead of them", () => {
+  const section = functionIn("client/list.tsx", "Section");
+  // The head stands either way; only what is under it waits.
+  assert.deepEqual(initializers(section, "body").map(printed), [
+    "reading === null ? children : <GreyRows {...reading} theme={theme}/>",
+  ]);
+  assert.equal(jsxIn(section, "Text").filter((t) => t.children.join() === "{title}").length, 2);
+  const grey = functionIn("client/list.tsx", "GreyRows");
+  const [outer] = returnedJsx(grey);
+  assert.deepEqual(
+    ["accessible", "accessibilityRole", "accessibilityLabel", "accessibilityState"].map((a) =>
+      outer!.attributes.get(a),
+    ),
+    ["true", '"progressbar"', "SUMMARY_TEXTS.checking", "{ busy: true }"],
+  );
+  assert.deepEqual(
+    outer!.elements.map((inner) =>
+      ["accessibilityElementsHidden", "importantForAccessibility", "aria-hidden"].map((a) => inner.attributes.get(a)),
+    ),
+    [["true", '"no-hide-descendants"', "true"]],
+  );
+  assert.deepEqual(
+    jsxIn(grey, "AttentionCard").map((c) => c.attributes.get("lines")),
+    ["lines"],
+  );
+  // As many as the rows to come.
+  assert.deepEqual(
+    nodesIn(grey)
+      .filter(ts.isCallExpression)
+      .filter((call) => call.expression.getText() === "Array.from")
+      .map((call) => call.arguments.map(printed)),
+    [["{ length: rows }", "(_, index) => (<GreyRow key={index} theme={theme}/>)"]],
+  );
+  // The height is a row's own by being one: a list's row with a name and a quiet line, unseen under the grey, which
+  // lies over it and so adds none.
+  const greyRow = functionIn("client/list.tsx", "GreyRow");
+  const [whole] = returnedJsx(greyRow);
+  assert.deepEqual(
+    whole!.elements.map((e) => e.tag),
+    ["Row", "View"],
+  );
+  assert.equal(whole!.elements[0]!.attributes.get("row"), "BLANK");
+  assert.equal(objectOf(whole!.elements[1]!.values.get("style")).get("position"), '"absolute"');
+  const file = parseSource("client/list.tsx", readFileSync(join(CLIENT, "list.tsx"), "utf8"));
+  const blank = objectOf(initializers(file, "BLANK")[0]);
+  assert.deepEqual([blank.get("title"), blank.get("line")], ['"\\u00a0"', '{ text: "\\u00a0" }']);
+  assert.deepEqual([blank.has("go"), blank.has("more"), blank.has("action")], [false, false, false]);
+});
+
 test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's: no page around a dialog says so", () => {
   const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
   assert.deepEqual(
@@ -2559,7 +2608,6 @@ const OWN_SHAPES = new Set(
 const NOT_YET_MOVED: Readonly<Record<string, number>> = {
   "client/claude-screen.tsx": 10,
   "client/connections-sheet.tsx": 12,
-  "client/overview.tsx": 2,
   "client/panel.tsx": 4,
   "client/project-services.tsx": 5,
   "client/sb-messages-screen.tsx": 20,

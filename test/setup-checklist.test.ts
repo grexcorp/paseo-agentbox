@@ -15,10 +15,13 @@ import {
   type SetupFacts,
   type StartFacts,
   type SetupUnitState,
+  type SetupEnd,
+  type CliPathFact,
 } from "../server/setup-checklist";
 import {
   ADMIN_GROUPS,
   BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_OFFERED,
   BOX_MODE_ROOTS_VAR,
   HARDENING_NEXT_URL,
   LEAST_PODMAN,
@@ -190,7 +193,9 @@ test("every line that closes starts asks for a step, and so does every other tha
         const said = `${line.check}, ${line.reason}`;
         const further =
           line.check === "adminGroup" ||
-          (line.check === "boxMode" && !facts.boxMode.on && !/SettingUp|Failed/.test(line.reason));
+          (line.check === "boxMode" &&
+            !facts.boxMode.on &&
+            !/SettingUp|Failed|Setup(Refused|PutBack|Stuck)|SetUpAlready|CliPath/.test(line.reason));
         assert.equal(step === null, line.light === "green" || further, said);
         assert.ok(step !== null || !line.closes, said);
         if (step?.act !== "docs") continue;
@@ -444,6 +449,17 @@ const factsArb = fc.record<SetupFacts>({
       ),
       variable: fc.option(fc.constantFrom("AGENTBOX_BOX_CONTAINERFILE", "AGENTBOX_PREVIEW_BASE"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
+      end: fc.option(
+        fc.record({ kind: fc.constantFrom("refused", "back", "left"), said: fc.constantFrom(null, "at /home/u/x") }),
+        { nil: null },
+      ),
+      setUp: fc.constantFrom("done", "halfway", null),
+      cliPath: fc.constantFrom<CliPathFact | null>(
+        null,
+        { ok: true },
+        { ok: false, profile: null },
+        { ok: false, profile: ".zprofile" },
+      ),
       daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
     }),
   ),
@@ -628,8 +644,54 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   missing: null,
   variable: null,
   unit: null,
+  end: null,
+  setUp: null,
+  cliPath: { ok: true },
   daemonUnit: "paseo.service",
   ...over,
+});
+
+/** The box mode line of `lines`. */
+const boxModeOf = (lines: SetupLine[]) => light(lines, "boxMode")!;
+
+test("B175: how the last setup ended is its own reason; one that can't be put back or is there already offers no other, and a PATH without the folder comes first", async () => {
+  const line = async (over: Parameters<typeof off>[0]) => {
+    const { light, reason, said, profile } = boxModeOf(await setupLines({ ...readyHost(), boxMode: off(over) }));
+    return [light, reason, said, profile];
+  };
+  const end = (kind: SetupEnd["kind"]) => ({ unit: "failed", end: { kind, said: "x" } }) as const;
+  const noFolder = { ok: false, profile: ".zprofile" } as const;
+  assert.deepEqual(await line(end("refused")), ["yellow", "boxModeSetupRefused", "x", undefined]);
+  assert.deepEqual(await line(end("back")), ["yellow", "boxModeSetupPutBack", "x", undefined]);
+  assert.deepEqual(await line({ ...end("left"), setUp: "halfway" }), ["red", "boxModeSetupStuck", "x", undefined]);
+  // `setup.sh off` by hand put it back since.
+  assert.deepEqual(await line(end("left")), ["yellow", "boxModeOff", undefined, undefined]);
+  // A setup that was killed, also once its unit is gone after a restart: never said to be set up.
+  for (const over of [{ unit: "failed" } as const, {}])
+    assert.deepEqual(await line({ ...over, setUp: "halfway" }), ["red", "boxModeSetupStuck", undefined, undefined]);
+  // One started by hand stopped after the app's was refused: the refusal is not its reason.
+  assert.deepEqual(await line({ ...end("refused"), setUp: "halfway" }), [
+    "red",
+    "boxModeSetupStuck",
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(await line({ setUp: "done" }), ["yellow", "boxModeSetUpAlready", undefined, undefined]);
+  assert.deepEqual(await line({ unit: "failed" }), ["yellow", "boxModeFailed", undefined, undefined]);
+  for (const over of [{}, { unit: "failed" } as const, end("refused"), end("back")])
+    assert.deepEqual(await line({ ...over, cliPath: noFolder }), [
+      "yellow",
+      "boxModeNoCliPath",
+      undefined,
+      ".zprofile",
+    ]);
+  assert.deepEqual(await line({ cliPath: { ok: false, profile: null } }), [
+    "yellow",
+    "boxModeNoCliPathUnit",
+    undefined,
+    undefined,
+  ]);
+  assert.deepEqual(BOX_MODE_OFFERED, ["boxModeOff", "boxModeFailed", "boxModeSetupRefused", "boxModeSetupPutBack"]);
 });
 
 test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", async () => {
@@ -1001,7 +1063,7 @@ test("B153: whichever of box mode's runs the program check refuses, the line say
         },
       },
     });
-    const facts = await setup.facts(PASEO);
+    const facts = await setup.facts(PASEO, () => false);
     assert.deepEqual(asked.sort(), BOX_MODE_RUNS.map(([, arg]) => arg).sort());
     assert.deepEqual(await boxModeLine(facts), { light: "red", reason: "programRefused" }, `${program} ${told}`);
     assert.ok(!(await boxModeOffered(facts)));

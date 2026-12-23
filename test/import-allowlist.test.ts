@@ -1306,6 +1306,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withoutAssignments",
     ],
     "shared/setup-checklist.ts": [
+      "BOX_MODE_OFF_COMMAND",
       "BOX_MODE_OFFERED",
       "HARDENING_NEXT_URL",
       "HARDENING_PAGE_URL",
@@ -1317,6 +1318,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SetupReason",
       "SetupStep",
       "SetupStepAct",
+      "cliPathCommand",
       "setupCloses",
       "setupLineWord",
       "setupLink",

@@ -777,9 +777,23 @@ steps of their own.
 - **Everything the setup needs is there:** the button *Set Up Box Mode…*. The sentence says that box mode runs
   only Claude and Codex and that the setup turns every other provider off in Paseo's config. The button asks first
   (what box mode is, that it runs only Claude and Codex, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
-  how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so; when
-  it failed, the step says so, opened also where the reason stands (the journal, see below), and offers the button
-  again. A request that did not start the setup says so under its row.
+  how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so. A request that did not start the
+  setup says so under its row.
+- **Your login shell's `PATH` lacks box mode's `paseo`:** everything else is there, but
+  [the CLI wrapper's folder](#in-your-terminal-in-box-mode) does not come before every other `paseo`. No button: the
+  step copies the command that adds the line to your shell's profile. The next read of the checks offers the setup
+  ([which `PATH` counts](#box-mode-which-path-counts)).
+- **The last setup did not finish:** the step says how it ended, opened also with the setup's own words, which the
+  copied report leaves out:
+  - *refused*: a check failed and nothing was changed; the button stays.
+  - *put back*: a step failed, and Paseo runs as before; the button stays.
+  - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, no button: the step copies
+    `~/.local/lib/paseo-box/box-mode/setup.sh off`, to run on this computer. It stays so over a restart, and `on`
+    refuses until then. A setup killed before it had changed anything but its own notes is no such case: the next one
+    begins anew.
+  - no reason to read: the step names the journal (see below) and claims nothing else; the button stays.
+- **Box mode is set up, but this daemon runs outside it:** no button, as a second setup would change nothing. *Show
+  How ↗* says how to start the right daemon ([Hardening](hardening.md#simple-box-mode)).
 - **A value the setup needs is missing:** the sentence names it, without a button. So too while one of the own files'
   variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
   the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the check
@@ -800,6 +814,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)): not set, the argument is left out; set to a path a box can't mount, the setup does not start |
 | `--preview-base` | `AGENTBOX_PREVIEW_BASE`, so box mode keeps the base the daemon has now: not set, the argument is left out; set to a base the plugin does not take (the [preview](#built-in-boxes)'s rule), the setup does not start |
 | `--provider` | `claude` and `codex`, the providers box mode runs; the setup turns every other provider off |
+| `--cli-path` | the `PATH` of your login shell ([below](#box-mode-which-path-counts)); could it not be read, the argument is left out |
 
 For example, in the daemon's unit:
 
@@ -809,14 +824,24 @@ Environment=AGENTBOX_BOX_MODE_ROOTS=/srv/projects:/srv/worktrees
 Environment=AGENTBOX_BOX_MODE_BOX_HOMES=/srv/box-homes
 ```
 
-The setup looks at the daemon's `PATH`, not your shell's: in the unit's `Environment=PATH=...` too,
-`%h/.local/lib/paseo-box/cli` must come before the folder of every other `paseo`, or the setup refuses.
+<a id="box-mode-which-path-counts"></a>
+
+**Which `PATH` counts for box mode's `paseo`.** The one of your login shell, as that is where you type `paseo`: the
+daemon starts the shell your user has in the system's user list as a login shell and reads its `PATH`, only while
+nothing else is missing, and `setup.sh on` judges the same `PATH` by the same rule (`--cli-path`). Only this question
+is asked of it: `podman`, `node`, `systemctl` and `paseo` come from the daemon's `PATH`. The daemon can read it from
+bash, zsh, sh and dash, when nobody but you and root can change the files such a shell reads at its start, and when it
+ends within 3 seconds ([Security](security.md#login-shell)). Otherwise the daemon log says why, and the daemon's own
+`PATH` counts: then `%h/.local/lib/paseo-box/cli` must come before the folder of every other `paseo` in the unit's
+`Environment=PATH=...`.
 
 The setup runs in a systemd user unit of its own, `agentbox-box-mode-setup.service`
 (`systemd-run --user`, with the daemon's `PATH`), so stopping the daemon's unit does not end it; `systemd-run` must be
 on the daemon's `PATH` and `XDG_RUNTIME_DIR` set. The unit's fixed name keeps a second setup from starting beside the
 first. Its output goes to your user journal: `journalctl --user -u agentbox-box-mode-setup` says why a setup
-failed. The setup's own checks and refusals stay as below; the checklist shows only what it can know beforehand.
+failed. How it ended also stands in the unit's own runtime folder
+(`$XDG_RUNTIME_DIR/agentbox-box-mode-setup/result`, yours alone, gone at the next start of the setup or of the
+computer), where the checklist reads it. The setup's own checks and refusals stay as below; the checklist shows only what it can know beforehand.
 
 ## Box mode: set up and back
 
@@ -849,6 +874,7 @@ root and without other steps. It needs:
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
+`server/cli-path.mjs`,
 `shared/preview-base.ts`, `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
@@ -896,7 +922,7 @@ alone to change;
 when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
 into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/lib/paseo-box/cli` is not on your `PATH` or comes after another
-`paseo` there, Paseo's own or a script of yours, naming the line for your shell's profile; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
+`paseo` there, Paseo's own or a script of yours, naming the line for your shell's profile (`--cli-path <a PATH>` has it judge that `PATH` instead of its own; the setup from the app passes your login shell's); when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such
 as a bind mount (it resolves every link and compares device and inode; `~` is `PASEO_HOME`, the daemon's `HOME` in
 box mode, and a relative path lies in it too): without it Paseo makes worktrees in `PASEO_HOME`, which `off` moves
@@ -904,7 +930,8 @@ aside.
 
 **Then `on`**, in this order:
 
-1. copies `box-mode/`, the program check (`server/program-check.ts`), the preview base's rule
+1. copies `box-mode/`, the program check (`server/program-check.ts`), the rule for the CLI wrapper's folder in a `PATH`
+   (`server/cli-path.mjs`), the preview base's rule
    (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;
@@ -972,12 +999,20 @@ and `update` runs at a time.
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
 
-**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Delete each such
-box once on the *Boxes* tab after the move, before you start anything in it, and the next *Create Box* makes it anew
-with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
-and `off` puts what is written there aside; while the `--box-homes` folder holds a home of its name from an earlier box
-mode, it does not start (see below). *Set Up Again*, which the tab may name for such a box, does not work for
-it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
+**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Press *Set Up
+Again* once for each such box on the *Boxes* tab after the move (the tab names it; also for the shared box `none`),
+before you start anything in it: the plugin stops the box, copies its old home into the `--box-homes` folder and
+makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
+*Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
+in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
+up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box starts again at its next use. The old home stays where it was,
+`PASEO_HOME/plugin-data/agentbox/boxes/<name>/home`, and takes its space until *Delete Box* with its chats and settings
+removes both homes; a line in the daemon log names each box whose home was taken over. A home of its name that lies in
+the `--box-homes` folder already, from an earlier box mode, is never replaced: the box `none` gets that one, and for a
+project's box *Create Box* refuses (see below); once you have renamed that home, the new box begins empty, without
+the old home. Until then a
+start in the box still uses its old home, and `off` puts what is written there aside; while the `--box-homes` folder
+holds a home of its name from an earlier box mode, it does not start (see below). After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; one deleted or made anew in box mode is made anew at the next
 start in its project, with the old home.
 
@@ -1067,7 +1102,8 @@ before any user's services start; a drop-in for `nftables.service` loads it agai
 `nftables.service`, whose own ruleset may flush every table. The rule drops every new
 connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
 and IPv6), and to Tailscale's service addresses except DNS (TCP and UDP port 53), also on a host without Tailscale,
-which may come later. Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
+which may come later. Run again, it replaces the loaded rule in one step, so the host is never without it, also for
+another user; if that fails, it says so and the old rule stays. `check` says whether it is on
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the check *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user

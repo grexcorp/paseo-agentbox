@@ -232,6 +232,11 @@ export class Boxes {
     return true;
   }
 
+  /** Whether the last copy of the box `name`'s home from outside box mode failed (`BuiltInBoxes.takeOverFailed`). */
+  takeOverFailed(name: string): boolean {
+    return this.builtIn.takeOverFailed(name);
+  }
+
   /**
    * Everything of a start in a box the boxes check, in this order: the box is this project's (`BuiltInBoxes.ofProject`,
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
