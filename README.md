@@ -32,21 +32,7 @@ use services without ever holding a token.
 - **Paseo's agent tools off.** They use one token for all agents and know no project boundary. Box mode turns them
   off; otherwise the setup checklist shows them red and refuses every box start while they are on.
 
-```mermaid
-flowchart LR
-  subgraph host["Host (Paseo daemon with Agentbox)"]
-    A["Box: project A"]
-    B["Box: project B"]
-  end
-  P["Agent Vault proxy<br/>holds the tokens"]
-  S["Services<br/>(Git, APIs, ...)"]
-  L["Agentbox message listener"]
-  A -- "session, no token" --> P
-  B -- "session, no token" --> P
-  P -- "request with token" --> S
-  P -. "message from A" .-> L
-  L -. "only on an allowed route,<br/>starts an agent in B" .-> B
-```
+<img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services. Messages between projects take the same way and arrive only on an allowed route." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
 
 ## Get started
 
