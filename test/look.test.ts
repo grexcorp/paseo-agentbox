@@ -1083,10 +1083,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
       "const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot }, d: { borderRadius: MAP_NODE_RADIUS } };",
       0,
     ],
-    [
-      'const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] } };',
-      0,
-    ],
+    ['const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] } };', 0],
     [
       "const borderRadius = CARD_RADIUS;\nconst a = { borderRadius, b: { borderTopLeftRadius: true ? CARD_RADIUS : 9999 } };",
       0,
@@ -1414,12 +1411,7 @@ test("L10: every text size and line height in client/ comes from the type scale 
       file,
     );
   }
-  for (const file of [
-    "connections-page.tsx",
-    "sb-runs-screen.tsx",
-    "sb-messages-screen.tsx",
-    "sb-threads-screen.tsx",
-  ])
+  for (const file of ["connections-page.tsx", "sb-runs-screen.tsx", "sb-messages-screen.tsx", "sb-threads-screen.tsx"])
     assert.ok(
       jsxIn(clientFile(program, file), "Words").some((text) => text.attributes.get("theme") === "theme"),
       file,
