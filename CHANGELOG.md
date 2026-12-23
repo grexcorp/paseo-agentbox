@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: `~/.local/lib/paseo-box/box-mode/setup.sh update` brings box mode and the plugin to a new version with one
+  command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
+  fails puts the old version back. It works for a plugin from npm or Paseo's plugin directory, not from a Git source. A
+  host set up before: this once `off`, install the plugin anew, `on` (docs/setup.md, "Box mode: update"; invariant BM40).
 - Box mode: its setup takes a Paseo installed with npm's prefix `~/.local`. It refused one, as npm's link to Paseo lies
   where the setup linked its CLI wrapper, `~/.local/bin/paseo`. The wrapper now has a folder of its own, which comes
   first on your `PATH`: `export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"` in your shell's profile, and for the setup

@@ -268,6 +268,6 @@ only a daemon run by a systemd user unit (Paseo ships none, so the unit is named
 every `portScript` without a wrap, which is the plugin's own starter of the built-in boxes. A daemon started another way
 (by hand, or by the app) is not stopped by it; stop that first. With a plugin marked `required` in Paseo, the old unit
 can stand as `failed` instead of `inactive` after `on`, with no effect on the data: systemd's stop signals the plugin
-too, and Paseo ends with 1 when the plugin ends before the daemon. After an update of the plugin its copies in
-`~/.local/lib/paseo-box` stay as they were until `setup.sh off` and `on` (docs/setup.md, "Box mode: set up and
-back").
+too, and Paseo ends with 1 when the plugin ends before the daemon. After an update of the plugin in the app its copies in
+`~/.local/lib/paseo-box` stay as they were until `setup.sh update` (docs/setup.md, "Box mode: update"), which cannot
+update a plugin from a Git source, and which ends running agents and terminals, as the daemon starts anew.

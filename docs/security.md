@@ -590,7 +590,10 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   provider, not per agent, and the starter checks only at the start: tools turned on again while the daemon runs
   reach new agents until the next start ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
-  only the host user or root can change, and setup and the starter check that.
+  only the host user or root can change, and setup and the starter check that. `setup.sh update` takes new files only
+  from npm, never from `PASEO_HOME`, which the boxes' user writes. For a plugin from Paseo's plugin directory the daemon
+  names the version: a box that took over the daemon could choose any published version from the current one up, no
+  other code (invariant BM40).
 - **Escapes:** a way out through Podman's own helpers (crun, conmon, pasta) lands as the host user, who owns Podman
   in any case; a kernel escape is root anyway. Neither depends on the shared uid.
 

@@ -5,8 +5,10 @@
 // `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
@@ -555,5 +557,132 @@ test("box mode setup B168: off and on in turn with a real Podman: off removes bo
     spawnSync("podman", ["rm", "--all", "--force", "--time=0"], { env: setupEnv(host), timeout: 120_000 });
     rmSync(dropIn, { recursive: true, force: true });
     systemctl("daemon-reload");
+  }
+});
+
+/**
+ * A registry with the plugin as this repo packs it, at each of `versions` (the last is `latest`): its address, and the
+ * unpacked folder of each version. It answers from this process, so nothing that asks it may block it (`setupAsync`).
+ */
+async function pluginRegistry(versions: string[]) {
+  const dir = join(base, "registry");
+  mkdirSync(dir);
+  const npm = join(dirname(process.execPath), "npm");
+  sh(npm, ["pack", "--ignore-scripts", "--pack-destination", dir, join(import.meta.dirname, "..", "..")]);
+  sh("sh", ["-c", 'cd "$1" && tar -xzf ./*.tgz --no-same-owner && chmod -R go-w package', "sh", dir]);
+  const folder = (version: string) => join(dir, version, "package");
+  const packument = { name: "paseo-agentbox", "dist-tags": { latest: versions.at(-1) }, versions: {} as object };
+  const server = createHttpServer((req, res) => {
+    const file = /^\/(\d[\w.-]*)\.tgz$/.exec(req.url ?? "")?.[1];
+    if (file !== undefined && versions.includes(file)) res.end(readFileSync(join(dir, `${file}.tgz`)));
+    else if (/^\/paseo-agentbox(\?|$)/.test(req.url ?? "")) {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(packument));
+    } else {
+      res.statusCode = 404;
+      res.end("{}");
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const url = `http://127.0.0.1:${address.port}/`;
+  for (const version of versions) {
+    mkdirSync(join(dir, version));
+    sh("cp", ["-R", join(dir, "package"), join(dir, version)]);
+    const file = join(folder(version), "package.json");
+    const manifest = { ...(JSON.parse(readFileSync(file, "utf8")) as object), version };
+    writeFileSync(file, JSON.stringify(manifest));
+    sh("tar", ["-czf", join(dir, `${version}.tgz`), "-C", join(dir, version), "package"]);
+    const integrity = `sha512-${createHash("sha512")
+      .update(readFileSync(join(dir, `${version}.tgz`)))
+      .digest("base64")}`;
+    Object.assign(packument.versions, {
+      [version]: { ...manifest, dist: { tarball: `${url}${version}.tgz`, integrity } },
+    });
+  }
+  return { url, folder, close: () => server.close() };
+}
+
+test("box mode setup B170: update brings the host's files and the plugin to a new version from npm; chat, project, setting and the running box stay", async () => {
+  const [from, to] = ["9.0.0-rc.1", "9.0.0-rc.2"];
+  const registry = await pluginRegistry([from, to]);
+  const setupAsync = (script: string, args: string[]) =>
+    new Promise<{ status: number | null; out: string }>((resolve) => {
+      const env = { ...setupEnv(host), npm_config_registry: registry.url };
+      const child = spawn(script, args, { env, stdio: ["ignore", "pipe", "pipe"], timeout: 300_000 });
+      let out = "";
+      for (const stream of [child.stdout, child.stderr])
+        stream.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+      child.on("close", (status) => resolve({ status, out }));
+    });
+  const settings = join(paseoHome, "plugin-settings", "agentbox", "vault.json");
+  const box = "paseo-agentbox-b170";
+  const boxState = () => hostPodman("inspect", "--format", "{{.Id}} {{.State.Running}} {{.State.StartedAt}}", box);
+  /** The version of the plugin Paseo has, the chats and the projects' workspaces it lists. */
+  const inPaseo = async () => {
+    const client = await answering();
+    try {
+      const plugin = (await client.listPlugins()).find(({ id }) => id === "agentbox");
+      const chats = await client.fetchAgents();
+      return {
+        plugin: (plugin as { installation?: { currentRevision?: string } } | undefined)?.installation?.currentRevision,
+        chats: chats.entries.map(({ agent }) => `${agent.id} ${agent.cwd}`),
+        workspaces: (await client.fetchWorkspaces()).entries.map(({ id }) => id).sort(),
+      };
+    } finally {
+      await client.close();
+    }
+  };
+  try {
+    const on = await setupAsync(join(registry.folder(from), "box-mode", "setup.sh"), onArgs());
+    assert.equal(on.status, 0, on.out);
+    neutralStandIn(host);
+    // The npm of the boxes' user, which Paseo runs, asks the same registry.
+    asBox('echo "registry=$2" > "$1/.npmrc"', paseoHome, registry.url);
+    const client = await answering();
+    try {
+      const opened = await client.openProject(project);
+      assert.ok(opened.workspace, JSON.stringify(opened));
+      const out = join(results, "b170.json");
+      const agent = (await client.createAgent({
+        provider: AGENT_PROVIDER as never,
+        cwd: project,
+        workspaceId: opened.workspace.id,
+        initialPrompt: JSON.stringify({ out, steps: [{ list: true }] }),
+      })) as { id: string };
+      await client.waitForFinish(agent.id, 120_000);
+      await client.installPluginSource({ source: `npm:paseo-agentbox@${from}` });
+    } finally {
+      await client.close();
+    }
+    const setting = JSON.stringify({ version: 1, values: { note: "b170" } });
+    asBox('printf %s "$2" > "$1"', settings, setting);
+    hostPodman("run", "--detach", `--name=${box}`, `--label=${BOX_LABEL}=b170`, NODE_IMAGE, "sleep", "infinity");
+    const before = { ...(await inPaseo()), box: boxState() };
+    assert.equal(before.plugin, from);
+    assert.equal(before.chats.length > 0, true);
+    assert.match(before.box, / true /);
+    const pid = daemonPids(paseoHome)[0];
+
+    const updated = await setupAsync(libSetup(host), ["update"]);
+    assert.equal(updated.status, 0, updated.out);
+    assert.match(updated.out, /^Box mode is updated from 9\.0\.0-rc\.1 to 9\.0\.0-rc\.2: the daemon runs/m);
+    assert.equal(readFileSync(join(stateDir(host), "version"), "utf8"), `${to}\n`);
+    assert.notEqual(daemonPids(paseoHome)[0], pid);
+    assert.deepEqual({ ...(await inPaseo()), box: boxState() }, { ...before, plugin: to });
+    assert.equal(sh("podman", ["unshare", "cat", settings]), setting);
+    assert.equal(nsOwner(paseoHome), BOX);
+
+    const again = await setupAsync(libSetup(host), ["update"]);
+    assert.equal(again.status, 0, again.out);
+    assert.match(again.out, /^Box mode is up to date: .* 9\.0\.0-rc\.2; nothing was changed\.$/m);
+    const off = await setupAsync(libSetup(host), ["off"]);
+    assert.equal(off.status, 0, off.out);
+    assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "active");
+  } finally {
+    registry.close();
+    if (existsSync(stateDir(host))) setup(["off"]);
+    spawnSync("podman", ["rm", "--force", "--time=0", box], { env: setupEnv(host), timeout: 60_000 });
   }
 });
