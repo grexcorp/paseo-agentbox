@@ -156,13 +156,21 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
 
 /** What a project loses and gets when its own list goes and it follows the defaults: the names of the services. */
 export interface OwnListLoss {
+  /** The list that goes, as stored: another one is another question, though it names the same services. */
+  own: string[];
+  /** With what the list holds that is not granted right now, marked so: it goes with it. */
   goes: string[];
   comes: string[];
 }
 
-/** The names of what `entries` gives on `catalog`; the entries as they are stored while no catalog can be read (null). */
-function given(entries: readonly string[], catalog: Catalog | null): string[] {
-  return catalog === null ? [...entries].sort().map(entryLabel) : expandEntries(entries, catalog).services;
+/**
+ * The names of what `entries` gives on `catalog`, and beside them those that are not granted right now; while there is
+ * no catalog to tell them by (null) the entries as they are stored.
+ */
+function given(entries: readonly string[], catalog: Catalog | null): { services: string[]; gone: string[] } {
+  if (catalog === null) return { services: [...entries].sort().map(entryLabel), gone: [] };
+  const { services, dropped } = expandEntries(entries, catalog);
+  return { services, gone: dropped.map((entry) => `${entryLabel(entry)} (${NOT_GRANTED.toLowerCase()})`) };
 }
 
 /**
@@ -174,16 +182,19 @@ export function ownListLoss(settings: Settings, projectId: string, catalog: Cata
   if (own === undefined) return null;
   const defaults = new Set(settings.defaultServices);
   if (new Set(own).size === defaults.size && own.every((entry) => defaults.has(entry))) return null;
-  const before = new Set(given(own, catalog));
-  const after = new Set(given(settings.defaultServices, catalog));
+  const before = given(own, catalog);
+  const after = given(settings.defaultServices, catalog);
+  const had = new Set(before.services);
+  const stays = new Set([...after.services, ...after.gone]);
   return {
-    goes: [...before].filter((name) => !after.has(name)),
-    comes: [...after].filter((name) => !before.has(name)),
+    own: [...own].sort(),
+    goes: [...before.services, ...before.gone].filter((name) => !stays.has(name)),
+    comes: after.services.filter((name) => !had.has(name)),
   };
 }
 
 /** Why the switch wrote nothing: what goes is not what the reader confirmed, such as after a change made elsewhere. */
-const LIST_CHANGED = "This project's own list has changed meanwhile; look at what goes and confirm again";
+const LIST_CHANGED = "This project's own list has changed meanwhile. Look at what goes and confirm again.";
 
 /**
  * The project follows the defaults again. A list of its own that differs from them is deleted only as confirmed: `seen`
@@ -215,7 +226,7 @@ export function serviceLines(catalog: Catalog | null): (entries: readonly string
   const made = new Map<string, RowLine>();
   const lineOf = (entries: readonly string[]): RowLine => {
     if (entries.length === 0) return { text: "No services yet" };
-    if (catalog === null) return { text: names(given(entries, null), NAMED.services) };
+    if (catalog === null) return { text: names(given(entries, null).services, NAMED.services) };
     const { services, dropped } = expandEntries(entries, catalog);
     return {
       look: dropped.length === 0 ? null : `${names(dropped.map(entryLabel), NAMED.gone)} ${NOT_GRANTED.toLowerCase()}`,

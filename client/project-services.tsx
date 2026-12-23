@@ -73,11 +73,11 @@ function Bundles({
   );
 }
 
-/** The most services the question names; the rest is counted. */
+/** The most services the question names of those the defaults bring; the rest is counted. */
 const NAMED = 20;
 
 /**
- * What *Use the defaults for new projects* asks before a list of the project's own goes: the services it loses with it,
+ * What *Use the defaults for new projects* asks before a list of the project's own goes: every service it loses with it,
  * and those the defaults bring. Under the switch, since the switch mostly stands in a dialog already.
  */
 function DefaultsQuestion({
@@ -99,7 +99,7 @@ function DefaultsQuestion({
       <DialogText text="This project's own list is deleted, and it gets what every new project gets." theme={theme} />
       <DialogFacts
         facts={[
-          { label: "No longer gets", value: goes.length === 0 ? "Nothing falls away" : names(goes, NAMED) },
+          { label: "No longer gets", value: goes.join(", ") || "Nothing falls away" },
           ...(comes.length === 0 ? [] : [{ label: "Gets instead", value: names(comes, NAMED) }]),
         ]}
         theme={theme}
@@ -172,8 +172,8 @@ export function ProjectServicesEditor({
 
   const off = busy || !!disabled;
   const summary = summaryText(entries, services, catalogError ?? null);
-  // Without a list of services to tell them by, the question names the entries as they are stored.
-  const catalog = catalogError || services.length === 0 ? null : services;
+  // The last list Infisical gave, also while it can't be read. Without one the question names the entries as stored.
+  const catalog = services.length === 0 ? null : services;
   const loss = ownListLoss(values, projectId, catalog);
   const [asking, setAsking] = useState(false);
   const follow = (seen: OwnListLoss | null) => change((v) => followDefaults(v, projectId, seen, catalog));

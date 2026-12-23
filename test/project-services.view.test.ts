@@ -10,7 +10,7 @@ import type { CatalogService } from "../shared/rpc";
 import { DEFAULT_SETTINGS, type Settings } from "../shared/settings";
 import { updateChanged } from "../client/settings-update";
 import { propertyOptions } from "./property";
-import { functionIn, jsxIn, nodesIn, printed } from "./source-code";
+import { functionIn, initializers, jsxIn, nodesIn, printed } from "./source-code";
 
 const service = (name: string, bundles: string[] = []): CatalogService => ({
   name,
@@ -72,21 +72,43 @@ test("Use the defaults: a list that differs is never deleted without the confirm
 });
 
 test("Use the defaults: the question names the services that go and those that come, and a list changed since it was asked is kept", async () => {
-  const { doc, write } = store(withLists(["bundle:dev"], { shop: ["github", "messages"], blog: ["search"] }));
+  const { doc, write } = store(withLists(["bundle:dev"], { shop: ["messages", "github"], blog: ["search"] }));
   const seen = ownListLoss(doc.values, "shop", CATALOG);
-  assert.deepEqual(seen, { goes: ["messages"], comes: ["npm"] });
+  assert.deepEqual(seen, { own: ["github", "messages"], goes: ["messages"], comes: ["npm"] });
+  const loss = (defaults: string[], own: string[], catalog: CatalogIndex<CatalogService> | null = CATALOG) => {
+    const { goes, comes } = ownListLoss(withLists(defaults, { shop: own }), "shop", catalog)!;
+    return { goes, comes };
+  };
   // An empty list is a list of its own: it says none, and the defaults would bring some.
-  assert.deepEqual(ownListLoss(withLists(["search"], { shop: [] }), "shop", CATALOG), { goes: [], comes: ["search"] });
+  assert.deepEqual(loss(["search"], []), { goes: [], comes: ["search"] });
   // The same services by other entries: nothing falls away, but the list still goes.
-  const sameServices = withLists(["bundle:dev"], { shop: ["github", "npm"] });
-  assert.deepEqual(ownListLoss(sameServices, "shop", CATALOG), { goes: [], comes: [] });
+  assert.deepEqual(loss(["bundle:dev"], ["github", "npm"]), { goes: [], comes: [] });
   // Without a readable catalog the entries themselves are named.
-  assert.deepEqual(ownListLoss(doc.values, "shop", null), { goes: ["github", "messages"], comes: ["bundle dev"] });
-  // Another app added a service since the question: what it did not name does not go.
-  doc.values = withLists(["bundle:dev"], { shop: ["github", "messages", "search"], blog: ["search"] });
-  assert.match((await write((v) => followDefaults(v, "shop", seen, CATALOG))) ?? "", /changed meanwhile/);
-  assert.equal(doc.writes, 0);
-  assert.deepEqual(doc.values.assignments.shop, ["github", "messages", "search"]);
+  assert.deepEqual(loss(["bundle:dev"], ["github", "messages"], null), {
+    goes: ["github", "messages"],
+    comes: ["bundle dev"],
+  });
+  // What is not granted right now goes with the list too, unless the defaults hold it as well; it is nothing they bring.
+  assert.deepEqual(loss([], ["bundle:deploy"]), { goes: ["bundle deploy (not granted any more)"], comes: [] });
+  assert.deepEqual(loss(["bundle:deploy", "old"], ["bundle:deploy", "github"]), { goes: ["github"], comes: [] });
+  // The same names by another list: the whole bundle also gives what is added to it later, so it is asked about anew.
+  const single = store(withLists(["search"], { shop: ["github", "npm"] }));
+  const asked = ownListLoss(single.doc.values, "shop", CATALOG)!;
+  single.doc.values = withLists(["search"], { shop: ["bundle:dev"] });
+  const whole = ownListLoss(single.doc.values, "shop", CATALOG)!;
+  assert.deepEqual([whole.goes, whole.comes], [asked.goes, asked.comes]);
+  assert.match((await single.write((v) => followDefaults(v, "shop", asked, CATALOG))) ?? "", /changed meanwhile/);
+  assert.equal(single.doc.writes, 0);
+  // Another app changed the list since the question: what it did not name does not go.
+  for (const now of [
+    ["github", "messages", "search"],
+    ["github", "messages", "bundle:deploy"],
+    ["github", "messages", "npm"],
+  ]) {
+    doc.values = withLists(["bundle:dev"], { shop: now, blog: ["search"] });
+    assert.match((await write((v) => followDefaults(v, "shop", seen, CATALOG))) ?? "", /changed meanwhile/);
+    assert.deepEqual([doc.writes, doc.values.assignments.shop], [0, now]);
+  }
 });
 
 test("Use the defaults: the switch has one way to delete a list, the one that wants what the question named, and only the question's button hands it that", () => {
@@ -102,6 +124,13 @@ test("Use the defaults: the switch has one way to delete a list, the one that wa
     jsxIn(editor, "DefaultsQuestion").map((q) => [q.attributes.get("loss"), q.attributes.get("write")]),
     [["loss", "() => follow(loss)"]],
   );
+});
+
+test("Use the defaults: the question tells what goes by the last list Infisical gave, also while it can't be read, and names all of it", () => {
+  const editor = functionIn("client/project-services.tsx", "ProjectServicesEditor");
+  assert.deepEqual(initializers(editor, "catalog").map(printed), ["services.length === 0 ? null : services"]);
+  const facts = jsxIn(functionIn("client/project-services.tsx", "DefaultsQuestion"), "DialogFacts");
+  assert.match(facts[0]!.attributes.get("facts") ?? "", /value: goes\.join\(", "\) \|\| "Nothing falls away"/);
 });
 
 test("a project's row names its services and nothing else, those not granted any more apart, and says when it has none", () => {
