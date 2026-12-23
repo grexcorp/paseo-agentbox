@@ -31,8 +31,8 @@ What a child leaves running past the daemon (pasta, a box's network) lies in a s
 
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Podman", "a child
   gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI", "after a stop or the
-  time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a
-  run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not
+  time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a run's result,
+  its process's end and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not
   before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
 - B4, B23, B26 (the program check before each start, `server/program-check.ts`), PC2, PC3, PC8 (Paseo's CLI through
   that check)
