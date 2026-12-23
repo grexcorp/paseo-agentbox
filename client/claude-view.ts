@@ -508,35 +508,36 @@ export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null
   const views = accountViews(settings, status, now);
   if (views.length === 0)
     return {
-      line: "Add the accounts your gateway knows, then choose one for new agents.",
+      line: "Add the accounts your gateway knows, then choose one for new agents",
       tone: "muted",
       pill: "Not set up",
     };
   const active = views.find((v) => v.active);
-  const problems = views.filter((v) => v.standing === "problem");
-  const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
   const low = active?.standing === "low" ? ", which is running low" : "";
   const head = active ? `New agents get ${active.title}${low}` : "New agents get no account from the plugin";
-  const line = `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
-  if (problems.length > 0) {
-    const error = accountJudge(settings, status, now)(problems[0]!.name).checkError;
+  const problem = views.find((v) => v.standing === "problem");
+  if (problem !== undefined) {
+    const error = accountJudge(settings, status, now)(problem.name).checkError;
     const what = error !== null ? `: ${checkErrorShort(error)}` : "";
-    return { line: `${problems[0]!.title}${what}. ${line}`, tone: "danger", pill: "Not working" };
+    return { line: `${problem.title}${what}. ${head}.`, tone: "danger", pill: "Not working" };
   }
+  const unchecked = views.every((v) => v.standing === "unchecked");
+  const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
+  const line = unchecked
+    ? `${head}. No account is checked.`
+    : `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
   if (!active) return { line, tone: "warning", pill: "Needs a look" };
   const waiting = status?.waiting.length ?? 0;
   if (waiting > 0)
     return {
-      line:
-        waiting === 1
-          ? `1 agent waits for an account with room. It ${goesOn(settings)}`
-          : `${waiting} agents wait for an account with room. Each ${goesOn(settings)}`,
-      tone: "pending",
-      pill: "Waiting",
+      line: `${waiting === 1 ? "1 agent waits. It" : `${waiting} agents wait. Each`} ${goesOn(settings)}`,
+      tone: "warning",
+      // It waits because of a limit; while switching is off it waits for someone to switch it on.
+      pill: settings.autoSwitch ? "At limit" : "Needs a look",
     };
   if (active.standing === "limited" || active.standing === "low")
     return { line, tone: active.pill.tone, pill: active.pill.word };
-  if (views.every((v) => v.standing === "unchecked")) return { line, tone: "muted", pill: "Not checked" };
+  if (unchecked) return { line, tone: "muted", pill: "Not checked" };
   return { line, tone: "success", pill: "Working" };
 }
 

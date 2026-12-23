@@ -34,7 +34,7 @@ import {
   usedNote,
   waitingLine,
 } from "../client/claude-view";
-import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
+import { CHECK_ERRORS, DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import { describeLeftOut } from "../shared/assignment";
@@ -654,6 +654,46 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
   );
 });
 
+test("L27: the overview's row for the Claude accounts is short: a quiet line of at most 80 characters; one sentence stands without its full stop, two each with it", () => {
+  // Names someone gave are left out: an account is called by one letter here.
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, i) => ({
+    name: String.fromCharCode(97 + i),
+    label: "",
+    tokenCreated: "",
+    autoSelect: true,
+  }));
+  const latest: (Reading | null)[] = [
+    null,
+    ok(0.1, 0.1),
+    ok(0.1, 0.9),
+    full(NOW + 30 * HOUR),
+    ...CHECK_ERRORS.map((error): Reading => ({ at: NOW - MINUTE, kind: "error", error, status: 500, retryAt: null })),
+  ];
+  const lines = latest.flatMap((reading) =>
+    ["a", ""].flatMap((activeAccount) =>
+      [true, false].flatMap((autoSwitch) =>
+        [0, 1, 100].map((waits) => {
+          const waiting = Array.from({ length: waits }, (_, i) => ({
+            agentId: `${i}`,
+            projectName: null,
+            from: "a",
+            since: NOW,
+          }));
+          const now = status(reading === null ? {} : { a: [reading] }, { waiting });
+          return claudeTile(settings({ accounts, activeAccount, autoSwitch }), now, NOW).line;
+        }),
+      ),
+    ),
+  );
+  lines.push(claudeTile(settings({ accounts: [], activeAccount: "" }), null, NOW).line);
+  assert.ok(new Set(lines).size > 20, String(new Set(lines).size));
+  for (const line of new Set(lines)) {
+    const sentences = line.split(/(?<=[.!?]) /).length;
+    assert.ok(line.length <= 80 && sentences <= 2, `${line.length}: ${line}`);
+    assert.equal(line.endsWith("."), sentences === 2, line);
+  }
+});
+
 test("L27: a dialog of the Claude accounts tab says what happens in at most two sentences; what stays stands under them", () => {
   const sentences = (texts: readonly string[]) => texts.join(" ").split(/(?<=[.!?]) /).length;
   const own: Record<string, string>[] = [
@@ -770,13 +810,18 @@ test("F23: the overview's one Claude row: no accounts is muted; a problem shows 
     NOW,
   );
   assert.deepEqual([problem.tone, problem.pill], ["danger", "Not working"]);
-  assert.match(problem.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
+  assert.equal(problem.line, "private: token no longer works. New agents get Work.");
   const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
   assert.equal(calm.pill, "Working");
   // The active account's own word on its tab, never Working above it (one thing has one verdict), and why.
   const low = claudeTile(settings(), status({ work: [ok(0.1, 0.99)], private: [ok(0.2, 0.2)] }), NOW);
   assert.deepEqual([low.tone, low.pill], ["warning", "Needs a look"]);
   assert.equal(low.line, "New agents get Work, which is running low. 2 of 2 accounts have room.");
+  // While none is checked nothing is known of their room.
+  for (const none of [status({}), null]) {
+    const { line, tone, pill } = claudeTile(settings(), none, NOW);
+    assert.deepEqual([line, tone, pill], ["New agents get Work. No account is checked.", "muted", "Not checked"]);
+  }
 });
 
 test("accounts with none active: the overview's Claude row asks for a look, never says Working", () => {
@@ -804,13 +849,17 @@ test("waiting agents: each one's line, and the overview's Claude row says how ma
   );
   const tile = (values: ClaudeSettings, agents = waiting) =>
     claudeTile(values, status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting: agents }), NOW);
-  assert.deepEqual([tile(on).tone, tile(on).pill], ["pending", "Waiting"]);
-  assert.equal(tile(on).line, "1 agent waits for an account with room. It goes on by itself once an account has room.");
+  assert.deepEqual([tile(on).tone, tile(on).pill], ["warning", "At limit"]);
+  assert.equal(tile(on).line, "1 agent waits. It goes on by itself once an account has room.");
   // C7: it goes on by itself only while automatic switching is on, and only with an account it would get.
   const off = settings({ autoSwitch: false });
   assert.match(waitingLine(off, waiting[0]!, NOW), / It goes on once automatic switching is on again\.$/);
-  assert.match(tile(off).line, / It goes on once automatic switching is on again\.$/);
-  assert.match(tile(off, [...waiting, ...waiting]).line, / Each goes on once automatic switching is on again\.$/);
+  assert.equal(tile(off).line, "1 agent waits. It goes on once automatic switching is on again.");
+  assert.deepEqual([tile(off).tone, tile(off).pill], ["warning", "Needs a look"], "someone has to switch it on");
+  assert.equal(
+    tile(off, [...waiting, ...waiting]).line,
+    "2 agents wait. Each goes on once automatic switching is on again.",
+  );
   const none = settings({ autoSwitch: true, activeAccount: "" });
   assert.match(waitingLine(none, waiting[0]!, NOW), / It goes on by itself once it has an account with room\.$/);
 });

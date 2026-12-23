@@ -8,7 +8,7 @@ import { accountRows, claudeTile, recommendationView } from "../client/claude-vi
 import { CHECK_ERRORS, HOUR, MINUTE, recommend, type CheckError, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import { checkErrorText, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { checkErrorShort, checkErrorText, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -182,7 +182,19 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
         const tile = claudeTile(s, st, NOW);
         const standings = NAMES.map((name) => judge(name).standing);
         const room = standings.filter((x) => x === "room" || x === "low").length;
-        assert.match(tile.line, new RegExp(`${room} of ${NAMES.length} accounts have room`), "the overview's count");
+        const failing = NAMES.find((name) => judge(name).standing === "problem");
+        // Two sentences at most (L27): what fails first and who gets new agents, else that one and how many have room.
+        if (failing !== undefined) {
+          const what = `${failing}: ${checkErrorShort(judge(failing).checkError!)}. New agents get `;
+          assert.ok(tile.line.startsWith(what), `the overview's problem: ${tile.line}`);
+        } else if (standings.every((x) => x === "unchecked"))
+          assert.match(tile.line, /\. No account is checked\.$/, "the overview's count");
+        else
+          assert.match(
+            tile.line,
+            new RegExp(`\\. ${room} of ${NAMES.length} accounts have room\\.$`),
+            "the overview's count",
+          );
         if (standings.includes("problem")) assert.equal(tile.pill, "Not working", "the overview's pill");
         else if (active === "") assert.equal(tile.pill, "Needs a look", "the overview's pill");
         else if (judge(active).standing === "limited") assert.equal(tile.pill, "At limit", "the overview's pill");

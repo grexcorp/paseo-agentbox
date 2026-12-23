@@ -134,7 +134,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
             label="The settings can't be read"
             error={"error" in settings ? String(settings.error) : "Settings unavailable"}
           >
-            <StatusPill tone="danger" label="Error" theme={theme} />
+            <StatusPill tone="danger" label="Not working" theme={theme} />
           </SettingsRow>
           <SettingsAction label="Read them again" actionLabel="Reload" onPress={() => void settings.reload()} />
           {resetOffer !== null ? (
@@ -531,19 +531,17 @@ function AccountEditor({
         onChangeText={(tokenCreated) => onTyped({ ...typed, tokenCreated })}
         error={problems.tokenCreated}
       />
-      {unsaved === null ? null : (
-        <SaveLine
-          unsaved={unsaved}
-          saving={busy}
-          locked={problems.tokenCreated !== null}
-          onSave={() => send(() => write(change), { stay: true })}
-          onDiscard={() => {
-            onTyped({});
-            setDiscarded((n) => n + 1);
-          }}
-          theme={theme}
-        />
-      )}
+      <SaveLine
+        unsaved={unsaved}
+        saving={busy}
+        locked={problems.tokenCreated !== null}
+        onSave={() => send(() => write(change), { stay: true })}
+        onDiscard={() => {
+          onTyped({});
+          setDiscarded((n) => n + 1);
+        }}
+        theme={theme}
+      />
       <SettingsSwitch
         label="Can be chosen automatically"
         hint="When off, it's never recommended, and no agent is moved to it"
@@ -785,19 +783,17 @@ function Gateway({ values, save, theme, view }: Shared & { view: ReturnType<type
         onChangeText={(providers) => setTyped((all) => ({ ...all, providers }))}
         error={problems.providers}
       />
-      {view.first || unsaved !== null ? (
-        <SaveLine
-          unsaved={unsaved}
-          saving={busy}
-          locked={problems.gatewayUrl !== null || problems.providers !== null}
-          onSave={() => send(() => save((v) => ({ ...v, ...change })), { stay: true, then: () => setTyped({}) })}
-          onDiscard={() => {
-            setTyped({});
-            setDiscarded((n) => n + 1);
-          }}
-          theme={theme}
-        />
-      ) : null}
+      <SaveLine
+        unsaved={unsaved}
+        saving={busy}
+        locked={problems.gatewayUrl !== null || problems.providers !== null}
+        onSave={() => send(() => save((v) => ({ ...v, ...change })), { stay: true, then: () => setTyped({}) })}
+        onDiscard={() => {
+          setTyped({});
+          setDiscarded((n) => n + 1);
+        }}
+        theme={theme}
+      />
     </>
   );
   return (
