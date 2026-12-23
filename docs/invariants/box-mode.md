@@ -465,11 +465,13 @@ the CLI link with its folder and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. The CLI link lies in a folder of box mode's own (`cli` in LIB), so
 `~/.local/bin/paseo` stays the host user's (npm's link to Paseo with the prefix `~/.local`); `on` and `off` remove only
 a link to the wrapper there, from an older version. `on` refuses while that folder holds another `paseo`, is not on the
-`PATH` or comes after another `paseo` there; `off` leaves a file put there meanwhile, and the folder with it. No provider's command is
+`PATH` or comes after another `paseo` there, by the one rule the setup checklist judges by too (`cliFolderFirst` in
+`server/cli-path.mjs`), on the `PATH` `--cli-path` names, else its own; that text is only judged: no program is looked
+up on it, and no unit and nothing in LIB keeps it. `off` leaves a file put there meanwhile, and the folder with it. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
 daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
-copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `shared/preview-base.ts`,
+copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`, `shared/preview-base.ts`,
 `shared/paseo-config.mjs` and `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
@@ -564,6 +566,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 - "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
   setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
   `test/box-mode/setup.test.ts`
+- "B175: the checklist's rule and setup.sh judge a PATH alike: …", "B175: a relative entry is looked up from the
+  folder given", "B175: --cli-path stands in no unit and not in what update reads again, and no program is looked up
+  on it" in `test/cli-path.test.ts`
 
 ### BM22
 
@@ -743,7 +748,25 @@ plugin's settings or the request. It passes `--provider claude --provider codex`
 and its sentence says that the setup turns every other provider off. While
 it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
 the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
-yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
+yellow, each naming it, and neither closes a start.
+
+With nothing else missing, the line offers the setup only when the CLI wrapper's folder comes first in the `PATH` of
+the host user's login shell (`server/login-path.ts`), read anew at each read and each press, by the rule and on the
+`PATH` setup.sh then judges (BM21); a `PATH` that cannot be read gives one log line why, and the daemon's own counts.
+The shell starts only outside box mode, never at an agent's start, only when `checkStartFile` passes every file it
+reads at its start (B26), and in a systemd user unit that ends after 3 seconds with everything the profile started.
+Its output counts as one `PATH` between two marks, without control characters, of at most 64 KiB in all. The button's
+runs together stay below the time the app waits, so no setup starts after the app was told it did not. The line's
+command to copy is made in the app from fixed words and one of four profile names.
+
+A setup that did not finish says why: `box-mode/setup-from-app.sh` leaves `refused` with setup.sh's own sentence (exit
+78), or `back` or `left` with the step setup.sh names, in the setup unit's runtime folder, never in `PASEO_HOME`; no
+file means the reason is not known, and the line then claims nothing. The next try replaces it. After `refused`,
+`back` or an unknown end the button stays; after `left`, and while box mode is set up on the host though the daemon
+runs outside it, there is none. What the setup said is text from outside: one line of at most 400 characters without
+control characters, shown as plain text in the opened step alone, never in the report.
+
+In box mode it is green only while box mode's network guard runs
 (its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
 active, and its rules naming the uid the daemon's namespace maps its 0 to); without it, with a rule for another user,
 or when those files cannot be read, it is red and closes every start (fail closed); it is then among the lines each
@@ -764,6 +787,28 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
   button passes --provider claude and --provider codex, none of Paseo's other providers", "B111: a data root or box
   homes' folder a box cannot mount is missing as such, never in the plan" in `test/box-mode-from-app.test.ts`
+- "B175: only the CLI wrapper's folder is missing from the login shell's PATH: no button, the profile the line goes
+  into, and a press starts nothing", "B175: a start file that is a link into a data folder, or that the group may
+  write, starts no login shell; the log says why once a read, and the daemon's PATH counts", "B175: no login shell in
+  box mode, nor while anything else is missing", "B175: why the last setup ended is said with the setup's own words,
+  which the report leaves out; the next press takes it away", "B175: what the setup said is one line of at most 400
+  plain characters; an unknown kind is nothing", "B175: the PATH stands between the two marks, whatever the profile
+  prints around them", "B175: the button's four runs in a row end before the app is told that the setup did not
+  start", "B175: a dollar sign in the login shell's PATH is doubled for systemd" in `test/box-mode-from-app.test.ts`
+- "B175: a refusal of … is the result, with its sentence, which goes to the journal too", "B175: a step that fails is
+  the result with the step, and whether everything was put back; the next try replaces it", "B175: a step that fails
+  and can't be put back is the result `left`", "B175: a setup that goes through, or ends without saying why, leaves no
+  result, also of an earlier try", "B175: a signal to the unit reaches setup.sh, and the result still says what it
+  did" in `test/box-mode-setup-from-app.test.ts`
+- "B175: with a real systemd the setup's refusal is read from its ended unit, a new try replaces it, and dollar and
+  percent signs reach the setup unchanged", "B175: with a real systemd the login shell's PATH is read, and a profile
+  that hangs, floods or leaves processes ends in its time with nothing left" in `test/box-mode/setup.test.ts`
+- "B175: how the last setup ended is its own reason; one that can't be put back or is there already offers no other,
+  and a PATH without the folder comes first" in `test/setup-checklist.test.ts`
+- "B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be put back, asks for a command to copy and
+  offers no setup; one there already, or a PATH only the daemon's unit can change, leads to the docs", "B175: what the
+  setup itself said stands in the opened step alone, never in the row, the summary or the report" in
+  `test/boxes.view.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
   too, and neither offers the button" in `test/setup-checklist.test.ts`

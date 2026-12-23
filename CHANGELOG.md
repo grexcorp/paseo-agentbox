@@ -13,14 +13,19 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   command. Chats, projects, settings and boxes stay; before, the way was `off` and `on`, which left them behind. A step that
   fails puts the old version back. It works for a plugin from npm or Paseo's plugin directory, not from a Git source. A
   host set up before: this once `off`, install the plugin anew, `on` (docs/setup.md, "Box mode: update"; invariant BM40).
+- Box mode from the app: *Set Up Box Mode…* is offered only when the setup can start. It was offered while box mode's
+  `paseo` was not first on your `PATH`; the setup then refused, and the app did not say why. The step now copies the
+  command that puts it there. What counts is the `PATH` of your login shell (bash, zsh, sh or dash), no longer the one of
+  the daemon's unit, which counts only when the shell's can't be read. A setup that did not finish now says how it
+  ended: refused with its reason, a step that failed and was put back, or one to put back by hand with the command for it
+  (docs/setup.md, "Box mode: set up from the app"; invariants BM21 and BM29).
 - Box mode: pull and push from the app work, also in worktrees. They run in the project's box with a session of their own,
   so they have the access of the project's bundles and no more. Paseo's background fetch runs there too, at most every
   15 minutes per repository and only while the box runs, so the app shows what there is to pull (invariant BM8;
   docs/security.md, "Box mode: Paseo's own Git").
 - Box mode: its setup takes a Paseo installed with npm's prefix `~/.local`. It refused one, as npm's link to Paseo lies
   where the setup linked its CLI wrapper, `~/.local/bin/paseo`. The wrapper now has a folder of its own, which comes
-  first on your `PATH`: `export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"` in your shell's profile, and for the setup
-  from the app in the daemon's unit too. `on` refuses without it and names the line. A host set up before: `off`
+  first on your `PATH`: `export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"` in your shell's profile. `on` refuses without it and names the line. A host set up before: `off`
   and `on` remove the old link (invariant BM21).
 - Box mode: `setup.sh off` removes the boxes made in box mode, the shared one too. They kept their names and preview
   ports, so no box of these names could be made after `off`, nor after the next `on`. Their homes stay; the next

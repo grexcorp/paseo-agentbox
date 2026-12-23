@@ -220,7 +220,18 @@ that opens at its end; with all of it there, *Set Up Box Mode…* stands in the 
 guard, which keeps every box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard));
 nothing starts until it runs.
 
-**To put it right**, once the daemon runs in box mode, by what the step asks for:
+**To put it right**, by what the step asks for. Before the daemon runs in box mode:
+
+- *Get this computer ready for box mode*, with *Copy Command*: run the command in a terminal on this computer, then
+  press *Set Up Box Mode…*. Without a command to copy, your login shell's `PATH` could not be read (the daemon log says
+  why): put `%h/.local/lib/paseo-box/cli` first in `Environment=PATH=...` of the daemon's unit and restart it
+  ([which `PATH` counts](setup.md#box-mode-which-path-counts)).
+- *Box mode wasn't set up*: opened, the step says why or where to look. Put that right, then try again.
+- *Box mode's setup got stuck*: run the command it copies. It says what it could not put back.
+- *Start Paseo in box mode*: `systemctl --user start paseo-box-daemon.service` starts the daemon box mode's setup made;
+  stop the one that runs now first. To go back instead: `~/.local/lib/paseo-box/box-mode/setup.sh off`.
+
+Once it runs in box mode:
 
 - *Turn on box mode's network guard*: `sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>`, where `<you>`
   is the user box mode was set up as.
