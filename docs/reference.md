@@ -75,11 +75,9 @@ project role *Member*.
 | Proxy CA file | The CA path **as agents see it** (*More settings*, once connected *Settings*, *Proxy CA*); empty fetches it from the proxy |
 
 The *Agent Vault* tab shows what its state needs. While anything the connection test reads is missing or wrong, it shows
-one form with the five values and the rest behind *More settings*. *Connect* tests the values as typed and saves only when
-every step works: the client ID and secret into the daemon's files, then the settings. A step that fails stands in red
-under the value to blame. Once connected, *Status* says in one row how the connection is, why, and has one button (*Test*,
-*Change Address*, *Change Project ID*, *Change Credentials* or *Try Again*); the daemon's own message stands in that row
-once it is opened. *Projects* names each project's services, and a press on a row of *Settings* opens it; it stays open
+one form with the five values and the rest behind *More settings* ([how connecting works](setup.md#in-infisical-and-paseo)).
+Once connected, *Status* says in one row how the connection is, why, and has one button for what helps; the daemon's own
+message stands in that row once it is opened. *Projects* names each project's services, and a press on a row of *Settings* opens it; it stays open
 while something typed in it is not saved. A test's result holds only for the settings it ran with: saving a change to one
 of them drops it.
 
@@ -272,7 +270,7 @@ The tab shows two things, each a card with a row per thing: the projects with th
 box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
 (`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
-boxes no project's folder names (the box `none` as *Shared box*, used by projects without a box of their own), left out
+boxes no project's folder names (the box `none` as *Shared box*, used by what starts without a project), left out
 while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
 there reads it again.
 
@@ -347,7 +345,7 @@ instead, never a clear.
 
 - `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
   field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
-  minutes, one per box (the latest), at most 50 finished ones (the oldest are dropped first). A job's `state` is
+  minutes ([how long and how many](setup.md#boxes)). A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
   Podman refused.
