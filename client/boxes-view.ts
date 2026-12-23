@@ -7,7 +7,6 @@ import {
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
-  type BoxJob,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
@@ -18,24 +17,20 @@ import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
-import { clock } from "./clock";
 import { count } from "./count";
-import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
+import type { RowLine } from "./list";
 import {
-  boxCounts,
   boxLine,
-  boxNoNetwork,
-  boxUpdate,
-  noBoxOverview,
   boxListState,
+  boxNoNetwork,
   boxRuns,
   boxStateFact,
   boxStates,
+  boxUpdate,
   jobEnded,
   underWayNames,
   type BoxesRead,
-  type BoxLine,
 } from "./box-state";
 
 /*
@@ -64,7 +59,7 @@ export interface CallRefusal {
   /** Tells refusals apart, so closing one does not close the next. */
   id: number;
   reason: CallRefusalReason;
-  /** Only when the call itself failed: its error, behind "Details". */
+  /** Only when the call itself failed: its error, said in the opened row ("Last error"). */
   details: string | null;
 }
 
@@ -97,101 +92,69 @@ export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 
-/** What the setup list's image line adds from the box list (built-in Podman way): a sentence, and its build button. */
-export interface ImageLineView {
-  /** A build under way, why the last one failed, or that the image holds this computer's own additions; else null. */
-  note: string | null;
-  /** Opens the build dialog, one word whether the image is built or not (F13); disabled while a build runs or its call is under way. */
-  button: { label: string; disabled: boolean };
-}
-
-/**
- * The image line's part from the box list: only with a box list read and an image line in it (built-in mode with
- * Podman there). While a build runs or its call is under way (`sent`) it says so and its button is disabled; a failed
- * build says why in plain words by its fixed reason; else that the image holds this computer's own additions when the
- * daemon names an own Containerfile. Whether the image is built is the setup line's own sentence.
- */
-export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineView | null {
-  if (answer.state !== "read" || boxListState(answer) !== "read" || answer.value.image === null) return null;
-  const { own, job } = answer.value.image;
-  const words = BOX_TEXTS.image;
-  if (sent || job?.state === "running")
-    return { note: words.building, button: { label: words.buildingButton, disabled: true } };
-  const button: ImageLineView["button"] = { label: words.build, disabled: false };
-  if (job?.state === "failed" && job.reason !== null) return { note: words.failed[job.reason], button };
-  return { note: own ? words.own : null, button };
-}
-
-/**
- * The build dialog: what the build does and about how long it takes, then Cancel or Build Image; with an own
- * Containerfile (`own`) also that it builds this computer's additions on top.
- */
-export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
-  const { what, ownWhat } = BOX_TEXTS.image;
-  return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
-}
-
+/** What happened to a row's box, under the row until it is dismissed. */
 export interface RowNotice {
-  /** For closing it with ✕. */
+  /** For dismissing it. */
   key: string;
-  tone: "success" | "warning" | "danger";
+  tone: "warning" | "danger";
   text: string;
-  /** A fixed technical reason, shown only behind "Details". */
-  details: string | null;
 }
 
-export interface MainButton {
+/** What a press on a button of a row does: sends a request, opens a preview, opens a dialog, or reads the groups again. */
+export type RowAct =
+  | { kind: "send"; request: TabRequest }
+  | { kind: "preview"; link: PreviewLink }
+  | { kind: "setUp" | "delete"; name: string }
+  | { kind: "move"; group: string; title: string }
+  | { kind: "clearGroups" }
+  | { kind: "readGroups" };
+
+/** A button of a row. Without an act (null) it only says its word: its box is busy, and it can't be pressed. */
+export interface RowButton {
   label: string;
-  /** Null while a job runs: then the button is disabled and says what the job does. */
-  request: TabRequest | null;
+  act: RowAct | null;
 }
 
-export interface MoreView {
-  facts: Array<{ label: string; value: string }>;
-  /** Opens the Set Up Again dialog; null without a box. */
-  setUp: { label: string; disabled: boolean } | null;
-  /** Opens the Delete dialog; null without a box and always for the shared box. */
-  remove: { label: string; disabled: boolean } | null;
-  /** Instead of Delete for the shared box. */
-  sharedNote: string | null;
-  setUpLine: string | null;
-}
-
+/** A project or a box: one row, with at most one button, and what the row opens. */
 export interface BoxRow {
   /** The project's ID, or `box:NAME` for a box no project maps to (`box:NAME/2` and on for a name the list has twice). */
   key: string;
   /** The row's key in the groups (`box:NAME` or `project:ID`, see `shared/box-groups.ts`); null without one. */
   group: string | null;
-  /** More's button that moves the row to a group; null while the groups cannot be changed, or without a key. */
-  move: string | null;
   projectId: string | null;
   title: string;
   /** The box name the row acts on; null when there is none to act on. */
   name: string | null;
-  /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
-  state: BoxLine | null;
-  /** The small yellow pill beside the state line while the box runs an older image (`boxUpdate`); else null. */
-  update: PillWord | null;
-  hint: string | null;
-  /** An address `safePreview` keeps at the answer's base, to open only while the box reads as running; else null. */
-  preview: PreviewLink | null;
-  main: MainButton | null;
+  /** The box's state with its dot (`boxLine`), that it can be updated (`boxUpdate`), or why there is no box. */
+  line: RowLine;
+  /** What comes next for the box: Create Box, Start, its preview, or Stop while it runs without a network. */
+  button: RowButton | null;
   notices: RowNotice[];
-  more: MoreView;
+  /** In the opened row: only what the row does not say already. */
+  facts: Array<{ label: string; value: string }>;
+  /** In the opened row: what else can be done with the box. */
+  buttons: RowButton[];
+}
+
+/** A row that is no box: what the list says of itself (no projects yet, groups not readable, entries left out). */
+export interface SaidRow {
+  key: string;
+  tone: "warning" | null;
+  title: string;
+  text: string | null;
+  button: RowButton | null;
 }
 
 /** A section of the list: a group, the rows in no group, or without groups "Projects" and "Other boxes". */
-export interface Section {
-  /** With groups, a group's ID or `other`, for collapsing; null for the two sections without groups. */
+export interface BoxSection {
+  /** With groups, a group's ID or `other`, for folding; null for the two sections without groups. */
   id: string | null;
   title: string;
-  /** With groups, the number of rows, shown with the title; else null. */
-  count: number | null;
-  /** Collapsed on this device: the rows are not drawn. */
+  /** Folded away on this device: the rows are not drawn. */
   collapsed: boolean;
+  /** Before the rows. */
+  said: SaidRow[];
   rows: BoxRow[];
-  /** What the section says without rows; null when it is left out then. */
-  empty: { label: string; hint: string | null } | null;
 }
 
 /** The owner's groups as the tab has them, and the sections collapsed on this device. */
@@ -219,34 +182,12 @@ export function dialogShown<D extends { kind: string }>(dialog: D | null, clear:
 }
 
 export interface BoxesView {
-  /** Instead of box data, when the host has no box overview. */
-  note: string | null;
-  /**
-   * The line about the box starter (the plugin's own, at the Stage 1 boundary); null before the first answer.
-   */
-  starter: { text: string; hint: string } | null;
-  /** "3 running · 2 stopped"; null without box data. */
-  counts: string | null;
-  /** When the list was read, in the reader's time. */
-  updated: string | null;
-  /** Entries of the list left out, as a quiet note; null when none were. */
-  skipped: string | null;
-  /** Whether New Box is offered: only with box data. */
-  canCreate: boolean;
   /** One per project, in the order given. */
   projects: BoxRow[];
   /** Boxes no project maps to, in the order of the list, then names only a job or a refusal knows. */
   others: BoxRow[];
-  /** The rows of `projects` and `others`, each once, in sections. */
-  sections: Section[];
-  /** "New Group…" or "Edit Groups…"; null while the groups cannot be changed. */
-  groupsButton: string | null;
-  /**
-   * One plain notice when the saved groups cannot be read: with the button that clears them exactly when the tab
-   * holds an offer to clear them (`GroupsState.clear`), with the one that reads them again when their read failed;
-   * else null.
-   */
-  groupsNotice: { text: string; clear: string } | { text: string; reload: string } | null;
+  /** The rows of `projects` and `others`, each once, in sections; never empty. */
+  sections: BoxSection[];
   pollMs: number;
 }
 
@@ -280,129 +221,150 @@ interface Activity {
   /** The action under way, from a job or a request sent. */
   busy: BoxAction | null;
   notices: RowNotice[];
+  /** The technical reason of what went wrong last: a refused call's error, else a job's fixed reason; null for none. */
+  error: string | null;
 }
 
 function activityOf(
   name: string,
   read: BoxesRead,
   tab: TabState,
-  atProject: boolean,
   attachmentsOld: ReadonlySet<string>,
   box: Box | null,
 ): Activity {
+  const busy = read.busy(name);
+  if (busy !== null) return { busy, notices: [], error: null };
   const notices: RowNotice[] = [];
+  let error: string | null = null;
   const refusal = tab.refusals.get(name);
   if (refusal) {
-    notices.push({
-      key: `call:${name}:${refusal.id}`,
-      tone: "danger",
-      text: BOX_TEXTS.refusals[refusal.reason](called(name)),
-      details: refusal.details,
-    });
+    const text = BOX_TEXTS.refusals[refusal.reason](called(name));
+    notices.push({ key: `call:${name}:${refusal.id}`, tone: "danger", text });
+    error = refusal.details;
   }
-  const busy = read.busy(name);
-  if (busy !== null) return { busy, notices: [] };
   const job = read.jobs.get(name);
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
-    const verb = BOX_TEXTS.verbs[job.action];
     const ended = jobEnded(job);
-    if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
-    if (ended === "refused")
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
-    if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
+    if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)) });
+    else if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)) });
     else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)), details: null });
-    else if (ended === "failed")
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
-    if (ended === "done" && job.action === "new" && !atProject) {
-      notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)) });
+    else if (ended === "failed" || ended === "refused") {
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name)) });
+      error ??= job.reason;
     }
   }
   if (box !== null && boxNoNetwork(box))
-    notices.push({
-      key: `network:${name}`,
-      tone: "danger",
-      text: BOX_TEXTS.noNetworkNotice(called(name)),
-      details: null,
-    });
+    notices.push({ key: `network:${name}`, tone: "danger", text: BOX_TEXTS.noNetworkNotice(called(name)) });
   if (attachmentsOld.has(name))
-    notices.push({
-      key: `attachments:${name}`,
-      tone: "warning",
-      text: BOX_TEXTS.attachmentsOld(called(name)),
-      details: null,
-    });
-  return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)) };
+    notices.push({ key: `attachments:${name}`, tone: "warning", text: BOX_TEXTS.attachmentsOld(called(name)) });
+  return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error };
 }
 
-const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null };
+/** What every row has before its box is known: its key, its place in the groups and its name. */
+interface RowBase {
+  key: string;
+  group: string | null;
+  /** Its button that moves it to a group; null while the groups cannot be changed, or without a key. */
+  move: RowButton | null;
+  projectId: string | null;
+  title: string;
+  /** The project's folder; null for a box no project maps to. */
+  rootPath: string | null;
+}
 
-/** Where a row goes in the groups: its key, and More's Move button. */
-type Place = Pick<BoxRow, "group" | "move">;
+/** A button that sends `input`; null where that is no request the daemon takes. */
+function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButton | null {
+  const made = request(input);
+  return made === null ? null : { ...button, act: { kind: "send", request: made } };
+}
 
-/** A row for the box name `name`, with its box from the list or none, and its hint (`boxStates`'s at a project). */
-function boxRow(
-  base: Place & { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
+/**
+ * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
+ * pressed, so nothing jumps; while something else is, the row has none.
+ */
+function nextButton(
+  { projectId }: RowBase,
   name: string,
   box: Box | null,
-  activity: Activity,
-  previewBase: PreviewBase,
-): BoxRow {
-  const actionable = BOX_NAME_PATTERN.test(name);
-  const busy = activity.busy;
-  const facts: MoreView["facts"] = [];
-  if (base.rootPath !== null) facts.push({ label: BOX_TEXTS.facts.folder, value: base.rootPath });
-  facts.push({ label: BOX_TEXTS.facts.name, value: name });
-  const state = boxLine(box, busy);
-  let main: MainButton | null = null;
-  let preview: PreviewLink | null = null;
-  let more: MoreView = { ...NO_MORE, facts };
-  const update = box !== null && boxUpdate(box);
-  if (box) {
-    facts.push({ label: BOX_TEXTS.facts.version, value: update ? BOX_TEXTS.updateAvailable : BOX_TEXTS.upToDate });
-    const safe = safePreview(box.preview, previewBase);
-    if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
-    facts.push({ label: BOX_TEXTS.facts.state, value: boxStateFact(box) });
-    const running = boxRuns(box);
-    if (busy === null && running && safe !== null) preview = { address: safe, base: previewBase };
-    const next = request({ action: running ? "stop" : "start", name });
-    if (next !== null) main = { label: running ? BOX_TEXTS.stop : BOX_TEXTS.start, request: next };
-    if (actionable) {
-      const disabled = busy !== null;
-      more = {
-        facts,
-        setUp: { label: BOX_TEXTS.setUp, disabled },
-        remove: name === NO_BOX ? null : { label: BOX_TEXTS.remove, disabled },
-        sharedNote: name === NO_BOX ? BOX_TEXTS.sharedNoDelete : null,
-        setUpLine: BOX_TEXTS.setUpLine(BOX_TEXTS.setUpWhat),
-      };
-    }
-  } else if (base.projectId !== null) {
-    // The project by its id: the plugin makes the box for exactly this project's folder.
-    const create = request({ action: "new", name, project: base.projectId });
-    if (create !== null) main = { label: BOX_TEXTS.create, request: create };
-  }
-  if (busy !== null) {
-    main = { label: titleCase(BOX_TEXTS.underWay[busy]), request: null };
-    preview = null;
-  }
+  busy: BoxAction | null,
+  preview: PreviewLink | null,
+): RowButton | null {
+  const stops = box !== null && boxNoNetwork(box);
+  if (busy === "new") return projectId === null ? null : { label: BOX_TEXTS.create, act: null };
+  if (busy === "start") return { label: BOX_TEXTS.start, act: null };
+  if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
+  if (busy !== null) return null;
+  // The project by its id: the plugin makes the box for exactly this project's folder.
+  if (box === null)
+    return projectId === null ? null : sends({ label: BOX_TEXTS.create }, { action: "new", name, project: projectId });
+  if (stops) return sends({ label: BOX_TEXTS.stop }, { action: "stop", name });
+  if (!boxRuns(box)) return sends({ label: BOX_TEXTS.start }, { action: "start", name });
+  return preview === null ? null : { label: BOX_TEXTS.preview, act: { kind: "preview", link: preview } };
+}
+
+/** A row without a box to act on: `line` says why. */
+function plainRow({ move, rootPath, ...base }: RowBase, line: RowLine): BoxRow {
   return {
     ...base,
-    name: actionable ? name : null,
-    state,
-    update: update ? BOX_TEXTS.updatePill : null,
-    preview,
-    main,
-    notices: activity.notices,
-    more,
+    name: null,
+    line,
+    button: null,
+    notices: [],
+    facts: rootPath === null ? [] : [{ label: BOX_TEXTS.facts.folder, value: rootPath }],
+    buttons: move === null ? [] : [move],
   };
 }
 
-function updatedOf(checkedAt: string, now: number): string | null {
-  const at = Date.parse(checkedAt);
-  return Number.isNaN(at) ? null : SUMMARY_TEXTS.updated(clock(at, now));
+/** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
+function boxRow(
+  base: RowBase,
+  hint: string | null,
+  name: string,
+  box: Box | null,
+  { busy, notices, error }: Activity,
+  previewBase: PreviewBase,
+): BoxRow {
+  const acts = BOX_NAME_PATTERN.test(name);
+  const update = box !== null && boxUpdate(box);
+  const running = box !== null && boxRuns(box);
+  const address = box === null ? null : safePreview(box.preview, previewBase);
+  const reported = box === null ? null : boxStateFact(box);
+  const preview = running && address !== null ? { address, base: previewBase } : null;
+  const button = nextButton(base, name, box, busy, preview);
+  const plain = plainRow(base, {
+    state: boxLine(box, busy),
+    look: update ? BOX_TEXTS.updateAvailable : null,
+    text: hint,
+  });
+  /** What a button that opens a dialog does: its box busy, it only says its word. */
+  const free = (act: RowAct) => (busy === null ? act : null);
+  const setUp: RowButton = { label: BOX_TEXTS.setUp, act: free({ kind: "setUp", name }) };
+  const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
+  const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
+  return {
+    ...plain,
+    name: acts ? name : null,
+    button,
+    notices,
+    facts: [
+      ...plain.facts,
+      ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
+      ...(update ? [{ label: BOX_TEXTS.updateAvailable, value: BOX_TEXTS.updateHow }] : []),
+      ...(address === null ? [] : [{ label: BOX_TEXTS.facts.preview, value: address }]),
+      ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
+      ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
+    ],
+    buttons: [
+      ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
+      ...(box !== null && acts ? [setUp] : []),
+      ...plain.buttons,
+      // The shared box is never deleted: other projects need it.
+      ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
+    ],
+  };
 }
 
 /**
@@ -433,56 +395,76 @@ function namesTwice(boxes: readonly Box[]): Set<string> {
   return twice;
 }
 
-/** The rows in sections: without (readable) groups "Projects" and "Other boxes"; with groups one each, then "Other". */
+/**
+ * The rows in sections: "Projects" and "Other boxes", or, once a row is in one of the owner's groups, a section per
+ * group that holds one, then "Other". What the list says of itself stands where it belongs: `first` before the
+ * projects, `left` (entries left out) with the boxes no project maps to, or no group holds.
+ */
 function sectionsOf(
   rows: readonly BoxRow[],
   others: readonly BoxRow[],
   saved: BoxGroups | null,
   collapsed: ReadonlySet<string>,
-): Section[] {
-  if (saved === null || saved.groups.length === 0) {
-    const projects: Section = {
-      id: null,
-      title: BOX_TEXTS.projects,
-      count: null,
-      collapsed: false,
-      rows: [...rows],
-      empty: { label: BOX_TEXTS.noProjects, hint: BOX_TEXTS.noProjectsHint },
-    };
-    return others.length === 0
-      ? [projects]
-      : [
-          projects,
-          { id: null, title: BOX_TEXTS.others, count: null, collapsed: false, rows: [...others], empty: null },
-        ];
-  }
-  const all = [...rows, ...others];
-  const section = (id: string, title: string, members: BoxRow[]): Section => ({
-    id,
-    title,
-    count: members.length,
-    collapsed: collapsed.has(id),
-    rows: members,
-    empty: { label: BOX_TEXTS.groupEmpty, hint: null },
-  });
+  first: readonly SaidRow[],
+  left: readonly SaidRow[],
+): BoxSection[] {
   // Each row into its group's list in one pass, in the rows' order: not a walk over all rows per group.
-  const groupOf = groupsOf(saved);
-  const members = new Map<string, BoxRow[]>(saved.groups.map((g) => [g.id, []]));
+  const groupOf = saved === null ? () => null : groupsOf(saved);
+  const members = new Map<string, BoxRow[]>((saved?.groups ?? []).map((g) => [g.id, []]));
   const rest: BoxRow[] = [];
-  for (const r of all) {
-    const group = groupOf(r.group);
-    if (group === null) rest.push(r);
-    else members.get(group.id)!.push(r);
+  for (const row of [...rows, ...others]) {
+    const group = groupOf(row.group);
+    if (group === null) rest.push(row);
+    else members.get(group.id)!.push(row);
   }
-  const sections = saved.groups.map((g) => section(g.id, g.name, members.get(g.id)!));
-  if (rest.length > 0) sections.push(section(OTHER_SECTION, BOX_TEXTS.other, rest));
+  const held = (saved?.groups ?? []).filter((g) => members.get(g.id)!.length > 0);
+  if (held.length === 0) {
+    const plain = (title: string, said: readonly SaidRow[], of: readonly BoxRow[]): BoxSection => ({
+      id: null,
+      title,
+      collapsed: false,
+      said: [...said],
+      rows: [...of],
+    });
+    const apart = others.length > 0 || left.length > 0 ? [plain(BOX_TEXTS.others, left, others)] : [];
+    return [plain(BOX_TEXTS.projects, first, rows), ...apart];
+  }
+  const section = (id: string, name: string, said: readonly SaidRow[], of: BoxRow[]): BoxSection => ({
+    id,
+    title: BOX_TEXTS.groupHead(name, of.length),
+    collapsed: collapsed.has(id),
+    said: [...said],
+    rows: of,
+  });
+  const sections = held.map((g) => section(g.id, g.name, [], members.get(g.id)!));
+  if (rest.length > 0 || left.length > 0) sections.push(section(OTHER_SECTION, BOX_TEXTS.other, left, rest));
   return sections;
+}
+
+/** What the list says before its projects: that the saved groups can't be read, with the one way out, and that there are none. */
+function saidFirst(projects: readonly TabProject[], groups: GroupsState): SaidRow[] {
+  const unread = (title: string, button: RowButton): SaidRow => ({
+    key: "groups",
+    tone: "warning",
+    title,
+    text: BOX_TEXTS.groupsMissing,
+    button,
+  });
+  const none = { key: "none", tone: null, title: BOX_TEXTS.noProjects, text: BOX_TEXTS.noProjectsHint, button: null };
+  return [
+    // Only invalid groups are cleared; a read that failed is tried again, as the groups may be fine (D5).
+    ...(groups.clear !== null
+      ? [unread(BOX_TEXTS.groupsUnreadable, { label: BOX_TEXTS.clearGroups, act: { kind: "clearGroups" } })]
+      : groups.saved.state === "failed"
+        ? [unread(BOX_TEXTS.groupsUnread, { label: BOX_TEXTS.readGroupsAgain, act: { kind: "readGroups" } })]
+        : []),
+    ...(projects.length === 0 ? [none] : []),
+  ];
 }
 
 export function boxesView(
   projects: readonly TabProject[],
   answer: Known<BoxesResult>,
-  now: number,
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
 ): BoxesView {
@@ -492,12 +474,18 @@ export function boxesView(
   const keys = projectKeys(projects, twice);
   const saved = groups.saved.state === "read" ? groups.saved.value : null;
   const groupOf = saved === null ? null : groupsOf(saved);
-  const place = (group: string | null): Place => ({
-    group,
-    move: groupOf === null || group === null ? null : BOX_TEXTS.inGroupOr(groupOf(group)?.name ?? null),
+  const placed = (row: Omit<RowBase, "move">): RowBase => ({
+    ...row,
+    move:
+      groupOf === null || row.group === null
+        ? null
+        : {
+            label: BOX_TEXTS.inGroupOr(groupOf(row.group)?.name ?? null),
+            act: { kind: "move", group: row.group, title: row.title },
+          },
   });
-  const projectPlace = (id: string) => place(keys.get(id) ?? null);
-  const boxPlace = (name: string) => place(twice.has(name) ? null : boxKey(name));
+  const projectBase = ({ id, title, rootPath }: TabProject) =>
+    placed({ key: id, group: keys.get(id) ?? null, projectId: id, title, rootPath });
   /**
    * The key of a row for a box no project maps to. Its name always has the box name form (the box
    * list's schema checks it, and so does the loop over names only a job knows), so `boxKey` gives one.
@@ -509,80 +497,45 @@ export function boxesView(
     boxRows.set(name, nth);
     return nth === 1 ? boxKey(name)! : `${boxKey(name)!}/${nth}`;
   };
-  /** The sections of the rows, and what the groups offer. */
-  const starter = answer.state === "read" && answer.value.starter;
-  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
-    ...view,
-    starter: starter ? BOX_TEXTS.starter : null,
-    sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
-    groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
-    groupsNotice:
-      groups.clear !== null
-        ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups }
-        : groups.saved.state === "failed"
-          ? { text: BOX_TEXTS.groupsUnread, reload: BOX_TEXTS.readGroupsAgain }
-          : null,
+  const boxBase = (name: string) =>
+    placed({
+      key: boxRowKey(name),
+      group: twice.has(name) ? null : boxKey(name),
+      projectId: null,
+      title: called(name),
+      rootPath: null,
+    });
+  const finish = (rows: BoxRow[], others: BoxRow[], left: readonly SaidRow[]): BoxesView => ({
+    projects: rows,
+    others,
+    sections: sectionsOf(rows, others, saved, groups.collapsed, saidFirst(projects, groups), left),
+    pollMs: pollMs(answer, tab),
   });
   const states = boxStates(projects, answer, tab.pending);
   if (answer.state !== "read" || states.state !== "read") {
-    return finish({
-      note: noBoxOverview(answer) ? BOX_TEXTS.noOverview : null,
-      counts: null,
-      updated: null,
-      skipped: null,
-      canCreate: false,
-      projects: projects.map(({ id, title, rootPath }) => ({
-        key: id,
-        ...projectPlace(id),
-        projectId: id,
-        title,
-        name: null,
-        state: null,
-        update: null,
-        hint: null,
-        preview: null,
-        main: null,
-        notices: [],
-        more: { ...NO_MORE, facts: [{ label: BOX_TEXTS.facts.folder, value: rootPath }] },
-      })),
-      others: [],
-      pollMs: pollMs(answer, tab),
-    });
+    // The setup says why a list can't be read and the section's head that it is read; a row only what it does not know.
+    const line: RowLine = { text: states.state === "reading" ? BOX_TEXTS.checking : BOX_TEXTS.unread };
+    return finish(
+      projects.map((project) => plainRow(projectBase(project), line)),
+      [],
+      [],
+    );
   }
   const list = answer.value;
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
-  const rows = read.projects.map((one, index): BoxRow => {
-    const { id, title, rootPath } = projects[index]!;
-    const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
-    if (one.name !== null) {
-      const activity = activityOf(one.name, read, tab, true, attachmentsOld, one.box);
-      return boxRow(base, one.name, one.box, activity, list.previewBase);
-    }
-    return {
-      ...base,
-      name: null,
-      state: null,
-      update: null,
-      preview: null,
-      main: null,
-      notices: [],
-      more: { ...NO_MORE, facts: [{ label: BOX_TEXTS.facts.folder, value: rootPath }] },
-    };
+  const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
+    const base = projectBase(projects[index]!);
+    if (name === null) return plainRow(base, { text: hint });
+    return boxRow(base, hint, name, box, activityOf(name, read, tab, attachmentsOld, box), list.previewBase);
   });
   const others = read.others.map((box) =>
     boxRow(
-      {
-        key: boxRowKey(box.name),
-        ...boxPlace(box.name),
-        projectId: null,
-        title: called(box.name),
-        rootPath: null,
-        hint: box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
-      },
+      boxBase(box.name),
+      box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
       box.name,
       box,
-      activityOf(box.name, read, tab, false, attachmentsOld, box),
+      activityOf(box.name, read, tab, attachmentsOld, box),
       list.previewBase,
     ),
   );
@@ -591,67 +544,18 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, false, attachmentsOld, null);
+    const activity = activityOf(name, read, tab, attachmentsOld, null);
     if (activity.busy === null && activity.notices.length === 0) continue;
-    others.push(
-      boxRow(
-        { key: boxRowKey(name), ...boxPlace(name), projectId: null, title: called(name), rootPath: null, hint: null },
-        name,
-        null,
-        activity,
-        list.previewBase,
-      ),
-    );
+    others.push(boxRow(boxBase(name), null, name, null, activity, list.previewBase));
   }
-  return finish({
-    note: null,
-    counts: boxCounts(list.boxes),
-    updated: updatedOf(read.checkedAt, now),
-    skipped: list.skipped === 0 ? null : BOX_TEXTS.skipped(list.skipped),
-    canCreate: true,
-    projects: rows,
-    others,
-    pollMs: pollMs(answer, tab),
-  });
-}
-
-/** Names the New Box dialog refuses as taken: boxes in the list and names with a job under way or sent. */
-function takenNames(answer: Known<BoxesResult>, tab: TabState): Set<string> {
-  const taken = new Set<string>(tab.pending.keys());
-  if (answer.state === "read") {
-    for (const box of answer.value.boxes) taken.add(box.name);
-    for (const name of underWayNames(answer.value)) taken.add(name);
-  }
-  return taken;
-}
-
-export interface NameCheck {
-  message: string;
-  /** Whether the message says what is wrong. */
-  error: boolean;
-  /** The request Create Box sends; null until the name is valid. */
-  request: TabRequest | null;
-}
-
-/** The New Box dialog's check of the name as typed, with the daemon's pattern. */
-export function newBoxCheck(
-  value: string,
-  projects: readonly TabProject[],
-  answer: Known<BoxesResult>,
-  tab: TabState,
-): NameCheck {
-  if (value === "") return { message: BOX_TEXTS.nameRule, error: false, request: null };
-  if (!BOX_NAME_PATTERN.test(value)) return { message: BOX_TEXTS.nameRule, error: true, request: null };
-  if (value === NO_BOX) return { message: BOX_TEXTS.nameShared, error: true, request: null };
-  if (takenNames(answer, tab).has(value)) return { message: BOX_TEXTS.nameTaken(value), error: true, request: null };
-  const users = projects.filter((p) => boxNameOf(p.rootPath) === value);
-  const message =
-    users.length === 1
-      ? BOX_TEXTS.nameUsedBy(users[0]!.title)
-      : users.length > 1
-        ? BOX_TEXTS.nameUsedByTwo
-        : BOX_TEXTS.nameUnused;
-  return { message, error: false, request: request({ action: "new", name: value }) };
+  const left: SaidRow = {
+    key: "skipped",
+    tone: "warning",
+    title: BOX_TEXTS.skipped(list.skipped),
+    text: null,
+    button: null,
+  };
+  return finish(rows, others, list.skipped === 0 ? [] : [left]);
 }
 
 /** A dialog that asks to confirm one request: Set Up Again. */
@@ -699,7 +603,7 @@ export function deleteDialog(name: string, withData: boolean, typed: string): De
   if (rm === null) return null;
   return {
     title: BOX_TEXTS.removeTitle(called(name)),
-    text: BOX_TEXTS.removeWhat,
+    text: withData ? BOX_TEXTS.removeAllWhat : BOX_TEXTS.removeWhat,
     option: BOX_TEXTS.removeData,
     optionHint: BOX_TEXTS.removeDataHint,
     typeName: withData ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel } : null,

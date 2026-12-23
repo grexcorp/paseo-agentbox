@@ -1,189 +1,302 @@
 import {
   BOX_MODE_OFFERED,
-  setupLineWord,
-  SETUP_CLOSES_WORD,
-  SETUP_LIGHT_WORDS,
-  SETUP_SENTENCES,
-  SETUP_TITLES,
+  HARDENING_NEXT_URL,
   setupCloses,
+  setupLineWord,
   setupLink,
   setupReport,
-  type SetupCheck,
+  setupStep,
+  SETUP_CLOSED,
+  SETUP_SENTENCES,
+  SETUP_TITLES,
   type SetupLight,
   type SetupLine,
   type SetupReason,
+  type SetupStep,
+  type SetupStepAct,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
-import { noBoxOverview } from "./box-state";
+import { boxListState, noBoxOverview } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
-import type { PillWord } from "./ui-texts";
+import type { RowLine } from "./list";
+import { sentences, type PillWord } from "./ui-texts";
 
 /*
- * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: a summary line, then each
- * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
- * line also with the build button (while the box list has the image line, also once built, with its sentence from
- * there: `imageLine`; else while the image is missing), and the box mode line with *Set Up Box Mode…* while the
- * daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule) the
- * Podman and image lines turn red (*Problem*, or *Not ready* where they close starts) with the card's sentence, whatever
- * the daemon judged before, unless the daemon found the program check refused Podman (`programRefused`, the more exact
- * reason, which the box list cannot tell). Only a line that closes starts says *Not ready*, so the card's sentence points at it alone. Every word is one
- * of the fixed texts; nothing read on the host is shown, so the copyable report holds no token, path or host name.
+ * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: what is left to do, one row
+ * per step with the one button that does it, first what keeps agents from starting, then what does not work, then what
+ * is worth doing; and in a last row every check that asks for nothing, with the stage the boxes stand at (LW4). While
+ * the box list has no overview (`noBoxOverview`), the Podman and image lines turn red and say so in one step, whatever
+ * the daemon judged before, unless the daemon itself found what is wrong with Podman (`PODMAN_FOUND`, the more exact
+ * reason, which the box list cannot tell). Every word is one of the fixed texts; nothing read on the host is shown, so
+ * the copyable report holds no token, path or host name.
  */
 
-export interface SetupRowView {
-  key: SetupCheck;
+/** A button of the setup: what it does, and where the docs are for the one that opens them. */
+export interface SetupButton {
+  label: string;
+  act: SetupStepAct;
+  /** The topic of "Recommended hardening" a `docs` button opens; else null. */
+  link: string | null;
+  /** While what it starts is under way: it keeps its word and can't be pressed. */
+  disabled: boolean;
+}
+
+/** One thing left to do. */
+export interface SetupStepView {
+  key: string;
+  tone: Tone;
   title: string;
-  sentence: string;
-  pill: { tone: Tone; label: PillWord };
-  /** The page "Recommended hardening" at this line's one anchor. */
+  line: RowLine;
+  button: SetupButton | null;
+}
+
+/** The last row: everything that asks for nothing. */
+export interface SetupRest {
+  title: string;
+  /** The stage the boxes stand at; null without a box list. */
+  stage: string | null;
+  /** Opened: what the stage means, each a paragraph; empty without one. */
+  means: readonly string[];
+  /** The docs on what makes this computer harder to break into, for the stage. */
   link: string;
-  /** The image line's build button (opens the build dialog): with the box list's image line always, else while the image is missing or being built. */
-  build: { label: string; disabled: boolean } | null;
-  /** The box mode line's button (opens the box mode dialog), while the line offers the setup or it is being sent. */
-  setUpBoxMode: { label: string; disabled: boolean } | null;
+  /** Opened: each check by its title with its sentence. */
+  facts: Array<{ label: string; value: string }>;
+  /** Opened: what can be done although nothing asks for it. */
+  buttons: SetupButton[];
 }
 
 export interface SetupView {
-  summary: string;
-  /**
-   * The head's pill (F14): the worst word, Not ready before Problem before Check, with how many lines say it only for
-   * Not ready ("2 Not ready"; "2 Problem" would read wrong, L17); null while every line is OK. The card's edge stays
-   * neutral, the colour is in this pill alone.
-   */
-  pill: { tone: Tone; label: PillWord; count?: number } | null;
-  /** Folded away while no line is red (neither Not ready nor Problem, F14). */
-  folded: boolean;
-  rows: SetupRowView[];
-  /** The copyable report, once the lines are read. */
+  title: string;
+  /** Before the projects: something does not work until it is done. */
+  first: boolean;
+  steps: SetupStepView[];
+  /** The step to do next, the list's one main button: the first, while it does not work without it; else null. */
+  next: string | null;
+  /** Null until the checks are read. */
+  rest: SetupRest | null;
+  /** The copyable report, once the checks are read. */
   report: string | null;
   /** The daemon's systemd user service box mode's setup stops, for its dialog; null while the line names none. */
   boxModeUnit: string | null;
+  /** What the Overview says of the setup, with the worst word of its steps; no pill while none is left. */
+  summary: string;
+  pill: { tone: Tone; label: PillWord } | null;
 }
+
+/** What this tab sent whose job no answer shows yet: the image's build, box mode's setup. */
+export interface SetupSent {
+  build: boolean;
+  boxMode: boolean;
+}
+
+const NOTHING_SENT: SetupSent = { build: false, boxMode: false };
 
 const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "success", yellow: "warning", red: "danger" });
 
-/** The checks the box list decides too: while it has no overview, neither may say OK. */
+/** The checks the box list decides too: while it has no overview, neither may be fine. */
 const LISTED_CHECKS: ReadonlySet<SetupLine["check"]> = new Set(["podman", "image"]);
+
+/** What the daemon finds wrong with Podman itself, each with a step that puts it right. */
+const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
+  "programRefused",
+  "podmanMissing",
+  "podmanNotRootless",
+  "podmanOld",
+]);
+
+/** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
+const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
 
 /**
  * The lines as the tab shows them: the Podman and image lines red while the box list has no overview, those that say
- * the program check refused Podman as they are.
+ * what is wrong with Podman as they are; the image being built while the tab's own call is under way or the box list
+ * shows the build before the daemon's line does.
  */
-function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>): SetupLine[] {
-  if (!noBoxOverview(list)) return [...lines];
-  return lines.map((line) =>
-    LISTED_CHECKS.has(line.check) && line.reason !== "programRefused"
-      ? { ...line, light: "red", reason: "noBoxOverview", closes: line.closes }
-      : line,
-  );
+function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
+  const unread = noBoxOverview(list);
+  const building = imageJob(list, sent) === "running";
+  return lines.map((line): SetupLine => {
+    const found = line.light === "red" && PODMAN_FOUND.has(line.reason);
+    if (unread && LISTED_CHECKS.has(line.check) && !found) return { ...line, light: "red", reason: "noBoxOverview" };
+    if (building && line.reason === "imageMissing") return { ...line, reason: "imageBuilding" };
+    if (sent.boxMode && line.check === "boxMode") return { ...line, light: "yellow", reason: "boxModeSettingUp" };
+    return line;
+  });
+}
+
+/** How the image's latest build went, from the box list; `running` also while the tab's own call is under way. */
+function imageJob(list: Known<BoxesResult>, sent: SetupSent): "running" | { failed: string } | null {
+  if (sent.build) return "running";
+  if (list.state !== "read" || list.value.image === null) return null;
+  const { job } = list.value.image;
+  if (job?.state === "running") return "running";
+  return job?.state === "failed" && job.reason !== null ? { failed: BOX_TEXTS.image.failed[job.reason] } : null;
 }
 
 /**
- * What the image line adds from the box list (`imageLine` in client/boxes-view.ts, handed in by the Boxes tab): a
- * sentence after the line's own, and its build button.
- */
-export interface ImageExtra {
-  note: string | null;
-  button: NonNullable<SetupRowView["build"]>;
-}
-
-/**
- * The checklist as the tab shows it, with the box list as the box card reads it (`list`). `building` is whether the
- * build call is under way, so the image line's button is disabled until the answer shows the build; `settingUp` the
- * same for the box mode setup's call; `image` the box list's part of the image line, while it has one.
+ * The checklist as the tab shows it, with the box list as the tab reads it (`list`) and what the tab sent whose job no
+ * answer shows yet (`sent`).
  */
 export function setupView(
   answer: Known<SetupResult>,
   list: Known<BoxesResult>,
-  building: boolean,
-  settingUp = false,
-  image: ImageExtra | null = null,
+  sent: SetupSent = NOTHING_SENT,
 ): SetupView {
   const words = BOX_TEXTS.setup;
-  if (answer.state !== "read") {
-    const summary = answer.state === "reading" ? words.reading : words.failed;
-    // Not readable, the image line still stands, from the box list, with its build button.
-    const listed = answer.state === "failed" ? imageFromList(list, building) : null;
-    const rows = listed === null ? [] : [setupRow(listed, building, settingUp, image)];
-    return { summary, pill: null, folded: false, rows, report: null, boxModeUnit: null };
+  if (answer.state === "reading") {
+    const line: RowLine = { state: { word: BOX_TEXTS.checking, dot: "busy" } };
+    const step: SetupStepView = { key: "reading", tone: "muted", title: words.checks, line, button: null };
+    return { ...UNREAD, first: false, steps: [step], summary: words.reading };
   }
-  const lines = linesShown(answer.value.lines, list);
+  if (answer.state === "failed") {
+    const again = buttonOf("again", null, false);
+    const step: SetupStepView = { key: "failed", tone: "danger", title: words.failed, line: {}, button: again };
+    // The image can be built all the same: its step comes from the box list.
+    const image = imageFromList(list, sent);
+    const steps = image === null ? [step] : [step, ...stepsOf([image], list, sent)];
+    return { ...UNREAD, first: true, steps, next: step.key, summary: words.failed, pill: PROBLEM };
+  }
+  const lines = linesShown(answer.value.lines, list, sent);
+  const open = lines.filter((line) => line.light !== "green" && setupStep(line) !== null);
+  const steps = stepsOf(open, list, sent);
+  const left = steps.filter((step) => step.button !== null && !step.button.disabled).length;
   const closed = setupCloses(lines);
-  const look = lines.some((line) => line.light !== "green");
-  const rows = lines.map((line) => setupRow(line, building, settingUp, image));
+  const worst = open.find((line) => line.closes) ?? open.find((line) => line.light === "red") ?? open[0];
+  const red = open.some((line) => line.light === "red");
   return {
-    summary: closed ? words.closed : look ? words.check : words.ready,
-    pill: headPill(rows),
-    folded: !rows.some((row) => row.pill.tone === TONES.red),
-    rows,
+    title: left === 0 ? words.title : words.stepsLeft(left),
+    first: red,
+    steps,
+    next: red ? steps[0]!.key : null,
+    rest: restOf(lines, open, list, sent),
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
+    summary: open.length === 0 ? words.ready : left === 0 ? words.underWay : words.left(left, closed),
+    pill: worst === undefined ? null : { tone: TONES[worst.light], label: setupLineWord(worst) },
+  };
+}
+
+const PROBLEM: SetupView["pill"] = { tone: "danger", label: "Problem" };
+
+/** What a view says while the checks can't be shown. */
+const UNREAD = {
+  title: BOX_TEXTS.setup.title,
+  next: null,
+  rest: null,
+  report: null,
+  boxModeUnit: null,
+  pill: null,
+} as const;
+
+/**
+ * The steps of the open lines: those that close every start first, then the red ones, then the yellow ones, each in the
+ * checks' order. Lines that ask for the same are one step, with the worst of their lights; the image asks for nothing
+ * of its own while only Podman keeps it (`FOR_PODMAN`).
+ */
+function stepsOf(open: readonly SetupLine[], list: Known<BoxesResult>, sent: SetupSent): SetupStepView[] {
+  const podman = open.some((line) => line.check === "podman");
+  const weight = (line: SetupLine) => (line.closes ? 0 : line.light === "red" ? 1 : 2);
+  const byTitle = new Map<string, SetupStepView>();
+  for (const line of [...open].sort((a, b) => weight(a) - weight(b))) {
+    if (podman && line.check === "image" && FOR_PODMAN.has(line.reason)) continue;
+    const step = setupStep(line)!;
+    if (!byTitle.has(step.title)) byTitle.set(step.title, stepView(line, step, list, sent));
+  }
+  return [...byTitle.values()];
+}
+
+function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, sent: SetupSent): SetupStepView {
+  const job = line.check === "image" ? imageJob(list, sent) : null;
+  const said =
+    line.reason === "imageMissing" && job !== null && job !== "running"
+      ? job.failed
+      : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
+  return {
+    key: line.check,
+    tone: TONES[line.light],
+    title: step.title,
+    line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
+    button: step.act === null ? null : buttonOf(step.act, line, step.busy !== undefined),
+  };
+}
+
+/** The word of each button of the setup. */
+const LABELS: Readonly<Record<SetupStepAct, string>> = {
+  docs: BOX_TEXTS.setup.show,
+  connect: BOX_TEXTS.setup.connect,
+  check: BOX_TEXTS.setup.look,
+  build: BOX_TEXTS.image.build,
+  boxMode: BOX_TEXTS.setup.boxMode.button,
+  again: BOX_TEXTS.setup.again,
+};
+
+function buttonOf(act: SetupStepAct, line: SetupLine | null, disabled: boolean): SetupButton {
+  return { label: LABELS[act], act, link: act === "docs" && line !== null ? setupLink(line) : null, disabled };
+}
+
+/** The words of the last row: every check that asks for nothing, the stage, and what can be done all the same. */
+function restOf(
+  lines: readonly SetupLine[],
+  open: readonly SetupLine[],
+  list: Known<BoxesResult>,
+  sent: SetupSent,
+): SetupRest {
+  const words = BOX_TEXTS.setup;
+  const { stage, image } = BOX_TEXTS;
+  const quiet = lines.filter((line) => !open.includes(line));
+  const boxMode = lines.find((line) => line.check === "boxMode");
+  const starter = list.state === "read" && boxListState(list) === "read" && list.value.starter;
+  const job = imageJob(list, sent);
+  const built = quiet.some((line) => line.reason === "imageReady");
+  const own = list.state === "read" && list.value.image?.own === true;
+  const offered = boxMode !== undefined && BOX_MODE_OFFERED.includes(boxMode.reason) && !open.includes(boxMode);
+  return {
+    title: open.length === 0 ? words.ready : words.fine(quiet.filter((line) => line.light === "green").length),
+    stage: !starter ? null : boxMode?.reason === "boxModeOn" ? stage.boxMode : stage.plain,
+    means: starter ? [stage.means, stage.otherWrapper] : [],
+    link: HARDENING_NEXT_URL,
+    facts: quiet.map((line) => ({
+      label: SETUP_TITLES[line.check],
+      value: [
+        SETUP_SENTENCES[line.reason],
+        ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
+        ...(line.check !== "image"
+          ? []
+          : [
+              ...(own ? [image.own] : []),
+              ...(job === "running" ? [image.building] : job === null ? [] : [job.failed]),
+            ]),
+      ].join(" "),
+    })),
+    buttons: [
+      ...(offered ? [buttonOf("boxMode", boxMode, false)] : []),
+      // Also once built, so the image can be built anew without setting a box up again (F13).
+      ...(built ? [buttonOf("build", null, job === "running")] : []),
+    ],
   };
 }
 
 /**
- * The image line from the box list's image line, judged as the daemon judges it (`judgeImage` in
- * server/setup-checklist.ts): there, being built (or its call under way, `building`), else missing; null without an
- * image line in a box list read. For when the setup cannot be read.
+ * The image line from the box list, judged as the daemon judges it (`judgeImage` in server/setup-checklist.ts): being
+ * built (or its call under way), else missing; null while it is there or without an image in a box list read. For when
+ * the setup can't be read.
  */
-function imageFromList(list: Known<BoxesResult>, building: boolean): SetupLine | null {
-  if (list.state !== "read" || list.value.image === null) return null;
-  const { present, job } = list.value.image;
-  const line = { check: "image", closes: false } as const;
-  if (present === true) return { ...line, light: "green", reason: "imageReady" };
-  if (building || job?.state === "running") return { ...line, light: "yellow", reason: "imageBuilding" };
-  return { ...line, light: "yellow", reason: "imageMissing" };
+function imageFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine | null {
+  if (list.state !== "read" || list.value.image === null || list.value.image.present === true) return null;
+  const reason: SetupReason = imageJob(list, sent) === "running" ? "imageBuilding" : "imageMissing";
+  return { check: "image", closes: false, light: "yellow", reason };
 }
 
-/** One line of the checklist as the tab shows it. */
-function setupRow(line: SetupLine, building: boolean, settingUp: boolean, image: ImageExtra | null): SetupRowView {
-  const words = BOX_TEXTS.setup;
-  // The box image's part from the box list: its build button, also once built, and its sentence (F13).
-  const ofImage =
-    line.check === "image" && image !== null && line.reason !== "imageNotBuildable" && line.reason !== "programRefused"
-      ? image
-      : null;
-  return {
-    key: line.check,
-    title: SETUP_TITLES[line.check],
-    sentence: [
-      SETUP_SENTENCES[line.reason],
-      ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
-      ...(ofImage?.note == null ? [] : [ofImage.note]),
-    ].join(" "),
-    pill: { tone: TONES[line.light], label: setupLineWord(line) },
-    link: setupLink(line.check),
-    build: line.check === "image" ? (ofImage?.button ?? imageBuild(line.reason, building)) : null,
-    setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
-  };
-}
-
-/** The head's pill: the worst word of the lines, Not ready before Problem before Check, and how many say Not ready. */
-function headPill(rows: readonly SetupRowView[]): SetupView["pill"] {
-  for (const label of [SETUP_CLOSES_WORD, SETUP_LIGHT_WORDS.red, SETUP_LIGHT_WORDS.yellow] as const) {
-    const said = rows.filter((row) => row.pill.label === label);
-    if (said.length === 0) continue;
-    const tone = said[0]!.pill.tone;
-    return label === SETUP_CLOSES_WORD ? { tone, label, count: said.length } : { tone, label };
-  }
-  return null;
-}
-
-/** The build button of the image line: while the image is missing and can be built, or being built (disabled). */
-function imageBuild(reason: SetupReason, building: boolean): SetupRowView["build"] {
-  const image = BOX_TEXTS.image;
-  if (building || reason === "imageBuilding") return { label: image.buildingButton, disabled: true };
-  return reason === "imageMissing" ? { label: image.build, disabled: false } : null;
-}
-
-/** The box mode line's button: only while the line offers the setup, disabled while its call is under way. */
-function boxModeButton(reason: SetupReason, settingUp: boolean): SetupRowView["setUpBoxMode"] {
-  const words = BOX_TEXTS.setup.boxMode;
-  if (!BOX_MODE_OFFERED.includes(reason)) return null;
-  return settingUp ? { label: words.busyButton, disabled: true } : { label: words.button, disabled: false };
+/**
+ * The build dialog: what the build does and about how long it takes, then Cancel or Build Image; with an own
+ * Containerfile (`own`) also that it builds this computer's additions on top.
+ */
+export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
+  const { what, ownWhat } = BOX_TEXTS.image;
+  return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
 }
 
 /** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */

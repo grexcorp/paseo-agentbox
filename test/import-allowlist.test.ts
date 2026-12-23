@@ -381,6 +381,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "colors.ts",
     "count.ts",
     "edges.ts",
+    "list.tsx",
     "motion.ts",
     "route-pill.tsx",
     "shapes.ts",
@@ -511,11 +512,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "buttonColors",
       "cardLineColor",
       "dotColor",
+      "faintLineColor",
       "markColors",
       "meterColor",
       "mutedTextColor",
       "openCardEdge",
       "pillColors",
+      "quietTextColor",
       "segmentTrack",
       "selectionColors",
       "stateWordColor",
@@ -532,6 +535,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ACCOUNT_MARK",
       "BUTTON",
       "BUTTON_HEIGHT",
+      "ButtonSize",
       "CARD_RADIUS",
       "ControlSizing",
       "MAP_NODE_RADIUS",
@@ -541,9 +545,12 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "MORE_LINE",
       "PHONE_MAX",
       "PROJECT_MARK",
+      "ROW",
       "ROW_PADDING",
       "SMALL_RADIUS",
+      "SPACE",
       "SWITCH",
+      "TARGET",
       "controlSizing",
       "moreLabel",
     ],
@@ -559,8 +566,28 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "textOf",
       "typeScale",
     ],
-    "client/ui-texts.ts": ["DISCLOSURE_TEXTS", "PillWord", "SAVE_TEXTS", "SUMMARY_TEXTS", "spokenLine"],
-    "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
+    "client/ui-texts.ts": [
+      "DIALOG_TEXTS",
+      "DISCLOSURE_TEXTS",
+      "LIST_TEXTS",
+      "PillWord",
+      "SAVE_TEXTS",
+      "SUMMARY_TEXTS",
+      "spokenLine",
+    ],
+    "client/visuals.tsx": [
+      "AccountMark",
+      "AttentionCard",
+      "Button",
+      "Fact",
+      "LearnMore",
+      "ProjectMark",
+      "StateDot",
+      "StatusPill",
+      "ToneIcon",
+      "WordSlot",
+      "useControlSizing",
+    ],
     "client/words.tsx": ["Grow"],
     "shared/assignment.ts": ["entryLabel"],
     "shared/settings.ts": ["Settings", "assignedServices"],
@@ -585,6 +612,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/clock.ts": ["clock"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/count.ts": ["count", "listOf"],
+    "client/list.tsx": ["HeadAction"],
     "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS"],
     "client/colors.ts": ["Tone"],
     "client/connection-state.ts": ["listedServices"],
@@ -724,22 +752,21 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useToast",
     ],
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
-    react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
+    react: ["Fragment", "ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
     "react-native": ["PixelRatio", "Pressable", "View"],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
-      "addCheck",
       "clearGroupsDialog",
-      "doneCheck",
       "editGroupsDialog",
+      "groupDrafts",
       "moveCheck",
       "moveDialog",
+      "saveCheck",
       "writeGroups",
     ],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [
-      "BoxLine",
       "BoxesRead",
       "Dot",
       "Pending",
@@ -758,14 +785,15 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason"],
     "client/boxes-view.ts": [
       "BoxRow",
-      "BoxesView",
+      "BoxSection",
       "CallRefusal",
       "ChoiceView",
-      "ConfirmDialog",
       "GroupsState",
       "ImageLineView",
       "NO_TAB_STATE",
-      "Section",
+      "RowAct",
+      "RowButton",
+      "SaidRow",
       "TabProject",
       "TabRequest",
       "TabState",
@@ -776,9 +804,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "claudeProjectViews",
       "deleteDialog",
       "dialogShown",
-      "imageBuildDialog",
-      "imageLine",
-      "newBoxCheck",
       "openPreview",
       "refusalOf",
       "setUpDialog",
@@ -908,7 +933,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/count.ts": ["count", "listOf"],
     "client/credentials.tsx": ["CredentialsCard", "useCredentialStatus"],
     "client/dialog-write.ts": ["useDialogWrite"],
-    "client/edges.ts": ["CORNERS", "cardDivider", "cardEdge", "chipEdge", "openEdge"],
+    "client/edges.ts": ["CORNERS", "cardEdge", "chipEdge", "openEdge"],
     "client/draft.ts": [
       "Draft",
       "DraftState",
@@ -936,6 +961,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "statusKey",
     ],
     "client/known.ts": ["Known", "KnownState", "loaded"],
+    "client/list.tsx": ["List", "ListRow", "RowAction", "RowLine", "RowMore", "Section"],
     "client/nav.tsx": ["SETTINGS_TABS", "TabId", "tabTitle", "useNav"],
     "client/overview-view.ts": [
       "OVERVIEW_TEXTS",
@@ -947,7 +973,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
     "client/proxy-ca.tsx": ["useProxyCaRows"],
-    "client/read-again.ts": ["readCatalogAnew", "useReadAgain"],
+    "client/read-again.ts": ["ReadAgainView", "readAgainHead", "readCatalogAnew", "useReadAgain"],
     "client/remove-row.tsx": ["RemoveDialog", "RemoveRow"],
     "client/removed-projects.ts": ["goneProjects", "removedProjectsView"],
     "client/route-pill.tsx": ["RoutePill"],
@@ -1049,8 +1075,15 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/setup-read.ts": ["useSetup"],
     "client/setup-section.tsx": ["SetupSection"],
-    "client/setup-view.ts": ["SETUP_GUIDE_URL", "SetupRowView", "SetupView", "boxModeDialog", "setupView"],
-    "client/shapes.ts": ["LIST_ROW", "PROJECT_MARK", "ROW_PADDING", "accountMarkRoom"],
+    "client/setup-view.ts": [
+      "SETUP_GUIDE_URL",
+      "SetupButton",
+      "SetupView",
+      "boxModeDialog",
+      "imageBuildDialog",
+      "setupView",
+    ],
+    "client/shapes.ts": ["LIST_ROW", "PROJECT_MARK", "ROW_PADDING", "SPACE", "accountMarkRoom"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/ui-texts.ts": [
@@ -1061,6 +1094,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SUMMARY_TEXTS",
       "asWritten",
       "quoted",
+      "sentences",
       "titleCase",
     ],
     "client/visuals.tsx": [
@@ -1072,6 +1106,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CountPill",
       "CoverageBand",
       "Dialog",
+      "DialogButtons",
+      "DialogText",
       "Fact",
       "FactJump",
       "Facts",
@@ -1082,9 +1118,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Page",
       "ProjectMark",
       "ProjectName",
-      "OutsideLink",
       "Prose",
-      "RowNotice",
       "SaveLine",
       "ScreenTitle",
       "Segment",
@@ -1131,7 +1165,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BoxAction",
       "BoxActionAnswer",
       "BoxActionInput",
-      "BoxJob",
       "BUILD_FAILED",
       "NO_BOX",
       "OTHER_PROJECTS_DATA",
@@ -1142,7 +1175,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "STOPPED_WITH_PLUGIN",
       "boxActionPlan",
     ],
-    "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "ImageJobFailure"],
+    "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
     "shared/box-groups.ts": [
       "BoxGroup",
       "BoxGroups",
@@ -1171,7 +1204,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "renameGroups",
     ],
     "shared/boxes.ts": [
-      "BOX_NAME_MAX",
       "BOX_NAME_PATTERN",
       "Box",
       "MEMORY_SIZES",
@@ -1260,18 +1292,20 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "shared/setup-checklist.ts": [
       "BOX_MODE_OFFERED",
-      "SETUP_CLOSES_WORD",
-      "SETUP_LIGHT_WORDS",
+      "HARDENING_NEXT_URL",
+      "SETUP_CLOSED",
       "SETUP_SENTENCES",
       "SETUP_TITLES",
-      "SetupCheck",
       "SetupLight",
       "SetupLine",
       "SetupReason",
+      "SetupStep",
+      "SetupStepAct",
       "setupCloses",
-      "setupLink",
       "setupLineWord",
+      "setupLink",
       "setupReport",
+      "setupStep",
     ],
     "shared/switchboard/rpc.ts": [
       "Instructions",
@@ -1586,13 +1620,19 @@ test("L12: a screen reaches no radius and no card line: the raw radii and the li
       "client/colors.ts: strongerColors",
     ],
     ["edge-again.tsx", `export { CARD_RADIUS as R } from "./shapes";\n`, "client/shapes.ts: CARD_RADIUS"],
+    // The line between two rows: rows are the list block's (L26).
+    [
+      "row-line.tsx",
+      `import { cardDivider } from "./edges";\nexport const a = cardDivider;\n`,
+      "client/edges.ts: cardDivider",
+    ],
   ];
   assert.deepEqual(
     refusedIn([
       [
         "edges-allowed.tsx",
-        `import { CORNERS, cardDivider, cardEdge, openEdge } from "./edges";\nimport { quietTextColor } from "./colors";\n` +
-          `export const a = [CORNERS.chip, cardDivider, cardEdge, openEdge, quietTextColor];\n`,
+        `import { CORNERS, cardEdge, openEdge } from "./edges";\nimport { quietTextColor } from "./colors";\n` +
+          `export const a = [CORNERS.chip, cardEdge, openEdge, quietTextColor];\n`,
       ],
     ]),
     [[]],
@@ -1817,15 +1857,24 @@ test("L12: the import allowlist keeps the More line's, the pills' and the accoun
 });
 
 /**
- * The colours of a button, a choice and a pill (L13, L14, F7): only the building blocks reach them, so a screen draws a
- * button only as `Button`, a choice only as `SelectTile` or `Segments`, a pill only as `StatusPill`.
+ * The colours of a button, a choice and a pill (L13, L14, F7) and the measures of a list's row (L26): only the building
+ * blocks reach them, so a screen draws a button only as `Button`, a choice only as `SelectTile` or `Segments`, a pill
+ * only as `StatusPill`, a row only as one of a `List`.
  */
 const DRAWN_BY_BLOCKS: Readonly<Record<string, readonly string[]>> = {
-  "client/colors.ts": ["buttonColors", "pillColors", "segmentTrack", "selectionColors", "switchColors"],
-  "client/shapes.ts": ["BUTTON", "BUTTON_HEIGHT", "SWITCH", "controlSizing"],
+  "client/colors.ts": [
+    "buttonColors",
+    "faintLineColor",
+    "pillColors",
+    "segmentTrack",
+    "selectionColors",
+    "switchColors",
+  ],
+  "client/edges.ts": ["cardDivider"],
+  "client/shapes.ts": ["BUTTON", "BUTTON_HEIGHT", "ROW", "SWITCH", "TARGET", "controlSizing"],
 };
 
-test("L12: the import allowlist keeps a button's, a choice's and a pill's colours and a button's height to the building blocks, and react-native's Switch to no group, in every form", () => {
+test("L12: the import allowlist keeps a button's, a choice's and a pill's colours, a button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form", () => {
   const cases: Array<[string, string, string]> = [
     [
       "button-colors.tsx",
@@ -1851,6 +1900,16 @@ test("L12: the import allowlist keeps a button's, a choice's and a pill's colour
       "button-height-loaded.tsx",
       `export const a = async () => (await import("./shapes")).BUTTON_HEIGHT.touch;\n`,
       "client/shapes.ts: BUTTON_HEIGHT",
+    ],
+    [
+      "row-measures.tsx",
+      `import { ROW } from "./shapes";\nexport const a = { minHeight: ROW.minHeight.touch };\n`,
+      "client/shapes.ts: ROW",
+    ],
+    [
+      "row-target.tsx",
+      `import * as shapes from "./shapes";\nexport const a = shapes["TARGET"];\n`,
+      "client/shapes.ts: TARGET",
     ],
     ["switch.tsx", `import { Switch } from "react-native";\nexport const a = Switch;\n`, "react-native: Switch"],
     [

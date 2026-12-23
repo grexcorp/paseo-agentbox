@@ -149,13 +149,12 @@ function enclosing(node: ts.Node): ts.Node {
   return at;
 }
 
-/** The lists that name a project (five, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
+/** The lists that name a project by hand (four, and `ProjectName`, which the places of NAMED below draw), with the project's ID each hands to `ProjectMark`, and the name after it. */
 const PLACES = [
   { file: "client/connections-screen.tsx", fn: "ProjectLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "PickLine", id: "row.id", name: "{row.title}" },
   { file: "client/connections-screen.tsx", fn: "MapNodeButton", id: "node.key", name: "{node.label}" },
   { file: "client/connections-screen.tsx", fn: "RouteEnd", id: "end.id", name: "{end.title}" },
-  { file: "client/boxes-screen.tsx", fn: "Row", id: "row.projectId", name: "{row.title}" },
   { file: "client/visuals.tsx", fn: "ProjectName", id: "project.id", name: "{project.name}" },
 ] as const;
 
@@ -193,11 +192,40 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   );
   const dot = jsxIn(node, "StateDot")[0]!;
   assert.ok(dot.node.getStart() < mark!.node.getStart());
+  // A row of the one list (L26) draws it in its slot, which stands before the name, beside its texts in one row; Boxes
+  // hands each project's row the project.
+  assert.deepEqual(
+    jsxIn(functionIn("client/list.tsx", "LeadSlot"), "ProjectMark").map((m) => [...m.attributes]),
+    [
+      [
+        ["id", "lead.project"],
+        ["refs", "lead.refs"],
+        ["theme", "theme"],
+      ],
+    ],
+  );
+  const listRow = functionIn("client/list.tsx", "Row");
+  const slots = jsxIn(listRow, "LeadSlot");
+  const titles = jsxIn(listRow, "Text").filter((t) => t.children.includes("{row.title}"));
+  assert.deepEqual([slots.length, titles.length], [1, 1]);
+  assert.equal(slots[0]!.attributes.get("lead"), "row.lead");
+  assert.ok(slots[0]!.node.getStart() < titles[0]!.node.getStart());
+  const beside = jsx(enclosing(slots[0]!.node));
+  assert.equal(enclosing(enclosing(titles[0]!.node)), beside.node);
+  assert.equal(objectOf(beside.values.get("style")).get("flexDirection"), '"row"');
+  const leads = nodesIn(functionIn("client/boxes-screen.tsx", "Boxes"))
+    .filter(ts.isPropertyAssignment)
+    .filter((p) => printed(p.name) === "lead")
+    .map((p) => printed(p.initializer));
+  assert.ok(
+    leads.includes('row.projectId === null ? { icon: "Box" } : { project: row.projectId, refs }'),
+    leads.join(),
+  );
   // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
   );
-  assert.equal(uses.length, PLACES.length, uses.join());
+  assert.equal(uses.length, PLACES.length + 1, uses.join());
 });
 
 /** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More, Agent Vault's list of projects. */
@@ -284,16 +312,7 @@ test("L9: useTabProjects keeps each project's reference by its ID, outside the p
 /** How many characters of a project's name stay beside its mark before the name is cut, at the least width. */
 const LEAST_NAME = 10;
 
-test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node and Boxes' title it and a name", () => {
-  // Boxes: the title's least width (its flex basis), a size at scale 1 drawn at the Interface size.
-  const row = functionIn("client/boxes-screen.tsx", "Row");
-  const bases = nodesIn(row)
-    .filter(ts.isObjectLiteralExpression)
-    .map((o) => objectOf(o).get("flexBasis"))
-    .filter((b) => b !== undefined);
-  assert.equal(bases.length, 1, bases.join());
-  const basis = /^scale\.px\((\d+)\)$/.exec(bases[0]!);
-  assert.ok(basis !== null, bases[0]);
+test("L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node it and a name", () => {
   for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
     const s = typeScale({ base } as PluginFontSizes);
     const markRoom = s.px(PROJECT_MARK.size) + PROJECT_MARK.gap;
@@ -308,7 +327,11 @@ test("L9: the mark fits without cutting a column: the list's title holds it and 
     const column = (3 * mapColumnMin(s) * MAP.share.projects) / shares;
     const name = column - 2 * (MAP.node.paddingX + 1) - (20 + MAP.node.gap) - (s.px(PROJECT_MARK.size) + MAP.node.gap);
     assert.ok(name >= LEAST_NAME * glyph(s), `${base}: ${name}`);
-    // Boxes: the title's least width holds the mark and a name.
-    assert.ok(s.px(Number(basis[1])) >= markRoom + LEAST_NAME * glyph(s), `${base}: ${bases[0]}`);
   }
+  // A row of the one list has no such width: its name wraps, so it is never cut.
+  const titles = jsxIn(functionIn("client/list.tsx", "Row"), "Text");
+  assert.deepEqual(
+    titles.map((t) => [t.children.join(), t.attributes.get("numberOfLines")]),
+    [["{row.title}", undefined]],
+  );
 });

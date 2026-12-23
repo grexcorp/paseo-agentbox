@@ -1427,8 +1427,8 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   // in the Boxes tab (N8), the lines one under the other where the rows take two lines.
   const panels = jsxIn(details, "Facts");
   assert.deepEqual(
-    panels.map((f) => ["lines", "inset", "columns", "narrow"].map((name) => f.attributes.get(name))),
-    [['"strong"', "inset", undefined, "compact"]],
+    panels.map((f) => ["inset", "columns", "narrow"].map((name) => f.attributes.get(name))),
+    [["inset", undefined, "compact"]],
   );
   // Every line of More, the box's too, leads to its tab as a whole line, whose jump names the tab ("Open in Boxes");
   // none has a jump button with words beside its value.
@@ -1741,7 +1741,7 @@ test("each section of the list is one card, the Boxes tab's (AttentionCard), its
   const list = component("ListSection");
   // The rows in the Boxes tab's card, or what the section says without rows in the same card; nothing else draws one.
   assert.equal(list.match(/<AttentionCard\b/g)?.length, 2);
-  assert.match(component("ListSection", "boxes-screen.tsx"), /<AttentionCard\b/);
+  assert.match(component("List", "list.tsx"), /<AttentionCard\b/);
   assert.doesNotMatch(list, /\bcards\b|PROJECT_CARD|gap:/);
   const project = functionIn("client/connections-screen.tsx", "ProjectLine");
   assert.deepEqual(initializers(project, "card").map(printed), ["LIST_ROW"]);
@@ -1777,12 +1777,11 @@ test("compact, as on a phone, every value of a row stands under its column's nam
   assert.match(named, /<Words[^>]*?style=\{\{ color: quiet \}\}[^>]*?>\s*\{name\}\s*<\/Words>\s*\{children\}/);
 });
 
-test("each section folds away by its heading, as a folding section of the Boxes tab, and a pick shows its project unfolded", () => {
+test("each section folds away by its heading, and a pick shows its project unfolded", () => {
   assert.match(
     component("ListSection"),
     /<FoldingSection\b[^]*?collapsed=\{section\.collapsed\}[^]*?label=\{section\.label\}/,
   );
-  assert.match(component("ListSection", "boxes-screen.tsx"), /<FoldingSection\b/);
   assert.match(component("Connections"), /onFold=\{\(\) => setState\(\(s\) => toggleSection\(s, section\.key\)\)\}/);
   const open = view({}, { pivot: "accounts" });
   assert.ok(open.sections.length > 1);

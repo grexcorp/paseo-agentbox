@@ -124,10 +124,7 @@ test("N3: one state per box in both tabs: a project's Boxes row and its node on 
     fc.property(anyHost, ({ inputs: given }) => {
       // The actions sent are the box list's, so a box one tab sent at is busy on both.
       const states = boxStates(given.projects, given.boxes, given.boxesSent);
-      const rows = boxesView(given.projects, given.boxes, given.now, {
-        ...NO_TAB_STATE,
-        pending: given.boxesSent,
-      }).projects;
+      const rows = boxesView(given.projects, given.boxes, { ...NO_TAB_STATE, pending: given.boxesSent }).projects;
       const model = connectionsModel(given);
       const nodes = mapView(model, null).columns.find((c) => c.key === "projects")!.nodes;
       given.projects.forEach((p, i) => {
@@ -136,17 +133,17 @@ test("N3: one state per box in both tabs: a project's Boxes row and its node on 
         const node = nodes.find((n) => n.key === p.id)!;
         assert.equal(row.projectId, p.id);
         if (states.state === "reading") {
-          // Being read: no state line in Boxes, whose top line says the list is read; Checking… on the map.
-          assert.deepEqual([row.state, row.hint], [null, null]);
+          // Being read: both say so, Boxes with its spinner in the dot's place.
+          assert.deepEqual(row.line, { text: BOX_TEXTS.checking });
           assert.deepEqual(part, { word: BOX_TEXTS.checking, dot: null });
         } else if (states.state === "failed") {
-          // Not readable: no box at any project on either tab; each says so once, above its list.
-          assert.deepEqual([row.state, row.hint, part], [null, null, null]);
+          // Not readable: no box at any project on either tab; Boxes says so in each row, the map once above its list.
+          assert.deepEqual([row.line, part], [{ text: BOX_TEXTS.unread }, null]);
         } else {
           const one = states.value.projects[i]!;
           const word = one.line === null ? one.hint : one.line.word;
           const dot = one.line === null ? null : one.line.dot;
-          assert.deepEqual([row.state?.word ?? row.hint, row.state?.dot ?? null], [word, dot]);
+          assert.deepEqual([row.line.state?.word ?? row.line.text, row.line.state?.dot ?? null], [word, dot]);
           assert.deepEqual(part, { word, dot });
           assert.ok(node.accessibilityLabel.includes(word), node.accessibilityLabel);
         }

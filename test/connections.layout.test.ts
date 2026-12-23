@@ -265,20 +265,12 @@ test("N8: in both layouts the box column fits the longest box word with its dot,
   }
 });
 
-test("by projects the rows are lines of their section's card, with the padding and height of a Boxes row, wide and compact alike", () => {
-  // A Boxes row: 16 px at each side (every tab's row padding), 12 px above and below, at least 56 px high.
+test("by projects the rows are lines of their section's card, with the padding and least height of LIST_ROW, wide and compact alike", () => {
+  // 16 px at each side (every tab's row padding), 12 px above and below, at least 56 px high.
   assert.deepEqual(LIST_ROW, { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 });
   assert.equal(ROW_PADDING, 16);
-  // One shape for both tabs: a Boxes row and a project's line take it, never their own numbers.
-  for (const [name, file] of [
-    ["Row", "boxes-screen.tsx"],
-    ["ProjectLine", "connections-screen.tsx"],
-  ] as const)
-    assert.match(component(name, file), /minHeight: (LIST_ROW|card)\.minHeight/, name);
-  assert.match(
-    component("Row", "boxes-screen.tsx"),
-    /paddingHorizontal: LIST_ROW\.paddingX,\s*paddingVertical: LIST_ROW\.paddingY/,
-  );
+  // A project's line takes that shape, never its own numbers.
+  assert.match(component("ProjectLine"), /minHeight: card\.minHeight/);
 });
 
 /** The pages the list is seen at wide: the narrowest wide one, then the common widths that are wide at this scale. */

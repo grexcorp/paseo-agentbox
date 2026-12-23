@@ -7,7 +7,7 @@ import { count } from "./count";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import type { Known, KnownState } from "./known";
 import type { SetupView } from "./setup-view";
-import type { PillWord } from "./ui-texts";
+import { sentences, type PillWord } from "./ui-texts";
 
 /** The tabs the overview has a row for: every tab but its own. */
 export type OverviewTab = Exclude<TabId, "settings">;
@@ -76,8 +76,8 @@ export function connectionsPart(projects: number): OverviewPart {
 
 /**
  * The Boxes row: the setup while it is not ready or can't be read, else the boxes' counts, with Not working while a box
- * is (unless a setup line is red), else the setup head's pill while a line asks for a look. The setup view is the Boxes tab's (`setupView`, with the same box list), so both say one
- * thing.
+ * is (unless a step of the setup is red), else the word of the setup's worst step. The setup view is the Boxes tab's
+ * (`setupView`, with the same box list), so both say one thing.
  */
 export function boxesPart(setup: SetupView, setupState: KnownState, answer: Known<BoxesResult>): OverviewPart {
   const list = boxListState(answer);
@@ -87,8 +87,8 @@ export function boxesPart(setup: SetupView, setupState: KnownState, answer: Know
   if (setup.pill?.label === "Not ready") return { line: setup.summary, tone: setup.pill.tone, pill: setup.pill.label };
   if (answer.state !== "read" || list !== "read")
     return { line: BOX_TEXTS.noOverview, tone: "danger", pill: "Problem" };
-  const line = `${boxCounts(answer.value.boxes)}. ${setup.summary}`;
-  // A box that is not working outweighs a setup line that only asks for a look: never Ready or Check beside it.
+  const line = sentences([boxCounts(answer.value.boxes), setup.summary]);
+  // A box that is not working outweighs a step that is only worth doing: never Ready or Check beside it.
   if (setup.pill?.tone !== "danger" && answer.value.boxes.some((b) => boxLine(b, null)?.dot === "bad"))
     return { line, tone: "danger", pill: BOX_TEXTS.broken };
   return setup.pill !== null

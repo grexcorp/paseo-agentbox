@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { IMAGE_BUILD_USUALLY } from "./box-image";
 import { REPO_URL } from "./plugin-version";
 
 /*
  * The setup checklist (S5, "Setup checklist"): one line per check, each a light, one fixed sentence and one topic
  * anchor of the page "Recommended hardening" (docs/hardening.md). The daemon judges the lines
- * (`server/setup-checklist.ts`); this module holds what the app shows of them and the copyable report. A line carries
+ * (`server/setup-checklist.ts`); this module holds what the app says of them, both ways: short, as the step the tab
+ * asks for (`setupStep`), and in full, as the copyable report has it (`setupReport`). A line carries
  * only names from the fixed lists below, never a value read from the host, so neither the tab nor the report can
  * show a token, a path or a host name.
  */
@@ -56,9 +58,18 @@ export const SETUP_ANCHORS: Readonly<Record<SetupCheck, string>> = Object.freeze
 /** Where the page lies; the tab links each line to its anchor there. */
 export const HARDENING_PAGE_URL = `${REPO_URL}/blob/main/docs/hardening.md`;
 
-/** The link of a check: the page "Recommended hardening" at its one anchor. */
-export function setupLink(check: SetupCheck): string {
-  return `${HARDENING_PAGE_URL}#${SETUP_ANCHORS[check]}`;
+/** What makes a host at Stage 1 harder to break into, the least effort first: where the tab leads from the stage. */
+export const HARDENING_NEXT_URL = `${HARDENING_PAGE_URL}#simple`;
+
+/** The topic on the check of every program before it starts, where a program it refused (`programRefused`) is put right. */
+export const PROGRAM_CHECK_ANCHOR = "standard-program-check";
+
+/**
+ * The link of a line: the page "Recommended hardening" at its check's one anchor, or at the program check's where that
+ * refused the check's program.
+ */
+export function setupLink({ check, reason }: Pick<SetupLine, "check" | "reason">): string {
+  return `${HARDENING_PAGE_URL}#${reason === "programRefused" ? PROGRAM_CHECK_ANCHOR : SETUP_ANCHORS[check]}`;
 }
 
 /** The least Podman the image build takes: `--pull=newer` came with `podman build` 4.2.0. */
@@ -145,7 +156,7 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeRefusedBadBoxHomes:
     "Paseo runs in box mode with a box homes' folder it can't use (no absolute path a box can mount, or a data root, inside one or above one), so nothing starts in a built-in box: start the daemon with another --box-homes.",
   boxModeNoNetGuard:
-    "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as Learn More says.",
+    "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as the setup guide says.",
   boxModeNetGuardUnknown:
     "Paseo runs in box mode, but whether its network guard is on could not be read, so a box may reach the daemon over an address of the host.",
   boxModeOff:
@@ -171,6 +182,161 @@ export const SETUP_SENTENCES = Object.freeze({
     "The daemon's unit names a preview base box mode does not take: fix it or remove it there to set up box mode here.",
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
+
+/**
+ * What the one button of a step does: opens the docs at the step's topic, the Agent Vault tab (to connect it, or to
+ * look at a connection that does not answer), the build dialog or the box mode dialog, or reads the checks again.
+ */
+export type SetupStepAct = "docs" | "connect" | "check" | "build" | "boxMode" | "again";
+
+/** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
+export interface SetupStep {
+  /** What to do, or what is wrong where only reading again helps. */
+  title: string;
+  /** Why, one sentence. */
+  why?: string;
+  /** What it means as long as it is open; not said where the line closes every start (`SETUP_CLOSED` is, there). */
+  means?: string;
+  /** The word of what is under way, with a spinner; then nothing is left to do here. */
+  busy?: string;
+  /** Null where there is nothing to press. */
+  act: SetupStepAct | null;
+}
+
+/** Said in the step of a line that closes every start. */
+export const SETUP_CLOSED = "Agents can't start until this is fixed";
+
+const LOG_SAYS_WHY = "The daemon log says why";
+const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
+const NO_ANSWER: SetupStep = { title: "Podman doesn't answer", why: LOG_SAYS_WHY, act: "again" };
+/** Nothing to do: the check is fine, or it only hardens this computer further, which the tab says apart (LW4). */
+const NO_STEP = null;
+
+/**
+ * The step of each outcome of a check, beside its sentence. Two checks with one step (the same title) are one line in
+ * the tab: Infisical and the proxy not set up, Podman and the image without an answer.
+ */
+const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.freeze({
+  wrapReady: NO_STEP,
+  wrapMissing: { title: "Update Paseo", why: "One of its providers can't run in a box", act: "docs" },
+  wrapNoProvider: {
+    title: "Install Claude Code or Codex",
+    why: "Paseo needs one on this computer, also when agents run in boxes",
+    act: "docs",
+  },
+  wrapUnknown: { title: "Paseo's providers couldn't be read", act: "again" },
+  wrapOtherProvider: {
+    title: "Turn off Paseo's other providers",
+    why: "Box mode runs only Claude and Codex",
+    act: "docs",
+  },
+  podmanReady: NO_STEP,
+  podmanMissing: { title: "Install Podman", why: "It isn't on the daemon's PATH", act: "docs" },
+  podmanUnreadable: NO_ANSWER,
+  podmanNotRootless: { title: "Run Podman without root", why: "Boxes need rootless Podman", act: "docs" },
+  podmanOld: {
+    title: "Update Podman",
+    why: `The box image needs version ${LEAST_PODMAN.join(".")} or later`,
+    act: "docs",
+  },
+  programRefused: { title: "A program isn't safe to start", why: "The daemon log says which and why", act: "docs" },
+  imageReady: NO_STEP,
+  imageBuilding: {
+    title: "Build the box image",
+    why: "Boxes and agents keep running",
+    busy: "Building…",
+    act: "build",
+  },
+  imageMissing: {
+    title: "Build the box image",
+    why: `Takes ${IMAGE_BUILD_USUALLY}`,
+    means: "Otherwise the first box builds it",
+    act: "build",
+  },
+  imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },
+  noBoxOverview: NO_ANSWER,
+  infisicalReady: NO_STEP,
+  infisicalNotSetUp: CONNECT,
+  infisicalFailed: { title: "Infisical doesn't answer", means: "Agents may get no services", act: "check" },
+  infisicalUnchecked: { title: "Infisical hasn't answered yet", means: "Agents may get no services", act: "check" },
+  proxyReady: NO_STEP,
+  proxyNotSetUp: CONNECT,
+  proxyFailed: {
+    title: "The Agent Vault proxy doesn't answer",
+    why: "Its certificate couldn't be fetched",
+    means: "Services may not work",
+    act: "check",
+  },
+  proxyUnchecked: { title: "The proxy hasn't answered yet", means: "Services may not work", act: "check" },
+  agentToolsOff: NO_STEP,
+  agentToolsOn: { title: "Turn off Paseo's agent tools", act: "docs" },
+  agentToolsUnknown: { title: "Paseo's settings couldn't be read", act: "again" },
+  agentToolsLoading: {
+    title: "Turn off Paseo's agent tools",
+    why: "Paseo is still looking for its providers",
+    act: "docs",
+  },
+  adminGroupNone: NO_STEP,
+  adminGroupMember: NO_STEP,
+  adminGroupUnknown: NO_STEP,
+  gitIdentityReady: NO_STEP,
+  gitIdentityMissing: { title: "Set a Git name and e-mail", means: "Commits have no author yet", act: "docs" },
+  boxModeOn: NO_STEP,
+  boxModeRefusedNoBoxHomes: {
+    title: "Name a folder for the boxes' homes",
+    why: "Nothing starts in a box without it",
+    act: "docs",
+  },
+  boxModeRefusedBadBoxHomes: {
+    title: "Change the folder for the boxes' homes",
+    why: "Box mode can't use it, so nothing starts in a box",
+    act: "docs",
+  },
+  boxModeNoNetGuard: {
+    title: "Turn on box mode's network guard",
+    why: "Boxes can reach the daemon without it",
+    act: "docs",
+  },
+  boxModeNetGuardUnknown: {
+    title: "The network guard couldn't be read",
+    why: "Boxes may reach the daemon",
+    act: "again",
+  },
+  boxModeOff: NO_STEP,
+  boxModeSettingUp: {
+    title: "Box mode is being set up",
+    why: "Paseo restarts, then the app connects again",
+    busy: "Setting up…",
+    act: null,
+  },
+  boxModeFailed: {
+    title: "Box mode wasn't set up",
+    why: "The last setup didn't finish, so Paseo runs as before",
+    act: "boxMode",
+  },
+  boxModeSetpriv: NO_STEP,
+  boxModeLandlock: NO_STEP,
+  boxModeLandlockAbi: NO_STEP,
+  boxModeUserNamespaces: NO_STEP,
+  boxModeNosymfollow: NO_STEP,
+  boxModeNoPlugin: NO_STEP,
+  boxModeNoUnit: NO_STEP,
+  boxModeNoRuntimeDir: NO_STEP,
+  boxModeNoSystemdRun: NO_STEP,
+  boxModeNoPaseo: NO_STEP,
+  boxModeNoRoots: NO_STEP,
+  boxModeNoBoxHomes: NO_STEP,
+  boxModeOwnFileRefused: NO_STEP,
+  boxModePreviewBaseRefused: NO_STEP,
+} satisfies Record<SetupReason, SetupStep | null>);
+
+/**
+ * The step a line asks for, or null for one that asks for nothing. A program refused for box mode only keeps box mode
+ * from being set up, so there it asks for nothing either.
+ */
+export function setupStep({ check, reason }: Pick<SetupLine, "check" | "reason">): SetupStep | null {
+  return check === "boxMode" && reason === "programRefused" ? NO_STEP : SETUP_STEPS[reason];
+}
 
 /**
  * The reasons of the box mode line that come with its button *Set Up Box Mode…*: off with everything there, or the

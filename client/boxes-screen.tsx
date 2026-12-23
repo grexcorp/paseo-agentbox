@@ -1,20 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import {
-  ExternalLink,
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { ExternalLink, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
-  deleteGroup,
   EMPTY_GROUPS,
   GROUP_NAME_FIELD_MAX,
   type BoxGroups,
@@ -22,103 +14,101 @@ import {
 } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc, type BoxesResult } from "../shared/rpc";
-import { boxSent, useBoxList } from "./box-list";
+import { messageOf } from "../shared/one-line";
+import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc } from "../shared/rpc";
 import {
-  addCheck,
   clearGroupsDialog,
-  doneCheck,
   editGroupsDialog,
+  groupDrafts,
   moveCheck,
   moveDialog,
+  saveCheck,
   writeGroups,
   type MoveChoice,
 } from "./box-groups-dialogs";
+import { boxSent, useBoxList } from "./box-list";
 import { BOX_TEXTS } from "./boxes-texts";
-import { collapsedIn, setCollapsed } from "./collapsed";
-import { SoftPart } from "./soft";
-import { mutedTextColor, quietTextColor } from "./colors";
-import { cardDivider } from "./edges";
 import {
   boxesView,
   claudeProjectView,
-  dialogShown,
   deleteDialog,
-  imageBuildDialog,
-  newBoxCheck,
+  dialogShown,
   NO_TAB_STATE,
   openPreview,
   refusalOf,
   setUpDialog,
   vaultView,
-  type BoxesView,
   type BoxRow,
+  type BoxSection,
   type CallRefusal,
-  type ConfirmDialog,
   type GroupsState,
-  type Section,
-  type TabProject,
+  type RowAct,
+  type RowButton,
+  type SaidRow,
   type TabRequest,
   type TabState,
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
-import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
-import { SetupSection } from "./setup-section";
-import { boxModeDialog } from "./setup-view";
-import { useSetup } from "./setup-read";
-import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
+import { collapsedIn, setCollapsed } from "./collapsed";
+import { mutedTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
+import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
+import { loaded } from "./known";
+import { List, RowMore, Section, type ListRow, type RowAction } from "./list";
+import { readAgainHead, useReadAgain } from "./read-again";
+import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
-import { loaded, type Known } from "./known";
-import { LIST_ROW, PROJECT_MARK } from "./shapes";
-import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { Field, grow, Words } from "./words";
+import { useSetup } from "./setup-read";
+import { SetupSection } from "./setup-section";
+import { boxModeDialog, imageBuildDialog, setupView } from "./setup-view";
+import { SPACE } from "./shapes";
+import { useTabProjects } from "./tab-projects";
 import {
-  Dialog,
   AccountPiece,
-  AttentionCard,
   Button,
-  OutsideLink,
   Choice,
+  Dialog,
+  DialogButtons,
+  DialogText,
   Facts,
-  type Fact,
-  FoldingSection,
   Meter,
   Notice,
-  ProjectMark,
-  RowNotice,
-  StateLine,
   StatusPill,
-  SummaryLine,
+  type Fact,
 } from "./visuals";
-import { messageOf } from "../shared/one-line";
+import { Field, grow } from "./words";
 
 /**
- * The Boxes tab: each project of this host with its box (found by the project's folder name) and
- * one button for the next step, the boxes no project uses, and the rest behind "More". What it
- * shows and every request it sends come from the view model (`client/boxes-view.ts`); every value
- * from the box list is shown as plain text, and a preview opens only through `openPreview`. Own
- * groups only sort the rows into sections; they are saved in their own settings document, and
- * which sections are folded away in this device's settings.
+ * The Boxes tab: each project of this host with its box (found by the project's folder name), a row each with what it
+ * is doing and at most one button, for what comes next; the boxes no project uses; and the setup checklist, above them
+ * while something does not work without it. What it shows and every request it sends come from the view models
+ * (`client/boxes-view.ts`, `client/setup-view.ts`); every value from the box list is shown as plain text, and a preview
+ * opens only through `openPreview`. Own groups only sort the rows into sections; they are saved in their own settings
+ * document, and which sections are folded away in this device's settings.
  */
 export function BoxesScreen(props: PluginSurfaceProps) {
   return <Boxes key={props.host.id} {...props} />;
 }
 
 type Dialog =
-  | { kind: "setUp"; name: string }
-  | { kind: "delete"; name: string }
-  | { kind: "new" }
-  | { kind: "move"; group: string; title: string }
+  | Extract<RowAct, { kind: "setUp" | "delete" | "move" | "clearGroups" }>
   | { kind: "groups" }
-  | { kind: "clearGroups" }
   /** The box image's build, asked before it starts. */
   | { kind: "image" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
   | null;
 
-const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.less, dismiss: BOX_TEXTS.dismiss } as const;
+/** What the tab shows, read again together (the head's Check Again, and the setup's Try Again). */
+const BOXES_TAB_KEYS = [BOXES_KEY, SETUP_KEY, STATUS_KEY, CLAUDE_STATUS_KEY];
+
+/** Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes. */
+const ROW_BUTTONS = [
+  { label: BOX_TEXTS.start },
+  { label: BOX_TEXTS.stop },
+  { label: BOX_TEXTS.create },
+  { label: BOX_TEXTS.preview, outside: true },
+];
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
   const next = new Map(map);
@@ -132,15 +122,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const act = useRpc(boxActionRpc);
   const buildImage = useRpc(boxImageBuildRpc);
   const setUpBoxMode = useRpc(boxModeSetupRpc);
-  /** Whether box mode's setup call is under way, so its button says so until the answer comes. */
+  /** Whether box mode's setup call is under way, so the setup says so until the answer comes. */
   const [boxModeSent, setBoxModeSent] = useState(false);
-  /** Whether the build call is under way, so the image line says so until the answer shows the build. */
+  /** Whether the build call is under way, so the setup says so until an answer shows the build. */
   const [imageSent, setImageSent] = useState(false);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
   const calls = useRef(0);
-  const { query: boxes, answer, pending } = useBoxList(host.id);
+  const { answer, pending } = useBoxList(host.id);
   const tab: TabState = { ...kept, pending };
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
@@ -149,9 +139,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
-  const setup = useSetup();
+  const checks = useSetup();
+  const again = useReadAgain(BOXES_TAB_KEYS);
 
-  const now = Date.now();
   // A ready document without values holds no groups yet.
   const savedGroups = loaded<BoxGroups>(
     groupSettings.status === "ready"
@@ -159,18 +149,19 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       : groupSettings,
   );
   const saved = savedGroups.state === "read" ? savedGroups.value : null;
-  // Only invalid groups may be cleared, and only what was offered: the notice and the Clear dialog come from the
-  // offer alone; a failed read is read again (D5).
+  // Only invalid groups may be cleared, and only what was offered: the row that says so and the Clear dialog come from
+  // the offer alone; a failed read is read again (D5).
   const clearOffer = resetOffered(groupSettings);
   const groups: GroupsState = {
     saved: savedGroups,
     clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
-  const view = boxesView(projects, answer, now, tab, groups);
+  const view = boxesView(projects, answer, tab, groups);
+  const setup = setupView(checks.answer, answer, { build: imageSent, boxMode: boxModeSent });
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
-  const shared: Shared = { theme, settings, usage, now: usage?.now ?? now };
+  const shared: Shared = { theme, settings, usage, now: usage?.now ?? Date.now() };
 
   /** The one place an action is sent: a request the view model made, nothing else. */
   async function send(request: TabRequest) {
@@ -219,13 +210,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     } catch {
       refusal = refusals.error;
     }
-    // Also after a refusal or an error: the setup may have started all the same, and the line then says so.
+    // Also after a refusal or an error: the setup may have started all the same, and the checks then say so.
     await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     setBoxModeSent(false);
     if (refusal !== null) toast.error(refusal);
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
-  const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
   /**
    * Writes a change of the groups to the groups as saved by then; says so when it could not, or changed nothing.
    * Answers true once it is written, so a dialog keeps its input until then.
@@ -249,73 +239,86 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   useEffect(() => {
     setDialog((d) => dialogShown(d, clearOffer));
   }, [offerGone]);
-  const toggle = (section: Section) => {
-    if (section.id === null) return;
-    const id = section.id;
-    folded.change((list) => setCollapsed(list, host.id, id, !section.collapsed));
-  };
 
+  /** What a press on a button of a row does. */
+  const press = (does: RowAct) => {
+    if (does.kind === "send") return void send(does.request);
+    if (does.kind === "readGroups") return void groupSettings.reload();
+    if (does.kind === "preview")
+      return void openPreview(does.link, openExternalUrl)?.catch(() => toast.error(BOX_TEXTS.previewFailed));
+    return setDialog(does);
+  };
+  const actionOf = ({ label, act: does }: RowButton): RowAction => ({
+    label,
+    outside: does?.kind === "preview",
+    disabled: does === null,
+    onPress: () => (does === null ? undefined : press(does)),
+  });
+  const saidRow = ({ key, tone, title, text, button }: SaidRow): ListRow => ({
+    key,
+    ...(tone === null ? {} : { lead: { tone } }),
+    title,
+    line: { text },
+    action: button === null ? null : actionOf(button),
+  });
+  const boxRow = (row: BoxRow): ListRow => ({
+    key: row.key,
+    // A box no project uses has no project's mark.
+    lead: row.projectId === null ? { icon: "Box" } : { project: row.projectId, refs },
+    title: row.title,
+    line: row.line,
+    action: row.button === null ? null : actionOf(row.button),
+    notes: row.notices.map((notice) => ({ ...notice, onDismiss: () => dismiss(notice.key) })),
+    ...(row.projectId === null && row.facts.length + row.buttons.length === 0
+      ? {}
+      : { more: <Opened row={row} actions={row.buttons.map(actionOf)} {...shared} /> }),
+  });
+  const head = readAgainHead(again);
+  const foldOf = (section: BoxSection) => {
+    const { id } = section;
+    if (id === null) return null;
+    const onToggle = () => folded.change((list) => setCollapsed(list, host.id, id, !section.collapsed));
+    return { open: !section.collapsed, onToggle };
+  };
+  const setupPart = (
+    <SetupSection
+      key="setup"
+      view={setup}
+      again={again}
+      theme={theme}
+      onBuild={() => setDialog({ kind: "image" })}
+      onSetUpBoxMode={() => setDialog({ kind: "boxMode", unit: setup.boxModeUnit })}
+    />
+  );
+  const boxesPart = (
+    <Fragment key="boxes">
+      {view.sections.map((section, index) => (
+        <Section
+          key={section.id ?? section.title}
+          title={section.title}
+          action={index === 0 ? head : null}
+          fold={foldOf(section)}
+          theme={theme}
+        >
+          <List
+            rows={[...section.said.map(saidRow), ...section.rows.map(boxRow)]}
+            room={ROW_BUTTONS}
+            lines="strong"
+            theme={theme}
+          />
+        </Section>
+      ))}
+    </Fragment>
+  );
+  const close = () => setDialog(null);
   return (
     <>
-      <TopLine
-        theme={theme}
-        view={view}
-        loading={answer.state === "reading"}
-        refreshing={boxes.isFetching}
-        onRefresh={() => {
-          void boxes.refetch();
-          void setup.query.refetch();
-          void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
-          void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
-        }}
-        onNew={() => setDialog({ kind: "new" })}
-        onGroups={() => setDialog({ kind: "groups" })}
-      />
-      <SetupSection
-        answer={setup.answer}
-        list={answer}
-        building={imageSent}
-        settingUp={boxModeSent}
-        theme={theme}
-        onBuild={() => setDialog({ kind: "image" })}
-        onSetUpBoxMode={(unit) => setDialog({ kind: "boxMode", unit })}
-      />
-      {view.groupsNotice !== null ? (
-        <GroupsNotice
-          notice={view.groupsNotice}
-          theme={theme}
-          onClear={() => setDialog({ kind: "clearGroups" })}
-          onReload={() => void groupSettings.reload()}
-        />
-      ) : null}
-      {view.sections.map((section) => (
-        <ListSection key={section.id ?? section.title} section={section} theme={theme} onToggle={() => toggle(section)}>
-          {section.rows.map((row) => (
-            <Row key={row.key} row={row} {...rowProps} />
-          ))}
-        </ListSection>
-      ))}
+      {setup.first ? [setupPart, boxesPart] : [boxesPart, setupPart]}
       {dialog?.kind === "setUp" ? (
-        <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
+        <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "delete" ? (
-        <DeleteModal
-          key={dialog.name}
-          name={dialog.name}
-          theme={theme}
-          close={() => setDialog(null)}
-          send={rowProps.send}
-        />
-      ) : null}
-      {dialog?.kind === "new" ? (
-        <NewBoxModal
-          projects={projects}
-          answer={answer}
-          tab={tab}
-          theme={theme}
-          close={() => setDialog(null)}
-          send={rowProps.send}
-        />
+        <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "move" && saved !== null ? (
         <MoveModal
@@ -324,26 +327,27 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           group={dialog.group}
           title={dialog.title}
           theme={theme}
-          close={() => setDialog(null)}
+          close={close}
           apply={changeGroups}
+          onEdit={() => setDialog({ kind: "groups" })}
         />
       ) : null}
+      {dialog?.kind === "groups" && saved !== null ? (
+        <GroupsModal saved={saved} theme={theme} close={close} apply={changeGroups} />
+      ) : null}
       {dialog?.kind === "clearGroups" && clearOffer !== null ? (
-        <ClearGroupsModal offer={clearOffer} theme={theme} close={() => setDialog(null)} clear={clearGroups} />
+        <ClearGroupsModal offer={clearOffer} theme={theme} close={close} clear={clearGroups} />
       ) : null}
       {dialog?.kind === "image" ? (
         <ImageModal
           theme={theme}
           own={answer.state === "read" && answer.value.image?.own === true}
-          close={() => setDialog(null)}
+          close={close}
           build={() => void sendBuild()}
         />
       ) : null}
       {dialog?.kind === "boxMode" ? (
-        <BoxModeModal unit={dialog.unit} theme={theme} close={() => setDialog(null)} setUp={() => void sendBoxMode()} />
-      ) : null}
-      {dialog?.kind === "groups" && saved !== null ? (
-        <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
+        <BoxModeModal unit={dialog.unit} theme={theme} close={close} setUp={() => void sendBoxMode()} />
       ) : null}
     </>
   );
@@ -356,286 +360,20 @@ interface Shared {
   now: number;
 }
 
-/** Counts, when the list was read, Refresh, or why there are no boxes; the groups button and New Box on the right. */
-function TopLine({
-  theme,
-  view,
-  loading,
-  refreshing,
-  onRefresh,
-  onNew,
-  onGroups,
-}: {
-  theme: PluginTheme;
-  view: BoxesView;
-  loading: boolean;
-  refreshing: boolean;
-  onRefresh(): void;
-  onNew(): void;
-  onGroups(): void;
-}) {
-  // One piece: without a box overview the note replaces the counts, never the buttons.
+/** An opened row: its facts, for a project with its services and its Claude account, then what can be done with the box. */
+function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
   return (
-    <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
-      <SummaryLine
-        counts={view.note === null ? (loading ? BOX_TEXTS.loading : (view.counts ?? "")) : null}
-        updated={view.updated}
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        theme={theme}
-      >
-        {view.groupsButton !== null ? <Button label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
-        {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
-      </SummaryLine>
-      {view.starter !== null ? (
-        <AttentionCard theme={theme} lines="strong">
-          <SettingsRow label={view.starter.text} hint={view.starter.hint} />
-        </AttentionCard>
+    <RowMore actions={actions} theme={shared.theme}>
+      {row.projectId !== null ? (
+        <ProjectFacts projectId={row.projectId} facts={row.facts} {...shared} />
+      ) : row.facts.length > 0 ? (
+        <Facts facts={row.facts} theme={shared.theme} />
       ) : null}
-      {view.note !== null ? (
-        <SettingsSection title={BOX_TEXTS.tab}>
-          <AttentionCard theme={theme} lines="strong">
-            <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
-          </AttentionCard>
-        </SettingsSection>
-      ) : null}
-      {view.skipped !== null ? (
-        <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors), paddingHorizontal: 4 }}>
-          {view.skipped}
-        </Words>
-      ) : null}
-    </View>
+    </RowMore>
   );
 }
 
-/** Saved groups that cannot be read: a card with one sentence and the one way out: Clear Groups when they are invalid, Reload when their read failed. */
-function GroupsNotice({
-  notice,
-  theme,
-  onClear,
-  onReload,
-}: {
-  notice: NonNullable<BoxesView["groupsNotice"]>;
-  theme: PluginTheme;
-  onClear(): void;
-  onReload(): void;
-}) {
-  return (
-    <View style={{ marginBottom: 10 }}>
-      <AttentionCard theme={theme} lines="strong">
-        <SettingsRow label={notice.text}>
-          {"clear" in notice ? (
-            <Button label={notice.clear} onPress={onClear} theme={theme} />
-          ) : (
-            <Button label={notice.reload} onPress={onReload} theme={theme} />
-          )}
-        </SettingsRow>
-      </AttentionCard>
-    </View>
-  );
-}
-
-/**
- * A section of the list: without groups a plain section ("Projects", "Other boxes"), with groups a
- * folding one with its count. Its rows in one card, or what it says without rows.
- */
-function ListSection({
-  section,
-  theme,
-  onToggle,
-  children,
-}: {
-  section: Section;
-  theme: PluginTheme;
-  onToggle(): void;
-  children: ReactNode;
-}) {
-  const body =
-    section.rows.length > 0 ? (
-      <AttentionCard theme={theme} lines="strong">
-        {children}
-      </AttentionCard>
-    ) : section.empty !== null ? (
-      <AttentionCard theme={theme} lines="strong">
-        <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
-      </AttentionCard>
-    ) : null;
-  if (body === null) return null;
-  if (section.id === null || section.count === null)
-    return <SettingsSection title={section.title}>{body}</SettingsSection>;
-  return (
-    <FoldingSection
-      title={section.title}
-      count={section.count}
-      collapsed={section.collapsed}
-      label={BOX_TEXTS.showGroup(section.title, section.count)}
-      onToggle={onToggle}
-      soft
-      theme={theme}
-    >
-      {body}
-    </FoldingSection>
-  );
-}
-
-/** One project or box: its mark, title and state, Preview, the one main button and More; its notices; More's content. */
-function Row({
-  row,
-  shared,
-  refs,
-  send,
-  ask,
-  dismiss,
-}: {
-  row: BoxRow;
-  shared: Shared;
-  refs: ProjectRefs;
-  send(request: TabRequest): void;
-  ask(dialog: Dialog): void;
-  dismiss(key: string): void;
-}) {
-  const { theme } = shared;
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const quietText = quietTextColor(theme.colors);
-  const scale = grow(theme);
-  const line = cardDivider(theme, "strong");
-  const name = row.name;
-  const group = row.group;
-  return (
-    <View>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          columnGap: 12,
-          rowGap: 10,
-          paddingHorizontal: LIST_ROW.paddingX,
-          paddingVertical: LIST_ROW.paddingY,
-          minHeight: LIST_ROW.minHeight,
-        }}
-      >
-        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(140), gap: 3 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
-            <ProjectMark id={row.projectId} refs={refs} theme={theme} />
-            <Words
-              theme={theme}
-              size="base"
-              weight="semibold"
-              style={{ flexShrink: 1, color: theme.colors.foreground }}
-            >
-              {row.title}
-            </Words>
-          </View>
-          {row.state !== null || row.hint !== null ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
-              {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
-              {row.update !== null ? <StatusPill tone="warning" label={row.update} theme={theme} /> : null}
-              {row.hint !== null ? (
-                <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
-                  {row.hint}
-                </Words>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          {row.preview !== null && name !== null ? (
-            <OutsideLink
-              label={BOX_TEXTS.preview}
-              accessibilityLabel={BOX_TEXTS.previewLabel(name)}
-              onPress={() =>
-                openPreview(row.preview, openExternalUrl)?.catch(() => toast.error(BOX_TEXTS.previewFailed))
-              }
-              theme={theme}
-            />
-          ) : null}
-          {row.main !== null ? (
-            <Button
-              label={row.main.label}
-              disabled={row.main.request === null}
-              onPress={() => {
-                if (row.main?.request) send(row.main.request);
-              }}
-              theme={theme}
-            />
-          ) : null}
-          <Button
-            label={open ? BOX_TEXTS.less : BOX_TEXTS.more}
-            icon={open ? "ChevronUp" : "ChevronDown"}
-            expanded={open}
-            accessibilityLabel={BOX_TEXTS.moreLabel(row.title)}
-            onPress={() => setOpen(!open)}
-            theme={theme}
-          />
-        </View>
-      </View>
-      {row.notices.map((notice) => (
-        <View key={notice.key} style={line}>
-          <RowNotice
-            text={notice.text}
-            tone={notice.tone}
-            details={notice.details}
-            labels={NOTICE_LABELS}
-            onDismiss={() => dismiss(notice.key)}
-            theme={theme}
-          />
-        </View>
-      ))}
-      <SoftPart open={open}>
-        <View style={{ paddingBottom: 2 }}>
-          {row.projectId !== null ? (
-            <ProjectFacts projectId={row.projectId} facts={row.more.facts} {...shared} />
-          ) : (
-            <Facts facts={row.more.facts} lines="strong" theme={theme} />
-          )}
-          {row.move !== null || row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
-            <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                {row.move !== null && group !== null ? (
-                  <Button
-                    label={row.move}
-                    onPress={() => ask({ kind: "move", group, title: row.title })}
-                    theme={theme}
-                  />
-                ) : null}
-                {row.more.setUp !== null && name !== null ? (
-                  <Button
-                    label={row.more.setUp.label}
-                    disabled={row.more.setUp.disabled}
-                    onPress={() => ask({ kind: "setUp", name })}
-                    theme={theme}
-                  />
-                ) : null}
-                {row.more.remove !== null && name !== null ? (
-                  <Button
-                    label={row.more.remove.label}
-                    disabled={row.more.remove.disabled}
-                    onPress={() => ask({ kind: "delete", name })}
-                    theme={theme}
-                  />
-                ) : null}
-                {row.more.sharedNote !== null ? (
-                  <Words theme={theme} size="small" style={{ color: quietText }}>
-                    {row.more.sharedNote}
-                  </Words>
-                ) : null}
-              </View>
-              {row.more.setUpLine !== null ? (
-                <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
-                  {row.more.setUpLine}
-                </Words>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-      </SoftPart>
-    </View>
-  );
-}
-
-/** More's facts, for a project with its Agent Vault services and Claude account, read only while More is open. */
+/** A project's facts with its Agent Vault services and Claude account, read only while its row is open. */
 function ProjectFacts({
   projectId,
   facts,
@@ -643,7 +381,7 @@ function ProjectFacts({
   settings,
   usage,
   now,
-}: Shared & { projectId: string; facts: BoxRow["more"]["facts"] }) {
+}: Shared & { projectId: string; facts: BoxRow["facts"] }) {
   const getStatus = useRpc(statusRpc);
   const status = useQuery({
     queryKey: statusKey(projectId),
@@ -663,7 +401,7 @@ function ProjectFacts({
   }
   return (
     <>
-      <Facts facts={all} lines="strong" theme={theme} />
+      <Facts facts={all} theme={theme} />
       {vault.dropped !== null ? <Notice text={vault.dropped} theme={theme} /> : null}
       {claude?.kind === "account"
         ? claude.meters.map((m) => (
@@ -677,51 +415,25 @@ function ProjectFacts({
   );
 }
 
-/** Cancel first, then the verb. */
-function Actions({ children }: { children: ReactNode }) {
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-      {children}
-    </View>
-  );
-}
-
-function Body({ text, theme }: { text: string; theme: PluginTheme }) {
-  return (
-    <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
-      {text}
-    </Words>
-  );
-}
-
 interface ModalProps {
   theme: PluginTheme;
   close(): void;
   send(request: TabRequest): void;
 }
 
-function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
-  const dialog = setUpDialog(name);
-  return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
-}
-
 /** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
-function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog }) {
+function SetUpModal({ name, theme, close, send }: ModalProps & { name: string }) {
+  const dialog = setUpDialog(name);
+  if (dialog === null) return null;
   return (
     <Dialog title={dialog.title} close={close}>
-      <Body text={dialog.text} theme={theme} />
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button
-          kind="main"
-          label={dialog.confirm}
-          onPress={() => {
-            close();
-            send(dialog.request);
-          }}
-          theme={theme}
-        />
-      </Actions>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        onConfirm={() => (close(), send(dialog.request))}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }
@@ -731,19 +443,8 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
   const dialog = imageBuildDialog(own);
   return (
     <Dialog title={dialog.title} close={close}>
-      <Body text={dialog.text} theme={theme} />
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button
-          kind="main"
-          label={dialog.confirm}
-          onPress={() => {
-            close();
-            build();
-          }}
-          theme={theme}
-        />
-      </Actions>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), build())} close={close} theme={theme} />
     </Dialog>
   );
 }
@@ -767,27 +468,17 @@ function BoxModeModal({
   return (
     <Dialog title={dialog.title} close={close}>
       {dialog.paragraphs.map((text) => (
-        <Body key={text} text={text} theme={theme} />
+        <DialogText key={text} text={text} theme={theme} />
       ))}
       <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button
-          kind="main"
-          label={dialog.confirm}
-          onPress={() => {
-            close();
-            setUp();
-          }}
-          theme={theme}
-        />
-      </Actions>
+      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
     </Dialog>
   );
 }
 
 /**
- * Delete, with *Also delete files and chats* as the only way to data. With the option on, the button stays disabled
+ * Delete, with *Also delete the box's chats and settings* as the only way to data; what goes is said for the option as
+ * it stands (BX5). With the option on, the button stays disabled
  * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
  * dialog, so an old entry never unlocks a later delete.
  */
@@ -803,7 +494,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
   };
   return (
     <Dialog title={dialog.title} close={close}>
-      <Body text={dialog.text} theme={theme} />
+      <DialogText text={dialog.text} theme={theme} />
       <SettingsCard>
         <SettingsSwitch
           label={dialog.option}
@@ -816,8 +507,8 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
         />
       </SettingsCard>
       {dialog.typeName !== null ? (
-        <View style={{ gap: 6 }}>
-          <FieldLine text={dialog.typeName.hint} error={false} theme={theme} />
+        <View style={{ gap: SPACE.xs }}>
+          <DialogText text={dialog.typeName.hint} tone="quiet" theme={theme} />
           <Field
             theme={theme}
             value={typed}
@@ -831,72 +522,14 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
           />
         </View>
       ) : null}
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button
-          kind="delete"
-          label={dialog.confirm}
-          disabled={dialog.request === null}
-          onPress={confirm}
-          theme={theme}
-        />
-      </Actions>
-    </Dialog>
-  );
-}
-
-/** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
-function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
-  return (
-    <Words
-      theme={theme}
-      size="small"
-      line="small"
-      style={{ color: error ? theme.colors.statusDanger : quietTextColor(theme.colors) }}
-    >
-      {text}
-    </Words>
-  );
-}
-
-function NewBoxModal({
-  projects,
-  answer,
-  tab,
-  theme,
-  close,
-  send,
-}: ModalProps & { projects: readonly TabProject[]; answer: Known<BoxesResult>; tab: TabState }) {
-  const [value, setValue] = useState("");
-  const check = newBoxCheck(value, projects, answer, tab);
-  const create = () => {
-    if (check.request === null) return;
-    close();
-    send(check.request);
-  };
-  return (
-    <Dialog title={BOX_TEXTS.newTitle} close={close}>
-      <Body text={BOX_TEXTS.newWhat} theme={theme} />
-      <View style={{ gap: 6 }}>
-        <Field
-          theme={theme}
-          value={value}
-          onChangeText={setValue}
-          onSubmitEditing={create}
-          placeholder={BOX_TEXTS.namePlaceholder}
-          placeholderTextColor={mutedTextColor(theme.colors)}
-          accessibilityLabel={BOX_TEXTS.nameLabel}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-          error={check.error}
-        />
-        <FieldLine text={check.message} error={check.error} theme={theme} />
-      </View>
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button kind="main" label={BOX_TEXTS.create} disabled={check.request === null} onPress={create} theme={theme} />
-      </Actions>
+      <DialogButtons
+        kind="delete"
+        confirm={dialog.confirm}
+        disabled={dialog.request === null}
+        onConfirm={confirm}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }
@@ -920,17 +553,15 @@ function ClearGroupsModal({
   const { busy, send: submit } = useDialogWrite(close);
   return (
     <Dialog title={dialog.title} close={close}>
-      <Body text={dialog.text} theme={theme} />
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button
-          kind="delete"
-          label={dialog.confirm}
-          disabled={busy}
-          onPress={() => submit(() => clear(offer))}
-          theme={theme}
-        />
-      </Actions>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogButtons
+        kind="delete"
+        confirm={dialog.confirm}
+        disabled={busy}
+        onConfirm={() => submit(() => clear(offer))}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }
@@ -943,8 +574,19 @@ interface GroupsModalProps {
   apply(change: GroupsChange): Promise<boolean>;
 }
 
-/** Move a row to a group, to none, or to a new group named here. Only the list changes, never the box. */
-function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProps & { group: string; title: string }) {
+/**
+ * Move a row to a group, to none, or to a new group named here, or go on to the groups themselves (`onEdit`). Only the
+ * list changes, never the box.
+ */
+function MoveModal({
+  saved,
+  group,
+  title,
+  theme,
+  close,
+  apply,
+  onEdit,
+}: GroupsModalProps & { group: string; title: string; onEdit(): void }) {
   const dialog = moveDialog(saved, { title, group });
   const [choice, setChoice] = useState<string | null | "new">(dialog.current);
   const [name, setName] = useState("");
@@ -959,7 +601,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
   };
   return (
     <Dialog title={dialog.title} close={close}>
-      <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
+      <View accessibilityRole="radiogroup" style={{ gap: SPACE.xs }}>
         {dialog.choices.map((c) => (
           <Choice
             key={c.id ?? "none"}
@@ -993,91 +635,82 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
           />
         </Choice>
       </View>
-      {error !== null ? <FieldLine text={error} error theme={theme} /> : null}
-      <FieldLine text={dialog.hint} error={false} theme={theme} />
-      <Actions>
-        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-        <Button kind="main" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
-      </Actions>
+      {error !== null ? <DialogText text={error} tone="wrong" theme={theme} /> : null}
+      <DialogText text={dialog.hint} tone="quiet" theme={theme} />
+      <DialogButtons
+        aside={dialog.edit === null ? null : { label: dialog.edit, disabled: busy, onPress: onEdit }}
+        confirm={dialog.confirm}
+        disabled={busy}
+        onConfirm={move}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }
 
 /**
- * Edit Groups: rename each group (saved with Done, dropped with Cancel), delete one (at once; its
- * rows go to "Other"), add one (at once). Without groups it is the New group dialog, with the field ready to type in.
+ * Edit Groups: rename, delete and add in the dialog alone; *Save* writes all of it at once, *Cancel* drops it. What
+ * Save takes away stands under the list before it is pressed.
  */
 function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
-  const dialog = editGroupsDialog(saved);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
-  const [addText, setAddText] = useState("");
+  // The groups as they were when the dialog opened: only what was changed here is written, over what is saved by then.
+  const [opened] = useState(saved);
+  const [drafts, setDrafts] = useState(() => groupDrafts(opened));
+  const added = useRef(0);
   const [error, setError] = useState<{ text: string; field: string | null } | null>(null);
-  // One write at a time (the hook's `send`, here `submit`), every field and button but Cancel disabled meanwhile; the field is emptied and the dialog
-  // closed only once the write answered true, else they stay and the toast says why (`useDialogWrite`, D4).
   const { busy, send: submit } = useDialogWrite(close);
-  const add = () => {
-    const check = addCheck(saved, addText);
-    if (check.change === null) return setError({ text: check.error ?? "", field: "add" });
-    const change = check.change;
-    submit(() => apply(change), { stay: true, then: () => (setAddText(""), setError(null)) });
-  };
-  const done = () => {
-    const check = doneCheck(saved, drafts, addText);
+  const dialog = editGroupsDialog(opened, drafts);
+  const edit = (next: typeof drafts) => (setDrafts(next), setError(null));
+  const save = () => {
+    const check = saveCheck(opened, drafts);
     if (check.change === null) return setError({ text: check.error ?? "", field: check.field });
     const change = check.change;
     submit(() => apply(change));
   };
   return (
     <Dialog title={dialog.title} close={close}>
-      <Body text={dialog.intro} theme={theme} />
-      {dialog.groups.length > 0 ? (
-        <View style={{ gap: 8 }}>
-          {dialog.groups.map((g) => (
-            <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <DialogText text={dialog.intro} theme={theme} />
+      {drafts.length === 0 ? null : (
+        <View style={{ gap: SPACE.s }}>
+          {drafts.map((draft) => (
+            <View key={draft.key} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.s }}>
               <Field
                 theme={theme}
-                value={drafts.get(g.id) ?? g.name}
+                value={draft.name}
                 editable={!busy}
-                onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
+                onChangeText={(name) => edit(drafts.map((d) => (d.key === draft.key ? { ...d, name } : d)))}
+                onSubmitEditing={save}
+                placeholder={draft.id === null ? BOX_TEXTS.newGroupName : undefined}
+                placeholderTextColor={mutedTextColor(theme.colors)}
                 accessibilityLabel={BOX_TEXTS.groupName}
                 maxLength={GROUP_NAME_FIELD_MAX}
-                error={error?.field === g.id}
+                autoFocus={draft.id === null}
+                error={error?.field === draft.key}
                 style={{ flex: 1 }}
               />
               <Button
                 label={BOX_TEXTS.deleteGroup}
-                accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
+                accessibilityLabel={BOX_TEXTS.deleteGroupLabel(draft.name)}
                 disabled={busy}
-                onPress={() => submit(() => apply((latest) => deleteGroup(latest, g.id)), { stay: true })}
+                onPress={() => edit(drafts.filter((d) => d.key !== draft.key))}
                 theme={theme}
               />
             </View>
           ))}
         </View>
-      ) : null}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Field
+      )}
+      <View style={{ flexDirection: "row" }}>
+        <Button
+          label={dialog.add}
+          disabled={busy || !dialog.canAdd}
+          onPress={() => edit([...drafts, { key: `added-${++added.current}`, id: null, name: "" }])}
           theme={theme}
-          value={addText}
-          editable={!busy}
-          onChangeText={(text) => (setAddText(text), setError(null))}
-          onSubmitEditing={dialog.addBeside ? add : done}
-          placeholder={dialog.addPlaceholder}
-          placeholderTextColor={mutedTextColor(theme.colors)}
-          accessibilityLabel={BOX_TEXTS.groupName}
-          maxLength={GROUP_NAME_FIELD_MAX}
-          autoFocus={dialog.groups.length === 0}
-          error={error?.field === "add"}
-          style={{ flex: 1 }}
         />
-        {dialog.addBeside ? <Button label={BOX_TEXTS.addGroup} disabled={busy} onPress={add} theme={theme} /> : null}
       </View>
-      {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
-      {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
-      <Actions>
-        <Button label={dialog.cancel} onPress={close} theme={theme} />
-        <Button kind="main" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
-      </Actions>
+      {error !== null ? <DialogText text={error.text} tone="wrong" theme={theme} /> : null}
+      {dialog.goes === null ? null : <DialogText text={dialog.goes} tone="quiet" theme={theme} />}
+      <DialogButtons confirm={dialog.confirm} disabled={busy} onConfirm={save} close={close} theme={theme} />
     </Dialog>
   );
 }

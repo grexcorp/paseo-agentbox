@@ -8,6 +8,8 @@ import { BUILD_FAILED, OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, STOPPED_WITH
 
 /** How long a build may take; then its process group is killed. The tab's texts say it from here. */
 export const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000;
+/** How long a build usually takes, as the tab's texts say it. */
+export const IMAGE_BUILD_USUALLY = "10 to 20 minutes";
 
 /** Where the image build is: under way, done (Podman ended 0) or failed (see `IMAGE_JOB_FAILURES`). */
 export const IMAGE_JOB_STATES = ["running", "done", "failed"] as const;

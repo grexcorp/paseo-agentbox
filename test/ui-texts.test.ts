@@ -11,23 +11,22 @@ import { CLIENT, clientProgram } from "./client-program";
 import { functionIn, jsxIn, parseSource } from "./source-code";
 import { ROOT } from "./sources";
 
-/** The props that carry a button's, toggle's or jump's label, per piece; `labels.hide` is a prop of the object in `labels`. */
+/** The props that carry a button's, toggle's or jump's label, per piece. */
 const LABEL_PROPS: Record<string, readonly string[]> = {
   Button: ["label"],
   SettingsAction: ["actionLabel"],
-  OutsideLink: ["label"],
   Dialog: ["title"],
-  RowNotice: ["labels.details", "labels.hide"],
+  DialogButtons: ["confirm"],
 };
 
-/** The props of a piece that are a disclosure toggle's words by themselves: shown while open, or while closed. */
-const TOGGLE_PROPS: Record<string, Record<string, "open" | "closed">> = {
-  RowNotice: { "labels.hide": "open", "labels.details": "closed" },
-};
-
-/** The properties of a type that carry a label handed over in an object, not a prop: a More line's jump, which names the tab it opens. */
+/**
+ * The properties of a type that carry a label handed over in an object, not a prop: a More line's jump, which names the
+ * tab it opens, a button of a list's row and what a section's head does.
+ */
 const LABEL_FIELDS: Record<string, readonly string[]> = {
   FactJump: ["label"],
+  HeadAction: ["label"],
+  RowAction: ["label"],
 };
 
 /** What a disclosure toggle may say while closed ("UI texts" in CONTRIBUTING.md): More, or the name of what it opens. */
@@ -52,9 +51,11 @@ interface Found {
  * declare, followed back to their texts: literals, both sides of a choice, a `const`'s value, a property to every value
  * given to it in those files (also through an interface of a view model), a call to what its function returns. What
  * `titleCase` makes, and a name kept as written (`asWritten`), count as one word in Title Case ("X"); a template is
- * its texts with each placeholder followed in turn. A label it cannot follow is `null`: a placeholder that is no text
- * (a parameter), a `let` or `var`, a label handed over in a spread, a property of an object literal without a type
- * (neither typed nor `as const`), and a property of an interface that such an object could stand for.
+ * its texts with each placeholder followed in turn. A name taken apart from an object (`({ label }: Row) => …`) is that
+ * object's property; a piece's own label prop, handed on inside the piece, is checked where the piece is drawn. A label
+ * it cannot follow is `null`: a placeholder that is no text (a parameter), a `let` or `var`, a label handed over in a
+ * spread, a property of an object literal without a type (neither typed nor `as const`), and a property of an interface
+ * that such an object could stand for.
  */
 function labelTexts(
   program: ts.Program,
@@ -143,6 +144,12 @@ function labelTexts(
           ...(values.length === 0 || untypedFor(decl) ? [null] : []),
           ...values.flatMap((v) => ofProperty(v, seen)),
         );
+      } else if (ts.isBindingElement(decl) && ts.isObjectBindingPattern(decl.parent) && !decl.dotDotDotToken) {
+        const taken = (decl.propertyName ?? decl.name).getText();
+        const piece = decl.parent.parent.parent;
+        if (ts.isFunctionDeclaration(piece) && pieces[piece.name?.text ?? ""]?.includes(taken)) return [];
+        out.push(...ofSymbol(checker.getTypeAtLocation(decl.parent).getProperty(taken), seen));
+        if (decl.initializer !== undefined) out.push(...ofExpression(decl.initializer, seen));
       } else out.push(null);
     }
     return out.length === 0 ? [null] : out;
@@ -284,15 +291,10 @@ function labelTexts(
       const attrOf = (name: string) =>
         node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
       for (const prop of props) {
-        const [name, inner] = prop.split(".") as [string, string | undefined];
-        const attr = attrOf(name);
+        const attr = attrOf(prop);
         const value = valueOf(attr);
         if (attr === undefined || value === undefined) continue;
-        const word = TOGGLE_PROPS[piece]?.[prop] ?? null;
-        if (inner !== undefined)
-          add(attr, ofSymbol(checker.getTypeAtLocation(value).getProperty(inner), new Set()), word);
-        else if (word !== null) add(attr, ofExpression(value, new Set()), word);
-        else if (piece === "Button" && attrOf("expanded") !== undefined)
+        if (piece === "Button" && attrOf("expanded") !== undefined)
           addToggle(attr, value, valueOf(attrOf("expanded")) ?? null);
         else if (
           piece === "SettingsAction" &&
@@ -306,7 +308,7 @@ function labelTexts(
       // A label handed over in a spread cannot be followed.
       for (const spread of node.attributes.properties.filter(ts.isJsxSpreadAttribute)) {
         const type = checker.getTypeAtLocation(spread.expression);
-        if (props.some((prop) => type.getProperty(prop.split(".")[0]!) !== undefined)) add(spread, [null]);
+        if (props.some((prop) => type.getProperty(prop) !== undefined)) add(spread, [null]);
       }
     }
     // A piece's own default label: `more = "Learn More"` in its props.
@@ -315,9 +317,8 @@ function labelTexts(
       if (first && ts.isObjectBindingPattern(first)) {
         for (const element of first.elements) {
           const name = element.name.getText();
-          if (element.initializer && pieces[node.name.text]!.includes(name)) {
-            add(element, ofExpression(element.initializer, new Set()), TOGGLE_PROPS[node.name.text]?.[name] ?? null);
-          }
+          if (element.initializer && pieces[node.name.text]!.includes(name))
+            add(element, ofExpression(element.initializer, new Set()));
         }
       }
     }
@@ -452,6 +453,32 @@ test("L6: the label check reads a literal given to titleCase or asWritten as wri
   ]);
 });
 
+test("L6: the label check follows a label taken apart from an object to that object's values, and one a piece hands on to where the piece is drawn", () => {
+  const { program, file } = programOf(`
+    declare function Button(props: { label: string }): null;
+    interface Row { label: string }
+    interface RowAction { label: string; onPress(): void }
+    const one: Row = { label: "Check again" };
+    const two: Row = { label: "Got It" };
+    const actionOf = ({ label }: Row): RowAction => ({ label, onPress() {} });
+    const a = <Button label={actionOf(one).label} />;
+    function DialogButtons({ confirm, back: other }: { confirm: string; back: string }) {
+      return <><Button label={confirm} /><Button label={other} /></>;
+    }
+    const b = <DialogButtons confirm="Delete box" back="x" />;
+  `);
+  const found = labelTexts(program, (name) => name === file).map((f) => [f.where.replace(/^.*:/, ""), f.text]);
+  assert.deepEqual(found, [
+    ["8", "Check again"],
+    ["8", "Got It"],
+    // A prop of a piece that is not listed as a label is one the check cannot follow; the listed one counts where drawn.
+    ["10", null],
+    ["12", "Delete box"],
+    ["7", "Check again"],
+    ["7", "Got It"],
+  ]);
+});
+
 test("L6: every button, toggle and jump label in client/ is in Title Case, and each can be followed to its text", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const texts = new Set(found.map((f) => f.text));
@@ -467,6 +494,8 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
     "Show All",
     "Details",
     "Check Again",
+    "Create Box",
+    "Show How",
     "Copy the Sentence",
     "Hide Question",
     "Refresh",
@@ -515,38 +544,35 @@ test("L6: the toggle check finds each toggle's open word: on its state and in a 
   });
 });
 
-test("L6: the toggle check finds a toggle without expanded, an inverted one, one on another state, and RowNotice's open word", () => {
+test("L6: the toggle check finds a toggle without expanded, an inverted one and one on another state", () => {
   const { program, file } = programOf(`
     declare function Button(props: { label: string; expanded?: boolean }): null;
-    declare function RowNotice(props: { labels: { details: string; hide: string; dismiss: string } }): null;
     declare const open: boolean;
     declare const collapsed: boolean;
     const a = <Button label={open ? "Hide" : "Show"} />;
     const b = <Button label={!open ? "Less" : "More"} expanded={open} />;
     const c = <Button label={!collapsed ? "Less" : "More"} expanded={!collapsed} />;
     const d = <Button label={collapsed ? "Less" : "More"} expanded={open} />;
-    const e = <RowNotice labels={{ details: "Details", hide: "Hide Details", dismiss: "Dismiss" }} />;
     const f = <Button label={open ? "Saving…" : "Save"} />;
   `);
   const found = labelTexts(program, (name) => name === file);
   assert.deepEqual(openWords(found), {
-    "virtual/screen.tsx": ["6: Hide", "7: More", "8: Less", "9: null", "10: Hide Details"],
+    "virtual/screen.tsx": ["5: Hide", "6: More", "7: Less", "8: null"],
   });
   // One on another state is a label the check cannot follow.
   assert.deepEqual(
     found.filter((f) => f.text === null).map((f) => f.where.replace(/^.*:/, "")),
-    ["9"],
+    ["8"],
   );
 });
 
-test("L6: every disclosure toggle says Less while open, checked in each screen: Boxes' More, Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and its text too", () => {
+test("L6: every disclosure toggle says Less while open, checked in each screen: Connections' and Scheduled runs' More, Messages' More and Advanced, the Connections sheet's Details and its text too", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
   const lessOnly = Object.fromEntries(
     Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]),
   );
   assert.deepEqual(lessOnly, {
-    "client/boxes-screen.tsx": ["Less", "Less"],
     "client/bundle-picker.tsx": ["Less"],
     "client/connections-screen.tsx": ["Less"],
     "client/connections-sheet.tsx": ["Less", "Less"],

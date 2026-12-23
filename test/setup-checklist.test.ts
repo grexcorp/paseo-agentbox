@@ -20,6 +20,7 @@ import {
   ADMIN_GROUPS,
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
+  HARDENING_NEXT_URL,
   LEAST_PODMAN,
   SETUP_ANCHORS,
   SETUP_CHECKS,
@@ -27,8 +28,11 @@ import {
   SETUP_SENTENCES,
   setupCloses,
   setupLineSchema,
+  setupLink,
   setupReport,
+  setupStep,
   type SetupLine,
+  type SetupReason,
 } from "../shared/setup-checklist";
 import { groupNames, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
@@ -154,11 +158,48 @@ async function gateOf(facts: SetupFacts): Promise<{ open: true } | { open: false
   }
 }
 
-test("every check names an anchor that the page Recommended hardening has, each its own", async () => {
+/** The topics of the page "Recommended hardening", each by its anchor, with its text up to the next one. */
+function hardeningTopics(): Map<string, string> {
   const page = readFileSync(join(ROOT, "docs/hardening.md"), "utf8");
-  const anchors = new Set([...page.matchAll(/<a id="([^"]+)"><\/a>/g)].map((m) => m[1]));
-  for (const check of SETUP_CHECKS) assert.ok(anchors.has(SETUP_ANCHORS[check]), `${check}: #${SETUP_ANCHORS[check]}`);
+  return new Map(page.split(/^<a id="/m).flatMap((part, i) => (i === 0 ? [] : [[part.split('"')[0]!, part]])));
+}
+
+test("every check names an anchor that the page Recommended hardening has, each its own", async () => {
+  const topics = hardeningTopics();
+  for (const check of SETUP_CHECKS) assert.ok(topics.has(SETUP_ANCHORS[check]), `${check}: #${SETUP_ANCHORS[check]}`);
   assert.equal(new Set(Object.values(SETUP_ANCHORS)).size, SETUP_CHECKS.length);
+});
+
+test("a step of the setup is told in parts without a full stop, as the tab puts them together, and never for a line that is fine", () => {
+  for (const check of SETUP_CHECKS)
+    for (const reason of Object.keys(SETUP_SENTENCES) as SetupReason[]) {
+      const step = setupStep({ check, reason });
+      if (step === null) continue;
+      for (const part of [step.title, step.why, step.means, step.busy])
+        assert.ok(part === undefined || /[^.!?\s]$/.test(part), `${reason}: ${part}`);
+    }
+});
+
+test("every line that closes starts asks for a step, and so does every other that is not fine, but for what only makes this computer harder to break into: the admin group, and box mode while it is off; Show How leads to a topic of Recommended hardening that says how to put it right", async () => {
+  const topics = hardeningTopics();
+  assert.ok(topics.has(HARDENING_NEXT_URL.split("#")[1]!), HARDENING_NEXT_URL);
+  await fc.assert(
+    fc.asyncProperty(factsArb, async (facts) => {
+      for (const line of await setupLines(facts)) {
+        const step = setupStep(line);
+        const said = `${line.check}, ${line.reason}`;
+        const further =
+          line.check === "adminGroup" ||
+          (line.check === "boxMode" && !facts.boxMode.on && !/SettingUp|Failed/.test(line.reason));
+        assert.equal(step === null, line.light === "green" || further, said);
+        assert.ok(step !== null || !line.closes, said);
+        if (step?.act !== "docs") continue;
+        const topic = setupLink(line).split("#")[1]!;
+        assert.match(topics.get(topic) ?? "", /\*\*To put it right\.?\*\*/, `${said}: #${topic}`);
+      }
+    }),
+    propertyOptions({ seed: 20261223, numRuns: 400 }),
+  );
 });
 
 test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", async () => {
