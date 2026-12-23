@@ -1229,6 +1229,10 @@ on the disk before the step that relies on it. A box made, or started, after the
 or stopped by a run after the cut.
 *Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
 is back, and files of box mode may stay in `LIB`. A real power cut is not tested, only the order of the calls.
+*Limits (the data stays whole in one of the folders):* a disk not connected whose empty mount point is the folder
+`PASEO_HOME` lies in is not noticed, and the copy goes there; an old daemon started by hand after a cut that came before
+`PASEO_HOME` went aside is not stopped; who moves `LIB/state/home.went` away without connecting the disk, as the refusal
+offers, ends without a `PASEO_HOME`.
 
 **Test:**
 
