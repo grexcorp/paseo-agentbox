@@ -20,7 +20,7 @@ const log = (line: string) => void logs.push(line);
 const command = new BoxCommand({ daemonEnv, profile, lifetime: new Lifetime({}) });
 const data = new DataFolder(defaultDataDir(daemonEnv), { land: (write) => write() });
 const image = new BoxImage({ command, data, log });
-const boxes = new BuiltInBoxes({ command, data, image, daemonEnv, profile, caFile: async () => "", log });
+const boxes = new BuiltInBoxes({ command, data, image, daemonEnv, profile, caFile: async () => null, log });
 const projects = project === undefined ? [] : [{ id: "prj", rootPath: project }];
 // A child process alone may not keep Node running.
 const awake = setInterval(() => undefined, 1000);

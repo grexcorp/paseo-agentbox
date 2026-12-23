@@ -158,6 +158,7 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
+- `box-proxy-ca.pem`: the certificates of the CA file launches get, as built-in boxes outside box mode mount them.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes)).
 - `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build

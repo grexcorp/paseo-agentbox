@@ -9,6 +9,7 @@ import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxSource } from "./box-source";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
+import type { CaFile } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
@@ -60,8 +61,8 @@ export interface BoxesOptions {
   profile: HostProfile;
   /** The runs' deadlines; its stop kills the runs under way and keeps new ones from starting. */
   lifetime: Registrar;
-  /** The CA file a new box gets: the one launches get now. */
-  caFile: () => Promise<string>;
+  /** The CA file whose certificates a new box gets: the one launches get now, null for none. */
+  caFile: () => Promise<CaFile | null>;
   log: (line: LogText) => void;
   now?: () => number;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
