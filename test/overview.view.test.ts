@@ -336,7 +336,14 @@ test("L27: the overview's own texts are short: a quiet line of at most 80 charac
   // Whatever can close every start (`setupLines` in server/setup-checklist.ts).
   const closing: SetupReason[] = [
     ...(["wrapMissing", "wrapUnknown", "wrapOtherProvider", "podmanMissing", "podmanUnreadable"] as const),
-    ...(["podmanNotRootless", "podmanOld", "programRefused", "imageNotBuildable", "infisicalFailed"] as const),
+    ...([
+      "podmanNotRootless",
+      "podmanOld",
+      "programRefused",
+      "podmanLate",
+      "imageNotBuildable",
+      "infisicalFailed",
+    ] as const),
     ...(["agentToolsOn", "agentToolsUnknown", "agentToolsLoading", "boxModeNoNetGuard"] as const),
     "boxModeNetGuardUnknown",
   ];

@@ -359,10 +359,11 @@ export class BoxImage {
   /**
    * Whether a build could make the image boxes start from: no own Containerfile, or one that is usable; also one that
    * only the plugin's image can read (box mode) while that is not built yet, as the build makes that image first and
-   * then reads it (B150). Never throws.
+   * then reads it (B150). `late` when that is not known only because Podman did not answer in time (B238). Never throws.
    */
-  async buildable(): Promise<boolean> {
-    if ((await this.target(true)).ok) return true;
+  async buildable(): Promise<boolean | "late"> {
+    const target = await this.target(true);
+    if (target.ok) return true;
     if (this.options.own?.readInImage !== true) return false;
     const limits: RunLimits = {
       timeoutMs: IMAGE_CHECK_TIMEOUT_MS,
@@ -371,7 +372,10 @@ export class BoxImage {
       stderr: false,
     };
     const plugin = await this.options.command.podman(podmanImageExistsArgv(), limits);
-    return imageThere(plugin) === false;
+    const there = imageThere(plugin);
+    if (there === false) return true;
+    const pluginLate = !plugin.ok && plugin.kind === "timeout";
+    return target.failure === FAILURES.timeout && (there === true || pluginLate) ? "late" : false;
   }
 
   /** The latest build as a copy, or null before the first. */

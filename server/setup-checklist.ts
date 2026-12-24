@@ -9,6 +9,7 @@ import {
   SETUP_VARIABLE,
   SETUP_CHECKS,
   BUILD_IMAGE_FIRST,
+  PODMAN_LATE,
   SETUP_NOT_COMPLETE,
   setupCloses,
   type SetupLight,
@@ -68,6 +69,9 @@ export interface ProviderFact {
  * (server/child-run.ts, `refused`).
  */
 export type Refused = "refused";
+
+/** A fact Podman did not give in time (B238): it closes starts, but nothing is known to be wrong. */
+export type Late = "late";
 
 /** `podman info --format json` as far as the checklist reads it: null when Podman gave no such answer. */
 export interface PodmanInfo {
@@ -156,10 +160,10 @@ export interface SetupFacts {
   providers: readonly ProviderFact[] | null;
   /** Whether Paseo runs in box mode (`BoxModeSetup.on`): then only Claude and Codex may be on (BM33). */
   inBoxMode: boolean;
-  /** `info` is `refused` when the program check refused Podman. */
-  podman: { onPath: boolean; info: PodmanInfo | Refused | null };
-  /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run. */
-  image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean };
+  /** `info` is `refused` when the program check refused Podman, `late` when it did not answer in time. */
+  podman: { onPath: boolean; info: PodmanInfo | Refused | Late | null };
+  /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run (`late` when Podman did not say in time). */
+  image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean | Late };
   infisical: { configured: boolean; failed: boolean; answered: boolean };
   proxy: { configured: boolean; failed: boolean; caReady: boolean };
   agentTools: AgentToolsConfig | null;
@@ -215,6 +219,7 @@ function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean
 function judgePodman(podman: SetupFacts["podman"]): Judged {
   if (!podman.onPath) return red("podmanMissing");
   if (podman.info === "refused") return red("programRefused");
+  if (podman.info === "late") return red("podmanLate");
   if (podman.info === null) return red("podmanUnreadable");
   if (!podman.info.rootless) return red("podmanNotRootless");
   if (!versionAtLeast(podman.info.version, LEAST_PODMAN)) return red("podmanOld");
@@ -223,11 +228,12 @@ function judgePodman(podman: SetupFacts["podman"]): Judged {
 
 /**
  * The box image: there, being built, missing but buildable (with the build button: yellow, or red while the user has to
- * be asked first, B38), or neither (red).
+ * be asked first, B38), not known as Podman did not say in time (red, B238), or neither (red).
  */
 function judgeImage(image: SetupFacts["image"]): Judged {
   if (image.present === true) return green("imageReady");
   if (image.building) return yellow("imageBuilding");
+  if (image.buildable === "late") return red("podmanLate");
   if (!image.buildable) return red("imageNotBuildable");
   return image.askFirst ? red("imageNotAllowed") : yellow("imageMissing");
 }
@@ -361,15 +367,17 @@ function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean)
 }
 
 /**
- * The host's Podman and image lines; the image counts as buildable only while Podman is green. While the program check
- * refuses Podman, an image not known to be there says the same refusal, as nothing can read or build it.
+ * The host's Podman and image lines; the image counts as buildable only while Podman is green, or
+ * only late, which closes starts by itself, so the image says what is known of it. While the program check refuses
+ * Podman, an image not known to be there says the same refusal, as nothing can read or build it.
  */
 function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
+  const usable = podman.light === "green" || podman.reason === "podmanLate";
   const image =
     podman.reason === "programRefused" && facts.image.present !== true
       ? podman
-      : judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
+      : judgeImage({ ...facts.image, buildable: usable && facts.image.buildable });
   return [setupLine("podman", podman, true), setupLine("image", image, true)];
 }
 
@@ -433,10 +441,20 @@ function setupLines(facts: SetupFacts): SetupLine[] {
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }
 
+/** One read of the facts a start asks. */
+export interface StartRead {
+  facts: Promise<StartFacts>;
+  /**
+   * The facts as far as they came by now, what Podman has not answered as `late`; null while anything but Podman's
+   * answers is still to come. For a start whose time is up: it never goes on with these.
+   */
+  soFar: () => StartFacts | null;
+}
+
 /** What the checklist reads its facts with: `server/setup-facts.ts` on the host, a stand-in in tests. */
 export interface SetupFactsReader {
-  /** The facts of the lines that may close every start; `fresh` reads Podman and the image anew. */
-  startFacts(paseo: PaseoCalls, fresh?: boolean): Promise<StartFacts>;
+  /** Reads the facts of the lines that may close every start. */
+  startRead(paseo: PaseoCalls): StartRead;
   /** Every fact of the checklist. */
   facts(paseo: PaseoCalls): Promise<SetupFacts>;
 }
@@ -484,20 +502,27 @@ export class SetupChecklist {
    * hears `SETUP_NOT_COMPLETE`, or `BUILD_IMAGE_FIRST` while the image's first build is all that closes; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
    * through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
    * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every
-   * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses.
+   * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses. While all that closes is that
+   * Podman did not answer in time, also by `deadline` and also beside a provider still loading, Paseo hears
+   * `PODMAN_LATE` (B238).
    */
   async gate(hook: string, deadline: Deadline, paseo: PaseoCalls): Promise<void> {
     const { lifetime, log, reader } = this.parts;
     // The lines that close, each as its check and reason (fixed words), so the log says which; the check that failed.
     let closing: string;
     let sentence = SETUP_NOT_COMPLETE;
+    let why = "setup is not complete";
     try {
-      const read = async () =>
-        startLines(
-          await lifetime.wait(reader.startFacts(paseo), deadline, {
-            reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
-          }),
-        );
+      const read = async () => {
+        const { facts, soFar } = reader.startRead(paseo);
+        const ended = await lifetime.wait(facts, deadline, { resolve: null });
+        if (ended !== null) return startLines(ended);
+        // The time is up: the start is refused, by the lines that close where only Podman's answers are missing.
+        const arrived = soFar();
+        const lines = arrived === null ? [] : startLines(arrived);
+        if (!setupCloses(lines)) throw new VaultUnavailableError(logLine`the setup check did not end in time`);
+        return lines;
+      };
       let lines = await read();
       // Only while a provider still loading is all that closes: with another line closing, the refusal stands.
       const loading = () => {
@@ -521,12 +546,16 @@ export class SetupChecklist {
       if (!setupCloses(lines)) return;
       const closes = lines.filter((line) => line.closes);
       if (closes.every((line) => line.reason === "imageNotAllowed")) sentence = BUILD_IMAGE_FIRST;
+      // What is known to be wrong goes before what is only late; a provider still loading is not known to be wrong.
+      const late = (line: SetupLine) => line.reason === "podmanLate";
+      if (closes.some(late) && closes.every((line) => late(line) || line.reason === "agentToolsLoading"))
+        [sentence, why] = [PODMAN_LATE, "Podman did not answer in time"];
       closing = closes.map((line) => `${line.check} (${line.reason})`).join(", ");
     } catch (error) {
       log(logLine`${outside(hook)}: the setup check failed: ${failure(error)}`);
       closing = "the setup check";
     }
-    log(logLine`${outside(hook)}: setup is not complete, nothing starts: ${outside(closing)}`);
+    log(logLine`${outside(hook)}: ${outside(why)}, nothing starts: ${outside(closing)}`);
     throw new RpcError(outside(sentence));
   }
 
