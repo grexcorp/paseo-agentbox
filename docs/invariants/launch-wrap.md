@@ -13,8 +13,11 @@ stand-in for Podman, in `test/own-starter.test.ts`.
 
 ### LW2
 
-Built-in mode is read at once at each start (Podman on the daemon's PATH), so outside it a start awaits nothing more,
-whatever is left of its bound. In built-in mode the own starter's preparation is held to the hook's own bound: past it
+No start goes on without a wrap: each gets the own starter's or is refused. The own starter's preparation looks for
+Podman itself, so when Podman went from the daemon's PATH since the setup checklist's good answer, which may be 30 s old
+(`HOST_FACTS_MS`), all three hooks and the app's git throw `BUILT_IN_REFUSED.podman`, the log gets `<hook>: nothing
+starts in a built-in box: podman cannot start (ENOENT)`, and no session is made (B239).
+The own starter's preparation is held to the hook's own bound: past it
 nothing starts in any of the three hooks, the hook throws `the check did not end in time` and no session is made; a
 preparation that fails otherwise throws a fixed sentence of `BUILT_IN_REFUSED`. The session's wait ends by the same
 bound.
@@ -46,8 +49,8 @@ place of a late one, and a late one that closes is not kept: the next start asks
 
 **Test:**
 
-- "LW2: a preparation that does not end within the hook's bound refuses the start", "LW2: outside built-in mode a start
-  whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
+- "LW2: a preparation that does not end within the hook's bound refuses the start", "B239: when Podman goes from the
+  PATH after a good check, no hook starts anything, no session is made, and the app's git is refused too",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start", "LW2: while Paseo finds no provider's program, terminals and commands still
@@ -412,15 +415,13 @@ account or without a valid gateway address.
 reach the box, with an account or without (`withClaudeRoute` in `server/own-starter.ts`).
 Another plugin's hook may still change the values after the wrap is made: the starter drops both when the token is not
 the placeholder, and an address changed alone goes in.
-Outside built-in boxes only `CLAUDE_GATEWAY_ACCOUNT` is set.
 
 **Test:**
 
 - "OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token",
   "OS8: without an account or a valid gateway address a start in a built-in box gets no route and no token", "OS8: a
   route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or
-  without", "OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables
-  as they were" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
+  without" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
   and the placeholder, never another token", "OS8: the starter passes a named Claude route and token only
   while the token is the placeholder" (`test/own-starter.test.ts`)
 

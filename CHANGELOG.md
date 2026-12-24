@@ -8,6 +8,8 @@
 - **Old box images also go when Podman was busy.** With an own Containerfile, proxy CA or agent rules in box mode, short
   helper containers could stay behind that never started and kept an old image of over 1 GB. The plugin now removes its
   own ones that are older than an hour whenever it cleans up old images.
+- **Nothing starts outside a box when Podman disappears.** When Podman was removed or updated while the plugin ran, an
+  agent, terminal or command could start on the host for up to 30 seconds. Now each such start is refused at once.
 - **A busy computer is no longer called an incomplete setup.** When Podman doesn't answer in time, for example during an
   image build, a start now says that Podman isn't answering right now and to try again in a minute. The next try asks
   Podman anew.
