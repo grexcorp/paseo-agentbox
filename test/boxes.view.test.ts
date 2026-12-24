@@ -1201,8 +1201,8 @@ test("B40: a box that waits says so quietly and, opened, for what; its waiting c
       input: { ask: "stopWaiting", name: "web-shop" },
     });
   }
-  // For the proxy's CA it may wait for good, so the text says where to look.
-  assert.match(BOX_TEXTS.updateWaitsFor.ca, /Agent Vault tab/);
+  // For the proxy's CA it may wait for good, so the text says where to look, also when an own CA file is what is missing.
+  assert.match(BOX_TEXTS.updateWaitsFor.ca, /the proxy and its CA file in the Agent Vault tab/);
   const asked = (of: string, ask: "update" | "stopWaiting" | "stopWaitingAll") =>
     tab({ asked: new Map<string, typeof ask>([[of, ask]]) });
   // Asked just now, it waits; what it waits for comes with the next read, and so does the way to end it.

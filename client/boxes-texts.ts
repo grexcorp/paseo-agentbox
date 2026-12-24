@@ -221,7 +221,7 @@ export const BOX_TEXTS = {
     build: "Waits until the new box image is built",
     use: "Waits until nothing runs in the box: an agent, a terminal or a service still does",
     turn: "Waits for its turn",
-    ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy in the Agent Vault tab",
+    ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy and its CA file in the Agent Vault tab",
     settings: "Waits until the plugin's settings can be read",
   },
   /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
