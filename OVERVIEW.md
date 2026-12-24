@@ -85,5 +85,8 @@ of your own that holds their logins. Every step:
 - The choice of services per project is a boundary only because the boxes keep the agents apart
   ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 
+**Early days:** this is a very young project, and 1.0.0 is its first release. Expect bugs and rough edges, and please
+[open an issue](https://github.com/grexcorp/paseo-agentbox/issues/new) if something breaks or is unclear.
+
 This plugin was developed with the help of AI coding agents and has had no independent review or security audit. It is a
 community plugin, not affiliated with or endorsed by Infisical or Paseo.

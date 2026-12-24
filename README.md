@@ -27,6 +27,9 @@ own computer that means they also reach your other projects, your files and your
 Agentbox puts each project into a box, a container of its own. And when an agent needs a service, it gets a short-lived
 session instead of your token.
 
+> **Early days:** This is a very young project, and 1.0.0 is its first release. Expect bugs and rough edges. If something
+> breaks or is unclear, please [open an issue](https://github.com/grexcorp/paseo-agentbox/issues/new), every report helps.
+
 > **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
 > [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md). It is a community plugin, not
