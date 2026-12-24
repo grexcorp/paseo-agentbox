@@ -52,10 +52,12 @@ import {
   appendFileSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -135,11 +137,33 @@ const containers = () =>
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-const keep = (list) => {
-  // In one step, as other starts of this program may read it now.
-  const own = join(dir, `podman-containers.${process.pid}`);
-  writeFileSync(own, list.map((c) => `${JSON.stringify(c)}\n`).join(""));
-  renameSync(own, join(dir, "podman-containers"));
+/** Waits `ms`, with nothing else going on in this program. */
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// Changes the containers to what `change` makes of them now, one start of this program after another: two boxes are
+// swapped at once, and neither may write back what it read before the other's change.
+const keep = (change) => {
+  const lock = join(dir, "podman-containers.lock");
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      // One that was killed while it held the lock leaves it: what it does under it takes a moment only.
+      const held = statSync(lock, { throwIfNoEntry: false });
+      if (held !== undefined && Date.now() - held.mtimeMs > 5_000) rmSync(lock, { recursive: true, force: true });
+      else sleep(2);
+    }
+  }
+  try {
+    const list = change(containers());
+    // In one step, as other starts of this program may read it now.
+    const own = join(dir, `podman-containers.${process.pid}`);
+    writeFileSync(own, list.map((c) => `${JSON.stringify(c)}\n`).join(""));
+    renameSync(own, join(dir, "podman-containers"));
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
 };
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 // Each `--volume=SOURCE:DESTINATION:options` of a `run`, as `container inspect` names it.
@@ -149,14 +173,22 @@ const mounts = () =>
     .map((a) => a.slice("--volume=".length).split(":"))
     .map(([Source, Destination]) => ({ Type: "bind", Source, Destination }));
 const made = (state = "created") => {
-  const id = String(containers().length + 1).padStart(64, "a");
-  keep([
-    ...containers(),
-    { id, name: option("name"), run: runLabel, state, image: imageNamed(args.at(-1)), mounts: mounts() },
+  const image = imageNamed(args.at(-1));
+  keep((list) => [
+    ...list,
+    {
+      id: String(list.length + 1).padStart(64, "a"),
+      name: option("name"),
+      run: runLabel,
+      state,
+      image,
+      mounts: mounts(),
+    },
   ]);
 };
 const setState = (name, state) => {
-  if (containers().some((c) => c.name === name)) keep(containers().map((c) => (c.name === name ? { ...c, state } : c)));
+  if (containers().some((c) => c.name === name))
+    keep((list) => list.map((c) => (c.name === name ? { ...c, state } : c)));
 };
 const sessionMs = read("podman-session-ms");
 if (sessionMs !== null) {
@@ -200,7 +232,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))
     process.exitCode = 125;
-  else keep(containers().map((c) => (c.name === from ? { ...c, name: to } : c)));
+  else keep((list) => list.map((c) => (c.name === from ? { ...c, name: to } : c)));
 } else if (args[0] === "run" && !args.includes("--rm") && containers().some((c) => c.name === option("name"))) {
   process.stderr.write(
     read("podman-name-words") ??
@@ -212,7 +244,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.stderr.write(`${refuses} ${MARKER}\n`);
   process.exitCode = 126;
 } else if (args[0] === "rm" && containers().some((c) => c.id === args.at(-1))) {
-  keep(containers().filter((c) => c.id !== args.at(-1)));
+  keep((list) => list.filter((c) => c.id !== args.at(-1)));
 } else if (args[0] === "ps") {
   const behavior = (read("podman-ps") ?? "").trim();
   if (behavior === "fail") process.exitCode = 125;
@@ -303,7 +335,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   if (!fails && args[0] === "pause") setState(container, "paused");
   if (!fails && (args[0] === "start" || args[0] === "unpause")) setState(container, "running");
   if (!fails && args[0] === "rm" && containers().some((c) => args.includes(c.name)))
-    keep(containers().filter((c) => !args.includes(c.name)));
+    keep((list) => list.filter((c) => !args.includes(c.name)));
   if (failing(args[0])) process.exitCode = 125;
   else if (args[0] === "stop" && read("podman-stop-writes") !== null)
     setTimeout(() => writeFileSync(read("podman-stop-writes"), "written before it stopped\n"), 200);
