@@ -198,11 +198,11 @@ test("OS1: the session runs in the box with Podman's fixed options, in the worki
   assert.deepEqual(sessions(b), [], "the session file is gone after the end");
 });
 
-test("OS1: in box mode Podman gets the socket and the daemon's HOME, where rootless Podman finds its configuration, and no other of the daemon's own", () => {
+test("OS1: in box mode Podman gets the socket, the daemon's HOME, where rootless Podman finds its configuration, and its TMPDIR, and no other of the daemon's own", () => {
   const b = box();
   const socket = `unix://${join(b.dir, "podman.sock")}`;
   const out = spawnSync(process.execPath, argv(b, ["true"], { containerHost: true, netGuard: netGuardFixture(true) }), {
-    env: { ...b.env, CONTAINER_HOST: socket },
+    env: { ...b.env, CONTAINER_HOST: socket, TMPDIR: b.dir },
     encoding: "utf8",
     timeout: 20_000,
   });
@@ -212,6 +212,7 @@ test("OS1: in box mode Podman gets the socket and the daemon's HOME, where rootl
   for (const { env } of runs) {
     assert.equal(env.CONTAINER_HOST, socket);
     assert.equal(env.HOME, b.env.HOME);
+    assert.equal(env.TMPDIR, b.dir);
     assert.equal(env.PASEO_HOME, undefined);
   }
 });

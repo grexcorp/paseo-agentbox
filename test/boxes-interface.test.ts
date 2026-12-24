@@ -793,6 +793,22 @@ test("B27: the list is Podman's boxes in the box list's form, with no log line",
   assert.deepEqual(seen[0]?.env, { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" });
 });
 
+test("B220: in box mode Podman gets the daemon's TMPDIR, so its client never takes /tmp/storage-run-<uid>, which another user may own; outside box mode it does not", async () => {
+  const dir = runDir();
+  const daemonEnv = { ...fullEnv(dir), TMPDIR: dir };
+  await listWith(daemonEnv).list.read();
+  const boxMode = {
+    AGENTBOX_BOX_HOMES: "/srv/box-homes",
+    CONTAINER_HOST: "unix:///home/user/.local/share/paseo-box/podman.sock",
+  };
+  await listWith({ ...daemonEnv, ...boxMode }).list.read();
+  const outside = { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" };
+  assert.deepEqual(
+    podmanRuns(dir).map((run) => run.env),
+    [outside, { ...outside, CONTAINER_HOST: boxMode.CONTAINER_HOST, HOME: "/root", TMPDIR: dir }],
+  );
+});
+
 test("B154: the list names a running box the own starter found without a network; one that stopped is not named", async () => {
   const dir = runDir();
   writeFileSync(

@@ -237,8 +237,8 @@ export interface OwnStarterStart {
   /** For a service of paseo.json: the port the starter forwards into the box (`servicePort`); absent for others. */
   servicePort?: number;
   /**
-   * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets `HOME`
-   * (`BOX_MODE_PODMAN_ENV`, the host profile's `podmanVariables`).
+   * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets the rest of
+   * `BOX_MODE_PODMAN_ENV` (the host profile's `podmanVariables`).
    */
   containerHost: boolean;
   /**
@@ -435,7 +435,7 @@ const guardAt = options.netGuard ?? (options.containerHost ? NET_GUARD_PATHS : n
 if (guardAt !== null && netGuardRuns(guardAt) !== true) fail("netGuard", 78);
 const { podman, container, state, workdir, transcripts, command } = options;
 
-/** Podman's own environment: only the variables of BOX_COMMAND_ENV, and in box mode the socket and HOME. */
+/** Podman's own environment: only the variables of BOX_COMMAND_ENV, and in box mode those of BOX_MODE_PODMAN_ENV. */
 const podmanEnv = {};
 for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : [])])
   if (process.env[name] !== undefined) podmanEnv[name] = process.env[name];

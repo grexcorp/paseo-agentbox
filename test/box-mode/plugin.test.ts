@@ -8,7 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { containerName } from "../../server/podman-boxes";
@@ -32,6 +32,11 @@ const NAME = "pnplug";
 const USED_COPY = "0.0.0-000000000001";
 const OLD_COPY = "0.0.0-000000000002";
 
+/** Where Podman keeps its runtime files without XDG_RUNTIME_DIR and TMPDIR, here a folder the daemon's uid does not own. */
+const FOREIGN_RUN = `/tmp/storage-run-${NS_UID_OF_BOX_USER}`;
+let madeForeignRun = false;
+let foreignRunAside = false;
+
 let daemon: BoxDaemon | undefined;
 let infisical: MockInfisical | undefined;
 
@@ -52,6 +57,14 @@ function c(): Client {
 }
 
 before(async () => {
+  // One of the box's uid, as a Podman run without TMPDIR leaves it, is put aside; the host user is uid 0 in the
+  // daemon's namespace, so to the daemon the new one is another user's.
+  if (existsSync(FOREIGN_RUN)) {
+    sh("podman", ["unshare", "mv", "-T", "--", FOREIGN_RUN, `${FOREIGN_RUN}.aside`]);
+    foreignRunAside = true;
+  }
+  mkdirSync(FOREIGN_RUN, { mode: 0o700 });
+  madeForeignRun = true;
   infisical = await new MockInfisical().start();
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
@@ -99,6 +112,20 @@ after(async () => {
   spawnSync("podman", ["rm", "--force", "--time=0", containerName(NO_BOX)]);
   await infisical?.stop();
   removeNodeFolder();
+  if (madeForeignRun) rmdirSync(FOREIGN_RUN);
+  if (foreignRunAside) sh("podman", ["unshare", "mv", "-T", "--", `${FOREIGN_RUN}.aside`, FOREIGN_RUN]);
+});
+
+test("B220 box mode with the plugin: the box list is read while /tmp/storage-run-<uid> belongs to another user", async () => {
+  // The case itself: Podman as the daemon's uid, with neither XDG_RUNTIME_DIR nor TMPDIR, refuses that folder.
+  const { home, socket } = daemon!;
+  const without = daemon!.asDaemon(
+    `/usr/bin/env -i PATH="$PATH" HOME='${home}' CONTAINER_HOST='unix://${socket}' podman ps`,
+  );
+  assert.notEqual(without.status, 0, without.stdout);
+  assert.ok(without.stderr.includes(FOREIGN_RUN), without.stderr);
+  const result = (await c().invokePluginRpc("agentbox", "agentbox.boxes", {})) as { available: boolean };
+  assert.equal(result.available, true, `${JSON.stringify(result)}\n${pluginLog()}`);
 });
 
 test("box mode with the plugin: the Infisical connection test logs in with the credential files in PASEO_HOME", async () => {
