@@ -261,7 +261,7 @@ function gate(): { shut: Promise<void>; open: () => void } {
 const all = { ask: "updateAll" } as const;
 const one = (name: string) => ({ ask: "update", name }) as const;
 const many = (n: number) => Array.from({ length: n }, (_, i) => `box-${i}`);
-const refusedRun: BoxOutcome = { kind: "refused", step: "run", code: 125 };
+const refusedRun: BoxOutcome = { kind: "refused", step: "run", why: outside("exit 125") };
 
 test("B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without another build", async () => {
   const h = host(many(41));
@@ -515,7 +515,7 @@ test("B40: a delete that ends halfway is not followed by an update of the box, a
   await p.ask(one("a"));
   await p.quiet();
   h.byHand.clear();
-  h.failing.set("a", { kind: "refused", step: "removeHome", code: 125 });
+  h.failing.set("a", { kind: "refused", step: "removeHome", why: outside("exit 125") });
   assert.deepEqual(p.actions.start({ action: "rm", name: "a", data: true }), { ok: true });
   await p.quiet();
   h.failing.clear();

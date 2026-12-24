@@ -155,7 +155,7 @@ export class Boxes {
     this.tools?.begin(() => this.image.comparable());
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
-    this.source = new BoxSource({ command, currentImage: () => this.image.currentId(), log, ...timing });
+    this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,

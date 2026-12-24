@@ -163,7 +163,11 @@ never named by a setting:
 - for at most 5 seconds: then the process group (Podman and what it started in it) is killed; after a normal end
   nothing is killed;
 - reading at most 1 MiB of its standard output (more counts as a failure, and the process group is killed then, as at
-  an error of the run after it started); the error output is not read. It has to exit with 0.
+  an error of the run after it started); of the error output only the end is read, for
+  the daemon log. It has to exit with 0.
+
+When Podman fails, the daemon log gives its exit code and its own reason, such as `box list: exit 125: no space left on
+device`; a list that keeps failing for the same reason says it once.
 
 **What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
 gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
@@ -194,9 +198,9 @@ finished job shows for 10 minutes, or until the next job for that box; at most 5
 first. *Create Box* and *Set Up Again* may take up to 15 minutes, *Set Up Again* also the image build's 30 before, and
 *Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Stop*, *Start*
 and *Delete Box* 2 minutes; then Podman's process group is killed. After a normal end nothing is killed, so the
-containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; nothing of it
-is shown or logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
-Podman refused names the step and its exit code there, and the step in the tab. The plugin never deletes the shared box
+containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; none of it
+is shown, and only why Podman refused is logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
+Podman refused names the step, its exit code and Podman's reason there, and the step in the tab. The plugin never deletes the shared box
 `none`, which serves the starts without a project.
 
 ### Built-in boxes
@@ -262,7 +266,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
-  shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
+  shows one fixed reason (failed, took too long, stopped, could not start); the daemon log says why.
   No registry and no image from CI: the image is built on this computer only. A build ends with
   a first, throwaway container of the new image: Podman then rewrites the owners of the image's files once, which takes some
   minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits, and an agent, terminal or command
@@ -292,7 +296,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
-  done, any other exit shows as refused; nothing Podman prints is shown or logged. While an agent, terminal or command
+  done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
   runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
   container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`,
@@ -485,6 +489,9 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   variable, the path and why, never the file's text. Claude Code's file must be a JSON object: Claude Code does not
   start with one it cannot read. Codex's file is not checked. Codex's `/etc/codex/managed_config.toml` is not offered: a
   user can change those defaults during a run.
+- **When a build fails**, the daemon log names the step (its number and instruction, not its text), the exit
+  code, but not the reason, as Podman's output cannot be told apart for sure from what your commands print, which may
+  hold a secret. To see it, run the build by hand; a common reason is a full disk.
 - **The Containerfile** must begin with the first two lines of this example (blank lines and comments before them are
   fine); what follows is yours:
 
@@ -501,9 +508,8 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   within the build's 30 minutes. The plugin copies only the text to `box-image/own/` in its data folder and builds
   there, so `COPY` and `ADD` reach no file of yours. The image is `localhost/paseo-agentbox-box-own:<plugin
   version>-<first 12 characters of the text's sha256>`; boxes start from it and are up to date only on it, so a changed
-  Containerfile shows every box as *Update available*. A failed own build shows *own build failed*; Podman's output is
-  not shown or logged. The *Box image* line says that this computer's additions are built in; the build dialog says it
-  too.
+  Containerfile shows every box as *Update available*. A failed own build shows *own build failed*; the daemon log says why. The
+  *Box image* line says that this computer's additions are built in; the build dialog says it too.
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
   Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).

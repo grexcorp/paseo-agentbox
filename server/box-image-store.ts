@@ -7,6 +7,7 @@ import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { toolVersionsSchema, type ToolVersions } from "./newest-tools";
+import { podmanExit } from "./podman-exit";
 import {
   hostImages,
   podmanAllImagesArgv,
@@ -27,7 +28,7 @@ import {
 /** The note in the plugin's data folder. */
 export const BOX_IMAGES_FILE = "box-images.json";
 /** How long a list of images or containers may take, and the most of it that is read. */
-const LIST_LIMITS: RunLimits = { timeoutMs: 30_000, maxBytes: 8 << 20, whenOver: "fail", stderr: false };
+const LIST_LIMITS: RunLimits = { timeoutMs: 30_000, maxBytes: 8 << 20, whenOver: "fail", stderr: true };
 /** How long the removal of one image, some GB, may take. */
 const REMOVE_LIMITS: RunLimits = { timeoutMs: 5 * 60_000, maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
 
@@ -57,9 +58,9 @@ export class BoxImageStore {
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
-  /** The image `name` means now, null when there is none, undefined when Podman gave no list. Never throws. */
-  async named(name: string, left?: Deadline): Promise<HostImage | null | undefined> {
-    const images = await this.images(podmanBoxImagesArgv(), left);
+  /** The image `name` means now, null when there is none, undefined when Podman gave no list (`failed` gets why). Never throws. */
+  async named(name: string, left?: Deadline, failed?: (why: LogText) => void): Promise<HostImage | null | undefined> {
+    const images = await this.images(podmanBoxImagesArgv(), left, failed);
     return images === null ? undefined : (images.find((image) => image.names.includes(name)) ?? null);
   }
 
@@ -153,15 +154,22 @@ export class BoxImageStore {
     return this.listed(podmanUsedImagesArgv(), usedImages);
   }
 
-  private images(argv: PodmanArgv, left?: Deadline): Promise<HostImage[] | null> {
-    return this.listed(argv, hostImages, left);
+  private images(argv: PodmanArgv, left?: Deadline, failed?: (why: LogText) => void): Promise<HostImage[] | null> {
+    return this.listed(argv, hostImages, left, failed);
   }
 
-  /** What `read` makes of the list Podman printed; null when it gave none. */
-  private async listed<T>(argv: PodmanArgv, read: (stdout: string) => T | null, left?: Deadline): Promise<T | null> {
+  /** What `read` makes of the list Podman printed; null when it gave none, and `failed` gets why. */
+  private async listed<T>(
+    argv: PodmanArgv,
+    read: (stdout: string) => T | null,
+    left?: Deadline,
+    failed?: (why: LogText) => void,
+  ): Promise<T | null> {
     if (left?.passed) return null;
     const timeoutMs = left?.limit(LIST_LIMITS.timeoutMs) ?? LIST_LIMITS.timeoutMs;
     const run = await this.options.command.podman(argv, { ...LIST_LIMITS, timeoutMs });
+    if (!run.ok) failed?.(run.reason);
+    else if (run.code !== 0) failed?.(podmanExit(run));
     return ProgramAnswer.ofRun(run).read({
       refused: () => null,
       failed: () => null,

@@ -139,3 +139,22 @@ test("B214 with a real Podman: a build leaves nothing to rewrite for the first b
     [],
   );
 });
+
+test("B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text", async () => {
+  writeFileSync(join(base, "Containerfile"), `FROM ${BOX_IMAGE_BASE}\nRUN echo printed-words; exit 7 # step-text\n`);
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH: `${join(base, "bin")}:/usr/bin:/bin`,
+    LANG: "C.UTF-8",
+    HOME: join(base, "home"),
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+  };
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  const data = new DataFolder(join(base, "data-failed"), { land: (write) => write() });
+  const logs: string[] = [];
+  const image = new BoxImage({ command, data, log: (line) => logs.push(line) });
+  assert.deepEqual(image.build(), { ok: true });
+  await image.settled();
+  const line = logs.find((said) => said.startsWith("box image: build: failed")) ?? "";
+  assert.match(line, /\(step 2\/2 RUN, exit 7: .*exit status 7; last output: .*printed-words/, logs.join("\n"));
+  assert.doesNotMatch(line, /step-text/);
+});

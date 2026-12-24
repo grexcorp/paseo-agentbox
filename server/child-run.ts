@@ -59,14 +59,17 @@ export interface GroupRunSpec {
   daemonEnv: NodeJS.ProcessEnv;
   /** The only variables the program gets, those of them that are set. */
   allowedEnv: readonly string[];
-  /** Whether the error output is read too; otherwise it is not even opened. */
-  stderr: boolean;
+  /**
+   * Whether the error output is read too; otherwise it is not even opened. `tail` keeps the last `maxBytes` of it and,
+   * whatever `whenOver` says, never ends the run for more.
+   */
+  stderr: boolean | "tail";
   /** The run's deadline, from the plugin's `Lifetime`; the run ends `timeout` once it has passed, at once if it has. */
   deadline: Deadline;
   /** The most bytes kept of each output read. */
   maxBytes: number;
-  /** More output than `maxBytes`: `fail` ends the run, `cut` reads on and drops the rest. */
-  whenOver: "fail" | "cut";
+  /** More output than `maxBytes`: `fail` ends the run, `cut` drops what comes after, `tail` what came before. */
+  whenOver: "fail" | "cut" | "tail";
   /**
    * When the process group is killed: at every end (`always`), or only at one that is not the program's own exit
    * (`abnormal`: the deadline, too much output, an error Node reports, a cancel).
@@ -111,8 +114,9 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
   const gone = new Promise<void>((resolve) => (left = resolve));
   const result = new Promise<GroupRunEnd>((resolve) => {
     let child: ReturnType<typeof spawn> | undefined;
-    const stdout = new Capped(spec.maxBytes);
-    const stderr = new Capped(spec.maxBytes);
+    const stdout = spec.whenOver === "tail" ? new Tail(spec.maxBytes) : new Capped(spec.maxBytes);
+    const stderr =
+      spec.stderr === "tail" || spec.whenOver === "tail" ? new Tail(spec.maxBytes) : new Capped(spec.maxBytes);
     let done = false;
     let ended = () => {};
     const over = new Promise<void>((resolve) => (ended = resolve));
@@ -151,7 +155,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
         return;
       }
       child.unref();
-      const read = (into: Capped) => (chunk: Buffer) => {
+      const read = (into: Capped | Tail) => (chunk: Buffer) => {
         if (into.add(chunk) || spec.whenOver === "cut") return;
         finish({ kind: "tooMuchOutput" });
       };
@@ -225,5 +229,33 @@ class Capped {
 
   text(): string {
     return Buffer.concat(this.chunks).toString("utf8");
+  }
+}
+
+/** The end of an output: its last whole lines within a limit, so neither a character nor a word is cut in half. */
+class Tail {
+  private readonly chunks: Buffer[] = [];
+  private size = 0;
+  private cut = false;
+
+  constructor(private readonly max: number) {}
+
+  /** Keeps the chunk and drops the oldest ones the limit does not need; more is never too much. */
+  add(chunk: Buffer): boolean {
+    this.chunks.push(chunk);
+    this.size += chunk.length;
+    while (this.size - this.chunks[0]!.length >= this.max) {
+      this.size -= this.chunks.shift()!.length;
+      this.cut = true;
+    }
+    return true;
+  }
+
+  text(): string {
+    const all = Buffer.concat(this.chunks);
+    if (!this.cut && all.length <= this.max) return all.toString("utf8");
+    const kept = all.subarray(-this.max);
+    const line = kept.indexOf("\n");
+    return line < 0 ? "" : kept.subarray(line + 1).toString("utf8");
   }
 }

@@ -1335,7 +1335,7 @@ test("B153: a Git the program check refuses is said as refused with its path and
   assert.ok(!w.podmanRuns().some((argv) => argv[0] === "exec"));
 });
 
-test("B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log line, never with Podman's output", async () => {
+test("B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason only in the log line", async () => {
   const w = world();
   w.project("web");
   writeFileSync(join(w.run, "podman-fail"), "run\n");
@@ -1346,9 +1346,11 @@ test("B29 B150: a Podman step that fails ends the job refused with the step as i
     // The last asks for a container the refused run left.
     ["image", "unshare", "run", "ps"],
   );
-  assert.ok(w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.run}, exit 125)`), w.logs.join("\n"));
+  assert.ok(
+    w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.run}, exit 125: ${MARKER})`),
+    w.logs.join("\n"),
+  );
   assert.ok(!JSON.stringify(w.actions.list()).includes(MARKER));
-  assert.ok(!w.logs.some((l) => l.includes(MARKER)));
 
   // The image check too: an exit other than 0 (there) or 1 (not there) builds nothing and makes nothing.
   writeFileSync(join(w.run, "podman-fail"), "image\n");
@@ -1356,6 +1358,14 @@ test("B29 B150: a Podman step that fails ends the job refused with the step as i
   assert.deepEqual([check.state, check.reason], ["refused", PODMAN_STEP_REFUSED.imageCheck]);
   assert.deepEqual(w.podmanRuns(), [["image", "exists", BOX_IMAGE]]);
   assert.ok(w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.imageCheck}, exit 125)`));
+
+  // What a program in the box printed is none of Podman's reasons.
+  writeFileSync(join(w.run, "podman-fail"), "exec\n");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).reason, PODMAN_STEP_REFUSED.rights);
+  assert.ok(
+    w.logs.includes(`box action: new web: refused (${PODMAN_STEP_REFUSED.rights}, exit 125)`),
+    w.logs.join("\n"),
+  );
 });
 
 test("B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not know in glibc's, musl's or a translated getopt message; no other pasta error", () => {
@@ -4218,7 +4228,7 @@ async function twoBoxes(more: Parameters<typeof world>[3] = {}) {
   w.podmanRuns();
   const list = new BoxSource({
     command: w.command,
-    currentImage: () => w.image.currentId(),
+    currentImage: (failed) => w.image.currentId(failed),
     log: (m) => w.logs.push(m),
   });
   /** Whether each box is up to date, as the list says. */
@@ -4367,9 +4377,10 @@ test("B214: an action that begins while the image's first container runs waits f
 test("B214: a list of images Podman does not give is no list of boxes, never boxes out of date", async () => {
   const w = await twoBoxes();
   writeFileSync(join(w.run, "podman-fail"), "images\n");
+  writeFileSync(join(w.run, "podman-error"), "Error: no space left on device\n");
   w.logs.length = 0;
   assert.deepEqual(await w.current(), {});
-  assert.deepEqual(w.logs, ["box list: the box image could not be read"]);
+  assert.deepEqual(w.logs, ["box list: the box image could not be read (exit 125: no space left on device)"]);
 });
 
 test("B214: after a failed first container the neutral box does not try it again by itself", async () => {

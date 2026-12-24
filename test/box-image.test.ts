@@ -126,7 +126,7 @@ test("B28: the build writes the Containerfile into the plugin's data folder and 
   assert.deepEqual(logs, ["box image: build: done"]);
 });
 
-test("B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, never Podman's output", async () => {
+test("B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, Podman's output only in the log", async () => {
   const dir = runDir();
   writeFileSync(join(dir, "podman-build"), "fail");
   const failing = parts(env(dir));
@@ -134,7 +134,7 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   await failing.image.settled();
   const failed = await failing.image.read();
   assert.deepEqual([failed?.job?.state, failed?.job?.reason, failed?.present], ["failed", "build failed", false]);
-  assert.deepEqual(failing.logs, ["box image: build: failed (exit 125)"]);
+  assert.deepEqual(failing.logs, [`box image: build: failed (exit 125; last output: ${MARKER} | ${MARKER})`]);
 
   writeFileSync(join(dir, "podman-build"), "hang");
   const late = parts(env(dir), 300);
@@ -157,7 +157,6 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
 
   for (const p of [failing, late, stopped]) {
     assert.ok(!JSON.stringify(p.image.job()).includes(MARKER));
-    assert.ok(!p.logs.join("\n").includes(MARKER));
     assert.ok(IMAGE_JOB_FAILURES.includes(p.image.job()!.reason!));
   }
 });

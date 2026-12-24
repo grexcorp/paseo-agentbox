@@ -63,6 +63,7 @@ import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from ".
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
+import { boxFilesExit, podmanExit, type PodmanExit } from "./podman-exit";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
 import { OWN_FILES, OwnFiles } from "./own-files";
 import { ProjectRules } from "./project-rules";
@@ -201,8 +202,8 @@ const CA_MAX_BYTES = 1024 * 1024;
 /** The same in box mode, where the certificates go to the helper container as one argument. */
 const CA_MAX_BYTES_BOX_MODE = 64 * 1024;
 
-/** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
-const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
+/** What is kept of what one Podman step prints; its time is what is left of the job's. */
+const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: true };
 
 /** Claude Code's folder name for the project folder `path`: every character but a letter or a digit becomes `-`. */
 export function transcriptsSlug(path: string): string {
@@ -279,18 +280,27 @@ type HistoryMissing = "too long" | "taken" | "another box's";
 
 /**
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
- * otherwise (the step of Podman that ended with another exit code, and that code), or failed with a fixed kind and a
- * reason for the log (`build`: its image build failed, whatever the kind).
+ * otherwise (the step of Podman that ended with another exit code, and that code and why for the log), or failed with a
+ * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind).
  */
 export type BoxOutcome =
   | { kind: "done" }
   | { kind: "inUse" }
-  | { kind: "refused"; step: PodmanStep; code: number }
+  | { kind: "refused"; step: PodmanStep; why: LogText }
   | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true; port?: number };
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
-const refused = (step: PodmanStep, code: number): BoxOutcome => ({ kind: "refused", step, code });
+/** Why `step` was refused, for the log; a step through a box's files names none of them (`boxFilesExit`). */
+function whyRefused(step: PodmanStep, run: PodmanExit): LogText {
+  if (step === "rm") return boxFilesExit(run, { own: false });
+  return step === "chown" || step === "removeHome" ? boxFilesExit(run, { own: true }) : podmanExit(run);
+}
+const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
+  kind: "refused",
+  step,
+  why: whyRefused(step, run),
+});
 const done = (): BoxOutcome => ({ kind: "done" });
 /** A run that gave no exit code, as an action's outcome. */
 export const failedRun = (run: RunResult & { ok: false }): Failed => ({
@@ -978,9 +988,9 @@ export class BuiltInBoxes {
 
   /** Whether Podman has a container of the box `name`, running or not; else how a job ends that has to know. */
   private async containerThere(name: string, left: Deadline): Promise<boolean | BoxOutcome> {
-    const code = await this.exit(podmanContainerExistsArgv(name), left);
-    if (typeof code !== "number") return code;
-    return code === 0 || code === 1 ? code === 0 : refused("stop", code);
+    const ended = await this.exit(podmanContainerExistsArgv(name), left);
+    if ("kind" in ended) return ended;
+    return ended.code === 0 || ended.code === 1 ? ended.code === 0 : refused("stop", ended);
   }
 
   /**
@@ -1521,7 +1531,7 @@ export class BuiltInBoxes {
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
     const listed = await this.options.command.podman(podmanProcessesArgv(name), limits);
     if (!listed.ok) return failedRun(listed);
-    if (listed.code !== 0) return refused("look", listed.code);
+    if (listed.code !== 0) return refused("look", listed);
     return onlyIdles(listed.stdout) ? null : { kind: "inUse" };
   }
 
@@ -1615,7 +1625,7 @@ export class BuiltInBoxes {
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
     const listed = await this.options.command.podman(podmanBoxContainersArgv(name), limits);
     if (!listed.ok) return failedRun(listed);
-    if (listed.code !== 0) return refused("look", listed.code);
+    if (listed.code !== 0) return refused("look", listed);
     return (
       boxContainers(listed.stdout, name) ?? {
         kind: "failed",
@@ -1647,7 +1657,12 @@ export class BuiltInBoxes {
 
   /** The log line of a swap that could not be ended. */
   private saidNotEnded(name: string, ended: BoxOutcome): void {
-    const why = ended.kind === "failed" ? ended.reason : ended.kind === "refused" ? outside(ended.step) : outside("");
+    const why =
+      ended.kind === "failed"
+        ? ended.reason
+        : ended.kind === "refused"
+          ? logLine`${outside(ended.step)}, ${ended.why}`
+          : outside("");
     this.options.log(logLine`box ${outside(name)}: its Set Up Again could not be undone or finished yet (${why})`);
   }
 
@@ -1944,9 +1959,9 @@ export class BuiltInBoxes {
 
   /** Whether `podman image exists` finds the image: true for exit 0, false for 1; else how the job ends. */
   private async imageThere(argv: PodmanArgv, left: Deadline): Promise<boolean | BoxOutcome> {
-    const code = await this.exit(argv, left);
-    if (typeof code !== "number") return code;
-    return code === 0 ? true : code === 1 ? false : refused("imageCheck", code);
+    const ended = await this.exit(argv, left);
+    if ("kind" in ended) return ended;
+    return ended.code === 0 ? true : ended.code === 1 ? false : refused("imageCheck", ended);
   }
 
   /**
@@ -1975,31 +1990,32 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Runs the Podman step `what`: null when it ended 0, else how the job ends (refused with the step and its exit code
-   * for any other exit).
+   * Runs the Podman step `what`: null when it ended 0, else how the job ends (refused with the step, its exit code
+   * and Podman's reason for any other exit).
    */
   private async step(what: PodmanStep, argv: PodmanArgv, left: Deadline): Promise<BoxOutcome | null> {
-    const code = await this.exit(argv, left);
-    if (typeof code !== "number") return code;
-    return code === 0 ? null : refused(what, code);
+    const ended = await this.exit(argv, left);
+    if ("kind" in ended) return ended;
+    return ended.code === 0 ? null : refused(what, ended);
   }
 
-  /** Runs one Podman step within what is left of the job's time: its exit code, or how the job ends without one. */
-  private async exit(argv: PodmanArgv, left: Deadline): Promise<number | Failed> {
+  /** Runs one Podman step within what is left of the job's time: its exit, or how the job ends without one. */
+  private async exit(argv: PodmanArgv, left: Deadline): Promise<PodmanExit | Failed> {
     if (left.passed) return timedOut(left);
     const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
-    return result.ok ? result.code : failedRun(result);
+    return result.ok ? result : failedRun(result);
   }
 
   /**
-   * The box's own `podman run` as a step: its error output is only searched for the refusals the plugin knows
-   * (`runRefusal`), each with a fixed reason of its own; never passed on (B27). The container a refused run left goes
-   * (`removeMade`), so the next try does not meet its name; a name taken left none.
+   * The box's own `podman run` as a step: its error output is searched for the refusals the plugin knows
+   * (`runRefusal`), each with a fixed reason of its own; any other goes into the log line as every step's (B27).
+   * The container a refused run left goes (`removeMade`), so the next try does not meet its name; a name taken left
+   * none.
    */
   private async runStep(setup: Omit<BoxSetup, "run">, left: Deadline): Promise<BoxOutcome | null> {
     if (left.passed) return timedOut(left);
     const run = randomUUID();
-    const limits = { ...STEP_LIMITS, stderr: true, timeoutMs: left.limit(left.ms) };
+    const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
     const result = await this.options.command.podman(podmanRunArgv({ ...setup, run }), limits);
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
@@ -2012,7 +2028,7 @@ export class BuiltInBoxes {
       const port = takenPort(result.stderr, previewPorts(setup.port, setup.previews));
       return { kind: "failed", failure: why, reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`, port };
     }
-    return refused("run", result.code);
+    return refused("run", result);
   }
 
   /**
@@ -2267,7 +2283,7 @@ export class BuiltInBoxes {
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
     const mounts = await this.options.command.podman(podmanMountsArgv(name), limits);
     if (!mounts.ok) return failedRun(mounts);
-    if (mounts.code !== 0) return refused("look", mounts.code);
+    if (mounts.code !== 0) return refused("look", mounts);
     const has = mountsCa(mounts.stdout);
     if (has === null)
       return { kind: "failed", failure: "cannotStart", reason: outside("the box's mounts could not be read") };

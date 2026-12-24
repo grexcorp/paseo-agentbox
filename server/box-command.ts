@@ -48,9 +48,9 @@ export interface RunLimits {
   timeoutMs: number;
   /** The most bytes kept of each output read. */
   maxBytes: number;
-  /** More output than `maxBytes`: `fail` ends the run, `cut` reads on and drops the rest. */
-  whenOver: "fail" | "cut";
-  /** Whether the error output is read too; otherwise it is not even opened. */
+  /** More output than `maxBytes`: `fail` ends the run, `cut` drops what comes after, `tail` what came before. */
+  whenOver: "fail" | "cut" | "tail";
+  /** Whether the end of the error output is read too, never too much of it; otherwise it is not even opened. */
   stderr: boolean;
 }
 
@@ -220,7 +220,8 @@ export class BoxCommand {
   /**
    * Runs Podman with `argv` (the steps of `server/built-in-boxes.ts` too): never after the stop; Podman not on the PATH
    * is `unavailable`. An argv that starts a box's network runs in a scope of its own where the daemon's restart would
-   * end it (`podmanScope`), never without one that is needed. Its output as read, for the caller only.
+   * end it (`podmanScope`), never without one that is needed. Its output as read, for the caller only; the error output
+   * of an `exec` is a box's own and never read.
    */
   async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
     if (this.stopped) return STOPPED;
@@ -238,7 +239,10 @@ export class BoxCommand {
     const asked = startsNetwork(argv) ? await this.scoped(argv) : { program: PODMAN, argv };
     if ("ok" in asked) return asked;
     if (this.stopped) return STOPPED;
-    const end = await this.start(asked.program, asked.argv, allowed, limits);
+    const end = await this.start(asked.program, asked.argv, allowed, {
+      ...limits,
+      stderr: limits.stderr && argv[0] !== "exec",
+    });
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
   }
@@ -358,7 +362,7 @@ export class BoxCommand {
     const { timeoutMs, stderr, maxBytes, whenOver } = limits;
     const deadline = this.lifetime.deadline(timeoutMs);
     const { end } = await this.run(
-      { program, argv, allowedEnv, stderr, deadline, maxBytes, whenOver },
+      { program, argv, allowedEnv, stderr: stderr && "tail", deadline, maxBytes, whenOver },
       this.options.daemonEnv,
     );
     deadline.release();

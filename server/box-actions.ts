@@ -378,13 +378,13 @@ function missingMark(result: BoxOutcome): MissingMark {
 
 /**
  * How an action ended, as a job state, a fixed reason and a detail for the log: a failure's reason, or a refused step
- * with its exit code (B150).
+ * with its exit code and Podman's reason (B150, B221).
  */
 function jobEnd(result: BoxOutcome): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
   if (result.kind === "failed") return { state: "failed", reason: FAILURES[result.failure], detail: result.reason };
   if (result.kind === "refused") {
     const reason = PODMAN_STEP_REFUSED[result.step];
-    return { state: "refused", reason, detail: logLine`${outside(reason)}, exit ${outside(result.code)}` };
+    return { state: "refused", reason, detail: logLine`${outside(reason)}, ${result.why}` };
   }
   return { state: result.kind, reason: null, detail: null };
 }

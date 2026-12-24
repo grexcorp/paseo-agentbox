@@ -109,3 +109,39 @@ another name) is not found.
   vm, a module loaded by a name made at run time"
 - "server/child-run.ts hands out a run's result, its process's end and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
 - "source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker"
+
+### LG4
+
+A Podman run of the box list, of an image build or of a step of a box action that ends with an exit other than 0 is
+logged with its exit code and why (`server/podman-exit.ts`): Podman's last `Error:` with what follows it, else the last 3
+lines of its error output, at most 300 characters.
+A build's line also names the step it failed at by its number and instruction, never its text.
+Only for the plugin's own Containerfile, which is public, it has Podman's reason and the last 3 lines of each output
+since that step began, at most 200 characters of each.
+For the host's own Containerfile the step and the exit code are all: what its commands print cannot be told apart from
+Podman's reason for sure.
+The error output of a program in a box (`podman exec`) is never read, and of a step that goes through a box's files
+(`podman unshare`, `podman rm`) only the cause at the end of the last line is logged, never a name.
+Each line is cut to 500 characters, after a whole word, before a few patterns replace what looks like a secret by `***`:
+a URL's user, password and query, an `Authorization` header's value, what follows `token=` and the like, and the forms
+tokens have.
+The helper containers that read a host file or copy a project's rules, the removal of old images and the look whether builds are allowed
+log only the exit code.
+None of this reaches an answer: the app keeps its fixed texts.
+
+**Test:**
+
+- "B221: a failed run reads as its exit code and Podman's own reason, on one line", "B221: a failed build
+  of the own image says only its step's number and instruction and the exit code", "B221: Podman's reason for a failed build
+  of the plugin's image leaves the step's text out", "B221: a failed build
+  of the plugin's image also says the last lines of each output since its step began", "B221: a host program's words
+  about a box's files give only the cause, never a name", "B221: what looks like a secret is taken out of the reason" and
+  "B221: a long output of many lines with control characters gives one short line"
+  (`test/podman-exit.test.ts`)
+- "B214: a list of images Podman does not give is no list of boxes, never boxes out of date" (`test/built-in-boxes.test.ts`)
+- "B28 B76: an own build that fails ends with its own fixed reason, Podman's output only in the log"
+  (`test/own-files.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason
+  only in the log line" (`test/built-in-boxes.test.ts`)
+- "B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text"
+  (`test/box-mode/image-build.test.ts`)

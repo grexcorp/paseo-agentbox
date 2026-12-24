@@ -417,7 +417,7 @@ test("B12: a request the builder refuses starts nothing", async () => {
   assert.deepEqual((await boxes.answer()).jobs, []);
 });
 
-test("B14: each outcome gives its kind; neither log nor answer nor job holds Podman's output", async () => {
+test("B14: each outcome gives its kind; neither answer nor job holds Podman's output, the log only why Podman refused", async () => {
   // The limits B14 names: 15 minutes for new and renew, 2 for the others.
   assert.deepEqual(BOX_ACTION_TIMEOUT_MS, {
     new: 15 * 60_000,
@@ -433,7 +433,7 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds Pod
       "refuse",
       "refused",
       PODMAN_STEP_REFUSED.stop,
-      `box action: stop refuse: refused (${PODMAN_STEP_REFUSED.stop}, exit 125)`,
+      `box action: stop refuse: refused (${PODMAN_STEP_REFUSED.stop}, exit 125: ${MARKER})`,
     ],
     ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
     ["hang", "failed", "timed out", "box action: start hang: failed (timeout after 700 ms)"],
@@ -461,7 +461,7 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds Pod
     [["failed", "could not start"]],
   );
   assert.deepEqual(missing.logs, ["box action: start web-shop: failed (podman is not on the PATH)"]);
-  for (const text of [JSON.stringify(list), JSON.stringify(missing.actions.list()), ...logs, ...missing.logs]) {
+  for (const text of [JSON.stringify(list), JSON.stringify(missing.actions.list()), ...missing.logs]) {
     assert.ok(!text.includes(MARKER), text);
   }
 });
@@ -952,7 +952,7 @@ test("B27: a Podman the program check refuses starts nothing, and the log names 
   assert.deepEqual(podmanRuns(dir), []);
 });
 
-test("B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output", async () => {
+test("B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, with Podman's reason only in the log", async () => {
   const dir = runDir();
   const { boxes, logs } = boxesWith(fullEnv(dir));
   assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
@@ -984,7 +984,7 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   }
   assert.deepEqual(logged.sort(), [
     "box action: start db: done",
-    `box action: stop refuse-web: refused (${PODMAN_STEP_REFUSED.stop}, exit 125)`,
+    `box action: stop refuse-web: refused (${PODMAN_STEP_REFUSED.stop}, exit 125: ${MARKER})`,
     "box action: stop web: done",
   ]);
   assert.ok(!JSON.stringify(jobs).includes(MARKER));
@@ -1145,7 +1145,7 @@ test("B4: Podman's environment holds only the allowed variables, and only those 
  */
 const HANG_MS = 1000;
 
-test("B3: a Podman list that fails gives no box list, no error, and a log line without its output", async () => {
+test("B3: a Podman list that fails gives no box list, no error, and a log line with the reason, without the list's output", async () => {
   const cases: Array<[string, string]> = [
     ["fail", "box list: exit 125"],
     ["signal", "box list: ended by SIGTERM"],
@@ -1164,6 +1164,25 @@ test("B3: a Podman list that fails gives no box list, no error, and a log line w
     assert.deepEqual(logs, [line], behavior);
     assert.ok(!JSON.stringify(answer).includes(MARKER));
   }
+});
+
+test("B221: a list that fails says Podman's reason once, and again only after a list or for another reason; a long error output changes nothing", async () => {
+  const dir = psDir("fail");
+  const { list, logs } = source(dir);
+  const says = (text: string) => writeFileSync(join(dir, "podman-error"), text);
+  says("Error: /tmp/storage-run-1001 exists and it is not writeable only by the current user\n");
+  const line = "box list: exit 125: /tmp/storage-run-1001 exists and it is not writeable only by the current user";
+  for (let n = 0; n < 3; n++) assert.equal((await list.read()).available, false);
+  assert.deepEqual(logs, [line]);
+  // More of it than a list may print.
+  says(`${"warning\n".repeat(200_000)}Error: no space left on device\n`);
+  await list.read();
+  assert.deepEqual(logs.splice(0), [line, "box list: exit 125: no space left on device"]);
+  writeFileSync(join(dir, "podman-ps"), "");
+  assert.equal((await list.read()).available, true);
+  writeFileSync(join(dir, "podman-ps"), "fail");
+  await list.read();
+  assert.deepEqual(logs, ["box list: exit 125: no space left on device"]);
 });
 
 test("B5: a program left holding the output open cannot hold up the answer, and is killed", async () => {

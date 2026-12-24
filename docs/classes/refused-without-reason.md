@@ -10,10 +10,10 @@ the journal alone (B175).)
 **How it is handled:**
 
 The type holds it: `BoxOutcome` in `server/built-in-boxes.ts` has no `refused` without the step of Podman
-(`PodmanStep`) and its exit code, and `step` and `runStep` there, the one place that runs a box action's Podman steps,
+(`PodmanStep`) and why for the log, and `step` and `runStep` there, the one place that runs a box action's Podman steps,
 take the step by name.
 `jobEnd` in `server/box-actions.ts` turns it into the job's reason, the step's fixed text of `PODMAN_STEP_REFUSED`
-(`shared/box-actions.ts`), and the log line's detail, that text and the exit code; nothing Podman printed.
+(`shared/box-actions.ts`), and the log line's detail, that text, the exit code and Podman's own reason (LG4).
 
 For the program check, the type holds it too: `BoxCommand.runHost` and `gitGlobal` in `server/box-command.ts`, and the
 lookup of `paseo` and `systemd-run` in `server/box-mode-setup.ts`, give a `ProgramAnswer`.
@@ -27,7 +27,7 @@ setup.sh, `checks.sh` or a program they run comes through as it is. An end witho
 
 **Covered by:**
 
-- The typecheck: a `refused` outcome without its step and code does not compile.
+- The typecheck: a `refused` outcome without its step and why does not compile.
 - B27, B29 and B30 (`test/built-in-boxes.test.ts`, `test/boxes-interface.test.ts`): each refused job's reason and log
   line, and B19 (`test/boxes.view.test.ts`) the step at *Last error* in the opened row.
 - The typecheck: a `ProgramAnswer` read without the case `refused` does not compile (B153,
