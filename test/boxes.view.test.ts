@@ -1,6 +1,7 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, B24, B25, G5-G7 and examples.
 import { clock, dayClock, yearClock } from "../client/clock";
+import { titleCase } from "../client/ui-texts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,6 +10,7 @@ import fc from "fast-check";
 import {
   ALL_BOXES,
   boxesView,
+  weeklyHint,
   dialogShown,
   claudeProjectView,
   createDialog,
@@ -77,6 +79,10 @@ import {
   boxUpdateInputSchema,
   UPDATE_RUN_PHASES,
   type BoxUpdatesView,
+  WEEKLY_AFTER_START_MS,
+  WEEKLY_HOUR,
+  weeklyLastSchema,
+  type WeeklyLast,
 } from "../shared/box-updates";
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
@@ -142,6 +148,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     attachmentsOld: [],
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], failures: [] },
+    weekly: null,
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -1324,6 +1331,62 @@ test("B40: Update All's row says how far it is in one sentence, spins only while
   // Its end asked for: the button can't be pressed again, and the line says so (L26).
   const ending = says({ run: runOf({}) }, tab({ asked: new Map([[ALL_BOXES, "stopWaitingAll"]]) }));
   assert.deepEqual([ending?.button?.act, ending?.line], [null, { state: { word: "Ending the wait…", dot: "busy" } }]);
+});
+
+test("B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins", () => {
+  const waiting = [{ name: "web-shop", for: "settings" as const }];
+  const fact = { label: "On hold", value: BOX_TEXTS.updateWaitsFor.settings };
+  assert.match(fact.value, /the Agent Vault tab/);
+  for (const [phase, text] of [
+    ["build", "Waits for the plugin's settings"],
+    ["swap", "12 of 41 updated, 1 waiting"],
+  ] as const) {
+    const list = answer([box("web-shop")], updatesOf({ run: runOf({ phase, updating: 0, waiting: 1 }), waiting }));
+    const view = boxesView(PROJECTS, list);
+    assert.deepEqual([view.run?.line, view.run?.facts], [{ text }, [fact]], phase);
+    assert.equal(view.run?.button?.label, "Stop Waiting");
+    assert.equal(pollMs(list, NO_TAB_STATE), 60_000, phase);
+  }
+});
+
+test("B41: under Update boxes automatically stand the last run, also one that failed, and the next, or what is missing", () => {
+  const [last, next] = [Date.parse("2026-12-20T02:00:00Z"), Date.parse("2026-12-27T02:00:00Z")];
+  const [ran, runs] = [dayClock(last), dayClock(next)];
+  const weekly = (result: WeeklyLast["result"] | null) => ({
+    weekly: { last: result === null ? null : { at: iso(last), result }, next: iso(next) },
+  });
+  const says = (result: WeeklyLast["result"] | null) => weeklyHint("weekly", answer([], weekly(result)));
+  assert.equal(says(null), `Next run ${runs}`);
+  assert.equal(says("started"), `Last run ${ran}. Next run ${runs}.`);
+  assert.equal(says("buildFailed"), `Last run ${ran} failed. Next run ${runs}.`);
+  assert.match(says("underWay"), /skipped, one was under way/);
+  // Off, or without an answer, no time is claimed.
+  assert.equal(weeklyHint("off", answer([], weekly("started"))), BOX_TEXTS.settings.weekly.off);
+  assert.equal(weeklyHint("weekly", READING), BOX_TEXTS.checking);
+  for (const list of [FAILED, answer([], { weekly: null })])
+    assert.equal(weeklyHint("weekly", list), BOX_TEXTS.settings.weekly.unknown);
+  // Before the user agreed to a build nothing runs, and the setting names the way there.
+  const image = { present: false, own: false, askFirst: true, job: null };
+  const asks = answer([], { image, ...weekly(null) });
+  assert.match(weeklyHint("weekly", asks), /press Build Image… in the setup/);
+  // One quiet line each (L27), with the longest times.
+  for (const result of weeklyLastSchema.shape.result.options) {
+    const longest = `${BOX_TEXTS.settings.weekly.last[result]("Dec 20, 10:00 PM")}. ${BOX_TEXTS.settings.weekly.next("Dec 27, 10:00 PM")}.`;
+    assert.ok(longest.length <= 80, `${longest}: ${longest.length}`);
+  }
+  const { off, notAllowed, unknown } = BOX_TEXTS.settings.weekly;
+  for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.unreadHint, BOX_TEXTS.settings.restoreHint])
+    assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
+});
+
+test("B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", () => {
+  const { title, text, facts } = BOX_TEXTS.settings.weeklyDialog;
+  assert.equal(title, titleCase(title));
+  assert.match(text, new RegExp(`Every Sunday at ${WEEKLY_HOUR}:00 .* a new box image is built`));
+  const loads = facts.find(({ label }) => label === "Downloads every week");
+  assert.match(loads?.value ?? "", /Docker Hub.*Debian.*npm/);
+  const off = facts.find(({ label }) => label === "If Paseo was off");
+  assert.match(off?.value ?? "", new RegExp(` ${WEEKLY_AFTER_START_MS / 60_000} minutes after`));
 });
 
 test("B40: the waiting of several boxes ends at once also without a run, beside what became of the last one", () => {
@@ -3580,6 +3643,7 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     setUpDialog("web-shop")!,
     updateDialog("web-shop"),
     updateDialog(null),
+    BOX_TEXTS.settings.weeklyDialog,
     createDialog("p-shop", keptHome("web-shop"), null),
     imageBuildDialog(false),
     imageBuildDialog(true),

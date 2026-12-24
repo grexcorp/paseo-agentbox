@@ -6,6 +6,8 @@
   the head of the list does it for every box from one new image. Your work is never cut off: a box in use waits, also over a
   restart of Paseo, and is updated once nothing runs in it. The *Boxes* tab says how far it is, what waits and why an
   update failed.
+- **Boxes can update themselves every week.** Set *Update boxes automatically* in the *Boxes* tab to *Weekly*: every
+  Sunday night one new image is downloaded and built, and all boxes are updated from it. It is off unless you turn it on.
 - **Set Up Again keeps your old box until the new one runs.** If the new one can't start, for example because a preview
   port is taken, the old one comes back as it was, and the tab still says why. A box you had stopped stays stopped.
 - **You can work in a box while its new image is built.** Set Up Again closes the box only for the seconds of the swap, and

@@ -94,18 +94,25 @@ export function runUnderWay(
   return run !== null && (run.phase === "build" || run.phase === "swap");
 }
 
+/** Whether the queue is on hold until the plugin's settings were read: nothing is built and no box updated. */
+export function updatesOnHold({ waiting }: BoxUpdatesView): boolean {
+  return waiting.some(({ for: what }) => what === "settings");
+}
+
 /**
  * Whether an update moves by itself right now: not while boxes only wait until nothing runs in them or for the proxy's
  * CA, or while the queue is on hold.
  */
 export function updatesMove(updates: BoxUpdatesView | null): boolean {
-  if (updates === null) return false;
+  if (updates === null || updatesOnHold(updates)) return false;
   return updates.run?.phase === "build" || updates.waiting.some(({ for: what }) => what === "turn" || what === "build");
 }
 
 /** Whether *Update All* moves by itself right now, whatever the boxes do that wait by a click of their own. */
-export function runMoves({ run, waiting }: BoxUpdatesView): boolean {
+export function runMoves(updates: BoxUpdatesView): boolean {
+  const { run, waiting } = updates;
   if (!runUnderWay(run)) return false;
+  if (updatesOnHold(updates)) return run.updating > 0;
   if (run.phase === "build" || run.updating > 0) return true;
   return run.waiting > run.inUse.length && waiting.some(({ for: what }) => what === "turn");
 }

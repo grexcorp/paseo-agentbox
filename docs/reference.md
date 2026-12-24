@@ -82,7 +82,7 @@ while something typed in it is not saved. A test's result holds only for the set
 of them drops it.
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in [Claude
-accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so has the boxes' setting
+accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so have the boxes' settings
 (`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
 missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents
 from starting) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
@@ -192,7 +192,7 @@ Paseo does not remove it when you uninstall the plugin.
   and no other
   ([Setup](setup.md#built-in-boxes)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
-  failed update, so a restart goes on with them.
+  failed update, so a restart goes on with them; also up to when the weekly update is done and how its last time ended.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token
@@ -292,7 +292,8 @@ there reads it again; left of it stands *Update All…* while there is a box and
 
 While *Update All* is under way a section *Updates* stands above the boxes, with one row: that the image is built, then how
 far it is (*12 of 41 updated, 3 waiting*), *Stop Waiting*, and opened which boxes are in use and which can't be
-updated. It stays there while the box list can't be read, and it also stands there while several boxes wait without
+updated. While the plugin's settings can't be read nothing is built or updated, and the row says that it waits for
+them. It stays there while the box list can't be read, and it also stands there while several boxes wait without
 such a run.
 Once it is through, the row says for a day how it ended; one whose image build failed says why until the next begins.
 
@@ -330,11 +331,17 @@ many boxes changing at once) says so in one sentence under the row, and so does 
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the
 error ("The plugin stopped") in the opened row.
 
-### The boxes' setting
+### The boxes' settings
+
+<a id="the-boxes-setting"></a>
 
 *Preview addresses per box* at the end of the tab (1 to 5, 1 unless set) is saved at once, in a host settings document of
 its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
 ([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
+
+*Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
+([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
+read the document nothing runs.
 
 ### Plain text
 
@@ -380,7 +387,8 @@ instead, never a clear.
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
-  field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them.
+  field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
+  the weekly update ran last, what became of it, and when it runs next while it is on.
 - `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes

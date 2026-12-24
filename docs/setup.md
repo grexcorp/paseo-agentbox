@@ -417,6 +417,14 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
   can't be updated; *Update All* passes it over and names it. The exact rules: invariant B40.
 
+- <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
+  (it is *Off* unless you do). Then *Update All* runs every Sunday at 3:00 in the time zone of the computer Paseo runs on,
+  so each week a new image is downloaded and built. Under the setting stand the last run and the next one, in your own
+  time zone. If Paseo was off then, one run follows, 10 minutes after its next start at the earliest. One that
+  fails is not tried again before the next week; one whose time comes while an *Update All* still waits for a box in use is
+  skipped, so close what runs there or choose *Stop Waiting*. It waits for your
+  [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
+
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
 
 **Instructions for the agents.** Every agent that opens to work in a box gets instructions for its box appended to its

@@ -814,6 +814,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BoxUpdateFailure",
       "BoxUpdateInput",
       "BoxUpdatesView",
+      "WEEKLY_AFTER_START_MS",
+      "WEEKLY_HOUR",
+      "WeeklyLast",
     ],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
@@ -846,6 +849,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "runUnderWay",
       "underWayNames",
       "updatesMove",
+      "updatesOnHold",
       "updatesRead",
     ],
     "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason", "UpdateRefusalReason"],
@@ -876,6 +880,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "setUpDialog",
       "updateDialog",
       "vaultView",
+      "weeklyHint",
     ],
     "client/bundle-picker-view.ts": [
       "MAX_PREFER_ROWS",

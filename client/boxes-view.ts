@@ -18,6 +18,7 @@ import {
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
 import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
@@ -43,6 +44,7 @@ import {
   runUnderWay,
   underWayNames,
   updatesMove,
+  updatesOnHold,
   updatesRead,
   type BoxesRead,
   type BoxUpdate,
@@ -708,6 +710,9 @@ function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState
     names.length === 0 ? [] : [{ label: T.inUse, value: listOf(names.map(called)) }];
   if (runUnderWay(run)) {
     const stop = waiting.length > 0 || run.waiting > 0 ? button : null;
+    const hold = updatesOnHold(updates) ? [{ label: T.onHold, value: BOX_TEXTS.updateWaitsFor.settings }] : [];
+    if (run.phase === "build" && hold.length > 0)
+      return row({ line: ending ?? { text: T.held }, button: stop, facts: [...hold, ...facts] });
     if (run.phase === "build")
       return row({
         line: ending ?? { state: { word: T.building, dot: "busy" }, text: T.follow(run.waiting) },
@@ -719,7 +724,7 @@ function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState
     return row({
       line: ending ?? (runMoves(updates) ? { state: { word: progress, dot: "busy" } } : { text: progress }),
       button: stop,
-      facts: [...inUse(run.inUse), ...facts],
+      facts: [...hold, ...inUse(run.inUse), ...facts],
     });
   }
   // Several boxes that wait by a click each: their waiting ends at once here, that of one in its own row.
@@ -755,6 +760,21 @@ function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState
 function buildFailure(reason: NonNullable<BoxUpdatesView["run"]>["reason"]): string {
   const says: Partial<Record<string, string>> = BOX_TEXTS.image.failed;
   return (reason === null ? undefined : says[reason]) ?? BOX_TEXTS.updateAll.failed;
+}
+
+/**
+ * What stands under the setting *Update boxes automatically* (B41): with *Weekly* its last and its next time, or what is
+ * missing before it can run. `answer`: the boxes answer, whose times are the daemon's.
+ */
+export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesResult>): string {
+  const T = BOX_TEXTS.settings.weekly;
+  if (updates === "off") return T.off;
+  if (answer.state === "reading") return BOX_TEXTS.checking;
+  if (answer.state !== "read" || answer.value.weekly === null) return T.unknown;
+  if (answer.value.image?.askFirst === true) return T.notAllowed;
+  const { last, next } = answer.value.weekly;
+  const follows = T.next(dayClock(Date.parse(next)));
+  return last === null ? follows : `${T.last[last.result](dayClock(Date.parse(last.at)))}. ${follows}.`;
 }
 
 /** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
