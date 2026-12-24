@@ -23,7 +23,7 @@ Install the plugin on the daemon host:
 paseo plugin install npm:paseo-agentbox
 ```
 
-Or install *Agentbox* from the plugin store in Paseo.
+Or install *Agentbox* from the plugin store in Paseo, once it is listed there.
 
 Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
 unexpectedly stops the whole daemon, and with it every agent on the host.
