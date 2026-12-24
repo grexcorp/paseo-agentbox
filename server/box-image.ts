@@ -247,6 +247,7 @@ export class BoxImage {
    * named then, and the user agreed to builds, which load from the same address (B38). Never throws.
    */
   async comparable(): Promise<boolean> {
+    if (!(await this.store.anyNewestAtBuild())) return false;
     const name = await this.listImage();
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
     try {

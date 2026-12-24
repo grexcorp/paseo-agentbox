@@ -82,6 +82,11 @@ export class BoxImageStore {
     await this.save(known);
   }
 
+  /** Whether any image's versions at its build are noted; asks Podman nothing. Never throws. */
+  async anyNewestAtBuild(): Promise<boolean> {
+    return [...(await this.known()).values()].some(({ newest }) => newest !== undefined);
+  }
+
   /** What npm named as newest when the image `id` was built, null when that was not noted. Never throws. */
   async newestAtBuild(id: string): Promise<ToolVersions | null> {
     return (await this.known()).get(id)?.newest ?? null;
