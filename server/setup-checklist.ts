@@ -373,11 +373,14 @@ function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean)
  */
 function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
-  const usable = podman.light === "green" || podman.reason === "podmanLate";
+  const late = podman.reason === "podmanLate";
+  const usable = podman.light === "green" || late;
+  // Beside a late Podman an image it did not tell of is not known either, never one to build.
+  const buildable = late && facts.image.present === null && facts.image.buildable ? "late" : facts.image.buildable;
   const image =
     podman.reason === "programRefused" && facts.image.present !== true
       ? podman
-      : judgeImage({ ...facts.image, buildable: usable && facts.image.buildable });
+      : judgeImage({ ...facts.image, buildable: usable && buildable });
   return [setupLine("podman", podman, true), setupLine("image", image, true)];
 }
 

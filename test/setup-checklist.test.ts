@@ -1293,6 +1293,19 @@ test("B238: a caller with more time than a hook waits for a slow Podman and goes
   assert.equal(await w.start(110_000), null, w.logs.join(" | "));
 });
 
+test("B238: while podman info is late, an image nothing is known of is late too, never one to build; what is known of it stays", async () => {
+  const late = { onPath: true, info: "late" as const };
+  const unknown = { present: null, askFirst: false, building: false, buildable: true };
+  for (const [image, light, reason] of [
+    [unknown, "red", "podmanLate"],
+    [{ ...unknown, building: true }, "yellow", "imageBuilding"],
+    [{ ...unknown, present: true }, "green", "imageReady"],
+    [{ ...unknown, present: false }, "yellow", "imageMissing"],
+    [{ ...unknown, buildable: false }, "red", "imageNotBuildable"],
+  ] as const)
+    assert.deepEqual(await judged("image", { podman: late, image }), { light, reason });
+});
+
 test("B238: a late answer is a red line in the tab that closes starts", async () => {
   const w = answeringHost();
   Object.assign(w.answers, { info: LATE, file: LATE });

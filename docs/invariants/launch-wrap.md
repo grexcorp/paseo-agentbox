@@ -71,7 +71,9 @@ place of a late one, and a late one that closes is not kept: the next start asks
   is known to be wrong goes before a late answer, also while Podman still hangs", "B238: whatever Podman answers, a start
   goes on only with an answered podman info and an image that is there or can be built", "B238: a Podman that goes from
   the PATH while it is asked, or comes anew and is late, starts nothing", "B238: a caller with more time than a hook waits
-  for a slow Podman and goes on", "B238: a late answer is a red line in the tab that closes starts", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
+  for a slow Podman and goes on", "B238: while podman info is late, an image
+  nothing is known of is late too, never one to build; what is known of it stays", "B238: a late answer is a red line in
+  the tab that closes starts", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
   to install, but closes no start", "B151: a wrap missing, a provider list unread and another provider in box mode still
   close every start" (`test/setup-checklist.test.ts`)
 
