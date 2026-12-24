@@ -164,9 +164,17 @@ test("B235 with a real Podman over its socket: a helper whose call ended before 
   const first = await build();
 
   const socket = join(base, "podman.sock");
-  const service = spawn(podman, ["system", "service", "--time=0", `unix://${socket}`], { stdio: "ignore" });
+  const service = spawn(podman, ["--log-level=info", "system", "service", "--time=0", `unix://${socket}`], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
   started.push(service);
+  let said = "";
+  service.stderr.on("data", (chunk: Buffer) => (said += chunk.toString()));
   await until(() => existsSync(socket), "the Podman service's socket", { timeoutMs: 30_000, everyMs: 100 });
+  const remote = { env: { ...daemonEnv, CONTAINER_HOST: `unix://${socket}` } };
+  // The socket is there before the service has read its storage, which takes the same lock: it answers once first.
+  const answered = spawnSync("/usr/bin/podman", ["ps"], { ...remote, encoding: "utf8", timeout: 60_000 });
+  assert.equal(answered.status, 0, `${answered.stderr}\n${said}`);
 
   // Podman is busy: its lock on the containers is held here, so the service waits with the container it is asked for.
   const lock = join(base, "storage", "overlay-containers", "containers.lock");
@@ -186,7 +194,7 @@ test("B235 with a real Podman over its socket: a helper whose call ended before 
   const own = join(base, "own-containerfile");
   writeFileSync(own, "ARG BOX_IMAGE\n");
   const client = spawn("/usr/bin/podman", [...podmanOwnReadArgv(own, 64 * 1024)], {
-    env: { ...daemonEnv, CONTAINER_HOST: `unix://${socket}` },
+    ...remote,
     stdio: "ignore",
   });
   started.push(client);
@@ -209,7 +217,9 @@ test("B235 with a real Podman over its socket: a helper whose call ended before 
       State: string;
       ImageID: string;
     }>;
-  await until(() => helpers().length === 1, "the helper's container", { timeoutMs: 60_000, everyMs: 200 });
+  await until(() => helpers().length === 1, "the helper's container", { timeoutMs: 60_000, everyMs: 200 }).catch(
+    (error: unknown) => assert.fail(`${String(error)}\n${said.slice(-4000)}`),
+  );
   const [left] = helpers();
   assert.deepEqual([left!.State, left!.ImageID], ["created", first]);
 
