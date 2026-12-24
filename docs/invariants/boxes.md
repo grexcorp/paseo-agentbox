@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -1383,3 +1383,54 @@ is not busy (B9). An opened row says when the box has another number than is set
   opened row's each further one", "B197: a box with another number of previews than set says so in its opened row; one
   without a preview, or while the setting is not read, says nothing", "B197: a further preview port that is taken names
   the other way out, a lower number; the first one does not" (`test/boxes.view.test.ts`)
+
+### B40
+
+*Update* of a box and *Update All* go through one queue (`server/box-updates.ts`), asked for through
+`agentbox.boxes.update`. An update is *Set Up Again* (B30) with another image: a click's takes the image that is there
+while it is younger than `RECENT_IMAGE_MS`, else a new build; *Update All* builds exactly once, then each of its boxes
+takes the image that is there, also one that waits for days. The queue starts each update as a job of its box
+(`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
+(B32): no button and no file updates a box something runs in.
+
+- **Waiting.** Every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
+  Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
+  then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
+- **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
+  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one is under way starts nothing.
+- **The boxes of a run** are those of the list at the click, the shared box and boxes without a project too. One without a
+  record or whose project folder is gone is passed over and named (`skipped`).
+- **Kept in `box-updates.json`:** what waits, how far the run is, and each box's failed update. What the user asks for
+  counts once it is written, and is refused (`notSaved`) when that fails; what happened to a box counts at once and is
+  written again at each look, and at the plugin's stop, until that works. A file that can't be read is not written over
+  and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
+- **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
+  are left. A job the plugin's stop ended is no failure. The queue goes on only once the settings were read, so a new
+  box gets the CA launches get.
+- **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
+  is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
+  reason, and no further box is touched.
+- **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
+  leaves the queue, and one made with its name inherits nothing.
+
+**Test:**
+
+- "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
+  another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
+  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: what
+  waits outlives a restart: the box in use is updated once it is free, without another build", "B40: a restart during the
+  build begins the run anew with a build, and no box was touched before", "B40: a restart during the swap goes on with the
+  boxes that are left, and the one cut off is no failure", "B40: a box that fails doesn't hold up the others; its reason
+  and time stay over a restart, are not tried again by themselves, and go with the next success", "B40: a build that fails
+  stands once at the run, also after a restart, and no box is touched", "B40: a run whose image went meanwhile and can't be
+  built again ends once at the run, not at each box", "B40: waiting ends for one box and for all, and those boxes stay as
+  they are", "B40: a deleted box leaves the queue, and a new one of its name inherits neither its waiting nor its failure",
+  "B40: the user's own actions go on during a run: a job stays free, and a box with another job is updated after it", "B40:
+  a program without a session is asked for seldom, not at every look, and the box follows once it ended", "B40: a click
+  that can't be written is refused and changes nothing; what happened to a box is written once that works again", "B40: a
+  file that is no queue is none, with a log line; one that can't be read is not written over", "B40: an update is no action
+  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
+  waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
+  the one new image" (`test/box-updates.test.ts`)
+- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited"
+  (`test/boxes-interface.test.ts`)

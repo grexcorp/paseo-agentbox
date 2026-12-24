@@ -1,0 +1,98 @@
+import { z } from "zod";
+import { BOX_JOB_FAILURES } from "./box-actions";
+import { BOX_NAME_PATTERN, isPreviewPort } from "./box-record";
+
+/*
+ * *Update* of a box and *Update All* (invariant B40), as the app asks for them and the boxes answer shows them. The
+ * queue behind it: `server/box-updates.ts`.
+ */
+
+const nameSchema = z.string().regex(BOX_NAME_PATTERN);
+
+/** What the app may ask: update one box or all, or end the waiting of one box or of all. No other key. */
+export const boxUpdateInputSchema = z.discriminatedUnion("ask", [
+  z.object({ ask: z.literal("update"), name: nameSchema }).strict(),
+  z.object({ ask: z.literal("updateAll") }).strict(),
+  z.object({ ask: z.literal("stopWaiting"), name: nameSchema }).strict(),
+  z.object({ ask: z.literal("stopWaitingAll") }).strict(),
+]);
+export type BoxUpdateInput = z.output<typeof boxUpdateInputSchema>;
+
+/** Why a box can't be updated at all: the plugin has no record of it, or its project folder is gone. */
+export const BOX_NOT_UPDATABLE = ["noRecord", "noProjectFolder"] as const;
+export type BoxNotUpdatable = (typeof BOX_NOT_UPDATABLE)[number];
+
+/** Why nothing was changed. */
+export const BOX_UPDATE_REFUSALS = [
+  ...BOX_NOT_UPDATABLE,
+  /** *Update All*: the box list could not be read, so it is not known which boxes there are. */
+  "noList",
+  /** *Update All*: there is no box that can be updated. */
+  "noBoxes",
+  /** The queue's file could not be read or written: what waits would not outlive a restart. */
+  "notSaved",
+  /** The plugin's stop has begun. */
+  "stopping",
+] as const;
+
+/** `ok` also when there was nothing to change: the box waits already, or *Update All* is under way. */
+export const boxUpdateAnswerSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: z.enum(BOX_UPDATE_REFUSALS) }),
+]);
+export type BoxUpdateAnswer = z.output<typeof boxUpdateAnswerSchema>;
+
+/** A box's last update that failed: a fixed text as a job's, the port with `PREVIEW_PORT_TAKEN`, and when. */
+export const boxUpdateFailureSchema = z.object({
+  name: nameSchema,
+  reason: z.enum(BOX_JOB_FAILURES),
+  port: z.number().refine(isPreviewPort).optional(),
+  at: z.string(),
+});
+export type BoxUpdateFailure = z.output<typeof boxUpdateFailureSchema>;
+
+/** A box *Update All* passed over, and why. */
+export const boxSkippedSchema = z.object({ name: nameSchema, why: z.enum(BOX_NOT_UPDATABLE) });
+
+/**
+ * Where *Update All* is: `build` its one image build, `swap` the boxes one after another (also while some only wait),
+ * `done` no box waits any more, `failed` the build failed and no further box is touched.
+ */
+export const UPDATE_RUN_PHASES = ["build", "swap", "done", "failed"] as const;
+
+const count = z.number().int().nonnegative();
+
+/**
+ * The updates in the boxes answer. A box being updated right now is a running job (`action` `update` in the answer's
+ * `jobs`) and is not in `waiting`.
+ */
+export const boxUpdatesSchema = z.object({
+  /** The *Update All* under way, else the last one; null before the first. */
+  run: z
+    .object({
+      phase: z.enum(UPDATE_RUN_PHASES),
+      /** Only for `failed`: why the build failed. */
+      reason: z.enum(BOX_JOB_FAILURES).nullable(),
+      startedAt: z.string(),
+      /** Null while it is under way. */
+      endedAt: z.string().nullable(),
+      /** The boxes of the run: `updated + failed + left + waiting + updating`. A box deleted meanwhile is in none. */
+      total: count,
+      updated: count,
+      failed: count,
+      /** Boxes whose waiting the user ended, or that a failed build left as they were. */
+      left: count,
+      waiting: count,
+      updating: count,
+      skipped: z.array(boxSkippedSchema),
+    })
+    .nullable(),
+  /**
+   * The boxes that wait, by a click or in the run: for the run's image (`build`), until nothing runs in the box any more
+   * (`use`: an agent, a terminal, a service or another program), or for their turn (`turn`).
+   */
+  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["build", "use", "turn"]) })),
+  /** Each box's failed update, until one succeeds. */
+  failures: z.array(boxUpdateFailureSchema),
+});
+export type BoxUpdatesView = z.output<typeof boxUpdatesSchema>;

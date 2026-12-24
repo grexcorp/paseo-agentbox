@@ -2,6 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
+import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
@@ -294,6 +295,8 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
  * `homesWithoutRecord` lists, in box mode, the box homes no record gives to a project: *Create Box* of such a name asks
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
+ * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
+ * that is not known.
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -312,6 +315,7 @@ export const boxesRpc = defineRpc({
       image: boxImageSchema.nullable(),
       attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
       homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
+      updates: boxUpdatesSchema.nullable(),
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),
@@ -327,6 +331,16 @@ export const boxActionRpc = defineRpc({
   name: "agentbox.boxes.action",
   input: boxActionInputSchema,
   output: boxActionAnswerSchema,
+});
+
+/**
+ * *Update* of a box, *Update All* and the end of waiting (`shared/box-updates.ts`, `server/box-updates.ts`). Answers once
+ * what was asked for is kept, never waiting for a build or a box; how it goes shows in the boxes answer's `updates`.
+ */
+export const boxUpdateRpc = defineRpc({
+  name: "agentbox.boxes.update",
+  input: boxUpdateInputSchema,
+  output: boxUpdateAnswerSchema,
 });
 
 /**

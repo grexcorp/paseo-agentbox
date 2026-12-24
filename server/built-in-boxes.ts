@@ -25,6 +25,7 @@ import {
   type BoxRecord,
 } from "../shared/box-record";
 import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
+import type { BoxNotUpdatable } from "../shared/box-updates";
 import type { PreviewBase } from "../shared/preview-base";
 import type { HomeWithoutRecord } from "../shared/rpc";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -670,6 +671,18 @@ export class BuiltInBoxes {
   /** Whether the box `name` has a record (a box made, also one deleted without its data). */
   async hasRecord(name: string): Promise<boolean> {
     return (await this.record(name)) !== null;
+  }
+
+  /**
+   * Why the box `name` can't be updated at all, null when it can: without a record or its project folder *Set Up Again*
+   * has nothing to go by. Only a first look, `renew` checks all of it. Never throws.
+   */
+  async notUpdatable(name: string): Promise<BoxNotUpdatable | null> {
+    const record = await this.record(name);
+    if (record === null) return "noRecord";
+    if (record.project === null) return null;
+    const there = await lstat(record.project).catch(() => null);
+    return there?.isDirectory() === true ? null : "noProjectFolder";
   }
 
   /**

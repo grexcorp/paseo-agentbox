@@ -25,7 +25,7 @@ import {
 } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import { boxActionRpc, boxesRpc } from "../shared/rpc";
+import { boxActionRpc, boxesRpc, boxUpdateRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import {
   builtInBoxesFor,
@@ -1290,6 +1290,39 @@ test("B8: a read after a stop starts no program", async () => {
   assert.deepEqual(logs, ["box list: stopped with the plugin"]);
 });
 
+test("B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(fullEnv(dir));
+  // As an earlier plugin left it: a box that waits, whose project folder is gone meanwhile.
+  const kept = join(h.dir, "data");
+  mkdirSync(join(kept, "boxes", "web"), { recursive: true });
+  const record = { port: 47100, project: join(dir, "web"), worktrees: null };
+  writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify(record));
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
+  const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates;
+  await until(async () => (await updates())?.failures.length === 1, "the box that waited had its try");
+  const { waiting, failures } = (await updates())!;
+  assert.deepEqual([waiting, failures.map(({ name, reason }) => [name, reason])], [[], [["web", "no project folder"]]]);
+
+  const ask = async (input: unknown) => boxUpdateRpc.output.parse(await h.rpc("agentbox.boxes.update", input));
+  assert.deepEqual(await ask({ ask: "update", name: "web" }), { ok: false, reason: "noProjectFolder" });
+  assert.deepEqual(await ask({ ask: "update", name: "api" }), { ok: false, reason: "noRecord" });
+  assert.deepEqual(await ask({ ask: "updateAll" }), { ok: false, reason: "noBoxes" });
+  assert.deepEqual(await ask({ ask: "stopWaiting", name: "web" }), { ok: true });
+  assert.deepEqual(await ask({ ask: "stopWaitingAll" }), { ok: true });
+  for (const bad of [
+    {},
+    { ask: "renew" },
+    { ask: "update" },
+    { ask: "update", name: "../x" },
+    { ask: "updateAll", name: "web" },
+  ])
+    assert.equal(boxUpdateRpc.input.safeParse(bad).success, false, JSON.stringify(bad));
+  assert.ok(logs.includes("box action: update web: failed (the project folder is not there)"), logs.join("\n"));
+  await stop();
+});
+
 test("boxes rpc: without Podman on the PATH, no box list and no log line", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agentbox.boxes", {});
@@ -1305,6 +1338,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
+      updates: { run: null, waiting: [], failures: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

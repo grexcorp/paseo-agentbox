@@ -12,6 +12,9 @@ import { BOX_NAME_PATTERN } from "./boxes";
 /** The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). */
 export const BOX_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
+/** What a job on a box does: such an action, or an update, which only the queue of updates starts (`shared/box-updates.ts`). */
+export const BOX_JOB_ACTIONS = [...BOX_ACTIONS, "update"] as const;
+export type BoxJobAction = (typeof BOX_JOB_ACTIONS)[number];
 
 export { NO_BOX };
 
@@ -247,7 +250,7 @@ export const BOX_JOB_FAILURES = [
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
 export const boxJobSchema = z.object({
-  action: z.enum(BOX_ACTIONS),
+  action: z.enum(BOX_JOB_ACTIONS),
   name: z.string().regex(BOX_NAME_PATTERN),
   data: z.boolean(),
   state: z.enum(BOX_JOB_STATES),

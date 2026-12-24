@@ -3,7 +3,7 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
-  type BoxAction,
+  type BoxJobAction,
   type BoxActionAnswer,
   type HomeChoice,
 } from "../shared/box-actions";
@@ -122,7 +122,8 @@ export const BOX_TEXTS = {
     stop: "Stopping…",
     start: "Starting…",
     rm: "Deleting…",
-  } satisfies Record<BoxAction, string>,
+    update: "Updating…",
+  } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
   verbs: {
     new: "create",
@@ -130,7 +131,8 @@ export const BOX_TEXTS = {
     stop: "stop",
     start: "start",
     rm: "delete",
-  } satisfies Record<BoxAction, string>,
+    update: "update",
+  } satisfies Record<BoxJobAction, string>,
 
   start: "Start",
   stop: "Stop",

@@ -1,4 +1,4 @@
-import type { BoxAction, BoxJob } from "../shared/box-actions";
+import type { BoxAction, BoxJob, BoxJobAction } from "../shared/box-actions";
 import { boxesForProjects, boxNameOf, type Box } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -35,7 +35,7 @@ export interface BoxesRead {
   /** The first job of each name in the list, as a walk with `find` would meet it: the one a row tells of. */
   jobs: ReadonlyMap<string, BoxJob>;
   /** The action under way at a box name: its job (`jobs`) while under way, else one this tab sent; null when none is. */
-  busy: (name: string) => BoxAction | null;
+  busy: (name: string) => BoxJobAction | null;
   /** When the list was read, as the server wrote it. */
   checkedAt: string;
 }
@@ -88,7 +88,7 @@ export function boxStateFact(box: Box): string | null {
 }
 
 /** A box's state line: the action under way, else the box's state; null without a box and with nothing under way. */
-export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null {
+export function boxLine(box: Box | null, busy: BoxJobAction | null): BoxLine | null {
   if (busy !== null) return { word: BOX_TEXTS.underWay[busy], dot: "busy" };
   if (box === null) return null;
   if (boxNoNetwork(box)) return { word: BOX_TEXTS.noNetwork, dot: "bad" };
@@ -128,7 +128,7 @@ export function boxStates(
   // One map, not a walk per box.
   const byName = new Map<string, BoxJob>();
   for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
-  const busy = (name: string): BoxAction | null => {
+  const busy = (name: string): BoxJobAction | null => {
     const job = byName.get(name);
     if (job && underWay(job, checkedAt)) return job.action;
     return pending.get(name) ?? null;

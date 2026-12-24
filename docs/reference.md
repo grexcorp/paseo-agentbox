@@ -191,6 +191,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
   ([Setup](setup.md#built-in-boxes)).
+- `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
+  failed update, so a restart goes on with them.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token
@@ -368,7 +370,8 @@ instead, never a clear.
   minutes ([how long and how many](setup.md#boxes)). A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused.
+  Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every field:
+  `shared/box-updates.ts`), `null` while the plugin can't read its file of them.
 - `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
@@ -379,6 +382,11 @@ instead, never a clear.
   `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
   begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
 
+- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
+  name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
+  box waits already or an *Update All* is under way, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notSaved` (the plugin
+  could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
 - `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;
   it changes nothing.

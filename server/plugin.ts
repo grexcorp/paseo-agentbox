@@ -10,6 +10,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  boxUpdateRpc,
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
@@ -695,6 +696,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Paseo reruns the open hook of every live agent when the plugin starts. Hooks wait for the
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
+  // Only now a box gets the CA launches get. A start whose settings can't be read goes on too, as *Create Box* does.
+  const goOnUpdating = () => boxes.goOnUpdating();
+  void initialLoad.then(goOnUpdating, goOnUpdating);
   const unsubscribe = settingsHandle.subscribe(() => {
     retries.changed();
     void applySaved();
@@ -986,6 +990,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // The app's background fetch holds its box as a chat does, but nobody sees one to close.
     await appGit?.endBackground(input.name);
     return boxes.act(input, () => projectFolders(paseo));
+  });
+
+  // Never waits for a build or a box; what waits comes with the boxes answer.
+  host.handle(boxUpdateRpc, async (input) => {
+    // As for an action: the app's background fetch is not to keep the box waiting.
+    if (input.ask === "update") await appGit?.endBackground(input.name);
+    return boxes.update(input);
   });
 
   // Answers at once; the build's progress comes with the boxes answer's image line.

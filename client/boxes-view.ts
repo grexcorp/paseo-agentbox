@@ -11,6 +11,7 @@ import {
   PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
   type BoxAction,
+  type BoxJobAction,
   type BoxActionAnswer,
   type BoxActionInput,
   type BoxJob,
@@ -246,7 +247,7 @@ const called = (name: string) => (name === NO_BOX ? BOX_TEXTS.shared : name);
 /** What the row knows about the box's latest job and the latest refused call. */
 interface Activity {
   /** The action under way, from a job or a request sent. */
-  busy: BoxAction | null;
+  busy: BoxJobAction | null;
   notices: RowNotice[];
   /** The technical reason of what went wrong last: a refused call's error, else a job's fixed reason; null for none. */
   error: string | null;
@@ -349,7 +350,7 @@ function nextButton(
   { projectId }: RowBase,
   name: string,
   box: Box | null,
-  busy: BoxAction | null,
+  busy: BoxJobAction | null,
   preview: PreviewLink | null,
   home: HomeWithoutRecord | null,
   asked: boolean,

@@ -1,0 +1,587 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { BOX_JOB_FAILURES, type BoxJob } from "../shared/box-actions";
+import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
+import { BOX_NAME_PATTERN } from "../shared/boxes";
+import {
+  boxSkippedSchema,
+  boxUpdateFailureSchema,
+  UPDATE_RUN_PHASES,
+  type BoxUpdateAnswer,
+  type BoxUpdateFailure,
+  type BoxUpdateInput,
+  type BoxUpdatesView,
+} from "../shared/box-updates";
+import type { BoxActions } from "./box-actions";
+import type { BoxImage } from "./box-image";
+import { sessionHolds } from "./box-lock";
+import type { BoxSource } from "./box-source";
+import type { BoxOutcome, BuiltInBoxes } from "./built-in-boxes";
+import type { DataFolder } from "./data-dir";
+import type { Registrar, Registration } from "./lifetime";
+import { errorCode, logLine, outside, type LogText } from "./log-text";
+import { wallMs } from "./time";
+
+/** The queue's file in the plugin's data folder. */
+export const UPDATES_FILE = "box-updates.json";
+/** How often the boxes that wait are looked at: their session files are read, Podman is not asked. */
+export const UPDATE_LOOK_MS = 10_000;
+/**
+ * How long a box waits for its next try when something without a session runs in it (B32), found so twice in a row (once
+ * may be a session that just ended): only Podman can tell that, under the box's lock, so it is asked seldom.
+ */
+export const UPDATE_TRY_AGAIN_MS = 5 * 60_000;
+/** The most boxes of *Update All* updated at once, and with those a click asked for: one job stays free (`BOX_JOB_LIMIT`). */
+export const RUN_UPDATES_AT_ONCE = 2;
+export const UPDATES_AT_ONCE = 3;
+
+const runBoxStates = ["waiting", "updated", "failed", "left"] as const;
+type RunBoxState = (typeof runBoxStates)[number];
+
+/** An *Update All*: its boxes as they were at the click, each with how far it is. */
+interface Run {
+  id: string;
+  phase: (typeof UPDATE_RUN_PHASES)[number];
+  reason: BoxUpdateFailure["reason"] | null;
+  startedAt: string;
+  endedAt: string | null;
+  boxes: ReadonlyMap<string, RunBoxState>;
+  skipped: z.output<typeof boxSkippedSchema>[];
+}
+
+/** An *Update* of one box that waits; the object tells it from a later click on the same box. */
+interface Click {
+  since: string;
+}
+
+/** What the queue knows and its file holds; never changed, only replaced. A box waits by a click or in the run, not both. */
+interface State {
+  run: Run | null;
+  clicks: ReadonlyMap<string, Click>;
+  failures: ReadonlyMap<string, BoxUpdateFailure>;
+}
+
+const EMPTY: State = { run: null, clicks: new Map(), failures: new Map() };
+
+const nameSchema = z.string().regex(BOX_NAME_PATTERN);
+const fileSchema = z.object({
+  run: z
+    .object({
+      id: z.string(),
+      phase: z.enum(UPDATE_RUN_PHASES),
+      reason: z.enum(BOX_JOB_FAILURES).nullable(),
+      startedAt: z.string(),
+      endedAt: z.string().nullable(),
+      boxes: z.array(z.object({ name: nameSchema, state: z.enum(runBoxStates) })),
+      skipped: z.array(boxSkippedSchema),
+    })
+    .nullable(),
+  clicks: z.array(z.object({ name: nameSchema, since: z.string() })),
+  failures: z.array(boxUpdateFailureSchema),
+});
+
+function stateText({ run, clicks, failures }: State): string {
+  const file: z.input<typeof fileSchema> = {
+    run: run === null ? null : { ...run, boxes: [...run.boxes].map(([name, state]) => ({ name, state })) },
+    clicks: [...clicks].map(([name, { since }]) => ({ name, since })),
+    failures: [...failures.values()],
+  };
+  return `${JSON.stringify(file)}\n`;
+}
+
+/** The state in the text of its file; throws when it is not one. */
+function parseState(text: string): State {
+  const { run, clicks, failures } = fileSchema.parse(JSON.parse(text));
+  return {
+    run: run === null ? null : { ...run, boxes: new Map(run.boxes.map(({ name, state }) => [name, state])) },
+    clicks: new Map(clicks.map(({ name, since }) => [name, { since }])),
+    failures: new Map(failures.map((failure) => [failure.name, failure])),
+  };
+}
+
+const underWay = (run: Run | null): run is Run => run !== null && (run.phase === "build" || run.phase === "swap");
+/** Whether the box `name` waits in the run, also for the run's image. */
+const inRun = ({ run }: State, name: string): boolean => underWay(run) && run.boxes.get(name) === "waiting";
+
+function without<T>(map: ReadonlyMap<string, T>, name: string): ReadonlyMap<string, T> {
+  if (!map.has(name)) return map;
+  const rest = new Map(map);
+  rest.delete(name);
+  return rest;
+}
+
+/** `run` with its waiting boxes left as they are. */
+const allLeft = (run: Run): Run => ({
+  ...run,
+  boxes: new Map([...run.boxes].map(([name, state]) => [name, state === "waiting" ? "left" : state])),
+});
+
+const withBox = (run: Run, name: string, state: RunBoxState): Run => ({
+  ...run,
+  boxes: new Map(run.boxes).set(name, state),
+});
+
+export interface BoxUpdatesOptions {
+  /** Runs an update as a job of the box, so at most one job works on a box. */
+  actions: Pick<BoxActions, "update">;
+  image: Pick<BoxImage, "fresh">;
+  source: Pick<BoxSource, "read">;
+  builtIn: Pick<BuiltInBoxes, "hasRecord" | "notUpdatable">;
+  stateFolder: (name: string) => string;
+  data: DataFolder;
+  lifetime: Registrar;
+  log: (text: LogText) => void;
+  now?: () => number;
+}
+
+/**
+ * The queue of *Update* and *Update All* (B40). Which boxes wait, how far the run is and each box's failed update lie in
+ * one file (`UPDATES_FILE`), so they outlive a restart. A box that waits is looked at every `UPDATE_LOOK_MS`: while a
+ * session holds it (`sessionHolds`) nothing is asked of Podman; else it gets a job (`BoxActions.update`), and only that
+ * job's lock decides whether the box is free (B32). *Update All* builds once, then its boxes take the image that is
+ * there. What the user asks for counts once it is written; what happened to a box counts at once and is written until
+ * that works.
+ */
+export class BoxUpdates {
+  private state: State = EMPTY;
+  /** The read of the file; null before it and after one that failed, so the next caller reads again. */
+  private loading: Promise<boolean> | null = null;
+  private loaded = false;
+  /** Whether the file is older than `state`, and the writes, one after another. */
+  private unsaved = false;
+  private writes: Promise<unknown> = Promise.resolve();
+  /** The updates under way: for which run (null for a click) and which click. */
+  private readonly active = new Map<string, { run: string | null; click: Click | null }>();
+  /** The boxes a session held at the last look, and those that wait for their next try, each with what ends that. */
+  private held: ReadonlySet<string> = new Set();
+  private readonly later = new Map<string, () => void>();
+  /** The boxes whose last try found something without a session. */
+  private readonly usedOnce = new Set<string>();
+  /** Whether the queue goes on (`begin`), a look is under way, and another one is to follow it. */
+  private open = false;
+  private looking = false;
+  private again = false;
+  /** What the queue does by itself now, for `settled`. */
+  private readonly work = new Set<Promise<unknown>>();
+  private readonly registration: Registration;
+  private readonly now: () => number;
+
+  constructor(private readonly options: BoxUpdatesOptions) {
+    this.now = options.now ?? wallMs;
+    this.registration = options.lifetime.own("begin", () => undefined);
+    // What was not written yet is tried once more, so the next start knows it.
+    options.lifetime.own("write", async () => {
+      this.save();
+      await this.writes;
+    });
+  }
+
+  /**
+   * Goes on with what waited when the plugin ended: a run cut off in its build builds anew, the boxes that wait are
+   * looked at from now on. Called once, at the plugin's start. Never throws.
+   */
+  async begin(): Promise<void> {
+    this.open = true;
+    this.registration.every(UPDATE_LOOK_MS, () => this.tick());
+    if (await this.load()) this.goOn();
+  }
+
+  /** Does what `input` asks for, or says why not. Never waits for a build or a box. Never throws. */
+  async ask(input: BoxUpdateInput): Promise<BoxUpdateAnswer> {
+    if (this.registration.begun) return { ok: false, reason: "stopping" };
+    if (!(await this.load())) return { ok: false, reason: "notSaved" };
+    if (input.ask === "update") return this.updateOne(input.name);
+    if (input.ask === "updateAll") return this.updateAll();
+    const { ask } = input;
+    const name = ask === "stopWaiting" ? input.name : null;
+    return this.asked((state) => {
+      const { run } = state;
+      if (name === null)
+        return state.clicks.size === 0 && !underWay(run)
+          ? state
+          : { ...state, clicks: new Map(), run: underWay(run) ? allLeft(run) : run };
+      if (!state.clicks.has(name) && !inRun(state, name)) return state;
+      return {
+        ...state,
+        clicks: without(state.clicks, name),
+        run: run !== null && inRun(state, name) ? withBox(run, name, "left") : run,
+      };
+    });
+  }
+
+  private async updateOne(name: string): Promise<BoxUpdateAnswer> {
+    const why = await this.options.builtIn.notUpdatable(name);
+    if (why !== null) return { ok: false, reason: why };
+    const click: Click = { since: this.time() };
+    const answer = await this.asked((state) =>
+      state.clicks.has(name) || inRun(state, name)
+        ? state
+        : { ...state, clicks: new Map(state.clicks).set(name, click) },
+    );
+    // A new click tries at once, also a box that waits for its next try.
+    if (answer.ok) this.tryNow(name);
+    return answer;
+  }
+
+  private async updateAll(): Promise<BoxUpdateAnswer> {
+    if (underWay(this.state.run)) return { ok: true };
+    const list = await this.options.source.read();
+    if (!list.available) return { ok: false, reason: "noList" };
+    const checked = await Promise.all(
+      list.boxes.map(async ({ name }) => ({ name, why: await this.options.builtIn.notUpdatable(name) })),
+    );
+    const boxes = checked.filter(({ why }) => why === null).map(({ name }) => name);
+    if (boxes.length === 0) return { ok: false, reason: "noBoxes" };
+    const run: Run = {
+      id: randomUUID(),
+      phase: "build",
+      reason: null,
+      startedAt: this.time(),
+      endedAt: null,
+      boxes: new Map(boxes.map((name) => [name, "waiting"])),
+      skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),
+    };
+    const answer = await this.asked((state) => {
+      if (underWay(state.run)) return state;
+      // The run takes a box over that waits by a click.
+      const clicks = new Map([...state.clicks].filter(([name]) => !run.boxes.has(name)));
+      return { ...state, run, clicks };
+    });
+    if (answer.ok) this.build(run.id);
+    return answer;
+  }
+
+  /**
+   * How a job on a box ended (`BoxActions`, for every action, called in the same step that ends the job): what waits for
+   * the box follows from it. Never throws.
+   */
+  ended(job: BoxJob, outcome: BoxOutcome): void {
+    if (!this.loaded) {
+      // Nothing is written over a file that is not read yet.
+      void this.track(this.load().then((there) => (there ? this.ended(job, outcome) : undefined)));
+      return;
+    }
+    const { name, action } = job;
+    const mine = action === "update" ? (this.active.get(name) ?? null) : null;
+    if (action === "update") this.active.delete(name);
+    if (outcome.kind !== "inUse") this.usedOnce.delete(name);
+    if (outcome.kind === "done") {
+      if (action === "rm" || action === "new") this.forget(name);
+      else if (action === "update") this.updated(name, mine);
+      else if (action === "renew") this.updated(name, null);
+    } else if (action === "update" && !this.registration.begun) {
+      // Once the stop has begun a job ends for that alone: the box still waits, and the next start goes on.
+      if (outcome.kind === "inUse") this.tryLater(name);
+      else
+        this.failed(
+          job,
+          mine,
+          outcome.kind === "failed" && (outcome.build === true || outcome.failure === "ownContainerfile"),
+        );
+    }
+    this.look();
+  }
+
+  /** A box of this name was deleted or made: nothing of the one before counts for it (docs/classes/state-per-box-name.md). */
+  private forget(name: string): void {
+    this.tryNow(name);
+    this.happened((state) => ({
+      run: state.run === null ? null : { ...state.run, boxes: without(state.run.boxes, name) },
+      clicks: without(state.clicks, name),
+      failures: without(state.failures, name),
+    }));
+  }
+
+  /** The box runs a new image: by the update `mine`, or by *Set Up Again* (null). */
+  private updated(name: string, mine: { run: string | null; click: Click | null } | null): void {
+    this.happened((state) => {
+      const { run, clicks } = state;
+      // A click made since, or a run begun since, is still to be done: it may be for a newer image.
+      const clicked = mine === null || clicks.get(name) === mine.click;
+      const counts = run !== null && run.phase !== "build" && run.boxes.has(name);
+      const ran = counts && (mine === null || mine.run === run.id || run.boxes.get(name) !== "waiting");
+      return {
+        run: ran ? withBox(run, name, "updated") : run,
+        clicks: clicked ? without(clicks, name) : clicks,
+        failures: without(state.failures, name),
+      };
+    });
+  }
+
+  /** The update `mine` failed as `job` says; `image`: for want of an image, which ends the whole run it belongs to. */
+  private failed(job: BoxJob, mine: { run: string | null; click: Click | null } | null, image: boolean): void {
+    const { name, reason, port } = job;
+    const why = reason ?? "could not start";
+    this.happened((state) => {
+      const { run, clicks, failures } = state;
+      const ofRun = run !== null && mine !== null && mine.run === run.id;
+      if (ofRun && image) return underWay(run) ? { ...state, run: this.buildFailed(run, why) } : state;
+      const failure: BoxUpdateFailure = { name, reason: why, ...(port === undefined ? {} : { port }), at: this.time() };
+      return {
+        run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : run,
+        clicks: mine !== null && clicks.get(name) === mine.click ? without(clicks, name) : clicks,
+        failures: new Map(failures).set(name, failure),
+      };
+    });
+  }
+
+  private buildFailed(run: Run, reason: BoxUpdateFailure["reason"]): Run {
+    return { ...allLeft(run), phase: "failed", reason, endedAt: this.time() };
+  }
+
+  /** The updates as the boxes answer gives them; null while the file can't be read, so what waits is not known. */
+  async answer(): Promise<BoxUpdatesView | null> {
+    if (!(await this.load())) return null;
+    const { run, clicks, failures } = this.state;
+    const waiting: BoxUpdatesView["waiting"] = [];
+    const add = (name: string, build: boolean) => {
+      if (!this.active.has(name))
+        waiting.push({ name, for: build ? "build" : this.held.has(name) || this.later.has(name) ? "use" : "turn" });
+    };
+    for (const name of clicks.keys()) add(name, false);
+    if (underWay(run)) for (const name of this.waitingIn(run)) add(name, run.phase === "build");
+    return { run: run === null ? null : this.runView(run), waiting, failures: [...failures.values()] };
+  }
+
+  private runView(run: Run): NonNullable<BoxUpdatesView["run"]> {
+    const counts: Record<RunBoxState | "updating", number> = {
+      waiting: 0,
+      updated: 0,
+      failed: 0,
+      left: 0,
+      updating: 0,
+    };
+    for (const [name, state] of run.boxes) counts[state === "waiting" && this.active.has(name) ? "updating" : state]++;
+    const { phase, reason, startedAt, endedAt, skipped } = run;
+    return { phase, reason, startedAt, endedAt, total: run.boxes.size, ...counts, skipped };
+  }
+
+  private waitingIn(run: Run): string[] {
+    return [...run.boxes].filter(([, state]) => state === "waiting").map(([name]) => name);
+  }
+
+  /** Resolves once the queue does nothing by itself any more: only looks, builds and writes, not the boxes' jobs. */
+  async settled(): Promise<void> {
+    while (this.work.size > 0 || this.unsaved) {
+      const before = this.writes;
+      await Promise.all(this.work);
+      await this.writes;
+      // A write that failed waits for the next look.
+      if (this.work.size === 0 && this.writes === before) return;
+    }
+    await this.writes;
+  }
+
+  private tick(): void {
+    void this.track(
+      this.load().then((there) => {
+        if (!there) return;
+        this.save();
+        this.look();
+      }),
+    );
+  }
+
+  /** What the file said to go on with, once it is read. */
+  private goOn(): void {
+    const { run } = this.state;
+    if (run?.phase === "build") this.build(run.id);
+    this.look();
+  }
+
+  /** The run's one image build (`BoxImage.fresh`: one under way is joined), then its boxes. */
+  private build(id: string): void {
+    if (this.state.run?.id !== id) return;
+    void this.track(
+      this.options.image.fresh(IMAGE_BUILD_TIMEOUT_MS).then((built) => {
+        // Ended with the plugin: the next start builds anew.
+        if (this.registration.begun) return;
+        this.happened((state) => {
+          const { run } = state;
+          if (run?.id !== id || run.phase !== "build") return state;
+          return { ...state, run: built.ok ? { ...run, phase: "swap" } : this.buildFailed(run, built.failure) };
+        });
+        this.look();
+      }),
+    );
+  }
+
+  /** Looks at the boxes that wait, one look at a time; one asked for meanwhile follows. */
+  private look(): void {
+    if (!this.open) return;
+    this.again = true;
+    if (this.looking) return;
+    this.looking = true;
+    void this.track(
+      (async () => {
+        try {
+          while (this.again) {
+            this.again = false;
+            await this.lookOnce();
+          }
+        } finally {
+          this.looking = false;
+        }
+      })(),
+    );
+  }
+
+  private async lookOnce(): Promise<void> {
+    const held = new Set<string>();
+    for (const name of this.due()) {
+      if (this.registration.begun) return;
+      if (this.active.has(name) || this.later.has(name)) continue;
+      // Only a look that saves a job: whether the box is free is decided under its lock. An unreadable one gets the job.
+      if ((await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse") held.add(name);
+      else this.start(name);
+    }
+    this.held = held;
+  }
+
+  /** The boxes whose turn may be now: those a click asked for, then the run's once its image is there. */
+  private due(): string[] {
+    const { run, clicks } = this.state;
+    return [...clicks.keys(), ...(run?.phase === "swap" ? this.waitingIn(run) : [])];
+  }
+
+  /** Starts the update of the box `name` when it still waits and there is room, without a step in between. */
+  private start(name: string): void {
+    const { run, clicks } = this.state;
+    const click = clicks.get(name) ?? null;
+    const ofRun = run?.phase === "swap" && run.boxes.get(name) === "waiting" ? run.id : null;
+    if ((click === null && ofRun === null) || this.registration.begun || this.active.has(name)) return;
+    const runs = [...this.active.values()].filter((update) => update.run !== null).length;
+    if (this.active.size >= UPDATES_AT_ONCE || (ofRun !== null && runs >= RUN_UPDATES_AT_ONCE)) return;
+    // Refused while another job works on the box or no job is free: the next look tries again.
+    if (this.options.actions.update(name, ofRun === null ? "recent" : "there").ok)
+      this.active.set(name, { run: ofRun, click });
+  }
+
+  /**
+   * Something was in the box when its update wanted it. One with a session is found by the looks; without one the box is
+   * tried again at the next look, then every `UPDATE_TRY_AGAIN_MS`.
+   */
+  private tryLater(name: string): void {
+    this.later.get(name)?.();
+    this.later.set(
+      name,
+      this.registration.later(this.usedOnce.has(name) ? UPDATE_TRY_AGAIN_MS : UPDATE_LOOK_MS, () => this.tryNow(name)),
+    );
+    void this.track(
+      sessionHolds(this.options.stateFolder(name)).then((held) => {
+        if (held === null) return;
+        this.usedOnce.delete(name);
+        this.tryNow(name);
+      }),
+    );
+    this.usedOnce.add(name);
+  }
+
+  private tryNow(name: string): void {
+    this.later.get(name)?.();
+    this.later.delete(name);
+    this.look();
+  }
+
+  /** What the user asks for: it counts once it is written, and not at all when that fails. */
+  private async asked(change: (state: State) => State): Promise<BoxUpdateAnswer> {
+    const written = this.writes.then(async () => {
+      const next = this.ending(change(this.state));
+      if (next === this.state) return true;
+      if (!(await this.write(next))) return false;
+      // Anew on what happened meanwhile, which writes itself after this.
+      this.state = this.ending(change(this.state));
+      return true;
+    });
+    this.writes = written;
+    const ok = await written;
+    if (ok) this.look();
+    return ok ? { ok: true } : { ok: false, reason: this.registration.begun ? "stopping" : "notSaved" };
+  }
+
+  /** What happened to a box or the build: it counts at once, and is written again until that works. */
+  private happened(change: (state: State) => State): void {
+    const next = this.ending(change(this.state));
+    if (next === this.state) return;
+    this.state = next;
+    this.unsaved = true;
+    this.save();
+  }
+
+  /** `state` with its run ended when none of its boxes waits any more. */
+  private ending(state: State): State {
+    const { run } = state;
+    if (!underWay(run) || this.waitingIn(run).length > 0) return state;
+    return { ...state, run: { ...run, phase: "done", endedAt: this.time() } };
+  }
+
+  private save(): void {
+    if (!this.unsaved) return;
+    this.writes = this.writes.then(async () => {
+      if (!this.unsaved) return;
+      this.unsaved = false;
+      if (!(await this.write(this.state))) this.unsaved = true;
+    });
+  }
+
+  private async write(state: State): Promise<boolean> {
+    try {
+      await this.options.data.write(this.path, stateText(state), 0o600);
+      return true;
+    } catch (error) {
+      if (!this.registration.begun)
+        this.options.log(
+          logLine`box updates: the queue could not be written (${outside(errorCode(error) ?? "error")})`,
+        );
+      return false;
+    }
+  }
+
+  /** Reads the file, once; false while it can't be read, and then the next call reads it again. Never throws. */
+  private load(): Promise<boolean> {
+    this.loading ??= this.read().then((there) => {
+      if (!there) this.loading = null;
+      return there;
+    });
+    return this.loading;
+  }
+
+  private async read(): Promise<boolean> {
+    const { log, builtIn } = this.options;
+    let text: string;
+    try {
+      text = await readFile(this.path, "utf8");
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return (this.loaded = true);
+      log(logLine`box updates: the queue could not be read (${outside(errorCode(error) ?? "error")})`);
+      return false;
+    }
+    try {
+      this.state = parseState(text);
+    } catch {
+      log(logLine`box updates: the queue's file is not one, so no box waits any more`);
+      return (this.loaded = true);
+    }
+    this.loaded = true;
+    // A box that went without the plugin leaves nothing to a later one of its name.
+    const { run, clicks, failures } = this.state;
+    const names = new Set([...(run?.boxes.keys() ?? []), ...clicks.keys(), ...failures.keys()]);
+    for (const name of names) if (!(await builtIn.hasRecord(name))) this.forget(name);
+    return true;
+  }
+
+  private track<T>(work: Promise<T>): Promise<T> {
+    this.work.add(work);
+    return work.finally(() => this.work.delete(work));
+  }
+
+  private get path(): string {
+    return join(this.options.data.dir, UPDATES_FILE);
+  }
+
+  private time(): string {
+    return new Date(this.now()).toISOString();
+  }
+}

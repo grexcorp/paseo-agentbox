@@ -19,6 +19,7 @@ import {
   type BoxAction,
   type BoxActionAnswer,
   type BoxJob,
+  type BoxJobAction,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import type { BoxCommand, RunFailure } from "./box-command";
@@ -34,7 +35,7 @@ import {
   type MissingMark,
 } from "./box-lock";
 import type { BoxSource } from "./box-source";
-import type { BoxOutcome, BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
+import type { BoxOutcome, BuiltInBoxes, ProjectFolder, RenewImage } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
 
@@ -76,6 +77,8 @@ export interface BoxActionsOptions {
    */
   stateFolder: (name: string) => string;
   log: (text: LogText) => void;
+  /** Called in the same step that ends a job, before the box's next one can start: the queue of updates follows from it. */
+  ended?: ((job: BoxJob, outcome: BoxOutcome) => void) | undefined;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
   timeoutMs?: Partial<Record<BoxAction, number>>;
@@ -155,8 +158,33 @@ export class BoxActions {
     return marked === null ? { ok: true } : { ok: false, reason: "lock" };
   }
 
+  /**
+   * Updates the box `name` for the queue of updates (`server/box-updates.ts`): *Set Up Again*'s steps with the image
+   * `from` says, as a job of the box like any other. Answers at once; `ended` says how it went. Never throws.
+   */
+  update(name: string, from: RenewImage): BoxActionAnswer {
+    if (this.options.command.stopping) return { ok: false, reason: "stopping" };
+    const refusal = this.noJob(name);
+    if (refusal !== null) return refusal;
+    const job = this.newJob("update", name);
+    this.enter(job, this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from), Promise.resolve(null), null);
+    return { ok: true };
+  }
+
+  /** Why no job can start on the box `name` now, or null. */
+  private noJob(name: string): (BoxActionAnswer & { ok: false }) | null {
+    if (this.jobs.get(name)?.job.state === "running") return { ok: false, reason: "busy" };
+    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
+    return null;
+  }
+
+  private newJob(action: BoxJobAction, name: string, data = false): BoxJob {
+    const startedAt = new Date(this.now()).toISOString();
+    return { action, name, data, state: "running", reason: null, startedAt, endedAt: null };
+  }
+
   private begin(input: unknown, projects: () => Promise<readonly ProjectFolder[]>, forStart: boolean): BoxActionAnswer {
-    const { command, log } = this.options;
+    const { command } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
     const plan = boxActionPlan(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
@@ -166,17 +194,11 @@ export class BoxActions {
       return { ok: false, reason: "noProject" };
     // The neutral box's name is never a project's box.
     if (plan.action === "new" && plan.project !== null && plan.name === NO_BOX) return { ok: false, reason: "invalid" };
-    if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
-    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
+    const refusal = this.noJob(plan.name);
+    if (refusal !== null) return refusal;
     const job: BoxJob = {
-      action: plan.action,
-      name: plan.name,
-      data: plan.data,
-      state: "running",
-      reason: null,
+      ...this.newJob(plan.action, plan.name, plan.data),
       ...(plan.home === null ? {} : { asked: true as const }),
-      startedAt: new Date(this.now()).toISOString(),
-      endedAt: null,
     };
     const timeoutMs =
       this.options.timeoutMs?.[plan.action] ??
@@ -210,7 +232,19 @@ export class BoxActions {
             return result;
           })
         : act();
-    const label = `${plan.action} ${plan.name}${plan.data ? " --data" : ""}`;
+    this.enter(job, run, marked, plan.action === "new" ? plan.project : null);
+    return { ok: true };
+  }
+
+  /** Keeps `job`, whose steps are `run`, as its box's latest, and ends it as `run` ends. */
+  private enter(
+    job: BoxJob,
+    run: Promise<BoxOutcome>,
+    marked: Promise<BoxOutcome | null>,
+    project: string | null,
+  ): void {
+    const { log, ended } = this.options;
+    const label = `${job.action} ${job.name}${job.data ? " --data" : ""}`;
     const done = run.then((result) => {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
@@ -224,15 +258,15 @@ export class BoxActions {
             : logLine`box action: ${outside(label)}: ${outside(state === "inUse" ? "in use" : state)}`,
       );
       // Moved to the end, so the finished jobs stay in the order they ended.
-      this.jobs.delete(plan.name);
-      this.jobs.set(plan.name, entry);
+      this.jobs.delete(job.name);
+      this.jobs.set(job.name, entry);
       this.trim();
+      ended?.({ ...job }, result);
     });
-    const entry = { job, done, marked, project: plan.action === "new" ? plan.project : null };
-    this.jobs.delete(plan.name);
-    this.jobs.set(plan.name, entry);
+    const entry = { job, done, marked, project };
+    this.jobs.delete(job.name);
+    this.jobs.set(job.name, entry);
     this.trim();
-    return { ok: true };
   }
 
   /**
@@ -250,10 +284,15 @@ export class BoxActions {
     return forStart && end?.failure === "nameTaken" ? { kind: "done" } : end;
   }
 
-  /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */
+  /**
+   * The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies;
+   * without an update that ended other than done: the queue of updates says that the box waits or why it failed.
+   */
   list(): BoxJob[] {
     this.trim();
-    return [...this.jobs.values()].map(({ job }) => ({ ...job }));
+    return [...this.jobs.values()]
+      .filter(({ job }) => job.action !== "update" || job.state === "running" || job.state === "done")
+      .map(({ job }) => ({ ...job }));
   }
 
   /** How many jobs are kept, under way and finished. */
