@@ -60,6 +60,8 @@ export type RunFailure =
   | "unavailable"
   /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
+  /** An update of a box that has no container any more, as it was deleted meanwhile (B40): none is made. */
+  | "noContainer"
   /**
    * Built-in way, a new box: the record a deleted box of its name kept names another project folder, or outside box
    * mode its kept home has no readable record (B29).

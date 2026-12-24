@@ -222,7 +222,7 @@ export class Boxes {
     return this.updates.ask(input);
   }
 
-  /** At the plugin's start, once new boxes get its settings: goes on with the updates that waited. Never throws. */
+  /** Once new boxes get the plugin's settings: goes on with the updates that wait; again, it does nothing. Never throws. */
   goOnUpdating(): Promise<void> {
     return this.updates.begin();
   }

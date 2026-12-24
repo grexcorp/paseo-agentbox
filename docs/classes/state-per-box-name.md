@@ -15,8 +15,8 @@ A history link is made only where `historyFree` finds no other box's project of 
 into another box's home; *Create Box* refuses such a folder, and the start refuses such a worktree.
 
 What waits for an update, and a box's failed update, lie by the box's name too (`server/box-updates.ts`): the job that
-deletes or makes a box takes them away in the step that ends it, before the next job can start, and the read at the
-plugin's start drops those of a box without a record.
+deletes or makes a box takes them away in the step that ends it, before the next job can start; and an update makes
+no container where there is none, so what was kept too long never brings a deleted box back.
 
 **Covered by:**
 

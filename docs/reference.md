@@ -367,7 +367,7 @@ instead, never a clear.
 
 - `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
   field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
-  minutes ([how long and how many](setup.md#boxes)). A job's `state` is
+  minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every field:

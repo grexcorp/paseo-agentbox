@@ -1230,15 +1230,16 @@ export class BuiltInBoxes {
    * stopped before; `noProjectFolder`, with nothing run, without the box's record or when its folder is not one a box
    * takes now; `imageBuildFailed` (or the build's other end) with the box left as it was; 1 when Podman refused a later
    * step. The box is held alone only from the built image on (`aloneOnBox`), and a start waits for that; `inUse` for a
-   * session at the begin or then, or for a program without one. Never throws.
+   * session at the begin or then, or for a program without one. With `makes` false (an update, B40) a box without a
+   * container gets none: `noContainer`, decided with the box held alone, so a deleted box never comes back. Never throws.
    */
-  async renew(name: string, timeoutMs: number, from: RenewImage = "build"): Promise<BoxOutcome> {
+  async renew(name: string, timeoutMs: number, from: RenewImage = "build", makes: boolean = true): Promise<BoxOutcome> {
     const held = await sessionHolds(boxStateFolder(this.options.data, name));
     if (held !== null) return held;
     const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.remake(name, from, deadline, lease);
+      return await this.remake(name, from, makes, deadline, lease);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
@@ -1249,7 +1250,13 @@ export class BuiltInBoxes {
     }
   }
 
-  private async remake(name: string, from: RenewImage, left: Deadline, lease: BoxLease): Promise<BoxOutcome> {
+  private async remake(
+    name: string,
+    from: RenewImage,
+    makes: boolean,
+    left: Deadline,
+    lease: BoxLease,
+  ): Promise<BoxOutcome> {
     if (!(await this.hasRecord(name))) return noFolder("the box has no record");
     // One cut off before comes to its end first; the record is read after it, as that may write it back.
     const settled = await this.settle(name, left);
@@ -1290,7 +1297,7 @@ export class BuiltInBoxes {
     const thaw: Thaw = { goesOn: false };
     const swap = async () => {
       try {
-        return await this.swapContainer(name, { record, home, old, seccomp, image }, thaw, left);
+        return await this.swapContainer(name, { record, home, old, seccomp, image, makes }, thaw, left);
       } finally {
         if (thaw.goesOn) await this.pauseAgain(name);
       }
@@ -1304,7 +1311,14 @@ export class BuiltInBoxes {
    */
   private async swapContainer(
     name: string,
-    from: { record: BoxRecord; home: string; old: string | null; seccomp: SeccompProfilePath; image: string },
+    from: {
+      record: BoxRecord;
+      home: string;
+      old: string | null;
+      seccomp: SeccompProfilePath;
+      image: string;
+      makes: boolean;
+    },
     thaw: Thaw,
     left: Deadline,
   ): Promise<BoxOutcome> {
@@ -1327,6 +1341,8 @@ export class BuiltInBoxes {
 
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
+    if (now.box === null && !from.makes)
+      return { kind: "failed", failure: "noContainer", reason: outside("the box has no container") };
     const used = await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {

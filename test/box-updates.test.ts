@@ -96,6 +96,7 @@ async function plugin(h: Host) {
   const renew = async (name: string, _ms: number, from: string): Promise<BoxOutcome> => {
     const held = await sessionHolds(h.state(name));
     if (held !== null) return held;
+    if (!h.boxes.has(name)) return { kind: "failed", failure: "noContainer", reason: outside("no container") };
     if (from === "build" || h.image === 0) {
       const built = await fresh();
       if (!built.ok)
@@ -126,6 +127,7 @@ async function plugin(h: Host) {
   const builtIn = {
     renew,
     remove: async (name: string) => {
+      if (h.failing.has(name)) return h.failing.get(name);
       h.boxes.delete(name);
       return { kind: "done" };
     },
@@ -134,7 +136,6 @@ async function plugin(h: Host) {
       return { kind: "done" };
     },
     alreadyThere: async () => null,
-    hasRecord: async (name: string) => h.boxes.has(name),
     notUpdatable: async (name: string) =>
       !h.boxes.has(name) ? "noRecord" : h.noFolder.has(name) ? "noProjectFolder" : null,
   } as unknown as BuiltInBoxes;
@@ -423,22 +424,66 @@ test("B40: waiting ends for one box and for all, and those boxes stay as they ar
 });
 
 test("B40: a deleted box leaves the queue, and a new one of its name inherits neither its waiting nor its failure", async () => {
-  const h = host(["a", "b"]);
+  const h = host(["a", "b", "c"]);
+  h.noFolder.add("c");
   h.failing.set("b", refusedRun);
   h.byHand.add("a");
   const p = await plugin(h);
   await p.ask(all);
   await p.quiet();
   assert.equal((await p.view()).failures.length, 1);
-  for (const name of ["a", "b"]) p.actions.start({ action: "rm", name });
+  h.failing.clear();
+  for (const name of ["a", "b", "c"]) p.actions.start({ action: "rm", name });
   await p.quiet();
   const { run, waiting, failures } = await p.view();
-  assert.deepEqual([run?.total, waiting, failures], [0, [], []]);
+  assert.deepEqual([run?.total, run?.skipped, waiting, failures], [0, [], [], []]);
   for (const name of ["a", "b"]) p.actions.start({ action: "new", name, project: `prj_${name}` });
   await p.quiet();
   h.byHand.clear();
   await p.pass(3 * UPDATE_TRY_AGAIN_MS);
   assert.deepEqual([h.swaps, (await p.view()).failures], [[], []]);
+});
+
+test("B40: a delete that ends halfway is not followed by an update of the box, and its reason stays", async () => {
+  const h = host(["a", "b"]);
+  h.image = 1;
+  h.byHand.add("a");
+  const p = await plugin(h);
+  await p.ask(one("a"));
+  await p.quiet();
+  h.byHand.clear();
+  h.failing.set("a", { kind: "refused", step: "removeHome", code: 125 });
+  assert.deepEqual(p.actions.start({ action: "rm", name: "a", data: true }), { ok: true });
+  await p.quiet();
+  h.failing.clear();
+  await p.pass();
+  assert.deepEqual([h.swaps, (await p.view()).waiting], [[], []]);
+  assert.deepEqual(
+    p.actions.list().map(({ action, reason }) => [action, reason]),
+    [["rm", PODMAN_STEP_REFUSED.removeHome]],
+  );
+});
+
+test("B40: a queue that could not be read at the start goes on once it can be, also with a run cut off in its build", async () => {
+  const h = host(["a"]);
+  const held = gate();
+  h.buildGate = held.shut;
+  let p = await plugin(h);
+  await p.ask(all);
+  p.end();
+  held.open();
+  await p.quiet();
+  const file = join(h.dir, UPDATES_FILE);
+  const kept = readFileSync(file, "utf8");
+  rmSync(file);
+  mkdirSync(file);
+  p = await plugin(h);
+  await p.pass();
+  assert.equal(h.builds, 1);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, kept);
+  await p.pass();
+  assert.deepEqual([h.builds, h.swaps, (await p.view()).run?.phase], [2, ["a"], "done"]);
 });
 
 test("B40: the user's own actions go on during a run: a job stays free, and a box with another job is updated after it", async () => {
@@ -574,7 +619,8 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
   );
 });
 
-test("B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from the one new image", async () => {
+/** A host with the Podman stand-in and the box `web` made on it; `start` starts the plugin's boxes anew. */
+async function podmanHost() {
   const root = tempDir("av-box-updates-podman-");
   const run = join(root, "run");
   const home = join(root, "home");
@@ -603,13 +649,20 @@ test("B40: with Podman's stand-in, a box in use is updated once its session ende
     });
     return { boxes, time, lifetime, data };
   };
-  let p = start();
+  const p = start();
   assert.deepEqual(
     p.boxes.act({ action: "new", name: "web", project: "prj_web" }, async () => [{ id: "prj_web", rootPath: web }]),
     { ok: true },
   );
   await p.boxes.settled();
   await p.boxes.goOnUpdating();
+  return { p, start, run, file: join(root, "data", UPDATES_FILE) };
+}
+
+test("B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from the one new image", async () => {
+  const w = await podmanHost();
+  let { p } = w;
+  const { start, run } = w;
   const sessions = join(boxStateFolder(p.data, "web"), SESSIONS_FOLDER);
   mkdirSync(sessions, { recursive: true });
   const session = join(sessions, String(process.pid));
@@ -633,4 +686,22 @@ test("B40: with Podman's stand-in, a box in use is updated once its session ende
     .split("\n")
     .filter((line) => line.includes('"argv":["build"'));
   assert.equal(builds.length, 1);
+});
+
+test("B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made again", async () => {
+  const { p: before, start, file } = await podmanHost();
+  assert.deepEqual(
+    before.boxes.act({ action: "rm", name: "web" }, async () => []),
+    { ok: true },
+  );
+  await before.boxes.settled();
+  before.lifetime.begin();
+  // As when the daemon ended before the queue was written.
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(file, JSON.stringify({ run: null, clicks, failures: [] }));
+  const p = start();
+  await p.boxes.goOnUpdating();
+  await p.boxes.settled();
+  const { boxes, updates, jobs } = await p.boxes.answer();
+  assert.deepEqual([boxes, updates?.waiting, updates?.failures, jobs], [[], [], [], []]);
 });

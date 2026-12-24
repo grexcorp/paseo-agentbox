@@ -220,6 +220,9 @@ export const PODMAN_STEP_REFUSED = {
 /** A step of Podman a built-in box action runs (`PODMAN_STEP_REFUSED`). */
 export type PodmanStep = keyof typeof PODMAN_STEP_REFUSED;
 
+/** An update found no container of the box, deleted meanwhile (B40); the queue forgets the box, so the tab never shows it. */
+export const NO_CONTAINER = "the box is gone";
+
 /** Why a job failed or was refused otherwise than in use: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
   "timed out",
@@ -229,6 +232,7 @@ export const BOX_JOB_FAILURES = [
   STOPPED_WITH_PLUGIN,
   /** Built-in way: the project is gone, its last folder is not the box name, or its folder is not one a box takes. */
   "no project folder",
+  NO_CONTAINER,
   /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
   BUILD_FAILED,
   /** Built-in way: the image is missing and the user never agreed to its build (B38). */

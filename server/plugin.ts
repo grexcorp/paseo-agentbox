@@ -675,8 +675,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
             throw error;
           });
           await bindPair(state.status === "ready" ? (state.values as Settings) : null);
-          if (state.status === "ready") await apply(state.values as Settings, retry);
-          else log(logLine`the settings document is invalid; fix it in the plugin settings`);
+          if (state.status === "ready") {
+            await apply(state.values as Settings, retry);
+            // Only from here on a box gets the CA launches get: a box that waits for an update waits for that too.
+            void boxes.goOnUpdating();
+          } else log(logLine`the settings document is invalid; fix it in the plugin settings`);
           // Only now every read of this turn has answered.
           retries.readEnded(false);
         })
@@ -696,9 +699,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Paseo reruns the open hook of every live agent when the plugin starts. Hooks wait for the
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
-  // Only now a box gets the CA launches get. A start whose settings can't be read goes on too, as *Create Box* does.
-  const goOnUpdating = () => boxes.goOnUpdating();
-  void initialLoad.then(goOnUpdating, goOnUpdating);
   const unsubscribe = settingsHandle.subscribe(() => {
     retries.changed();
     void applySaved();

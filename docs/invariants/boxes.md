@@ -236,7 +236,7 @@ The action call answers at once (well before a slow program ends) with `ok` or `
 A box has at most one job under way and at most 4 run at once: a request for a box with a job under way is `busy`, any
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
-it.
+it; of the updates that ended only those that ended `done`, as the answer's `updates` says the rest (B40).
 
 **Test:**
 
@@ -1405,13 +1405,15 @@ takes the image that is there, also one that waits for days. The queue starts ea
   written again at each look, and at the plugin's stop, until that works. A file that can't be read is not written over
   and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
-  are left. A job the plugin's stop ended is no failure. The queue goes on only once the settings were read, so a new
-  box gets the CA launches get.
+  are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
+  only once the settings were read and applied, so a new box gets the CA launches get.
 - **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
   is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
   reason, and no further box is touched.
 - **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
-  leaves the queue, and one made with its name inherits nothing.
+  leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
+  (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
+  queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
 
 **Test:**
 
@@ -1425,12 +1427,16 @@ takes the image that is there, also one that waits for days. The queue starts ea
   stands once at the run, also after a restart, and no box is touched", "B40: a run whose image went meanwhile and can't be
   built again ends once at the run, not at each box", "B40: waiting ends for one box and for all, and those boxes stay as
   they are", "B40: a deleted box leaves the queue, and a new one of its name inherits neither its waiting nor its failure",
+  "B40: a delete that ends halfway is not followed by an update of the box, and its reason stays", "B40: a queue that could
+  not be read at the start goes on once it can be, also with a run cut off in its build",
   "B40: the user's own actions go on during a run: a job stays free, and a box with another job is updated after it", "B40:
   a program without a session is asked for seldom, not at every look, and the box follows once it ended", "B40: a click
   that can't be written is refused and changes nothing; what happened to a box is written once that works again", "B40: a
   file that is no queue is none, with a log line; one that can't be read is not written over", "B40: an update is no action
   a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
   waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
-  the one new image" (`test/box-updates.test.ts`)
-- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited"
+  the one new image", "B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made
+  again" (`test/box-updates.test.ts`)
+- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", "B40: while the
+  settings can't be read a box that waits is not updated, as it would lose the proxy's CA"
   (`test/boxes-interface.test.ts`)

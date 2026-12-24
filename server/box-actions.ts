@@ -1,5 +1,6 @@
 import {
   NO_BOX,
+  NO_CONTAINER,
   BUILD_FAILED,
   BUILD_NOT_ALLOWED,
   OWN_BUILD_FAILED,
@@ -167,7 +168,12 @@ export class BoxActions {
     const refusal = this.noJob(name);
     if (refusal !== null) return refusal;
     const job = this.newJob("update", name);
-    this.enter(job, this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from), Promise.resolve(null), null);
+    this.enter(
+      job,
+      this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from, false),
+      Promise.resolve(null),
+      null,
+    );
     return { ok: true };
   }
 
@@ -338,6 +344,7 @@ const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   noProjectFolder: "no project folder",
+  noContainer: NO_CONTAINER,
   otherProjectData: OTHER_PROJECTS_DATA,
   keptWithoutRecord: KEPT_WITHOUT_RECORD,
   nameTaken: BOX_NAME_TAKEN,
