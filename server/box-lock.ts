@@ -16,7 +16,8 @@ import { errorCode, logLine, outside } from "./log-text";
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap, waits with its session file there until the job file is gone. A file whose process is
+ * refused or, at a swap, waits until the job file is gone, then writes its session file anew and reads `job` again, as the job may have dropped
+ * a file it met empty. A file whose process is
  * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
  * process's); a stale session file is removed here.
  */
@@ -82,8 +83,12 @@ function ownHolder(): string {
   return own;
 }
 
-/** Whether a live session holds the box whose state folder is `state`; drops the files of sessions that are gone. */
-async function inUse(state: string): Promise<boolean> {
+/**
+ * Whether a live session holds the box whose state folder is `state`. With `drops` the files of sessions that are gone
+ * go, only while this process's job file stands: a file met between its starter's open and write looks like one of
+ * them, and only a starter that sees the job file writes its own again or is refused.
+ */
+async function inUse(state: string, drops: boolean): Promise<boolean> {
   let names: string[];
   try {
     names = await readdir(join(state, SESSIONS_FOLDER));
@@ -103,7 +108,7 @@ async function inUse(state: string): Promise<boolean> {
         })
       : "";
     if (content.startsWith(`${name} `) && holds(content)) used = true;
-    else await unlink(file).catch(() => undefined);
+    else if (drops) await unlink(file).catch(() => undefined);
   }
   return used;
 }
@@ -120,8 +125,13 @@ const noLock = (error: unknown): BoxOutcome => ({
  * Only a look that takes nothing: a session may begin right after it. Never throws.
  */
 export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
+  return heldBy(state, false);
+}
+
+/** `sessionHolds`; `drops` as `inUse` has it. */
+async function heldBy(state: string, drops: boolean): Promise<BoxOutcome | null> {
   try {
-    return (await inUse(state)) ? { kind: "inUse" } : null;
+    return (await inUse(state, drops)) ? { kind: "inUse" } : null;
   } catch (error) {
     return noLock(error);
   }
@@ -146,7 +156,7 @@ export async function aloneOnBox(
     return noLock(error);
   }
   try {
-    return (await sessionHolds(state)) ?? (await work());
+    return (await heldBy(state, true)) ?? (await work());
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
   }

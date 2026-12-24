@@ -175,7 +175,8 @@ Paseo does not remove it when you uninstall the plugin.
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
+  and one while *Stop* or *Delete* runs or *Set Up Again* swaps the container (then with the word `swap`), each with its
+  process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
   container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last

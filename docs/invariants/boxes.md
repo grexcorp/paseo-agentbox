@@ -1088,7 +1088,7 @@ In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`serve
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
 outcome, never a word in its output), and the job file goes.
-*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
+*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first, removing no file there, and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
 ` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
@@ -1097,7 +1097,9 @@ Under that lock, right before the swap, it also asks what runs in the box withou
 args`): anything but the box's first process, the command that one was given (the image's `sleep infinity`, or an own
 Containerfile's) and `sleep infinity`, such as a program started with `podman exec` by hand or one that left its
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
-paused box goes on for that look and is paused again when it stays. *Stop* and *Delete* do not ask that. Known limit: what
+paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
+again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
+later. *Stop* and *Delete* do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -1114,7 +1116,9 @@ While such a job holds the box its job file stands, so no own starter goes in (i
   session that is gone, or whose pid a process of another start time has now, counts for nothing", "B32: while Set Up
   Again builds the image, the box is free: a session that starts meanwhile goes on, the job ends in use with the image
   built and the box as it was", "B32: a background fetch of the app that began while the image was built is ended before
-  the swap and doesn't keep the box", "B32: Set Up Again holds the box while it swaps the container: the job file names the
+  the swap and doesn't keep the box", "B32: a session file that is still empty as Set Up Again looks at the click stays,
+  so the session that writes it then holds the box", "B32: what an ended session leaves in the box for a moment, as a
+  background fetch whose starter was killed, doesn't keep it", "B32: Set Up Again holds the box while it swaps the container: the job file names the
   daemon by pid and start time and says that a start may wait; it goes with the job", "B32: a start while Set Up Again
   swaps the box waits and then runs in the new box", "B32: a program that runs in the box without a session keeps Set Up
   Again from swapping it: in use, the box as it was, a paused one paused", "B32: only a box's first process and its sleep

@@ -9,7 +9,7 @@ The own starter is program text the plugin writes into its data folder (`OWN_STA
 Logic both need stands once, as a plain JavaScript module in `server/`: the plugin imports it, and the starter text
 holds that file's text as it is.
 Today that is how a lock file is read: `server/lock-reader.mjs` (`HOLDER`, `START_TIME_FIELD`, `startTimeIn`,
-`holderOf`, `holds`); and whether box mode's network guard covers the host user: `server/net-guard-reader.mjs`
+`holderOf`, `holds`, and for the job file `SWAP_WORD`, `jobIn`); and whether box mode's network guard covers the host user: `server/net-guard-reader.mjs`
 (`NET_GUARD_PATHS`, `netGuardCovers`, `netGuardRuns`); and which variables a start may bring into the box:
 `server/start-env.mjs` (`START_ENV`, `startEnvRow`, `startEnvFits`); and which port of a service is forwarded, and how:
 `server/service-forward.mjs` (`servicePort`, `forwardService`, `serviceRelayInBox`), whose text is also the helper's

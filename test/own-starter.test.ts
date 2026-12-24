@@ -261,7 +261,14 @@ test("OS2: while Set Up Again swaps the box a start says so once and waits with 
   await until(() => s.stderr() === said, "it says that it waits");
   assert.deepEqual(b.runs(), [], "no Podman while the box is swapped");
   assert.equal(sessions(b).length, 1, "it holds the box shared while it waits");
+  // The job's look may have met the file while it was still empty and removed it: the start holds the box all the same.
+  const [mine] = sessions(b);
+  rmSync(join(b.state, "sessions", mine!));
+  writeFileSync(join(b.dir, "podman-exec-hold"), "");
   rmSync(join(b.state, "job"));
+  await until(() => b.runs().some(({ argv: a }) => a[0] === "exec"), "it goes in");
+  assert.deepEqual(sessions(b), [mine], "its session file stands while it runs");
+  rmSync(join(b.dir, "podman-exec-hold"));
   assert.equal(await ended(s.child), 0, s.stderr());
   assert.equal(b.runs()[0]!.argv[0], "start");
   assert.equal(s.stderr(), said, "said once");
@@ -292,6 +299,7 @@ test("OS2: a start that waits for a swap goes on by the box's mark when the daem
     assert.deepEqual(sessions(b), []);
   }
   assert.equal(SWAP_WAIT_MS, 120_000);
+  assert.match(OWN_STARTER_SENTENCES.swapping, new RegExp(` ${SWAP_WAIT_MS / 60_000} minutes at most`));
   const b = box();
   const limit = `const SWAP_WAIT_MS = ${SWAP_WAIT_MS};`;
   assert.ok(OWN_STARTER_SOURCE.includes(limit));

@@ -132,7 +132,7 @@ export const boxActionAnswerSchema = z.discriminatedUnion("ok", [
 export type BoxActionAnswer = z.output<typeof boxActionAnswerSchema>;
 
 /**
- * Where a job is: under way, done (exit 0), refused because a chat or terminal runs in the box, refused otherwise
+ * Where a job is: under way, done (exit 0), refused because a chat, a terminal or another program runs in the box, refused otherwise
  * (another exit), or failed (see `BOX_JOB_FAILURES`).
  */
 export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] as const;

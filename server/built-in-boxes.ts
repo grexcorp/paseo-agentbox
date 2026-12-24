@@ -178,10 +178,20 @@ export interface BuiltInBoxesOptions {
   previews?: (() => Promise<number>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
   endBackground?: ((name: string) => Promise<void>) | undefined;
+  /** Replaces `LOOK_AGAIN_MS`, for tests. */
+  lookAgainMs?: number;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
 }
+
+/**
+ * How long, and how often, a swap looks again when something runs in the box without a session: a session's end is
+ * done in the box a moment after its starter's, by its watcher in two calls 5 s apart when the starter was killed, as a
+ * background fetch's is (`AppGit.endBackground`).
+ */
+const LOOK_AGAIN_MS = 10_000;
+const LOOK_EVERY_MS = 500;
 
 /** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
 const CA_MAX_BYTES = 1024 * 1024;
@@ -335,6 +345,11 @@ const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
 
 /** How a swap ended: the box has a container of its own (the new one, or the old one again), or none. */
 type Swapped = "there" | "gone";
+/** Whether a paused box goes on for its swap now, from its `unpause` until its `stop` is done; else it is paused again. */
+interface Thaw {
+  goesOn: boolean;
+}
+
 /** The same as `oneContainer` leaves it: `withOld` with the new container there and the old one not yet removed. */
 type Left = Swapped | "withOld";
 
@@ -1259,7 +1274,14 @@ export class BuiltInBoxes {
 
     // Only now the box alone, so it was free while the image was built (B215): who came in meanwhile stays.
     await this.options.endBackground?.(name);
-    const swap = () => this.swapContainer(name, { record, home, old, seccomp, image }, left);
+    const thaw: Thaw = { goesOn: false };
+    const swap = async () => {
+      try {
+        return await this.swapContainer(name, { record, home, old, seccomp, image }, thaw, left);
+      } finally {
+        if (thaw.goesOn) await this.pauseAgain(name);
+      }
+    };
     return aloneOnBox(boxStateFolder(this.options.data, name), swap, "wait");
   }
 
@@ -1270,6 +1292,7 @@ export class BuiltInBoxes {
   private async swapContainer(
     name: string,
     from: { record: BoxRecord; home: string; old: string | null; seccomp: SeccompProfilePath; image: string },
+    thaw: Thaw,
     left: Deadline,
   ): Promise<BoxOutcome> {
     const { command, data, log } = this.options;
@@ -1291,7 +1314,7 @@ export class BuiltInBoxes {
 
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
-    const used = await this.usedWithoutSession(name, now.box, left);
+    const used = await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {
       // A leftover without a note, beside the box: it would take the name the old container needs now.
@@ -1309,7 +1332,7 @@ export class BuiltInBoxes {
     this.swapping.add(name);
     await this.writeSwap(name, swap);
     let paseo: Awaited<ReturnType<BuiltInBoxes["paseoMounts"]>> | null = null;
-    const failed = await this.swapIn(name, record, swap, found, old, left, async (worktrees) => {
+    const failed = await this.swapIn(name, record, swap, thaw, found, old, left, async (worktrees) => {
       paseo = await this.paseoMounts();
       const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
       const run = await this.runStep(
@@ -1383,15 +1406,37 @@ export class BuiltInBoxes {
   /**
    * How the job ends when the box `name`, whose container is `state`, runs more than its own idle processes: a program
    * started by hand or one that left its session (OS4) has no session file, and the swap would end it. Null when
-   * nothing else runs. Podman lists no processes of a paused container and stops none, so that one goes on first, and
-   * is paused again when it stays.
+   * nothing else runs, looked for `LOOK_AGAIN_MS` long. Podman lists no processes of a paused container and stops none,
+   * so that one goes on first (`thaw`).
    */
-  private async usedWithoutSession(name: string, state: string | null, left: Deadline): Promise<BoxOutcome | null> {
+  private async usedWithoutSession(
+    name: string,
+    state: string | null,
+    thaw: Thaw,
+    left: Deadline,
+  ): Promise<BoxOutcome | null> {
     if (state !== "running" && state !== "paused") return null;
-    const goesOn = state === "paused" ? await this.step("stop", podmanUnpauseArgv(name), left) : null;
-    if (goesOn !== null) return goesOn;
-    const used = await this.runsMore(name, left);
-    if (used === null || state !== "paused") return used;
+    if (state === "paused") {
+      const goesOn = await this.step("stop", podmanUnpauseArgv(name), left);
+      if (goesOn !== null) return goesOn;
+      thaw.goesOn = true;
+    }
+    const again = this.options.command.deadline(this.options.lookAgainMs ?? LOOK_AGAIN_MS);
+    try {
+      for (;;) {
+        const used = await this.runsMore(name, left);
+        if (used?.kind !== "inUse" || again.passed) return used;
+        const next = this.options.command.deadline(LOOK_EVERY_MS);
+        await next.wait(() => new Promise<void>(() => undefined), { resolve: undefined });
+        next.release();
+      }
+    } finally {
+      again.release();
+    }
+  }
+
+  /** Pauses the box `name` again, which only went on for a swap that did not get to its `stop`. */
+  private async pauseAgain(name: string): Promise<void> {
     const back = this.options.command.deadline(SWAP_BACK_MS);
     try {
       const paused = await this.step("stop", podmanPauseArgv(name), back);
@@ -1399,7 +1444,6 @@ export class BuiltInBoxes {
     } finally {
       back.release();
     }
-    return used;
   }
 
   /** `usedWithoutSession` of a container that runs. */
@@ -1423,6 +1467,7 @@ export class BuiltInBoxes {
     name: string,
     record: BoxRecord,
     swap: BoxSwap,
+    thaw: Thaw,
     found: string | null,
     old: string | null,
     left: Deadline,
@@ -1441,6 +1486,7 @@ export class BuiltInBoxes {
     if (swap.there) {
       const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
       if (stopped !== null) return stopped;
+      thaw.goesOn = false;
       networkRenewed(state);
     }
     const copy = old === null ? null : this.homeCopyPath(name);

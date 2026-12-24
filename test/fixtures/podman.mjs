@@ -39,7 +39,7 @@
 // its container there too, running; `stop`, `start`, `pause` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `top` lists a running container's processes: those
-// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top; 125 for one that does not run. A `stop` that ends 0 writes the
+// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-session-ms, for the own starter (server/own-starter.ts): its look at the box's routes gets
 // no answer (125), an `exec -i` is a session in the box for that long, and any other start but an `exec` takes a fifth of
@@ -183,8 +183,9 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     process.exitCode = 125;
   else
     process.stdout.write(
-      `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}`,
+      `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
     );
+  rmSync(join(dir, "podman-top-once"), { force: true });
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))

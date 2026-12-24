@@ -131,9 +131,10 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
  */
 export function onlyIdles(stdout: string): boolean {
   const [, ...lines] = stdout.trimEnd().split("\n");
-  const processes = lines.map((line) => /^\s*([0-9]+)\s+(.*?)\s*$/.exec(line));
+  const processes = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
   const first = processes.find((process) => process?.[1] === "1")?.[2] ?? "";
-  const idle = ["sleep infinity", first.replace(/^.*? -- /, "")];
+  const given = first.indexOf(" -- ");
+  const idle = ["sleep infinity", ...(given < 0 ? [] : [first.slice(given + " -- ".length)])];
   return processes.length > 0 && processes.every((p) => p !== null && (p[1] === "1" || idle.includes(p[2] ?? "")));
 }
 

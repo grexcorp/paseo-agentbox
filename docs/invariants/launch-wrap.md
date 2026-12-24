@@ -223,7 +223,8 @@ The own starter holds the box shared (invariant B32): it writes `<state>/session
 time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
 runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32) is waited for instead: the
 starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
-is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
+is gone or names no live process and, after its session file was written anew, still is (the job may have met the file
+empty and removed it), at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
 job holds the box then, it is refused with that sentence. A signal or a lost parent meanwhile ends it without a
 session. The hook, which has 10 seconds, never waits. A file names a live process only while a process with its pid and start time runs, read by the
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
