@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.2
+
+The second prerelease: boxes can be updated from the app, one or all, and by themselves every week.
 
 - **Update one box, or all of them at once.** *Update…* in a box's row renews everything in it, and *Update All…* at
   the head of the list does it for every box from one new image. Your work is never cut off: a box in use waits, also over a
@@ -20,6 +22,13 @@
 - **Old box images are removed** once no box uses them, so builds no longer fill the disk.
 - **A new box image is ready when its build is done.** Its first box no longer blocks Podman for minutes, and other
   boxes' actions no longer fail as timed out because of it.
+- **Box mode works when another user of the host owns Podman's folder in `/tmp`.** Podman now gets the daemon's own
+  temporary folder; before, the *Boxes* tab could not read the boxes there.
+
+### Good to know
+
+- **Your boxes show *Update available* after this update,** as each version of the plugin has its own box image. *Update
+  All…* builds it once and renews them; until then they go on as they are.
 
 ## 1.0.0-rc.1
 
