@@ -11,9 +11,8 @@ A box keeps its agent in, but Paseo itself runs outside the boxes. Without [box
 mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
 on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
 can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
-are not kept apart by project either ([Limits](limits.md#attachments)). Outside box mode, when Podman disappears from
-the daemon's `PATH` while the plugin runs, an agent, terminal or command started in the next 30 seconds may still start,
-and then runs on the host as you, not in a box; after that the setup check refuses every start.
+are not kept apart by project either ([Limits](limits.md#attachments)). When Podman disappears from the
+daemon's `PATH` while the plugin runs, every start of an agent, terminal or command is refused at once.
 
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo daemon
 (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo to the host
