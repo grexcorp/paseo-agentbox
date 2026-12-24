@@ -996,26 +996,31 @@ test("B32: starts and Set Up Again in any order: each start runs in a box that r
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
-  writeFileSync(join(w.run, "podman-session-ms"), "150");
+  writeFileSync(join(w.run, "podman-session-ms"), "500");
+  // When a start comes: once Podman was started so often since the job began, and so many ms later. By steps, so the
+  // short time between two of them is met on a slow machine too.
+  const start = fc.record({ steps: fc.integer({ min: 0, max: 5 }), ms: fc.integer({ min: 0, max: 100 }) });
   await fc.assert(
-    fc.asyncProperty(
-      fc.integer({ min: 0, max: 400 }),
-      fc.array(fc.integer({ min: 0, max: 1200 }), { minLength: 1, maxLength: 3 }),
-      async (swapAt, startsAt) => {
-        const [job, ...ended] = await Promise.all([
-          pause(swapAt).then(() => w.act({ action: "renew", name: "web" })),
-          ...startsAt.map(async (at) => {
-            await pause(at);
-            const starter = starterIn(w, "web");
-            return { code: await starter.code, stderr: starter.stderr() };
-          }),
-        ]);
-        assert.ok(job.state === "done" || job.state === "inUse", JSON.stringify(job));
-        for (const { code, stderr } of ended) assert.equal(code, 0, stderr);
-        assert.equal(existsSync(join(w.run, "podman-broken")), false, "no swap under a session");
-        assertOneBox(w, "web", "running", job.state);
-      },
-    ),
+    fc.asyncProperty(fc.array(start, { minLength: 1, maxLength: 3 }), async (starts) => {
+      let steps = 0;
+      w.podmanRuns();
+      let jobEnded = false;
+      const job = w.act({ action: "renew", name: "web" }).finally(() => (jobEnded = true));
+      const ended = await Promise.all(
+        starts.map(async ({ steps: after, ms }) => {
+          // A job that ended in use takes fewer steps.
+          await until(() => (steps += w.podmanRuns().length) >= after || jobEnded, "the step", { everyMs: 5 });
+          await pause(ms);
+          const starter = starterIn(w, "web");
+          return { code: await starter.code, stderr: starter.stderr() };
+        }),
+      );
+      const { state } = await job;
+      assert.ok(state === "done" || state === "inUse", state);
+      for (const { code, stderr } of ended) assert.equal(code, 0, stderr);
+      assert.equal(existsSync(join(w.run, "podman-broken")), false, "no swap under a session");
+      assertOneBox(w, "web", "running", state);
+    }),
     SWAP_RUNS,
   );
 });

@@ -41,9 +41,10 @@
 // containers, by their names (125 when `ps` is a line of podman-fail). `top` lists a running container's processes: those
 // a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
-// For the own starter (server/own-starter.ts): its look at the box's routes gets no answer (125), and with
-// $XDG_RUNTIME_DIR/podman-session-ms an `exec -i` is a session in the box for that long. A session in a box that does not
-// run, and a `stop`, `rename` or `rm` of a box while one runs, is a line of $XDG_RUNTIME_DIR/podman-broken.
+// With $XDG_RUNTIME_DIR/podman-session-ms, for the own starter (server/own-starter.ts): its look at the box's routes gets
+// no answer (125), an `exec -i` is a session in the box for that long, and any other start but an `exec` takes a fifth of
+// it longer. A session in a box that does not run, and a
+// `stop`, `rename` or `rm` of a box while one runs, is a line of $XDG_RUNTIME_DIR/podman-broken.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -147,9 +148,9 @@ const made = (state = "created") => {
 const setState = (name, state) => {
   if (containers().some((c) => c.name === name)) keep(containers().map((c) => (c.name === name ? { ...c, state } : c)));
 };
-if (args[0] === "exec" && args.some((a) => a.includes("/proc/net/route"))) process.exit(125);
 const sessionMs = read("podman-session-ms");
 if (sessionMs !== null) {
+  if (args[0] === "exec" && args.some((a) => a.includes("/proc/net/route"))) process.exit(125);
   const broken = (why) => appendFileSync(join(dir, "podman-broken"), `${why}\n`);
   if (args[0] === "exec" && args[1] === "-i") {
     const session = `podman-session.${process.pid}`;
@@ -162,6 +163,7 @@ if (sessionMs !== null) {
   }
   if (["stop", "rename", "rm"].includes(args[0]) && readdirSync(dir).some((f) => f.startsWith("podman-session.")))
     broken(`${args[0]} while a session runs`);
+  if (args[0] !== "exec") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(sessionMs) / 5);
 }
 const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what);
 const refuses = read("podman-run-refuses");
