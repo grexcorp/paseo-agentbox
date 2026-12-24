@@ -456,22 +456,25 @@ export class BoxImage {
       // The images there now, before this build takes their names.
       await this.store.remember(left);
       // Before the build, so a version that comes out while it runs counts as newer than it.
-      const newest = await this.options.tools?.forBuild();
-      const noteBuilt = async (image: string) => {
-        if (newest !== undefined) await this.store.built(image, newest, left);
-      };
+      const newest = (await this.options.tools?.forBuild()) ?? {};
+      // Without a version there is nothing to compare the image with, so nothing is noted.
+      const noteBuilt = async (image: string) =>
+        Object.keys(newest).length === 0 || (await this.store.built(image, newest, left));
       const plugin = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
       if (plugin.failure !== null) return { ...plugin, image: null };
-      await noteBuilt(BOX_IMAGE);
+      let noted = await noteBuilt(BOX_IMAGE);
       const target = await this.target(false, left);
       if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };
       if (target.own !== null) {
         const folder = join(this.options.data.dir, IMAGE_FOLDER, OWN_IMAGE_FOLDER);
         const built = await this.build1(folder, target.own, left, target.image);
         if (built.failure !== null) return { ...built, image: null };
-        await noteBuilt(target.image);
+        noted = await noteBuilt(target.image);
       }
       const ready = await this.prepare(target.image, left);
+      // Once more where Podman did not say before which image it is.
+      if (!noted && !(await noteBuilt(target.image)) && !this.options.command.stopping)
+        this.options.log(logLine`box image: the tools' versions at the build could not be noted`);
       return { ...ready, image: ready.failure === null ? target.image : null };
     } finally {
       left.release();

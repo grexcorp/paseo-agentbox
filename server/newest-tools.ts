@@ -21,8 +21,9 @@ const REGISTRY = "https://registry.npmjs.org";
 export const NEWEST_TOOLS_FILE = "newest-tools.json";
 /** The least time between two questions the plugin asks by itself. */
 export const TOOLS_ASK_MS = 24 * 60 * 60_000;
-/** How often it is looked at whether that time is over. */
+/** How often it is looked at whether that time is over, and how soon after the plugin's start first. */
 const TOOLS_LOOK_MS = 60 * 60_000;
+const TOOLS_FIRST_LOOK_MS = 60_000;
 /** How long npm may take, and the most of an answer that is read. */
 export const TOOLS_ANSWER_MS = 10_000;
 const ANSWER_BYTES = 64 * 1024;
@@ -66,10 +67,12 @@ export class NewestTools {
 
   /** From now on asks npm once a day, on the days `wanted` says that there is something to compare with. */
   begin(wanted: () => Promise<boolean>): void {
-    this.registration.every(TOOLS_LOOK_MS, () => {
+    const look = () => {
       const before = this.looking;
       this.registration.background(() => (this.looking = before.then(() => this.look(wanted))));
-    });
+    };
+    this.registration.later(TOOLS_FIRST_LOOK_MS, look);
+    this.registration.every(TOOLS_LOOK_MS, look);
   }
 
   /** What npm names as newest now, for a build about to begin; its own question, whenever the last one was. Never throws. */

@@ -191,8 +191,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
   ([Setup](setup.md#built-in-boxes)), and which versions of Claude Code and Codex npm named as newest when each was built.
-- `newest-tools.json` (mode 600): the versions npm named as newest last, and when it was asked
-  ([Setup](setup.md#newer-tools)).
+- `newest-tools.json` (mode 600): the versions npm named as newest last, and when it was asked: at
+  `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
   failed update, so a restart goes on with them.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).

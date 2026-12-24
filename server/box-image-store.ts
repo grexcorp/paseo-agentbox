@@ -87,13 +87,17 @@ export class BoxImageStore {
     return (await this.known()).get(id)?.newest ?? null;
   }
 
-  /** Notes that the image `name` was just built, with what npm named as newest before that. Never throws. */
-  async built(name: string, newest: ToolVersions, left?: Deadline): Promise<void> {
+  /**
+   * Notes that the image `name` was just built, with what npm named as newest before that; false when Podman did not
+   * say which image that is. Never throws.
+   */
+  async built(name: string, newest: ToolVersions, left?: Deadline): Promise<boolean> {
     const id = (await this.named(name, left))?.id;
-    if (id === undefined) return;
+    if (id === undefined) return false;
     const known = await this.known();
     known.set(id, { ready: false, ...known.get(id), newest });
     await this.save(known);
+    return true;
   }
 
   /**
@@ -104,6 +108,7 @@ export class BoxImageStore {
    */
   async tidy(keep: readonly string[]): Promise<void> {
     const { command, log } = this.options;
+    const before = [...(await this.known()).keys()];
     const images = await this.images(podmanAllImagesArgv());
     if (images === null || !images.some(({ names }) => names.includes(BOX_IMAGE))) return;
     await this.note(images.filter(({ names }) => names.some(pluginName)));
@@ -123,9 +128,10 @@ export class BoxImageStore {
       if (!command.stopping)
         log(logLine`box image: an old image could not be removed (${run.ok ? outside(run.code) : run.reason})`);
     }
-    // Forgotten once gone: by the list before, so one that just went is forgotten the next time.
+    // Forgotten once gone: by the list before, so one that just went is forgotten the next time, and one a build made
+    // since is not taken for gone.
     const there = new Set(images.map(({ id }) => id));
-    const gone = [...known.keys()].filter((id) => !there.has(id));
+    const gone = before.filter((id) => !there.has(id));
     for (const id of gone) known.delete(id);
     if (gone.length > 0) await this.save(known);
   }

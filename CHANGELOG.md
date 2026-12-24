@@ -14,7 +14,7 @@
 - **Update available is right after every build.** A box shows it when it doesn't run the newest box image, not only after an
   update of the plugin.
 - **Update available also when Claude Code or Codex has a new version.** Once you agreed to the image build, the plugin asks
-  npm (`registry.npmjs.org`) once a day, and sends only the names of the two packages.
+  npm (`registry.npmjs.org`) before each build and at most once a day besides, and sends only the names of the two packages.
 - **Old box images are removed** once no box uses them, so builds no longer fill the disk.
 - **A new box image is ready when its build is done.** Its first box no longer blocks Podman for minutes, and other
   boxes' actions no longer fail as timed out because of it.

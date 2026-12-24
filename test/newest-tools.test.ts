@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOX_IMAGE } from "../server/box-image";
-import { BOX_IMAGES_FILE } from "../server/box-image-store";
+import { BOX_IMAGES_FILE, BoxImageStore } from "../server/box-image-store";
 import { Boxes } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile } from "../server/host-profile";
@@ -318,9 +318,79 @@ test("B42: a build npm gave no version for is made all the same, and nothing is 
   assert.equal((await p.boxes.answer()).image?.job?.state, "done");
   assert.doesNotMatch(readFileSync(join(data, BOX_IMAGES_FILE), "utf8"), /0\.99|2\.1/);
   n.answer = null;
+  n.asked.length = 0;
   n.newest[CLAUDE] = "3.0.0";
   await p.pass(2 * DAY);
   assert.deepEqual(await p.old(), []);
+  assert.equal(n.asked.length, 0, "nothing to compare with, so nothing is asked");
+});
+
+test("B42: npm is asked once a day also where the plugin never runs for an hour", async () => {
+  const h = await twoBoxes();
+  let { p } = h;
+  h.n.asked.length = 0;
+  h.n.newest[CLAUDE] = "2.2.0";
+  for (let minutes = 0; minutes < 26 * 60; minutes += 50) {
+    p.lifetime.begin();
+    p = h.start();
+    await p.pass(50 * 60_000);
+  }
+  assert.equal(h.n.asked.length, 2);
+  assert.deepEqual(await p.old(), ["shop", "web"]);
+});
+
+test("B42: the versions are noted also when Podman gave no list of its images right after the build", async () => {
+  const { start, n, run, logs } = host();
+  const p = start();
+  const ran = (file: string, what: string) =>
+    until(() => existsSync(join(run, file)) && readFileSync(join(run, file), "utf8").includes(what), what);
+  writeFileSync(join(run, "podman-build"), "gate");
+  writeFileSync(join(run, "podman-ready"), "gate");
+  p.boxes.buildImage();
+  await ran("podman-runs", '["build"');
+  writeFileSync(join(run, "podman-fail"), "images\n");
+  writeFileSync(join(run, "podman-build-go"), "");
+  await ran("podman-upkeep", "/bin/true");
+  rmSync(join(run, "podman-fail"));
+  writeFileSync(join(run, "podman-ready-go"), "");
+  await p.boxes.settled();
+  await p.create("web");
+  n.newest[CLAUDE] = "2.2.0";
+  await p.pass(DAY);
+  assert.deepEqual(await p.old(), ["web"], logs.join("\n"));
+});
+
+test("B42: a clean-up that began before a build ended leaves what was noted for its image", async () => {
+  const [old, base, built] = ["a", "b", "c"].map((c) => c.repeat(64)) as [string, string, string];
+  const image = (Id: string, Names: string[] | null) => ({ Id, Names, Created: 1 });
+  let images = [image(base, [BOX_IMAGE]), image(old, ["localhost/paseo-agentbox-box:0.0.1"])];
+  let removing = () => {};
+  const began = new Promise<void>((resolve) => (removing = resolve));
+  let removed = () => {};
+  const gate = new Promise<void>((resolve) => (removed = resolve));
+  const store = new BoxImageStore({
+    command: {
+      stopping: false,
+      podman: async (argv) => {
+        const what = argv[0];
+        if (what === "rmi") {
+          removing();
+          await gate;
+        }
+        const stdout = JSON.stringify(what === "images" ? images : []);
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    },
+    data: new DataFolder(tempDir("av-newest-tools-store-"), { land: (write) => write() }),
+    log: () => undefined,
+  });
+  const tidied = store.tidy([BOX_IMAGE]);
+  await began;
+  images = [image(built, [BOX_IMAGE]), image(base, null)];
+  await store.built(BOX_IMAGE, { [CLAUDE]: "2.1.9" });
+  removed();
+  await tidied;
+  assert.deepEqual(await store.newestAtBuild(built), { [CLAUDE]: "2.1.9" });
 });
 
 test("B42: the plugin asks npm itself, at the build the user agreed to and not before", async () => {
