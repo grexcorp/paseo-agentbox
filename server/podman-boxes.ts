@@ -237,13 +237,16 @@ export function takenPort(stderr: string, ports: readonly number[]): number {
   return named.find((port) => ports.includes(port)) ?? ports[0]!;
 }
 
+/** The user namespace of every built-in box, which also decides whose files Podman makes the image's (`podmanReadyArgv`). */
+const BOX_USERNS = "--userns=nomap";
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
   BOX_NETWORK,
   "--pull=never",
   "--http-proxy=false",
-  "--userns=nomap",
+  BOX_USERNS,
   "--user",
   BOX_USER,
   "--cap-drop=all",
@@ -651,6 +654,88 @@ export function podmanPluginImagesArgv(): PodmanArgv {
   return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}*:*`, "--format={{.Repository}}"]);
 }
 
+/** Lists the images with a name of the plugin's, of any version, as JSON: ids, names and when each was built. Pure. */
+export function podmanBoxImagesArgv(): PodmanArgv {
+  return podman(["images", `--filter=reference=${BOX_IMAGE_REPOSITORY}*:*`, "--format=json"]);
+}
+
+/** Lists every image, also those without a name and those others are built on, as JSON. Pure. */
+export function podmanAllImagesArgv(): PodmanArgv {
+  return podman(["images", "--all", "--format=json"]);
+}
+
+/** Lists every container, also a stopped one or one that is no box, as JSON: each entry names its image's id. Pure. */
+export function podmanUsedImagesArgv(): PodmanArgv {
+  return podman(["ps", "--all", "--format=json"]);
+}
+
+/** An image as Podman lists it. */
+export interface HostImage {
+  id: string;
+  names: readonly string[];
+  /** When it was built, in ms since 1970; null when Podman does not say. */
+  createdAt: number | null;
+}
+
+/** The images in the output of `podmanBoxImagesArgv` or `podmanAllImagesArgv`; null when it is no such list. Pure. */
+export function hostImages(stdout: string): HostImage[] | null {
+  const entries = jsonArray(stdout);
+  if (entries === null) return null;
+  const images: HostImage[] = [];
+  for (const entry of entries) {
+    const { Id, Names, Created } = (entry ?? {}) as Record<string, unknown>;
+    const names = Names ?? [];
+    if (typeof Id !== "string" || !CONTAINER_ID.test(Id) || !Array.isArray(names)) return null;
+    images.push({ id: Id, names: names.map(String), createdAt: typeof Created === "number" ? Created * 1000 : null });
+  }
+  return images;
+}
+
+/** The ids of the images in the output of `podmanUsedImagesArgv`; null when it is no such list. Pure. */
+export function usedImages(stdout: string): Set<string> | null {
+  const ids = jsonArray(stdout)?.map((entry) => (entry as { ImageID?: unknown } | null)?.ImageID) ?? null;
+  // One that is not told may be any image: then none is known to be unused.
+  return ids === null || !ids.every((id) => typeof id === "string") ? null : new Set(ids);
+}
+
+function jsonArray(stdout: string): unknown[] | null {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    return Array.isArray(parsed) ? (parsed as unknown[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Removes the image `id`, and the ones without a name it alone was built on. Without `--force`, so Podman refuses while
+ * a container uses it. Pure.
+ */
+export function podmanRemoveImageArgv(id: string): PodmanArgv {
+  if (!CONTAINER_ID.test(id)) throw new Error("not an image's id");
+  return podman(["rmi", id]);
+}
+
+/**
+ * A throwaway container of `image` in a box's user namespace that only ends: the first one of an image has Podman
+ * rewrite the owners of all its files (`storage-chown-by-maps`, some GB), which it keeps for every box after it. Pure.
+ */
+export function podmanReadyArgv(image: string): PodmanArgv {
+  if (!boxImageName(image)) throw new Error("not a box image");
+  return podman([
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--http-proxy=false",
+    BOX_USERNS,
+    `--user=${BOX_USER}`,
+    "--cap-drop=all",
+    "--entrypoint=/bin/true",
+    image,
+  ]);
+}
+
 /** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */
 export const PODMAN_INFO_ARGV: PodmanArgv = podman(["info", "--format", "json"]);
 
@@ -709,11 +794,11 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * counted; so are all entries of a name that more than one valid entry claims (which of them is right is not guessed),
  * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers but for those *Set Up Again*
  * put aside (`asideName`), which are neither. Output that is not a JSON
- * array gives no list. Never throws; names no part of the output itself. `image` is the image boxes start from now
- * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
+ * array gives no list. Never throws; names no part of the output itself. `image` is the id of the image boxes
+ * start from now (`BoxImage.currentId`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
  * at `base` (the host profile's `preview`).
  */
-export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): BoxList {
+export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null): BoxList {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -741,12 +826,12 @@ function putAside(container: unknown): boolean {
 }
 
 /**
- * One container as a box entry, or null when it is not a built-in box; up to date when it runs from `image`, the image
- * boxes start from now (none when that cannot be told).
+ * One container as a box entry, or null when it is not a built-in box; up to date when it runs from the image
+ * `image`, the id of the one boxes start from now: the name alone would also fit a box from before the last build.
  */
 function boxFromContainer(container: unknown, base: PreviewBase, image: string | null): unknown {
   if (typeof container !== "object" || container === null) return null;
-  const { Labels, State, Image } = container as Record<string, unknown>;
+  const { Labels, State, ImageID } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
   const name = labels[BOX_LABEL];
   if (typeof name !== "string") return null;
@@ -756,7 +841,7 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
     name,
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
-    imageCurrent: image !== null && Image === image,
+    imageCurrent: image !== null && ImageID === image,
     preview: previews[0] ?? null,
     ...(previews.length > 1 ? { morePreviews: previews.slice(1) } : {}),
   };

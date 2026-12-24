@@ -4,6 +4,11 @@
 
 - **Set Up Again keeps your old box until the new one runs.** If the new one can't start, for example because a preview
   port is taken, the old one comes back as it was, and the tab still says why. A box you had stopped stays stopped.
+- **Update available is right after every build.** A box shows it when it doesn't run the newest box image, not only after an
+  update of the plugin.
+- **Old box images are removed** once no box uses them, so builds no longer fill the disk.
+- **A new box image is ready when its build is done.** Its first box no longer blocks Podman for minutes, and other
+  boxes' actions no longer fail as timed out because of it.
 
 ## 1.0.0-rc.1
 

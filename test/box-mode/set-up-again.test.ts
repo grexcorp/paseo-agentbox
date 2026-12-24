@@ -10,8 +10,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
-import { ownImageName, type BoxImage } from "../../server/box-image";
-import { boxStateFolder, BuiltInBoxes } from "../../server/built-in-boxes";
+import { BoxWork } from "../../server/box-work";
+import { ownImageName } from "../../server/box-image";
+import { boxStateFolder, BuiltInBoxes, type BuiltInBoxesOptions } from "../../server/built-in-boxes";
 import { DataFolder } from "../../server/data-dir";
 import { hostProfile } from "../../server/host-profile";
 import { Lifetime } from "../../server/lifetime";
@@ -71,10 +72,15 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   const profile = hostProfile(daemonEnv);
   const command = new BoxCommand({ daemonEnv, profile, lifetime: new Lifetime(), cgroup: async () => NO_UNIT });
   const data = new DataFolder(join(base, "data"), { land: (write) => write() });
-  const image: Pick<BoxImage, "fresh" | "job" | "target"> = {
+  const image: BuiltInBoxesOptions["image"] = {
     fresh: async () => ({ ok: true, image: IMAGE }),
     job: () => null,
     target: async () => ({ ok: true, image: IMAGE, own: null }),
+    recent: async () => true,
+    ready: async () => null,
+    missed: () => null,
+    work: new BoxWork(),
+    tidy: () => undefined,
   };
   const logs: string[] = [];
   let previews = 1;

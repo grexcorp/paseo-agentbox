@@ -81,6 +81,7 @@ import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
+  fixtureImageId,
   IN_UNIT,
   NO_UNIT,
   nodeFolder,
@@ -90,7 +91,7 @@ import {
   systemdRuns,
 } from "./box-fixtures";
 import { workspace } from "./fake-host";
-import { boundChecked, createHarness, until } from "./harness";
+import { boundChecked, createHarness, until, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 import { REAL_CLOCK, type Clock } from "../server/time";
 import { tempDir } from "./temp-dir";
@@ -3765,7 +3766,8 @@ test("B30: a Set Up Again that fails without an old container leaves the box mar
     const renewed = async (kind: "cannotStart" | "timeout", before?: () => void) => {
       writeFileSync(join(w.run, "podman-containers"), "");
       w.command.podman = async (argv, limits) => {
-        if (argv[0] !== "run") return podman(argv, limits);
+        // The box's own run, not a throwaway container.
+        if (argv[0] !== "run" || argv.includes("--rm")) return podman(argv, limits);
         before?.();
         // Cut off by the job's own limit.
         if (kind === "timeout") manual.advance(BUILT_IN_RENEW_TIMEOUT_MS);
@@ -3911,3 +3913,198 @@ function isLink(path: string): boolean {
     return false;
   }
 }
+
+/** What Podman was asked for beside the box's steps (test/fixtures/podman.mjs, podman-upkeep). */
+const upkeep = (run: string): Array<{ argv: string[]; after: number }> => {
+  const file = join(run, "podman-upkeep");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { argv: string[]; after: number });
+};
+const firstContainers = (run: string) => upkeep(run).filter(({ argv }) => argv.includes("--entrypoint=/bin/true"));
+const removedImages = (run: string) =>
+  upkeep(run)
+    .filter(({ argv }) => argv[0] === "rmi")
+    .map(({ argv }) => argv[1]);
+
+/** A world whose list shows the boxes it made, with the images they were made from, and two boxes in it. */
+async function twoBoxes(more: Parameters<typeof world>[3] = {}) {
+  const w = world(undefined, undefined, false, more);
+  writeFileSync(join(w.run, "podman-ps.json"), "live");
+  for (const name of ["web", "shop"]) {
+    w.project(name);
+    assert.equal((await w.act({ action: "new", name, project: `prj_${name}` })).state, "done", w.logs.join("\n"));
+  }
+  await w.image.settled();
+  w.podmanRuns();
+  const list = new BoxSource({
+    command: w.command,
+    currentImage: () => w.image.currentId(),
+    log: (m) => w.logs.push(m),
+  });
+  /** Whether each box is up to date, as the list says. */
+  const current = async () =>
+    Object.fromEntries((await list.read()).boxes.map(({ name, imageCurrent }) => [name, imageCurrent]));
+  return { ...w, current };
+}
+
+test("B214: after a build every box not made from it is out of date, also one of the same image name", async () => {
+  const w = await twoBoxes();
+  assert.deepEqual(await w.current(), { web: true, shop: true });
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done", w.logs.join("\n"));
+  assert.deepEqual(await w.current(), { web: true, shop: false });
+});
+
+test("B214: a box is set on the image that is there without a build; a recent one is taken, one of a day ago is built anew", async () => {
+  const w = await twoBoxes();
+  const builds = () => w.podmanRuns().filter(([step]) => step === "build").length;
+  assert.equal((await w.builtIn.renew("web", 60_000)).kind, "done");
+  assert.equal(builds(), 1);
+  assert.equal((await w.builtIn.renew("shop", 60_000, "there")).kind, "done");
+  assert.equal(builds(), 0);
+  assert.deepEqual(await w.current(), { web: true, shop: true });
+  assert.equal((await w.builtIn.renew("shop", 60_000, "recent")).kind, "done");
+  assert.equal(builds(), 0);
+  writeFileSync(join(w.run, "podman-image-created"), String(Math.floor(Date.now() / 1000) - 24 * 60 * 60 - 60));
+  assert.equal((await w.builtIn.renew("shop", 60_000, "recent")).kind, "done");
+  assert.equal(builds(), 1);
+});
+
+test("B214: an old image goes once the last box from it is gone; the present one, one in use and one that is not the plugin's stay", async () => {
+  const w = await twoBoxes();
+  const [first, second] = [fixtureImageId(BOX_IMAGE, 0), fixtureImageId(BOX_IMAGE, 1)];
+  const foreign = [
+    { Id: "d".repeat(64), Names: null, Created: 1 },
+    { Id: "e".repeat(64), Names: ["localhost/other:1"], Created: 1 },
+  ];
+  writeFileSync(join(w.run, "podman-foreign"), JSON.stringify(foreign));
+  assert.equal((await w.builtIn.renew("web", 60_000)).kind, "done");
+  await w.image.settled();
+  assert.deepEqual(removedImages(w.run), [], "shop still runs from it");
+  assert.equal((await w.builtIn.renew("shop", 60_000, "there")).kind, "done");
+  await w.image.settled();
+  assert.deepEqual(removedImages(w.run), [first]);
+  // Without any box the present image stays, and so does the agreement to builds (B38).
+  for (const name of ["web", "shop"]) assert.equal((await w.builtIn.remove(name, false, 60_000)).kind, "done");
+  await w.image.settled();
+  assert.deepEqual(removedImages(w.run), [first]);
+  assert.equal(await w.image.currentId(), second);
+});
+
+test("B214: the plugin's image of an earlier version goes, and one somebody also gave a name of their own stays", async () => {
+  const w = await twoBoxes();
+  const [old, named] = ["1".repeat(64), "2".repeat(64)];
+  const foreign = [
+    { Id: old, Names: ["localhost/paseo-agentbox-box:0.9.0"], Created: 1 },
+    { Id: named, Names: ["localhost/paseo-agentbox-box-own:0.9.0-0123456789ab", "localhost/mine:1"], Created: 1 },
+  ];
+  writeFileSync(join(w.run, "podman-foreign"), JSON.stringify(foreign));
+  w.image.tidy();
+  await w.image.settled();
+  assert.deepEqual(removedImages(w.run), [old]);
+});
+
+test("B214: nothing is removed while the present image is not there or Podman gives no list", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-images"), "localhost/paseo-agentbox-box:0.9.0\n");
+  w.image.tidy();
+  await w.image.settled();
+  writeFileSync(join(w.run, "podman-images"), `${BOX_IMAGE}\n${BOX_IMAGE}\n`);
+  writeFileSync(join(w.run, "podman-fail"), "images\n");
+  w.image.tidy();
+  await w.image.settled();
+  assert.deepEqual(removedImages(w.run), []);
+});
+
+test("B214: a build ends with the first container of its image, in a box's user namespace, before any box is touched; one that fails fails the build", async () => {
+  const w = await twoBoxes();
+  const before = firstContainers(w.run).length;
+  const done = w.podmanRuns().length;
+  assert.equal(done, 0);
+  const total = readFileSync(join(w.run, "podman-runs"), "utf8").split("\n").filter(Boolean).length;
+  assert.equal((await w.builtIn.renew("web", 60_000)).kind, "done");
+  const steps = w.podmanRuns();
+  const [ready, ...rest] = firstContainers(w.run).slice(before);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(ready!.argv, [
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--http-proxy=false",
+    "--userns=nomap",
+    "--user=1000:1000",
+    "--cap-drop=all",
+    "--entrypoint=/bin/true",
+    BOX_IMAGE,
+  ]);
+  assert.ok(BOX_OPTIONS.includes("--userns=nomap"), "a box's own namespace");
+  const at = ready!.after - total;
+  assert.ok(at > steps.findIndex(([step]) => step === "build"), "after the build");
+  assert.ok(at <= steps.findIndex(([step]) => step === "stop"), "before the old box is stopped");
+
+  writeFileSync(join(w.run, "podman-ready"), "fail");
+  const failed = await w.builtIn.renew("web", 60_000);
+  assert.equal(failed.kind === "failed" && failed.failure, "imageBuildFailed");
+  assert.equal(w.image.job()?.state, "failed");
+  assert.deepEqual(
+    w.podmanRuns().filter(([step]) => step !== "build"),
+    [],
+    "no box is touched",
+  );
+  // The image is there but not ready: the next box from it has that made up first.
+  const missed = await w.builtIn.renew("web", 60_000, "there");
+  assert.equal(missed.kind === "failed" && missed.failure, "imageBuildFailed");
+  rmSync(join(w.run, "podman-ready"));
+  assert.equal((await w.builtIn.renew("web", 60_000, "there")).kind, "done");
+});
+
+test("B214: an action that begins while the image's first container runs waits for it, however long, and ends well", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-ready"), "gate");
+  const before = firstContainers(w.run).length;
+  w.image.build();
+  await until(() => firstContainers(w.run).length > before, "the image's first container");
+  w.podmanRuns();
+  w.project("third");
+  const waiting = [
+    w.builtIn.create("third", "prj_third", async () => w.projects, 20_000),
+    w.builtIn.setState("stop", "web", 20_000),
+    w.builtIn.remove("shop", false, 20_000),
+  ];
+  // As long as one of these takes when nothing is in its way.
+  await waitAsLongAgain(500);
+  const early = w.podmanRuns();
+  writeFileSync(join(w.run, "podman-ready-go"), "");
+  assert.deepEqual(early, [], "no step while Podman answers nothing");
+  assert.deepEqual(
+    (await Promise.all(waiting)).map(({ kind }) => kind),
+    ["done", "done", "done"],
+    w.logs.join("\n"),
+  );
+  await w.image.settled();
+});
+
+test("B214: a list of images Podman does not give is no list of boxes, never boxes out of date", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-fail"), "images\n");
+  w.logs.length = 0;
+  assert.deepEqual(await w.current(), {});
+  assert.deepEqual(w.logs, ["box list: the box image could not be read"]);
+});
+
+test("B214: after a failed first container the neutral box does not try it again by itself", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-ready"), "fail");
+  assert.equal((await w.builtIn.renew("web", 60_000)).kind, "failed");
+  const tried = firstContainers(w.run).length;
+  const made = await w.builtIn.create(NO_BOX, null, async () => [], 60_000);
+  assert.equal(made.kind === "failed" && made.failure, "imageBuildFailed");
+  assert.equal(firstContainers(w.run).length, tried);
+  // A project's box does, and then the neutral one is made too.
+  rmSync(join(w.run, "podman-ready"));
+  assert.equal((await w.builtIn.renew("web", 60_000, "there")).kind, "done");
+  assert.equal((await w.builtIn.create(NO_BOX, null, async () => [], 60_000)).kind, "done");
+});

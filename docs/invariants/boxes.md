@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -477,7 +477,7 @@ variables and checked by B26 before each start, never named by a setting (a box'
 unit go through `systemd-run`, checked alike, with Podman's checked path: OS9); no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
 that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
-state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
+state, `imageCurrent` when its image is the present one (B28), as preview `<base>:<port>/` (B34) from the
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
@@ -514,8 +514,9 @@ without a log line and an action fails as *could not start*.
 
 The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agentbox-box:` with
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
-characters a tag cannot hold become `-`), so a box is up to date
-exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
+characters a tag cannot hold become `-`). A box is up to date
+exactly when its container's image id (`ImageID` in Podman's list) is the one this name means now, so after a build
+every box not made from it is out of date. The Containerfile is part of the server bundle and copies nothing of the host in.
 A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and, once the user
 agreed (B38), through *Set Up Again* (B30) and through the making of a box while the image is missing (B29). The call
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
@@ -529,6 +530,26 @@ both. It opens the build dialog (`imageBuildDialog`: what the build does, about 
 told by its fixed reason in plain words in the step's line; while a build runs the line says so with a spinner, its
 button can't be pressed, and the list is read every 2 s.
 
+**The first container** of an image in a box's user namespace has Podman rewrite the owners of all its files once
+(`storage-chown-by-maps`; minutes for some GB, in which Podman answers no other call) and keep them for every box
+after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
+--network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
+the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
+*Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own
+limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
+neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
+5 s is a failed box list with a log line, never boxes out of date.
+An image that is there without it (a build cut off, an own Containerfile taken away again) gets it before the next box starts from it.
+
+**Old images** go after a build, a *Set Up Again* and a *Delete*, in the background
+and only while no such action and no build is under way (`BoxImageStore.tidy`): exactly
+`rmi <id>`, never with `--force` and never a general prune, for each image the plugin noted by its id
+(`box-images.json` in the data folder: whatever has one of the plugin's image names before a build or at a clean-up)
+that no container uses, also none that is no box, that has no name but the plugin's, and that is not the present one
+(the plugin's and, with an own Containerfile, the own one). Podman removes with it the unnamed images only it was
+built on, such as an earlier base system. Nothing goes while the present image is not there, so the
+agreement to builds (B38) never goes with an image, nor while the own Containerfile can't be read or Podman gives no list.
+
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
 rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
@@ -540,7 +561,7 @@ of the same 30 minutes (`--pull=missing`: the base is the plugin's image, which 
 registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
 build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
-box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
+box is up to date exactly when it runs from the present own image of the file's text now (in box mode read for the list at
 most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
 build dialog says so.
@@ -564,6 +585,20 @@ build dialog says so.
   (`test/boxes.view.test.ts`)
 - "B28: the build dialog says what the build does and about how long it takes before anything starts"
   (`test/boxes.view.test.ts`)
+- "B214: after a build every box not made from it is out of date, also one of the same image name", "B214: an old image
+  goes once the last box from it is gone; the present one, one in use and one that is not the plugin's stay", "B214: the
+  plugin's image of an earlier version goes, and one somebody also gave a name of their own stays", "B214: nothing is
+  removed while the present image is not there or Podman gives no list", "B214: a build ends with the first container of its
+  image, in a box's user namespace, before any box is touched; one that fails fails the build", "B214: an action that begins
+  while the image's first container runs waits for it, however long, and ends well", "B214: an own Containerfile edited
+  while its image is made ready does not cost the box that image", "B214: a failed first container holds the neutral
+  box back only while boxes would start from that image", "B214: a list of images Podman does not give is no
+  list of boxes, never boxes out of date", "B214: after a failed first container the neutral box does not try it again by itself"
+  (`test/built-in-boxes.test.ts`, `test/own-files.test.ts`)
+- "B214: the first container of an image waits for the steps under way, not for an action that waits for the image, and
+  actions that begin wait for it", "B214: old images go only once no action is under way" (`test/box-work.test.ts`)
+- "B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date,
+  and the old image goes with its last box" (`test/box-mode/image-build.test.ts`)
 - "B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so"
   (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and
@@ -914,7 +949,9 @@ folder, one of the daemon's own, or one that is, holds or lies in another box's 
 with nothing run. Then, in this order: the image
 built anew as the image line's job (B28's exact `build`; a build under way is joined, never a second one started
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
-and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
+and leaves the box as it was (with an own Containerfile both of B28's builds). The caller may ask for the image that
+is there instead (`RenewImage`; the tab's *Set Up Again* always builds): `there` builds only while it is missing, as
+B29 does, `recent` also when it was built 24 hours ago or earlier; in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
 mode copied anew, which leave the box as it was when they cannot be used; then the swap, below; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
@@ -958,6 +995,8 @@ container can come back.
 
 **Test:**
 
+- "B214: a box is set on the image that is there without a build; a recent one is taken, one of a day ago is built anew"
+  (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
   writes the Git identity again inside the box, changing no owner and no right" (`test/built-in-boxes.test.ts`)
 - "B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update

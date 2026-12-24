@@ -3,6 +3,7 @@ import { hostProfile } from "../server/host-profile";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BoxCommand } from "../server/box-command";
+import { createHash } from "node:crypto";
 import { BoxImage } from "../server/box-image";
 import { BuiltInBoxes } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
@@ -109,3 +110,7 @@ export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEn
     log: () => undefined,
   });
 }
+
+/** The id test/fixtures/podman.mjs gives the image `name` built as the `line`th of `podman-images`, from 0. */
+export const fixtureImageId = (name: string, line = 0): string =>
+  createHash("sha256").update(`${line} ${name}`).digest("hex");

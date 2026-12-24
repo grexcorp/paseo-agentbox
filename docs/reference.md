@@ -187,6 +187,9 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software
   ([Setup](setup.md#image-build-allowed)).
+- `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
+  and no other
+  ([Setup](setup.md#built-in-boxes)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token

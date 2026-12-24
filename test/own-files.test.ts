@@ -17,6 +17,7 @@ import { BoxActions } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
 import { BoxSource } from "../server/box-source";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, ownImageName } from "../server/box-image";
+import { Boxes } from "../server/boxes";
 import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
@@ -33,7 +34,8 @@ import {
 } from "../server/podman-boxes";
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { fixtureImageId, nodeFolder, podmanFolder } from "./box-fixtures";
+import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -99,7 +101,7 @@ function world(
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const ownFiles = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
   const image = new BoxImage({ command, data, log, own: ownFiles });
-  const list = new BoxSource({ command, currentImage: () => image.listImage(), log });
+  const list = new BoxSource({ command, currentImage: () => image.currentId(), log });
   const builtIn = new BuiltInBoxes({
     command,
     data,
@@ -150,6 +152,7 @@ function world(
     return image!.job();
   };
   return {
+    daemonEnv,
     list,
     root,
     run,
@@ -269,11 +272,13 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
   assert.ok(run.includes(`--volume=${web}:${web}`));
 
   // The list: up to date only while the box runs from the own image of the file's text now.
-  const ps = (image: string) =>
+  // The world's own line of podman-images is the plugin's image; Create Box built it again, then the own one.
+  const [plugin, ownId] = [fixtureImageId(BOX_IMAGE, 1), fixtureImageId(ownImageName(OWN), 2)];
+  const ps = (id: string) =>
     writeFileSync(
       join(w.run, "podman-ps.json"),
       JSON.stringify([
-        { Names: [containerName("web")], Labels: { [BOX_LABEL]: "web" }, State: "running", Image: image },
+        { Names: [containerName("web")], Labels: { [BOX_LABEL]: "web" }, State: "running", ImageID: id },
       ]),
     );
   const current = async () => {
@@ -281,11 +286,11 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
     assert.ok(result.available);
     return result.boxes[0]!.imageCurrent;
   };
-  ps(ownImageName(OWN));
+  ps(ownId);
   assert.equal(await current(), true);
-  ps(BOX_IMAGE);
+  ps(plugin);
   assert.equal(await current(), false);
-  ps(ownImageName(OWN));
+  ps(ownId);
   const changed = `${OWN}RUN apt-get install -y ripgrep\n`;
   writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, changed);
   assert.equal(await current(), false);
@@ -300,8 +305,59 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
     [`--tag=${BOX_IMAGE}`, `--tag=${ownImageName(changed)}`],
   );
   assert.equal(boxRuns(runs)[0]!.at(-1), ownImageName(changed));
-  ps(ownImageName(changed));
+  ps(fixtureImageId(ownImageName(changed), 4));
   assert.equal(await current(), true);
+});
+
+test("B214: an own Containerfile edited while its image is made ready does not cost the box that image", async () => {
+  const w = world({ containerfile: OWN });
+  w.project("web");
+  writeFileSync(join(w.run, "podman-ready"), "gate");
+  const upkeep = () => {
+    const file = join(w.run, "podman-upkeep");
+    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line) as { argv: string[]; after: number });
+  };
+  const made = w.act({ action: "new", name: "web", project: "prj_web" });
+  await until(() => upkeep().some(({ argv }) => argv.includes("--entrypoint=/bin/true")), "the first container");
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, `${OWN}RUN true\n`);
+  writeFileSync(join(w.run, "podman-ready-go"), "");
+  assert.equal((await made).state, "done", w.logs.join("\n"));
+  await w.image.settled();
+  const runs = w.podmanRuns();
+  const started = runs.findIndex((argv) => argv[0] === "run" && !argv.includes("--rm"));
+  assert.equal(runs[started]!.at(-1), ownImageName(OWN));
+  const early = upkeep().filter(({ argv, after }) => argv[0] === "rmi" && after <= started);
+  assert.deepEqual(early, [], "no image goes before the box runs");
+  const own = fixtureImageId(ownImageName(OWN), 2);
+  assert.ok(!upkeep().some(({ argv }) => argv[0] === "rmi" && argv[1] === own), "the box uses it now");
+});
+
+test("B214: a failed first container holds the neutral box back only while boxes would start from that image", async () => {
+  const w = world({ containerfile: OWN });
+  const { daemonEnv } = w;
+  const boxes = new Boxes({
+    data: new DataFolder(w.dataDir, { land: (write) => write() }),
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => null,
+    log: (m) => w.logs.push(m),
+  });
+  const build = async () => {
+    assert.deepEqual(boxes.buildImage(), { ok: true });
+    await boxes.settled();
+    return boxes.image.job()?.state;
+  };
+  assert.equal(await build(), "done", w.logs.join("\n"));
+  assert.equal(await boxes.neutralHeld(), false);
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, `${OWN}RUN true\n`);
+  writeFileSync(join(w.run, "podman-ready"), "fail");
+  assert.equal(await build(), "failed");
+  assert.equal(await boxes.neutralHeld(), true);
+  // Changed back: the image of that text is there and ready.
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, OWN);
+  assert.equal(await boxes.neutralHeld(), false);
 });
 
 test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is no JSON object starts nothing", async () => {
@@ -563,13 +619,13 @@ test("B150 B76 box mode: on a host without the plugin's image, which reads the o
 
 test("B28 B76 box mode: the own Containerfile is read through the helper container, for the list at most every 30 seconds", async () => {
   const w = world({ containerfile: OWN }, true);
-  const job = await w.build();
-  assert.deepEqual([job?.state, job?.reason], ["done", null], w.logs.join("\n"));
   const reads = () => w.podmanRuns().filter((r) => r.includes("--rm")).length;
   w.podmanRuns();
+  const job = await w.build();
+  assert.deepEqual([job?.state, job?.reason], ["done", null], w.logs.join("\n"));
   assert.equal(await w.image.listImage(), ownImageName(OWN));
   assert.equal(await w.image.listImage(), ownImageName(OWN));
-  assert.equal(reads(), 1);
+  assert.equal(reads(), 2, "the build's own, then one for the clean-up after it and both lists");
   assert.equal(readFileSync(join(w.dataDir, "box-image", "own", "Containerfile"), "utf8"), OWN);
 });
 
