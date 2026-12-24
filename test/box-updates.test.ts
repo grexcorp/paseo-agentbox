@@ -959,10 +959,9 @@ test("B41: its time is Sunday at 3:00 in the host's zone, also in the week of a 
 const WEDNESDAY = Date.parse("2026-01-07T12:00:00Z");
 const FIRST = Date.parse("2026-01-11T03:00:00Z");
 const SECOND = FIRST + 7 * DAY;
-const inUtc = (work: () => Promise<void>) => () => inZone("UTC", work);
+const inUtc = (work: () => Promise<void>) => inZone("UTC", work);
 
-test(
-  "B41: Weekly updates all boxes once at its time, says when it ran last and runs next, and again a week later",
+test("B41: Weekly updates all boxes once at its time, says when it ran last and runs next, and again a week later", () =>
   inUtc(async () => {
     const h = host(many(2));
     const p = await plugin(h, { wall: WEDNESDAY });
@@ -980,11 +979,9 @@ test(
     assert.equal(next, new Date(SECOND).toISOString());
     await p.pass(SECOND - p.now() + MINUTE);
     assert.equal(h.builds, 2);
-  }),
-);
+  }));
 
-test(
-  "B41: a restart just before or just after its time leaves one run a week",
+test("B41: a restart just before or just after its time leaves one run a week", () =>
   inUtc(async () => {
     const h = host(many(2));
     let p = await plugin(h, { wall: WEDNESDAY });
@@ -1004,11 +1001,9 @@ test(
       await p.pass(HOUR);
       assert.equal(h.builds, 1, `again ${later} ms after its time`);
     }
-  }),
-);
+  }));
 
-test(
-  "B41: times missed while the plugin was off are made up for by one run, 10 minutes after its start",
+test("B41: times missed while the plugin was off are made up for by one run, 10 minutes after its start", () =>
   inUtc(async () => {
     const h = host(many(2));
     const before = await plugin(h, { wall: WEDNESDAY });
@@ -1024,11 +1019,9 @@ test(
     await p.pass(DAY);
     assert.equal(h.builds, 1);
     assert.equal((await p.week()).next, new Date(FIRST + 28 * DAY).toISOString());
-  }),
-);
+  }));
 
-test(
-  "B41: a host's clock set back or forward leaves one run a week, and one that was years ahead does not hold it up",
+test("B41: a host's clock set back or forward leaves one run a week, and one that was years ahead does not hold it up", () =>
   inUtc(async () => {
     const h = host(many(1));
     const p = await plugin(h, { wall: WEDNESDAY });
@@ -1055,11 +1048,9 @@ test(
     assert.equal((await p.week()).next, new Date(SECOND + 7 * DAY).toISOString());
     await p.pass(7 * DAY);
     assert.equal(h.builds, 4);
-  }),
-);
+  }));
 
-test(
-  "B41: a clock far behind after a start, set right within the day, and a move to a time zone further west begin no second run",
+test("B41: a clock far behind after a start, set right within the day, and a move to a time zone further west begin no second run", () =>
   inUtc(async () => {
     const h = host(many(1));
     let p = await plugin(h, { wall: FIRST - HOUR });
@@ -1079,11 +1070,9 @@ test(
       assert.equal(h.builds, 1, "its time came again further west");
       assert.equal((await p.week()).next, "2026-01-18T08:00:00.000Z");
     });
-  }),
-);
+  }));
 
-test(
-  "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
+test("B41: Off, a setting that can't be read, and no agreement to builds start nothing", () =>
   inUtc(async () => {
     const h = host(many(1));
     const p = await plugin(h, { wall: WEDNESDAY });
@@ -1124,11 +1113,9 @@ test(
     await p.set(true);
     await p.pass(HOUR);
     assert.equal(h.asks, 1);
-  }),
-);
+  }));
 
-test(
-  "B41: a run that fails says so and waits for the next week; one under way is not begun again",
+test("B41: a run that fails says so and waits for the next week; one under way is not begun again", () =>
   inUtc(async () => {
     const h = host(many(2));
     const p = await plugin(h, { wall: WEDNESDAY });
@@ -1156,11 +1143,9 @@ test(
     h.leave("box-0");
     await p.pass();
     assert.deepEqual([h.boxes.get("box-0"), h.asks], [h.image, 2]);
-  }),
-);
+  }));
 
-test(
-  "B41: a run that can't be noted doesn't begin, and follows once it can; a file from before it holds the queue as ever",
+test("B41: a run that can't be noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", () =>
   inUtc(async () => {
     const h = host(many(1));
     writeFileSync(join(h.dir, UPDATES_FILE), JSON.stringify({ run: null, clicks: [], failures: [] }));
@@ -1173,8 +1158,7 @@ test(
     p.diskFull = false;
     await p.pass(MINUTE);
     assert.equal(h.asks, 1);
-  }),
-);
+  }));
 
 test("B41: starts, ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday", async () => {
   const step = fc.oneof(
