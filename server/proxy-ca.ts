@@ -6,6 +6,7 @@ import type { ProxyCaAnswer } from "../shared/rpc";
 import { PROXY_CA_FILE } from "./ca-file";
 import type { DataFolder, FileWrite } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
+import { readLimited } from "./limited-body";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal, type Registrar } from "./lifetime";
 import { errorText, RpcError } from "./stop";
@@ -76,7 +77,8 @@ export async function fetchProxyCa(
       logLine`The proxy at ${at} answered HTTP ${outside(response.status)} for /_agent-vault/ca; is this the Agent Vault proxy's address?`,
     );
   }
-  const text = await readLimited(response);
+  const text = await readLimited(response, MAX_BYTES);
+  if (text === null) throw new ProxyError(logLine`The proxy's CA answer is too large`);
   let pem: unknown;
   try {
     pem = (JSON.parse(text) as { certificate?: unknown }).certificate;
@@ -105,27 +107,6 @@ export async function fetchProxyCa(
     validTo: new Date(cert.validTo).toISOString(),
     isCa: cert.ca,
   };
-}
-
-/** Reads the body, giving up as soon as it grows past MAX_BYTES. */
-async function readLimited(response: Response): Promise<string> {
-  const length = Number(response.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new ProxyError(logLine`The proxy's CA answer is too large`);
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new ProxyError(logLine`The proxy's CA answer is too large`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 interface StoredCa {

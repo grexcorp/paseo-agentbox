@@ -282,6 +282,12 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
   shows *Update available* until it is [updated](#update-boxes). With an own Containerfile (below) it is the own image of
   its text now.
+- <a id="newer-tools"></a>**Newer tools:** every box also shows *Update available* once npm has a newer Claude Code or
+  Codex than when the image was built, and *Update* then builds a new image, however young the present one is. For this the daemon
+  asks `registry.npmjs.org` before each build and at most once a day, only after you agreed to the image build
+  ([what it sends](security.md#box-overview-and-actions)). Without an answer, for example where the daemon has no direct way to
+  the internet, the tab stays as it is. An own Containerfile that sets an older version gives no lasting hint, as npm's
+  newest version at the build is what counts (invariant B42).
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
@@ -402,7 +408,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 
 - <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex and your own
   Containerfile. It does what *Set Up Again* does, with two differences: it takes the image that is there while that is
-  younger than a day (`RECENT_IMAGE_MS`) and builds one only else, and a box in use isn't refused but waits, and is updated
+  younger than a day (`RECENT_IMAGE_MS`) and npm has no [newer tools](#newer-tools), and builds one only else, and a box in use isn't refused but waits, and is updated
   by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates every box
   the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above the list says
   how far it is, and the tab's other buttons work as always. That row also ends the waiting of several boxes you

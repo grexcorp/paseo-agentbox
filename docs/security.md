@@ -88,6 +88,12 @@ B28). It downloads the base system and the tools from Docker Hub, Debian's packa
 is only as trustworthy as those sources. So the first build on a host runs only after the user agreed in a dialog that
 names them (invariant B38).
 
+After that agreement the daemon itself also asks `registry.npmjs.org`, over HTTPS, for the newest version of
+`@anthropic-ai/claude-code` and `@openai/codex`: before each image build, and by itself at most once a day, so the tab can
+say *Update available*. It sends the names of the two packages and nothing about the host, its projects or its boxes; npm
+sees the host's IP address, as at a build. Of the answer it takes only a version of three numbers, and only to compare it: nothing is
+downloaded or built because of it (invariant B42).
+
 <a id="own-files"></a>
 
 The host's own Containerfile and agent rules for every built-in box (docs: [Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules))

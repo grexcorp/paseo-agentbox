@@ -16,6 +16,7 @@ import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
+import { NewestTools } from "./newest-tools";
 import { OwnFiles } from "./own-files";
 import { PODMAN, podmanOnPath } from "./podman-boxes";
 import { podmanScope } from "./podman-scope";
@@ -71,6 +72,8 @@ export interface BoxesOptions {
   previews?: (() => Promise<number>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
   endBackground?: ((name: string) => Promise<void>) | undefined;
+  /** Asks npm for the newest tools (B42); without, npm is never asked. */
+  npm?: typeof fetch;
   log: (line: LogText) => void;
   now?: () => number;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
@@ -129,6 +132,7 @@ export class Boxes {
   readonly command: BoxCommand;
   /** The box image's line and build; the setup checklist reads it. */
   readonly image: BoxImage;
+  private readonly tools: NewestTools | undefined;
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
   private readonly actions: BoxActions;
@@ -142,8 +146,11 @@ export class Boxes {
     const command = this.command;
     // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
     const own = new OwnFiles({ command, daemonEnv, profile, dataDir: data.dir, ...timing });
-    this.image = new BoxImage({ command, data, log, own, ...timing });
-    // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
+    this.tools = options.npm && new NewestTools({ fetch: options.npm, data, lifetime, log, ...timing });
+    this.image = new BoxImage({ command, data, log, own, tools: this.tools, ...timing });
+    this.tools?.begin(() => this.image.comparable());
+    // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
+    // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: () => this.image.currentId(), log, ...timing });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
@@ -238,6 +245,7 @@ export class Boxes {
 
   /** Resolves once every action, image build and swap being ended (`settleSwaps`) is through (the tests wait on it). */
   async settled(): Promise<void> {
+    await this.tools?.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     // What the ended actions left to the queue; boxes it updates next are not waited for.

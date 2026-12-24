@@ -18,6 +18,16 @@ import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 import { tempDir } from "./temp-dir";
 
+/** The addresses at npm's registry the plugin asked for since a test emptied the list: no test reaches the real one. */
+export const npmAsked: string[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (!url.startsWith("https://registry.npmjs.org/")) return realFetch(input, init);
+  npmAsked.push(url);
+  return Response.json({ version: "1.0.0" });
+};
+
 /**
  * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and
  * node on the PATH, a runtime folder of its own (where the stand-in notes its runs) and a home of its own, never the

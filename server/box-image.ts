@@ -17,6 +17,7 @@ import { BuildConsent } from "./build-consent";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
+import { TOOL_PACKAGES, type NewestTools } from "./newest-tools";
 import type { OwnFiles } from "./own-files";
 import { podmanBuildArgv, podmanImageExistsArgv, podmanOwnBuildArgv, podmanReadyArgv } from "./podman-boxes";
 import { wallMs } from "./time";
@@ -36,7 +37,7 @@ FROM docker.io/library/node:22-bookworm-slim
 RUN apt-get update \\
  && apt-get install -y --no-install-recommends ca-certificates curl git less procps ripgrep \\
  && rm -rf /var/lib/apt/lists/*
-RUN npm install --global @anthropic-ai/claude-code @openai/codex \\
+RUN npm install --global ${TOOL_PACKAGES.join(" ")} \\
  && npm cache clean --force
 USER 1000:1000
 WORKDIR /home/node
@@ -110,6 +111,8 @@ export interface BoxImageOptions {
   data: DataFolder;
   /** The host's own files; without, no own Containerfile is built. */
   own?: Pick<OwnFiles, "read" | "listContainerfile" | "named" | "forgetList" | "readInImage">;
+  /** Whether npm has newer tools than at a build (B42); without, npm is never asked. */
+  tools?: Pick<NewestTools, "forBuild" | "newerThan"> | undefined;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces `IMAGE_BUILD_TIMEOUT_MS`, for tests. */
@@ -215,8 +218,9 @@ export class BoxImage {
   }
 
   /**
-   * The id of the image boxes start from now, for the box list: null when it is not there or its Containerfile is not
-   * usable, undefined when Podman did not say. Never throws.
+   * The id of the image a box has to run from to be up to date, for the box list: the one boxes start from now. Null
+   * when no box is: that image is not there, its Containerfile is not usable, or npm has newer tools than at its build
+   * (B42). Undefined when Podman did not say. Never throws.
    */
   async currentId(): Promise<string | null | undefined> {
     const name = await this.listImage();
@@ -224,19 +228,46 @@ export class BoxImage {
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
     try {
       const image = await this.store.named(name, left);
-      return image === undefined ? undefined : (image?.id ?? null);
+      if (image === undefined) return undefined;
+      return image === null || (await this.outdated(image.id)) ? null : image.id;
     } finally {
       left.release();
     }
   }
 
-  /** Whether the image boxes start from now is there and was built within `RECENT_IMAGE_MS`. Never throws. */
+  /** Whether npm named a newer tool since the image `id` was built; not when either is not known. */
+  private async outdated(id: string): Promise<boolean> {
+    const { tools } = this.options;
+    const built = tools === undefined ? null : await this.store.newestAtBuild(id);
+    return built !== null && (await tools!.newerThan(built));
+  }
+
+  /**
+   * Whether npm may be asked for newer tools (B42): there is an image to compare them with, whose build noted what npm
+   * named then, and the user agreed to builds, which load from the same address (B38). Never throws.
+   */
+  async comparable(): Promise<boolean> {
+    const name = await this.listImage();
+    const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
+    try {
+      const id = name === null ? undefined : (await this.store.named(name, left))?.id;
+      if (id === undefined || (await this.store.newestAtBuild(id)) === null) return false;
+    } finally {
+      left.release();
+    }
+    return (await this.consent.given()) === true;
+  }
+
+  /**
+   * Whether the image boxes start from now is there, was built within `RECENT_IMAGE_MS` and has the newest tools npm
+   * named (B42). Never throws.
+   */
   async recent(left: Deadline): Promise<boolean> {
     const target = await this.target(false, left);
-    const builtAt = target.ok ? ((await this.store.named(target.image, left))?.createdAt ?? null) : null;
-    if (builtAt === null) return false;
-    const age = this.now() - builtAt;
-    return age >= 0 && age < RECENT_IMAGE_MS;
+    const image = target.ok ? await this.store.named(target.image, left) : null;
+    if (!image || image.createdAt === null) return false;
+    const age = this.now() - image.createdAt;
+    return age >= 0 && age < RECENT_IMAGE_MS && !(await this.outdated(image.id));
   }
 
   /** Why the last try to have the image `image` ready for boxes failed (`ready`), or null when none did since. */
@@ -424,14 +455,21 @@ export class BoxImage {
     try {
       // The images there now, before this build takes their names.
       await this.store.remember(left);
+      // Before the build, so a version that comes out while it runs counts as newer than it.
+      const newest = await this.options.tools?.forBuild();
+      const noteBuilt = async (image: string) => {
+        if (newest !== undefined) await this.store.built(image, newest, left);
+      };
       const plugin = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
       if (plugin.failure !== null) return { ...plugin, image: null };
+      await noteBuilt(BOX_IMAGE);
       const target = await this.target(false, left);
       if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };
       if (target.own !== null) {
         const folder = join(this.options.data.dir, IMAGE_FOLDER, OWN_IMAGE_FOLDER);
         const built = await this.build1(folder, target.own, left, target.image);
         if (built.failure !== null) return { ...built, image: null };
+        await noteBuilt(target.image);
       }
       const ready = await this.prepare(target.image, left);
       return { ...ready, image: ready.failure === null ? target.image : null };
