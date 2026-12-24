@@ -266,7 +266,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
-  shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
+  shows one fixed reason (failed, took too long, stopped, could not start); the daemon log says why.
   No registry and no image from CI: the image is built on this computer only. A build ends with
   a first, throwaway container of the new image: Podman then rewrites the owners of the image's files once, which takes some
   minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits, and an agent, terminal or command
@@ -508,9 +508,8 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   within the build's 30 minutes. The plugin copies only the text to `box-image/own/` in its data folder and builds
   there, so `COPY` and `ADD` reach no file of yours. The image is `localhost/paseo-agentbox-box-own:<plugin
   version>-<first 12 characters of the text's sha256>`; boxes start from it and are up to date only on it, so a changed
-  Containerfile shows every box as *Update available*. A failed own build shows *own build failed*; Podman's output is
-  not shown or logged. The *Box image* line says that this computer's additions are built in; the build dialog says it
-  too.
+  Containerfile shows every box as *Update available*. A failed own build shows *own build failed*; the daemon log says why. The
+  *Box image* line says that this computer's additions are built in; the build dialog says it too.
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
   Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).

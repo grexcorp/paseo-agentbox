@@ -221,12 +221,14 @@ daemon's password can send `rm` with `data: true` to the action RPC directly, an
 
 <a id="box-output"></a>
 
-The output of the Podman calls behind the list and the actions never reaches the log, an answer or an error, except the
-checked fields of the box list. The one place where a box's own words get out: in box mode, what Git and a repository's
+The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the
+box list. The daemon log gets why a call failed: Podman's own reason, for an image build also the last lines the failed
+step printed, all short and with what looks like a secret replaced by `***` (invariant LG4). The one place where a box's
+own words get out: in box mode, what Git and a repository's
 hooks print in the box when the app fetches, pulls or pushes goes to the app, and the error of a failed background fetch
 as one line to the daemon log, the session token taken out ([Paseo's own Git](#box-mode-paseos-own-git)).
 The box list is checked strictly (invariants B1 and B27): an entry with one invalid value is dropped whole. Of an
-action's output at most 64 KiB is read and dropped; the app gets only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
+action's output at most 64 KiB is read, only for that reason; the app gets only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened. The one
 exception is a built-in box's preview: an `http:` address opens only when URL parsing writes it exactly as
 `<base>:<port>/` with the preview base and one of the [preview ports](setup.md#built-in-boxes), and

@@ -62,32 +62,68 @@ test("B221: a failed build names its step without the step's text, Podman's reas
     "step RUN, exit 2: while running runtime: exit status 2",
   );
   assert.equal(buildExit({ code: 125, stdout: "", stderr: "" }), "exit 125");
+  // Which file is missing stays, and what Podman printed before does not push the step's own words out.
+  assert.equal(
+    buildExit({
+      code: 125,
+      stdout: "STEP 2/2: COPY a b\nown words\n",
+      stderr:
+        'pull 1\npull 2\npull 3\npull 4\nlevel=error msg="COPY a b"\nError: building at STEP "COPY a b": checking on sources: copier: stat: "/a": no such file or directory\n',
+    }),
+    'step 2/2 COPY, exit 125: checking on sources: copier: stat: "/a": no such file or directory; last output: own words | pull 3 | pull 4 | level=error msg="***"',
+  );
   assert.match(
     buildExit({ code: 1, stdout: "[1/2] STEP 4/9: COPY a b\n", stderr: "Error: no such file\n" }),
     /^step 4\/9 COPY, /,
   );
 });
 
+test("B221: a host program's words about a box's files keep the cause, not the names", () => {
+  const stderr = "rm: cannot remove '/homes/web/it'$'\\n''s mine': Permission denied\n";
+  assert.equal(podmanExit({ code: 1, stderr }, "hidden"), "exit 1: rm: cannot remove ***: Permission denied");
+});
+
 test("B221: what looks like a secret is taken out of the reason", () => {
   const token = `${"a1b2c3d4".repeat(4)}`;
   const cases: Array<[string, string]> = [
     ["fetch https://me:hunter2@example.com/x failed", "fetch https://***@example.com/x failed"],
+    ["at postgres://u:p@ss?w@h/db", "at postgres://***@h/db"],
+    ["at https://u:p/w@example.com/x", "at https://***@example.com/x"],
     ["Get https://example.com/x?sig=abc failed", "Get https://example.com/x?*** failed"],
-    ["NPM_TOKEN=hunter2 npm ci", "NPM_TOKEN=*** npm ci"],
-    ["Password: hunter2 refused", "Password: *** refused"],
-    ["--password hunter2 refused", "--password *** refused"],
-    ["Authorization: Bearer hunter2 refused", "Authorization: Bearer *** refused"],
-    [`"token":"hunter2"`, `"token":***`],
+    ["NPM_TOKEN=hunter2 npm ci", "NPM_TOKEN= ***"],
+    ["PASS=hunter2", "PASS= ***"],
+    ["NPM_AUTH=hunter2", "NPM_AUTH= ***"],
+    ["//example.com/:_auth=hunter2", "//example.com/:_auth= ***"],
+    ["password = hunter2", "password = ***"],
+    ['Password: "correct horse battery"', "Password: ***"],
+    ["--password hunter2 refused", "--password ***"],
+    ["Authorization: Bearer hunter2 refused", "Authorization: ***"],
+    ["Authorization: token hunter2", "Authorization: ***"],
+    ["Authorization:Bearer hunter2", "Authorization: ***"],
+    ["Cookie: a=1; session=hunter2", "Cookie: ***"],
+    ["got Bearer hunter2", "got Bearer ***"],
+    [`{"token":"hunter2"}`, `{"token": ***`],
     [`got ${token} here`, "got *** here"],
     ["got ghp_abcdefghijkl here", "got *** here"],
-    // Words that only sound like it stay, and so do packages and paths.
-    ["unauthorized: authentication required", "unauthorized: authentication required"],
+    ["mytoken-ghp_abcdefghijkl", "mytoken-***"],
+    ["Generated token:\nhunter2\nfailed", "Generated token:\n***\nfailed"],
+    ["Authorization:\nBearer\nhunter2\nfailed", "Authorization:\n***\n***\nfailed"],
+    // Words that only sound like it stay, and so do packages, paths, hosts and Podman's reason after such a word.
+    [
+      "unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
+      "unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
+    ],
     ["libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu", "libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu"],
+    ["https://registry.npmjs.org/@acme%2fnosuch - Not found", "https://registry.npmjs.org/@acme%2fnosuch - Not found"],
+    ["docker://localhost:5000/x@sha256:abc", "docker://localhost:5000/x@sha256:abc"],
   ];
-  for (const [text, reads] of cases) assert.equal(withoutSecrets(text), reads);
+  for (const [text, reads] of cases) assert.deepEqual(withoutSecrets(text.split("\n")), reads.split("\n"), text);
   // Taken out before the cut, so none is left in part.
   const cut = podmanExit({ code: 1, stderr: `Error: ${"x ".repeat(145)}${token}` });
   assert.ok(!cut.includes("a1b2"), cut);
+  // Also when the line with its name is not among the last ones.
+  const last = buildExit({ code: 1, stdout: "STEP 1/1: RUN x\nPassword:\nhunter2\na\nb\n", stderr: "" });
+  assert.equal(last, "step 1/1 RUN, exit 1; last output: *** | a | b");
 });
 
 test("B221: a long output of many lines with control characters gives one short line", () => {

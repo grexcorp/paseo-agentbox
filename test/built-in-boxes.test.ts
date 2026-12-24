@@ -4228,7 +4228,7 @@ async function twoBoxes(more: Parameters<typeof world>[3] = {}) {
   w.podmanRuns();
   const list = new BoxSource({
     command: w.command,
-    currentImage: () => w.image.currentId(),
+    currentImage: (failed) => w.image.currentId(failed),
     log: (m) => w.logs.push(m),
   });
   /** Whether each box is up to date, as the list says. */
@@ -4377,9 +4377,10 @@ test("B214: an action that begins while the image's first container runs waits f
 test("B214: a list of images Podman does not give is no list of boxes, never boxes out of date", async () => {
   const w = await twoBoxes();
   writeFileSync(join(w.run, "podman-fail"), "images\n");
+  writeFileSync(join(w.run, "podman-error"), "Error: no space left on device\n");
   w.logs.length = 0;
   assert.deepEqual(await w.current(), {});
-  assert.deepEqual(w.logs, ["box list: the box image could not be read"]);
+  assert.deepEqual(w.logs, ["box list: the box image could not be read (exit 125: no space left on device)"]);
 });
 
 test("B214: after a failed first container the neutral box does not try it again by itself", async () => {

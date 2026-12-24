@@ -15,9 +15,10 @@ export interface BoxSourceOptions {
   /** The one runner of Podman, shared with the actions; it holds the stop check. */
   command: BoxCommand;
   /**
-   * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as without this, undefined when Podman did not say: then there is no list either.
+   * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as
+   * without this, undefined when Podman did not say, with why to `failed`: then there is no list either.
    */
-  currentImage?: () => Promise<string | null | undefined>;
+  currentImage?: (failed: (why: LogText) => void) => Promise<string | null | undefined>;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces the 5 s limit of a run, for tests. */
@@ -78,10 +79,14 @@ export class BoxSource {
       log(logLine`box list: ${podmanExit(outcome)}`);
       return none;
     }
-    const image = this.options.currentImage === undefined ? null : await this.options.currentImage();
+    let unread = logLine`box list: the box image could not be read`;
+    const image =
+      this.options.currentImage === undefined
+        ? null
+        : await this.options.currentImage((why) => (unread = logLine`${unread} (${why})`));
     if (image === undefined) {
       // Not known is not out of date: without it every box would ask to be set up again.
-      if (!command.stopping) log(logLine`box list: the box image could not be read`);
+      if (!command.stopping) log(unread);
       return none;
     }
     const list = boxListFromPodman(outcome.stdout, previewBase, image);

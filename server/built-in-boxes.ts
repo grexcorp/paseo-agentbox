@@ -291,7 +291,13 @@ export type BoxOutcome =
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
-const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({ kind: "refused", step, why: podmanExit(run) });
+/** The steps in which a host program goes through a box's files, whose names are the box's to choose. */
+const NAMES_BOX_FILES: ReadonlySet<PodmanStep> = new Set(["chown", "removeHome"]);
+const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
+  kind: "refused",
+  step,
+  why: podmanExit(run, NAMES_BOX_FILES.has(step) ? "hidden" : "kept"),
+});
 const done = (): BoxOutcome => ({ kind: "done" });
 /** A run that gave no exit code, as an action's outcome. */
 export const failedRun = (run: RunResult & { ok: false }): Failed => ({

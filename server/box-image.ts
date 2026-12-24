@@ -221,14 +221,14 @@ export class BoxImage {
   /**
    * The id of the image a box has to run from to be up to date, for the box list: the one boxes start from now. Null
    * when no box is: that image is not there, its Containerfile is not usable, or npm has newer tools than at its build
-   * (B42). Undefined when Podman did not say. Never throws.
+   * (B42). Undefined when Podman did not say (`failed` gets why). Never throws.
    */
-  async currentId(): Promise<string | null | undefined> {
+  async currentId(failed?: (why: LogText) => void): Promise<string | null | undefined> {
     const name = await this.listImage();
     if (name === null) return null;
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
     try {
-      const image = await this.store.named(name, left);
+      const image = await this.store.named(name, left, failed);
       if (image === undefined) return undefined;
       return image === null || (await this.outdated(image.id)) ? null : image.id;
     } finally {

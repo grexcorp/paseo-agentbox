@@ -52,7 +52,7 @@ script is a fixed text of the plugin's; the one shell that reads your own files 
 
 ### A program's output stays out of logs and answers
 
-Podman's for a box action and the Paseo CLI's ([Podman](security.md#box-output), also for the one exception, Git's own
+Podman's for a box action (but for why it failed, in the daemon log) and the Paseo CLI's ([Podman](security.md#box-output), also for the one exception, Git's own
 words when the app pulls or pushes in box mode; [Paseo CLI](security.md#paseo-cli-arguments)).
 
 <a id="standard-one-log-line-per-value"></a>

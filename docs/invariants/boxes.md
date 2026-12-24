@@ -677,7 +677,7 @@ the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
 knows the job ends `failed` with it, and the container the run made is looked for and removed (B27); the job's limit holds for all its steps together,
 and an error of the job's own ends it as *could not start*, never leaves it running.
-Nothing Podman prints is kept.
+Of what Podman prints only why a step was refused is kept, for the log (LG4).
 
 A box with a project also mounts Paseo's worktrees folder of that project on itself, right after the project folder
 (`server/paseo-worktrees.ts`): `<base>/<hash>` as `getPaseoWorktreesRoot` of Paseo 0.21.6 makes it, the base
@@ -970,7 +970,7 @@ it, and a thing at its place that is no link to the box stays; each link it cann
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
 (a refused `run` as B29 says); a Git identity
-the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
+the box does not take is a log line. Of what Podman prints only why a step was refused is kept, for the log (LG4). The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
 **The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
