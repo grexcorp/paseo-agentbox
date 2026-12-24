@@ -1094,7 +1094,8 @@ on: a session that came in meanwhile ends the job `inUse`, with the image built 
 ` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
 fetch there (`AppGit.endBackground`), as the click did before.
 Under that lock, right before the swap, it also asks what runs in the box without a session (`podman top <container> pid
-args`): anything but the box's first process and `sleep infinity`, such as a program started with `podman exec` by hand or one that left its
+args`): anything but the box's first process, the command that one was given (the image's `sleep infinity`, or an own
+Containerfile's) and `sleep infinity`, such as a program started with `podman exec` by hand or one that left its
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when it stays. *Stop* and *Delete* do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.

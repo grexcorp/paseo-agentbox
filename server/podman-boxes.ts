@@ -125,12 +125,16 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
- * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process and the
- * image's `sleep infinity` (`BOX_CONTAINERFILE`). False for anything else, also a list that is none. Pure.
+ * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
+ * command that one names as given to it (`--init`: `<init> -- <command>`; an own Containerfile may set another), and
+ * `sleep infinity`, the image's (`BOX_CONTAINERFILE`). False for anything else, also a list that is none. Pure.
  */
 export function onlyIdles(stdout: string): boolean {
-  const [, ...processes] = stdout.trimEnd().split("\n");
-  return processes.length > 0 && processes.every((line) => /^\s*(?:1\s.*|[0-9]+\s+sleep infinity\s*)$/.test(line));
+  const [, ...lines] = stdout.trimEnd().split("\n");
+  const processes = lines.map((line) => /^\s*([0-9]+)\s+(.*?)\s*$/.exec(line));
+  const first = processes.find((process) => process?.[1] === "1")?.[2] ?? "";
+  const idle = ["sleep infinity", first.replace(/^.*? -- /, "")];
+  return processes.length > 0 && processes.every((p) => p !== null && (p[1] === "1" || idle.includes(p[2] ?? "")));
 }
 
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */

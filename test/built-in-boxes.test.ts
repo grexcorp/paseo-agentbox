@@ -984,6 +984,9 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
     [`${head}2           sleep infinity\n31          bash -c sleep infinity\n`, false],
     [`${head}2           sleep infinity\n12          [node] <defunct>\n`, false],
     [`${head}2           sleep infinity\n10          1 sleep infinity\n`, false],
+    // An own Containerfile may name another command: the one the first process was given, and only that.
+    ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n", true],
+    ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n9 tail -f /dev/zero\n", false],
     ["PID         COMMAND\n", false],
     ["", false],
   ] as const)

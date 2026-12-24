@@ -475,6 +475,8 @@ connected app may change, see [Security](security.md#own-files)). Each is option
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
   Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).
+- **Leave `CMD` as it is.** One that starts further programs keeps the box *in use* for *Set Up Again* all the time; then
+  use *Delete Box*, which keeps the files and chats, and *Create Box*.
 - The exact calls and rules: invariants B28 and B29.
 
 ### Built-in boxes: rules per box
