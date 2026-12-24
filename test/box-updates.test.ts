@@ -8,14 +8,7 @@ import type { BoxCommand } from "../server/box-command";
 import type { FreshImage } from "../server/box-image";
 import { aloneOnBox, JOB_FILE, sessionHolds, SESSIONS_FOLDER } from "../server/box-lock";
 import type { BoxSource } from "../server/box-source";
-import {
-  BoxWeekly,
-  hostDate,
-  WEEKLY_LOOK_MS,
-  WEEKLY_MARK_WRONG_MS,
-  weeklyAfter,
-  weeklyBefore,
-} from "../server/box-weekly";
+import { BoxWeekly, hostDate, WEEKLY_LOOK_MS, weeklyAfter, weeklyBefore } from "../server/box-weekly";
 import { BoxUpdates, UPDATE_LOOK_MS, UPDATE_TRY_AGAIN_MS, UPDATES_FILE } from "../server/box-updates";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import type { BoxOutcome, BuiltInBoxes } from "../server/built-in-boxes";
@@ -1042,34 +1035,58 @@ test("B41: a host's clock set back or forward leaves one run a week, and one tha
     await p.pass(MINUTE);
     assert.equal(h.builds, 3);
     p.clockOff -= 3 * 365 * DAY;
-    // Found so at a look, then given up a day later.
+    // The date years ahead is replaced at the next look; nothing runs for it.
     await p.pass(MINUTE);
-    await p.pass(WEEKLY_MARK_WRONG_MS);
     assert.equal((await p.week()).next, new Date(SECOND + 7 * DAY).toISOString());
     await p.pass(7 * DAY);
     assert.equal(h.builds, 4);
   }));
 
-test("B41: a clock far behind after a start, set right within the day, and a move to a time zone further west begin no second run", () =>
+test("B41: a date noted by a clock years ahead gives way to the last Sunday; nothing runs at once, then the next Sunday as ever", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    let p = await plugin(h, { wall: WEDNESDAY + 3 * 365 * DAY });
+    await p.set(true);
+    p.end();
+    // Set right on that Sunday at 1:00: it runs at 3:00.
+    p = await plugin(h, { wall: FIRST - 2 * HOUR });
+    await p.pass(HOUR);
+    assert.deepEqual([h.builds, (await p.week()).next], [0, new Date(FIRST).toISOString()]);
+    await p.pass(HOUR + MINUTE);
+    assert.equal(h.builds, 1);
+  }));
+
+test("B41: in a time zone further west a Sunday already done doesn't come again, also after Off and Weekly", () =>
   inUtc(async () => {
     const h = host(many(1));
     let p = await plugin(h, { wall: FIRST - HOUR });
     await p.set(true);
     await p.pass(HOUR + MINUTE);
     assert.equal(h.builds, 1);
-    p.end();
-    p = await plugin(h, { wall: FIRST - 10 * DAY });
-    await p.pass(5 * HOUR);
-    p.clockOff = 10 * DAY + HOUR;
-    await p.pass(DAY);
-    assert.equal(h.builds, 1, "the clock was far behind");
-    p.end();
     await inZone("America/New_York", async () => {
-      p = await plugin(h, { wall: FIRST + 3 * DAY });
-      await p.pass(HOUR);
-      assert.equal(h.builds, 1, "its time came again further west");
+      // Still Saturday there.
+      p.end();
+      p = await plugin(h, { wall: FIRST + HOUR });
+      await p.set(false);
+      await p.set(true);
+      await p.pass(3 * DAY);
+      assert.equal(h.builds, 1);
       assert.equal((await p.week()).next, "2026-01-18T08:00:00.000Z");
     });
+  }));
+
+test("B41: turned off and on while the clock is a day behind, a Sunday already done doesn't come again", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    const p = await plugin(h, { wall: FIRST - HOUR });
+    await p.set(true);
+    await p.pass(HOUR + MINUTE);
+    p.clockOff = -DAY;
+    await p.set(false);
+    await p.set(true);
+    p.clockOff = 0;
+    await p.pass(DAY);
+    assert.equal(h.builds, 1);
   }));
 
 test("B41: Off, a setting that can't be read, and no agreement to builds start nothing", () =>
@@ -1168,7 +1185,7 @@ test("B41: starts, ends, clock changes, time zones and saves of the setting in a
     },
     fc.record({ kind: fc.constant("restart" as const), ms: fc.integer({ min: 0, max: 20 * DAY }) }),
     fc.record({ kind: fc.constant("set" as const), on: fc.constantFrom(true, false, null) }),
-    // How far the clock is off from now on, until a restart.
+    // How far the clock is off, within the limit B41 draws (a date more than 8 days ahead is replaced), from now on, until a restart.
     fc.record({ kind: fc.constant("clock" as const), ms: fc.integer({ min: -2 * DAY, max: 2 * DAY }) }),
     fc.record({ kind: fc.constant("zone" as const), zone: fc.constantFrom("UTC", "America/New_York", "Asia/Tokyo") }),
   );

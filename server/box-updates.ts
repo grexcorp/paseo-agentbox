@@ -59,10 +59,11 @@ interface Click {
 }
 
 /**
- * How far the weekly update is (B41, `server/box-weekly.ts`): the date of the last Sunday that is dealt with, by the
- * host's calendar (null while it is off); and what became of the last one. It lies in the queue's file, so a run and its mark are one write.
+ * How far the weekly update is (B41, `server/box-weekly.ts`): whether it is on, the date of the last Sunday that is
+ * dealt with, by the host's calendar (kept while it is off; null before it was ever on), and what became of the last one. It lies in the queue's file, so a run and its mark are one write.
  */
 export interface WeeklyMark {
+  on: boolean;
   done: string | null;
   last: WeeklyLast | null;
 }
@@ -75,7 +76,7 @@ interface State {
   weekly: WeeklyMark;
 }
 
-const NEVER_WEEKLY: WeeklyMark = { done: null, last: null };
+const NEVER_WEEKLY: WeeklyMark = { on: false, done: null, last: null };
 const EMPTY: State = { run: null, clicks: new Map(), failures: new Map(), weekly: NEVER_WEEKLY };
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
@@ -94,7 +95,9 @@ const fileSchema = z.object({
   clicks: z.array(z.object({ name: nameSchema, since: z.string() })),
   failures: z.array(boxUpdateFailureSchema),
   /** Not in a file from before the weekly update. */
-  weekly: z.object({ done: z.iso.date().nullable(), last: weeklyLastSchema.nullable() }).default(NEVER_WEEKLY),
+  weekly: z
+    .object({ on: z.boolean(), done: z.iso.date().nullable(), last: weeklyLastSchema.nullable() })
+    .default(NEVER_WEEKLY),
 });
 
 function stateText({ run, clicks, failures, weekly }: State): string {
@@ -160,7 +163,7 @@ interface Week {
 /** `state` with `week` dealt with, and what became of it. */
 const weekDone = (state: State, { done, at }: Week, result: WeeklyLast["result"]): State => ({
   ...state,
-  weekly: { done, last: { at, result } },
+  weekly: { ...state.weekly, done, last: { at, result } },
 });
 
 export interface BoxUpdatesOptions {
@@ -272,15 +275,15 @@ export class BoxUpdates {
   async weekly(): Promise<WeeklyMark | null> {
     if (!(await this.load())) return null;
     const { run, weekly } = this.state;
-    const { done, last } = weekly;
+    const { last } = weekly;
     // The run the week began, while it is the last one.
     const failed = last?.result === "started" && run?.phase === "failed" && run.startedAt === last.at;
-    return { done, last: failed ? { at: last.at, result: "buildFailed" } : last };
+    return { ...weekly, last: failed ? { at: last.at, result: "buildFailed" } : last };
   }
 
-  /** Notes the Sundays up to `done` as dealt with (null: the weekly update is off); false when that can't be kept. */
-  async weeklyDone(done: string | null): Promise<boolean> {
-    return (await this.asked((state) => ({ ...state, weekly: { ...state.weekly, done } }))).ok;
+  /** Notes whether the weekly update is on and the last Sunday dealt with; false when that can't be kept. */
+  async noteWeekly(mark: Pick<WeeklyMark, "on" | "done">): Promise<boolean> {
+    return (await this.asked((state) => ({ ...state, weekly: { ...state.weekly, ...mark } }))).ok;
   }
 
   /**

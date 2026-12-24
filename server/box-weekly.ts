@@ -6,10 +6,8 @@ import { wallMs } from "./time";
 
 /** How often the weekly update looks whether its time has come. */
 export const WEEKLY_LOOK_MS = 60_000;
-/** A mark further ahead than this doesn't fit the host's clock: one of the two is, or was, wrong. */
+/** A mark further ahead than this was noted while the host's clock was wrong: with it no Sunday would come for long. */
 const MARK_AHEAD_MS = 8 * 24 * 60 * 60_000;
-/** How long the clock has to say so until the mark is the one taken for wrong; a clock is set right sooner after a start. */
-export const WEEKLY_MARK_WRONG_MS = 24 * 60 * 60_000;
 
 /** The Sunday `weeks` after the one of `at`'s week, at its hour by the host's clock, also over a change to or from summer time. */
 function sunday(at: number, weeks: number): number {
@@ -43,7 +41,7 @@ function timeOn(done: string): number {
 }
 
 export interface BoxWeeklyOptions {
-  updates: Pick<BoxUpdates, "weekly" | "weeklyDone" | "updateWeekly">;
+  updates: Pick<BoxUpdates, "weekly" | "noteWeekly" | "updateWeekly">;
   consent: Pick<BuildConsent, "given">;
   /** Whether the setting says *Weekly*, read anew; null while it can't be read. Never throws. */
   setting: () => Promise<boolean | null>;
@@ -63,9 +61,6 @@ export class BoxWeekly {
   /** Whether `WEEKLY_AFTER_START_MS` have passed; `readyAt` says when on the wall clock, only to be shown. */
   private ready = false;
   private readonly readyAt: number;
-  /** While the mark is too far ahead of the clock: what ends the wait until it is taken for wrong, and whether it is. */
-  private ahead: (() => void) | null = null;
-  private markWrong = false;
   private looking: Promise<void> | null = null;
   private again = false;
   private readonly registration: Registration;
@@ -110,29 +105,12 @@ export class BoxWeekly {
   }
 
   /** Whether a time passed that is not dealt with. */
-  private due({ done }: WeeklyMark): boolean {
-    return done !== null && this.lastSunday() > done;
+  private due({ on, done }: WeeklyMark): boolean {
+    return on && done !== null && this.lastSunday() > done;
   }
 
   private tooFarAhead({ done }: WeeklyMark): boolean {
     return done !== null && timeOn(done) > this.now() + MARK_AHEAD_MS;
-  }
-
-  /**
-   * Whether the mark was written while the host's clock was wrong: with it no week would come for long. Right after a
-   * start it may be the clock that is wrong, so only once it has said so for `WEEKLY_MARK_WRONG_MS`.
-   */
-  private wrong(mark: WeeklyMark): boolean {
-    if (!this.tooFarAhead(mark)) {
-      this.ahead?.();
-      this.ahead = null;
-      this.markWrong = false;
-    } else
-      this.ahead ??= this.registration.later(WEEKLY_MARK_WRONG_MS, () => {
-        this.markWrong = true;
-        this.look();
-      });
-    return this.markWrong;
   }
 
   /** Looks once, one look at a time; one asked for meanwhile follows. */
@@ -150,9 +128,8 @@ export class BoxWeekly {
     const { updates, consent, setting } = this.options;
     const mark = await updates.weekly();
     if (mark === null) return;
-    const wrong = this.wrong(mark);
     const begins = this.ready && this.due(mark);
-    if (!begins && !this.unread && !wrong) return;
+    if (!begins && !this.unread && !(mark.on && this.tooFarAhead(mark))) return;
     const agreed = begins ? await consent.given() : null;
     // Saved again from here on, it is read once more.
     this.unread = false;
@@ -161,10 +138,12 @@ export class BoxWeekly {
     if (this.registration.begun) return;
     if (on === null) this.unread = true;
     else if (!on) {
-      if (mark.done !== null && !(await updates.weeklyDone(null))) this.unread = true;
-    } else if (mark.done === null || wrong) {
-      // Turned on now: the times before are none of its own.
-      if (!(await updates.weeklyDone(this.lastSunday()))) this.unread = true;
+      if (mark.on && !(await updates.noteWeekly({ on, done: mark.done }))) this.unread = true;
+    } else if (!mark.on || this.tooFarAhead(mark)) {
+      // Turned on now, or noted by a wrong clock: it begins with the next Sunday that is not dealt with.
+      const last = this.lastSunday();
+      const done = mark.done === null || this.tooFarAhead(mark) || last > mark.done ? last : mark.done;
+      if (!(await updates.noteWeekly({ on, done }))) this.unread = true;
     } else if (begins && agreed !== null) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
   }
 }

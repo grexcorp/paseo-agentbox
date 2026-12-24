@@ -1491,8 +1491,11 @@ rules.
 
 - **Once for each Sunday.** The queue's file notes the date of the last Sunday dealt with (`weekly`), by the host's calendar and
   in the same write as the run: not written, nothing began. So a restart or another time zone repeats and loses none.
-  However many were missed, one run follows. A date more than 8 days ahead, noted while the host's clock was wrong, is given
-  up only once the clock has said so for `WEEKLY_MARK_WRONG_MS`, as after a start it may be the clock that is wrong.
+  However many were missed, one run follows. The date stays while the setting is off.
+- **A date more than 8 days ahead** was noted while the host's clock was wrong: it is replaced by the last Sunday at once, nothing
+  runs for it, and the next Sunday comes as ever.
+- **The limit, on purpose:** after the host's clock was wrong a Sunday may run once more or be left out. Nothing more is
+  done about it, as the harm is one build too many or one week's wait.
 - **At the earliest `WEEKLY_AFTER_START_MS` after the plugin's start**, then looked at every `WEEKLY_LOOK_MS`.
 - **Turned on,** it begins with the next time; those before, or while it was off, are not made up for.
 - **Nothing begins** while the setting can't be read or it isn't known whether the user agreed to builds (B38): it is looked at
@@ -1510,8 +1513,10 @@ rules.
   updates all boxes once at its time, says when it ran last and runs next, and again a week later", "B41: a restart just
   before or just after its time leaves one run a week", "B41: times missed while the plugin was off are made up for by one
   run, 10 minutes after its start", "B41: a host's clock set back or forward leaves one run a week, and one that was
-  years ahead does not hold it up", "B41: a clock far behind after a start, set right within the day, and a move to a time
-  zone further west begin no second run", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
+  years ahead does not hold it up", "B41: a date noted by a clock years ahead gives way to the last Sunday; nothing runs
+  at once, then the next Sunday as ever", "B41: in a time zone further west a Sunday already done doesn't come again, also
+  after Off and Weekly", "B41: turned off and on while the clock is a day behind, a Sunday already done doesn't come
+  again", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
   "B41: a run that fails says so and waits for the next week; one under way is not begun again", "B41: a run that can't be
   noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: starts,
   ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday"
