@@ -286,8 +286,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
   done, any other exit shows as refused; nothing Podman prints is shown or logged. While an agent, terminal or command
-  runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while one of
-  them runs is refused (invariant B32).
+  runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
+  *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
+  container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`,
+  keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's

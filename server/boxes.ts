@@ -67,6 +67,8 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFile | null>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
+  endBackground?: ((name: string) => Promise<void>) | undefined;
   log: (line: LogText) => void;
   now?: () => number;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
@@ -149,6 +151,7 @@ export class Boxes {
       profile,
       caFile,
       previews,
+      endBackground: options.endBackground,
       log,
       own,
     });

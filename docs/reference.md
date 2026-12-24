@@ -312,7 +312,7 @@ stays disabled until the box name is typed exactly (case counts, no spaces trimm
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
 [Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
-replaces it or ten minutes have passed: *in use* (a chat or terminal is open in the box), a refusal, or a failure; where
+replaces it or ten minutes have passed: *in use* (a chat, a terminal or another program runs in the box), a refusal, or a failure; where
 the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too
 many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the

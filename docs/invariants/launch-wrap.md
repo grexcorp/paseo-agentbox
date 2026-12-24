@@ -221,20 +221,26 @@ The starter ends with the session's exit code, once nothing the session started 
 
 The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
 time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
-runs no Podman. A file names a live process only while a process with its pid and start time runs, read by the
+runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32) is waited for instead: the
+starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
+is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
+job holds the box then, it is refused with that sentence. A signal or a lost parent meanwhile ends it without a
+session. The hook, which has 10 seconds, never waits. A file names a live process only while a process with its pid and start time runs, read by the
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
 defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
 job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.
 The session file means that something of the session may still run in the box: the starter removes it only once nothing
 of it does (OS4), else its watcher after its own tries, so it is gone after any end.
 It holds the box only while the starter lives: once the starter was killed hard or gave up on a Podman that does not
-answer, a job on the box may begin while the watcher still ends the session.
+answer, a job on the box may begin while the watcher still ends the session; a swap then finds what still runs (B32).
 
 **Test:**
 
 - "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
   file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
-  start", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
+  start", "OS2: while Set Up Again swaps the box a start says so once and waits with its session file there, runs
+  nothing meanwhile, and goes in once the job file is gone", "OS2: a start that waits for a swap goes on by the box's
+  mark when the daemon ends midway, and is refused for another job and past its limit", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
   starter text holds it once and defines none of its names again", "OS2: a lock file names a live process only by the
   pid and start time of one that runs, read by the one source of plugin and starter", "OS2: the session file stands
   while the session runs" (`test/own-starter.test.ts`)

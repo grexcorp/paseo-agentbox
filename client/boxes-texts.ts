@@ -202,7 +202,7 @@ export const BOX_TEXTS = {
     error: () => `That didn't work. ${TRY_OR_LOOK}`,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) =>
-    `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
+    `${quoted(name)} is still in use: a chat, a terminal or another program runs in it. Close it, then try again.`,
   /** `why`: the opened row has the reason, as its last error. */
   couldNot: (verb: string, name: string, why: boolean) =>
     `Couldn't ${verb} ${quoted(name)}. ${why ? TRY_OR_LOOK : "Try again."}`,

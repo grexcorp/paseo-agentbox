@@ -17,6 +17,19 @@ export const START_TIME_FIELD = 22;
  */
 export const HOLDER = /^([1-9][0-9]*) ([0-9]+)$/;
 
+/** What a job file says after its holder while *Set Up Again* swaps the box: a start waits for that job. */
+export const SWAP_WORD = " swap";
+
+/**
+ * The job the text of a box's job file names (server/box-lock.ts): `swap` for one a start waits for, `alone` for any
+ * other, null when it names no live process (`holds`).
+ */
+export function jobIn(text) {
+  const swap = text.endsWith(SWAP_WORD);
+  if (!holds(swap ? text.slice(0, -SWAP_WORD.length) : text)) return null;
+  return swap ? "swap" : "alone";
+}
+
 /** The start time of a process from the text of its `/proc/<pid>/stat`; null if the text has none. Pure. */
 export function startTimeIn(stat) {
   const field = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[START_TIME_FIELD - 3];

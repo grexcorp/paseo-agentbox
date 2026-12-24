@@ -71,8 +71,8 @@ export interface BoxActionsOptions {
   /** Creating, setting up again and deleting a box: the built-in steps. */
   builtIn: BuiltInBoxes;
   /**
-   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): *Set Up Again*, *Stop* and *Delete* take
-   * the box alone and end `inUse` while a session holds it.
+   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): *Stop* and *Delete* take the box alone
+   * and end `inUse` while a session holds it; *Set Up Again* does so itself, once the image is built.
    */
   stateFolder: (name: string) => string;
   log: (text: LogText) => void;
@@ -287,8 +287,11 @@ export class BoxActions {
   }
 }
 
-/** The actions that take the box alone (spec S5): a session in the box makes them end `inUse`. */
-const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["renew", "stop", "rm"]);
+/**
+ * The actions that take the box alone from their begin to their end (spec S5): a session in the box makes them end
+ * `inUse`. *Set Up Again* takes it only for its swap (`BuiltInBoxes.renew`).
+ */
+const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["stop", "rm"]);
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 

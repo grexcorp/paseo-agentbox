@@ -372,9 +372,10 @@ export class AppGit {
     const stdout = clean(end.stdout);
     const stderr = clean(end.stderr);
     if (end.code === 0) return { ok: true, answer: { code: 0, stdout, stderr } };
-    // The starter says first that it waits for the box's creation, also when git then runs.
-    const waited = `Agentbox: ${OWN_STARTER_SENTENCES.creating}\n`;
-    const text = stderr.startsWith(waited) ? stderr.slice(waited.length) : stderr;
+    // The starter says first that it waits for the box's swap or its creation, also when git then runs.
+    let text = stderr;
+    for (const waited of [OWN_STARTER_SENTENCES.swapping, OWN_STARTER_SENTENCES.creating])
+      if (text.startsWith(`Agentbox: ${waited}\n`)) text = text.slice(`Agentbox: ${waited}\n`.length);
     // The starter's own sentence alone: git did not run. Anything else is git's, also what a hook in the box prints.
     const refusal = text.trimEnd();
     const sentence = STARTER_REFUSALS.has(refusal) ? "" : `Agentbox: ${failedBecause(text, ready, workspace)}\n`;

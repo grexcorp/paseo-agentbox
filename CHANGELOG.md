@@ -4,6 +4,9 @@
 
 - **Set Up Again keeps your old box until the new one runs.** If the new one can't start, for example because a preview
   port is taken, the old one comes back as it was, and the tab still says why. A box you had stopped stays stopped.
+- **You can work in a box while its new image is built.** Set Up Again closes the box only for the seconds of the swap, and
+  an agent or terminal you start then waits for the new box. If something runs in the box when the image is ready, the
+  box stays as it is and the tab says it is still in use.
 - **Update available is right after every build.** A box shows it when it doesn't run the newest box image, not only after an
   update of the plugin.
 - **Old box images are removed** once no box uses them, so builds no longer fill the disk.

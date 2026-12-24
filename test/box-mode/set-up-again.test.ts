@@ -20,7 +20,9 @@ import {
   asideName,
   boxContainers,
   containerName,
+  onlyIdles,
   podmanBoxContainersArgv,
+  podmanProcessesArgv,
   podmanRenameArgv,
 } from "../../server/podman-boxes";
 import { previewPorts } from "../../shared/box-record";
@@ -58,7 +60,7 @@ after(() => {
 const inspect = (name: string) => sh("podman", ["inspect", "--format", "{{.Id}} {{.State.Status}}", name]).trim();
 const gone = (name: string) => spawnSync("podman", ["container", "exists", name]).status === 1;
 
-test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again; a stopped box stays stopped", async () => {
+test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is", async () => {
   const home = join(base, "home");
   const project = join(base, "code", NAME);
   for (const dir of [home, project]) mkdirSync(dir, { recursive: true });
@@ -128,6 +130,19 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.notEqual(second, first);
   assert.ok(gone(asideName(NAME)));
 
+  // A program started by hand has no session: the box stays as it is, also a paused one (B32).
+  sh("podman", ["exec", "--detach", containerName(NAME), "sleep", "300"]);
+  assert.equal((await boxes.renew(NAME, LIMIT_MS)).kind, "inUse", said());
+  sh("podman", ["pause", containerName(NAME)]);
+  assert.equal((await boxes.renew(NAME, LIMIT_MS)).kind, "inUse", said());
+  assert.equal(inspect(containerName(NAME)), second.replace("running", "paused"));
+  sh("podman", ["unpause", containerName(NAME)]);
+  const running = () => sh("podman", [...podmanProcessesArgv(NAME)]);
+  const pid = /^\s*([0-9]+)\s+sleep 300\s*$/m.exec(running())?.[1];
+  assert.ok(pid, running());
+  sh("podman", ["exec", containerName(NAME), "sh", "-c", `kill ${pid}`]);
+  await until(() => onlyIdles(running()), "the program has ended");
+
   // A paused box, which Podman does not stop as it is.
   sh("podman", ["pause", containerName(NAME)]);
   const unpaused = await boxes.renew(NAME, LIMIT_MS);
@@ -157,4 +172,6 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.deepEqual(listed(), { box: null, aside: "exited" });
   remote(podmanRenameArgv(NAME, "back"));
   assert.deepEqual(listed(), { box: "exited", aside: null });
+  remote(["start", containerName(NAME)]);
+  assert.ok(onlyIdles(remote(podmanProcessesArgv(NAME))), "nothing runs in it, over the socket too");
 });

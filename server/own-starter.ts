@@ -52,7 +52,8 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
- *    `server/box-lock.ts`) refuses the start. Each side writes before it reads, so one of the two always sees the
+ *    `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* it says so once on its error output and
+ *    waits until that job ends, at most `SWAP_WAIT_MS`, its session file there all the time. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
  *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
  * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so
@@ -289,6 +290,9 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
  */
 export const CREATE_WAIT_MS = BUILT_IN_NEW_TIMEOUT_MS + 60_000;
 
+/** How long a start waits while *Set Up Again* swaps its box, from its own start: a swap takes seconds. */
+export const SWAP_WAIT_MS = 2 * 60_000;
+
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
 
@@ -306,6 +310,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
   noNetwork: "the box has no network, so nothing starts. Stop and start it in the Boxes tab.",
+  swapping: "the box is being set up again. This start waits for it, two minutes at most.",
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:
@@ -353,7 +358,8 @@ const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
 const CREATE_NOT_ALLOWED = ${JSON.stringify(CREATE_NOT_ALLOWED)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
-const CREATE_POLL_MS = 250;
+const SWAP_WAIT_MS = ${JSON.stringify(SWAP_WAIT_MS)};
+const WAIT_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
 const SAY = ${JSON.stringify(OWN_STARTER_SENTENCES)};
 const GRACE_MS = 5000;
@@ -480,13 +486,16 @@ try {
 }
 leave = () => rmSync(mine, { force: true });
 process.on("exit", () => leave());
-let job = null;
-try {
-  job = readFileSync(join(state, JOB_FILE), "utf8");
-} catch (error) {
-  if (error.code !== "ENOENT") fail("lock");
+/** The job that holds the box now (\`jobIn\`), or null. */
+function jobNow() {
+  try {
+    return jobIn(readFileSync(join(state, JOB_FILE), "utf8"));
+  } catch (error) {
+    return error.code === "ENOENT" ? null : fail("lock");
+  }
 }
-if (job !== null && holds(job)) fail("busy");
+let job = jobNow();
+if (job === "alone") fail("busy");
 
 /** The parent's pid as the kernel has it now (\`process.ppid\` is read once at start). */
 function parentNow() {
@@ -503,7 +512,7 @@ const parentGone = () => {
   return (now !== null && now !== parent) || !alive(parent);
 };
 
-// 1b. A box being created: said once, then waited for, within the fixed limit.
+// 1b. A box being swapped, then one being created: each said once, then waited for, within its fixed limit.
 {
   const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
   const quit = () => {
@@ -511,8 +520,15 @@ const parentGone = () => {
     process.exit(1);
   };
   for (const signal of SIGNALS) process.on(signal, quit);
-  const mark = join(state, CREATING_FILE);
   const since = Date.now();
+  if (job !== null) say("swapping");
+  while (job !== null) {
+    if (job === "alone" || Date.now() - since > SWAP_WAIT_MS) fail("busy");
+    if (parentGone()) quit();
+    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
+    job = jobNow();
+  }
+  const mark = join(state, CREATING_FILE);
   let told = false;
   for (;;) {
     let content;
@@ -534,7 +550,7 @@ const parentGone = () => {
       told = true;
     }
     if (parentGone()) quit();
-    await new Promise((resolve) => setTimeout(resolve, CREATE_POLL_MS));
+    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   for (const signal of SIGNALS) process.off(signal, quit);
 }

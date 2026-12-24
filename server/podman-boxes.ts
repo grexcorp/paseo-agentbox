@@ -114,6 +114,25 @@ export function podmanUnpauseArgv(name: string): PodmanArgv {
   return podman(["unpause", containerName(name)]);
 }
 
+/** Freezes the box's container again, one `podmanUnpauseArgv` let go on. Pure. */
+export function podmanPauseArgv(name: string): PodmanArgv {
+  return podman(["pause", containerName(name)]);
+}
+
+/** Lists the processes in the box's running container, each with its pid there and its words (`onlyIdles`). Pure. */
+export function podmanProcessesArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "args"]);
+}
+
+/**
+ * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process and the
+ * image's `sleep infinity` (`BOX_CONTAINERFILE`). False for anything else, also a list that is none. Pure.
+ */
+export function onlyIdles(stdout: string): boolean {
+  const [, ...processes] = stdout.trimEnd().split("\n");
+  return processes.length > 0 && processes.every((line) => /^\s*(?:1\s.*|[0-9]+\s+sleep infinity\s*)$/.test(line));
+}
+
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string): PodmanArgv {
   return podman(["container", "exists", containerName(name)]);

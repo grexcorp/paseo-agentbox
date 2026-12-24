@@ -43,6 +43,7 @@ import {
   OWN_STARTER_SENTENCES,
   OWN_STARTER_SOURCE,
   ownStarterWrap,
+  SWAP_WAIT_MS,
   wrapEnvNames,
 } from "../server/own-starter";
 import { START_ENV, startEnvRow } from "../server/start-env.mjs";
@@ -251,6 +252,56 @@ test("OS2: a job file left by a process that is gone, or whose pid a live proces
   }
 });
 
+test("OS2: while Set Up Again swaps the box a start says so once and waits with its session file there, runs nothing meanwhile, and goes in once the job file is gone", async () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  writeFileSync(join(b.state, "job"), `${ME} swap`);
+  const s = background(b, argv(b, ["true"]));
+  const said = `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`;
+  await until(() => s.stderr() === said, "it says that it waits");
+  assert.deepEqual(b.runs(), [], "no Podman while the box is swapped");
+  assert.equal(sessions(b).length, 1, "it holds the box shared while it waits");
+  rmSync(join(b.state, "job"));
+  assert.equal(await ended(s.child), 0, s.stderr());
+  assert.equal(b.runs()[0]!.argv[0], "start");
+  assert.equal(s.stderr(), said, "said once");
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS2: a start that waits for a swap goes on by the box's mark when the daemon ends midway, and is refused for another job and past its limit", async () => {
+  const swapping = `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`;
+  const waiting = async (b: Box) => {
+    mkdirSync(b.state, { recursive: true });
+    writeFileSync(join(b.state, "job"), `${ME} swap`);
+    const s = background(b, argv(b, ["true"]));
+    await until(() => s.stderr() === swapping, "it waits");
+    return s;
+  };
+  for (const [then, sentence] of [
+    // The mark of the swap names the same daemon: the box is no longer one to start.
+    [(b: Box) => writeFileSync(join(b.state, CREATING_FILE), REUSED), OWN_STARTER_SENTENCES.created],
+    [() => undefined, OWN_STARTER_SENTENCES.busy],
+  ] as const) {
+    const b = box();
+    const s = await waiting(b);
+    then(b);
+    writeFileSync(join(b.state, "job"), sentence === OWN_STARTER_SENTENCES.busy ? ME : `${REUSED} swap`);
+    assert.equal(await ended(s.child), 1);
+    assert.equal(s.stderr(), `${swapping}Agentbox: ${sentence}\n`);
+    assert.deepEqual(b.runs(), []);
+    assert.deepEqual(sessions(b), []);
+  }
+  assert.equal(SWAP_WAIT_MS, 120_000);
+  const b = box();
+  const limit = `const SWAP_WAIT_MS = ${SWAP_WAIT_MS};`;
+  assert.ok(OWN_STARTER_SOURCE.includes(limit));
+  writeFileSync(b.script, OWN_STARTER_SOURCE.replace(limit, "const SWAP_WAIT_MS = 300;"));
+  const s = await waiting(b);
+  assert.equal(await ended(s.child), 1);
+  assert.equal(s.stderr(), `${swapping}Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
+  assert.deepEqual(b.runs(), []);
+});
+
 test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again", () => {
   assert.equal(
     LOCK_READER_SOURCE,
@@ -258,7 +309,7 @@ test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SO
     "server/lock-reader-source.ts is made again with node scripts/starter-sources.mjs",
   );
   const names = [...LOCK_READER_SOURCE.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]!);
-  assert.deepEqual(names, ["START_TIME_FIELD", "HOLDER", "startTimeIn", "holderOf", "holds"]);
+  assert.deepEqual(names, ["START_TIME_FIELD", "HOLDER", "SWAP_WORD", "jobIn", "startTimeIn", "holderOf", "holds"]);
   const parts = OWN_STARTER_SOURCE.split(LOCK_READER_SOURCE);
   assert.equal(parts.length, 2, "the starter text holds the source once");
   for (const name of names)
