@@ -50,6 +50,7 @@ import {
   refusalOf,
   setUpDialog,
   updateDialog,
+  weeklyHint,
   vaultView,
   type BoxRow,
   type BoxSection,
@@ -428,7 +429,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
-      <BoxSettingsSection {...boxSettings} theme={theme} />
+      <BoxSettingsSection {...boxSettings} updatesHint={(updates) => weeklyHint(updates, answer)} theme={theme} />
       {dialog?.kind === "create" ? (
         <CreateModal
           key={dialog.home.name}

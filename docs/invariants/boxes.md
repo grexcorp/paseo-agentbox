@@ -1325,7 +1325,8 @@ Before that `BoxImage.fresh`, the one way a box gets a build, ends as `image bui
 start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. While the image is missing then (the image line's `askFirst`), its
 check is red and closes every start (`imageNotAllowed`), and a start refused for it alone hears `BUILD_IMAGE_FIRST`, which leads to *Build Image*; the neutral box's mark
 says the same to the starts without a hook (OS7). *Create Box…* opens the build dialog.
-Afterwards the plugin builds a missing image by itself, also a new version's.
+Afterwards the plugin builds a missing image by itself, also a new version's. A fresh one every week it builds only while
+the weekly update is on, whose own dialog says so (B41).
 
 **Test:**
 
@@ -1406,7 +1407,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
   are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
-  only once the settings were read and applied, so a new box gets the CA launches get.
+  only once the settings were read and applied, so a new box gets the CA launches get. Until then nothing is built
+  either: an *Update All* asked for meanwhile is kept, its boxes wait for the settings (`settings`), and it begins by itself.
 - **The proxy's CA** is never taken from a box by an update. While launches are to get one and none can be had (the proxy
   was never reached at this address, or the CA file is gone or can't be used), a box whose container mounts it (`mountsCa`)
   stays as it is and waits (`ca`), without a failure: looked at before a build, and again with the box held alone. No
@@ -1476,3 +1478,44 @@ takes the image that is there, also one that waits for days. The queue starts ea
   it takes, what stays and goes, and that work is never cut off; Update All's also what is downloaded and the disk
   space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
   All ask first" (`test/boxes.view.test.ts`)
+- "B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are",
+  "B229 B40: a click on Update All while the settings are just read builds once" (`test/box-updates.test.ts`)
+- "B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins"
+  (`test/boxes.view.test.ts`)
+
+### B41
+
+*Update boxes automatically* (`updates` in `shared/box-settings.ts`: `off`, the default, or `weekly`) begins the run of
+*Update All* (B40) by itself, on Sundays at 3:00 in the time zone of the host (`server/box-weekly.ts`), with all of B40's
+rules.
+
+- **Once for each time.** The queue's file notes up to when the times are dealt with (`weekly`), in the same write as the run:
+  not written, nothing began. So a restart repeats and loses none. However many times were missed, one run follows. A
+  mark more than 8 days ahead, from a host's clock that was wrong, counts as made now.
+- **At the earliest `WEEKLY_AFTER_START_MS` after the plugin's start**, then looked at every `WEEKLY_LOOK_MS`.
+- **Turned on,** it begins with the next time; those before, or while it was off, are not made up for.
+- **Nothing begins** while the setting can't be read or it isn't known whether the user agreed to builds (B38): it is looked at
+  again. Without that agreement the week is passed over, and the setting says that the first build is missing. Turning it on is not
+  that agreement.
+- **A run that failed,** also for want of a box list or of a box that can be updated, waits for the next week. While an
+  *Update All* is under way, also one that only waits for boxes in use, no second begins, and that week is dealt with.
+- **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built; *Off* is
+  saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
+  instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
+
+**Test:**
+
+- "B41: its time is Sunday at 3:00 in the host's zone, also in the week of a change to or from summer time", "B41: Weekly
+  updates all boxes once at its time, says when it ran last and runs next, and again a week later", "B41: a restart just
+  before or just after its time leaves one run a week", "B41: times missed while the plugin was off are made up for by one
+  run, 10 minutes after its start", "B41: a host's clock set back or forward leaves one run a week, and one that was
+  years ahead does not hold it up", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
+  "B41: a run that fails says so and waits for the next week; one under way is not begun again", "B41: a run that can't be
+  noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: at any time of
+  starts, ends, clock changes and saves of the setting there is at most one run for each of its times"
+  (`test/box-updates.test.ts`)
+- "B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and
+  its answer says when" (`test/boxes-interface.test.ts`)
+- "B41: under Update boxes automatically stand the last run, also one that failed, and the next, or what is missing",
+  "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week"
+  (`test/boxes.view.test.ts`)

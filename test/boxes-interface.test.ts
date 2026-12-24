@@ -9,6 +9,8 @@ import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
 import { UPDATE_LOOK_MS } from "../server/box-updates";
+import { weeklyAfter } from "../server/box-weekly";
+import { boxSettingsSchema } from "../shared/box-settings";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
@@ -1355,6 +1357,22 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
   await stop();
 });
 
+test("B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and its answer says when", async () => {
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off" });
+  assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
+  const { h, stop } = startPlugin(fullEnv(runDir()));
+  const file = join(h.dir, "data", "box-updates.json");
+  const since = () => (JSON.parse(readFileSync(file, "utf8")) as { weekly: { since: string | null } }).weekly.since;
+  h.setBoxSettings({ previews: 1, updates: "weekly" });
+  await until(() => existsSync(file) && since() !== null, "the setting was taken up");
+  const { weekly } = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  assert.equal(weekly?.last, null);
+  assert.equal(new Date(weekly!.next).getDay(), 0);
+  h.setBoxSettings({ previews: 1 });
+  await until(() => since() === null, "it is off again");
+  await stop();
+});
+
 test("B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one", async () => {
   const dir = runDir();
   writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
@@ -1406,6 +1424,8 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       attachmentsOld: [],
       homesWithoutRecord: [],
       updates: { run: null, waiting: [], failures: [] },
+      // The manual clock stands at the start of 2026.
+      weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

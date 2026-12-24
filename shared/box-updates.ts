@@ -93,10 +93,25 @@ export const boxUpdatesSchema = z.object({
    * The boxes that wait, by a click or in the run: for the run's image (`build`), until nothing runs in the box any more
    * (`use`: an agent, a terminal, a service or another program), for their turn (`turn`), until the
    * proxy's CA can be had, which the box has now and an update would take away (`ca`), or, while the queue is on hold,
-   * until the plugin's settings were read and applied (`settings`).
+   * until the plugin's settings were read and applied (`settings`), also a run that is not built yet.
    */
   waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build", "ca", "settings"]) })),
   /** Each box's failed update, until one succeeds. */
   failures: z.array(boxUpdateFailureSchema),
 });
 export type BoxUpdatesView = z.output<typeof boxUpdatesSchema>;
+
+/**
+ * What became of the weekly update's last time (invariant B41): its run began (`started`), and its image build failed
+ * (`buildFailed`, only in an answer and while that run is the last one); an *Update All* was still under way; as
+ * *Update All* refuses (`noList`, `noBoxes`); or the user never agreed to an image build (`notAllowed`).
+ */
+export const weeklyLastSchema = z.object({
+  at: z.iso.datetime(),
+  result: z.enum(["started", "buildFailed", "underWay", "noList", "noBoxes", "notAllowed"]),
+});
+export type WeeklyLast = z.output<typeof weeklyLastSchema>;
+
+/** The weekly update in the boxes answer: its last time, and its next one while the setting says *Weekly*. */
+export const boxWeeklySchema = z.object({ last: weeklyLastSchema.nullable(), next: z.iso.datetime() });
+export type BoxWeeklyView = z.output<typeof boxWeeklySchema>;

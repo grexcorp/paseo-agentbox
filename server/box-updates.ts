@@ -9,10 +9,12 @@ import {
   boxSkippedSchema,
   boxUpdateFailureSchema,
   UPDATE_RUN_PHASES,
+  weeklyLastSchema,
   type BoxUpdateAnswer,
   type BoxUpdateFailure,
   type BoxUpdateInput,
   type BoxUpdatesView,
+  type WeeklyLast,
 } from "../shared/box-updates";
 import type { BoxActions } from "./box-actions";
 import type { BoxImage } from "./box-image";
@@ -56,14 +58,25 @@ interface Click {
   since: string;
 }
 
+/**
+ * How far the weekly update is (B41, `server/box-weekly.ts`): each of its times up to `since` is dealt with, null while
+ * it is off; and what became of the last one. It lies in the queue's file, so a run and its mark are one write.
+ */
+export interface WeeklyMark {
+  since: string | null;
+  last: WeeklyLast | null;
+}
+
 /** What the queue knows and its file holds; never changed, only replaced. A box waits by a click or in the run, not both. */
 interface State {
   run: Run | null;
   clicks: ReadonlyMap<string, Click>;
   failures: ReadonlyMap<string, BoxUpdateFailure>;
+  weekly: WeeklyMark;
 }
 
-const EMPTY: State = { run: null, clicks: new Map(), failures: new Map() };
+const NEVER_WEEKLY: WeeklyMark = { since: null, last: null };
+const EMPTY: State = { run: null, clicks: new Map(), failures: new Map(), weekly: NEVER_WEEKLY };
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 const fileSchema = z.object({
@@ -80,24 +93,28 @@ const fileSchema = z.object({
     .nullable(),
   clicks: z.array(z.object({ name: nameSchema, since: z.string() })),
   failures: z.array(boxUpdateFailureSchema),
+  /** Not in a file from before the weekly update. */
+  weekly: z.object({ since: z.iso.datetime().nullable(), last: weeklyLastSchema.nullable() }).default(NEVER_WEEKLY),
 });
 
-function stateText({ run, clicks, failures }: State): string {
+function stateText({ run, clicks, failures, weekly }: State): string {
   const file: z.input<typeof fileSchema> = {
     run: run === null ? null : { ...run, boxes: [...run.boxes].map(([name, state]) => ({ name, state })) },
     clicks: [...clicks].map(([name, { since }]) => ({ name, since })),
     failures: [...failures.values()],
+    weekly,
   };
   return `${JSON.stringify(file)}\n`;
 }
 
 /** The state in the text of its file; throws when it is not one. */
 function parseState(text: string): State {
-  const { run, clicks, failures } = fileSchema.parse(JSON.parse(text));
+  const { run, clicks, failures, weekly } = fileSchema.parse(JSON.parse(text));
   return {
     run: run === null ? null : { ...run, boxes: new Map(run.boxes.map(({ name, state }) => [name, state])) },
     clicks: new Map(clicks.map(({ name, since }) => [name, { since }])),
     failures: new Map(failures.map((failure) => [failure.name, failure])),
+    weekly,
   };
 }
 
@@ -133,6 +150,12 @@ function stopped(state: State, name: string): State {
     run: run !== null && inRun(state, name) ? withBox(run, name, "left") : run,
   };
 }
+
+/** `state` with the weekly update dealt with up to `at`, and what became of it. */
+const weekDone = (state: State, at: string, result: WeeklyLast["result"]): State => ({
+  ...state,
+  weekly: { since: at, last: { at, result } },
+});
 
 export interface BoxUpdatesOptions {
   /** Runs an update as a job of the box, so at most one job works on a box. */
@@ -175,6 +198,8 @@ export class BoxUpdates {
   /** Whether the queue goes on (`begin`), a look is under way, and another one is to follow it. */
   private open = false;
   private wentOn = false;
+  /** The run whose build was begun last. */
+  private building: string | null = null;
   /** Whether the next look is set. */
   private next = false;
   private looking = false;
@@ -237,29 +262,62 @@ export class BoxUpdates {
     return answer;
   }
 
-  private async updateAll(): Promise<BoxUpdateAnswer> {
-    if (underWay(this.state.run)) return { ok: true };
+  /** How far the weekly update is; null while the file can't be read. Never throws. */
+  async weekly(): Promise<WeeklyMark | null> {
+    if (!(await this.load())) return null;
+    const { run, weekly } = this.state;
+    const { since, last } = weekly;
+    // The run the week began, while it is the last one.
+    const failed = last?.result === "started" && run?.phase === "failed" && run.startedAt === last.at;
+    return { since, last: failed ? { at: last.at, result: "buildFailed" } : last };
+  }
+
+  /** Notes that the weekly update's times up to `since` are dealt with (null: it is off); false when that can't be kept. */
+  async weeklySince(since: string | null): Promise<boolean> {
+    return (await this.asked((state) => ({ ...state, weekly: { ...state.weekly, since } }))).ok;
+  }
+
+  /**
+   * The weekly update's time has come: *Update All* as a click starts it, or with `skipped` nothing but the note of why
+   * not. Whatever becomes of it, the week is dealt with in the same write; not written, nothing began.
+   */
+  async updateWeekly(skipped: "notAllowed" | null): Promise<void> {
+    if (!(await this.load())) return;
+    const at = this.time();
+    if (skipped === null) await this.updateAll(at);
+    else await this.asked((state) => weekDone(state, at, skipped));
+  }
+
+  /** `weekly`: the time the weekly update began it, which the state then notes with what became of it. */
+  private async updateAll(weekly: string | null = null): Promise<BoxUpdateAnswer> {
+    const noted = (state: State, result: WeeklyLast["result"]) =>
+      weekly === null ? state : weekDone(state, weekly, result);
+    const nothing = async (reason: "noList" | "noBoxes"): Promise<BoxUpdateAnswer> => {
+      const kept = await this.asked((state) => noted(state, reason));
+      return kept.ok ? { ok: false, reason } : kept;
+    };
+    if (underWay(this.state.run)) return this.asked((state) => noted(state, "underWay"));
     const list = await this.options.source.read();
-    if (!list.available) return { ok: false, reason: "noList" };
+    if (!list.available) return nothing("noList");
     const checked = await Promise.all(
       list.boxes.map(async ({ name }) => ({ name, why: await this.options.builtIn.notUpdatable(name) })),
     );
     const boxes = checked.filter(({ why }) => why === null).map(({ name }) => name);
-    if (boxes.length === 0) return { ok: false, reason: "noBoxes" };
+    if (boxes.length === 0) return nothing("noBoxes");
     const run: Run = {
       id: randomUUID(),
       phase: "build",
       reason: null,
-      startedAt: this.time(),
+      startedAt: weekly ?? this.time(),
       endedAt: null,
       boxes: new Map(boxes.map((name) => [name, "waiting"])),
       skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),
     };
     const answer = await this.asked((state) => {
-      if (underWay(state.run)) return state;
+      if (underWay(state.run)) return noted(state, "underWay");
       // The run takes a box over that waits by a click.
       const clicks = new Map([...state.clicks].filter(([name]) => !run.boxes.has(name)));
-      return { ...state, run, clicks };
+      return noted({ ...state, run, clicks }, "started");
     });
     if (answer.ok) this.build(run.id);
     return answer;
@@ -306,6 +364,7 @@ export class BoxUpdates {
   private forget(name: string): void {
     this.tryNow(name);
     this.happened((state) => ({
+      ...state,
       run:
         state.run === null
           ? null
@@ -333,6 +392,7 @@ export class BoxUpdates {
       const counts = run !== null && run.phase !== "build" && run.boxes.has(name);
       const ran = counts && (mine === null || mine.run === run.id || run.boxes.get(name) !== "waiting");
       return {
+        ...state,
         run: ran ? withBox(run, name, "updated") : run,
         clicks: clicked ? without(clicks, name) : clicks,
         failures: without(state.failures, name),
@@ -350,6 +410,7 @@ export class BoxUpdates {
       if (ofRun && image) return underWay(run) ? { ...state, run: this.buildFailed(run, why) } : state;
       const failure: BoxUpdateFailure = { name, reason: why, ...(port === undefined ? {} : { port }), at: this.time() };
       return {
+        ...state,
         run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : run,
         clicks: mine !== null && clicks.get(name) === mine.click ? without(clicks, name) : clicks,
         failures: new Map(failures).set(name, failure),
@@ -367,7 +428,7 @@ export class BoxUpdates {
     const { run, clicks, failures } = this.state;
     const waiting: BoxUpdatesView["waiting"] = [];
     const add = (name: string, build: boolean) => {
-      if (!this.active.has(name)) waiting.push({ name, for: build ? "build" : this.waitsFor(name) });
+      if (!this.active.has(name)) waiting.push({ name, for: build && this.open ? "build" : this.waitsFor(name) });
     };
     for (const name of clicks.keys()) add(name, false);
     if (underWay(run)) for (const name of this.waitingIn(run)) add(name, run.phase === "build");
@@ -443,7 +504,9 @@ export class BoxUpdates {
 
   /** The run's one image build (`BoxImage.fresh`: one under way is joined), then its boxes. */
   private build(id: string): void {
-    if (this.state.run?.id !== id) return;
+    // While the queue is on hold nothing is built; `goOn` begins it, and only once for a run.
+    if (!this.wentOn || this.state.run?.id !== id || this.building === id) return;
+    this.building = id;
     void this.track(
       this.options.image.fresh(IMAGE_BUILD_TIMEOUT_MS).then((built) => {
         // Ended with the plugin: the next start builds anew.

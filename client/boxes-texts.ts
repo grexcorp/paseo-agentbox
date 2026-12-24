@@ -8,7 +8,8 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
-import type { BoxNotUpdatable, BoxUpdateAnswer } from "../shared/box-updates";
+import type { BoxSettings } from "../shared/box-settings";
+import type { BoxNotUpdatable, BoxUpdateAnswer, WeeklyLast } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
 import { quoted, SUMMARY_TEXTS, titleCase } from "./ui-texts";
@@ -183,16 +184,50 @@ export const BOX_TEXTS = {
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
     notSaved: "The setting wasn't saved. Try again.",
-    unread: "The setting can't be read",
-    unreadHint: "Until it can, a box made or set up again gets 1 preview address",
+    updates: "Update boxes automatically",
+    updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
+    /** Under that setting (B41). */
+    weekly: {
+      off: "Boxes are updated only when you choose Update… or Update All…",
+      notAllowed: "Waits for the first box image: press Build Image… in the setup of this tab",
+      unknown: "When it ran last and runs next isn't known right now",
+      next: (time: string) => `Next run ${time}`,
+      last: {
+        started: (time) => `Last run ${time}`,
+        buildFailed: (time) => `Last run ${time} failed`,
+        underWay: (time) => `Last run ${time} skipped, one was under way`,
+        noList: (time) => `Last run ${time} failed, no box list`,
+        noBoxes: (time) => `Last run ${time} found no box to update`,
+        notAllowed: (time) => `Last run ${time} skipped, no box image yet`,
+      } satisfies Record<WeeklyLast["result"], (time: string) => string>,
+    },
+    /** Turning it on asks first, as it downloads and builds every week from then on. */
+    weeklyDialog: {
+      title: "Update Boxes Every Week",
+      text: "Every Sunday at 3:00 in this computer's time zone, a new box image is built and each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
+      facts: [
+        { label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` },
+        { ...LOADS, label: "Downloads every week" },
+        { label: "Disk space", value: "A few GB more until every box is updated" },
+        { label: "Stays", value: "Your files, your chats and the preview addresses" },
+        { label: "Goes", value: "Programs you installed in the boxes" },
+        { label: "If Paseo was off", value: "One run follows, 10 minutes after its next start at the earliest" },
+      ],
+      confirm: "Update Weekly",
+      working: "Saving…",
+    },
+    unread: "The settings can't be read",
+    unreadHint: "No weekly update until then; a box made or set up again gets 1 preview address",
     reload: "Reload",
-    restore: "Restore the default setting",
-    restoreHint: "Back to 1 preview address per box; the boxes stay as they are",
+    restore: "Restore the default settings",
+    restoreHint: "Back to 1 preview address and no weekly update; the boxes stay as they are",
     resetDialog: {
       open: "Reset…",
-      title: "Restore the Default Setting?",
-      text: ["The number of preview addresses goes back to 1. Your boxes keep theirs until they are set up again."],
-      confirm: "Restore Default",
+      title: "Restore the Default Settings?",
+      text: [
+        "The number of preview addresses goes back to 1, and the weekly update is off. Your boxes keep their addresses until they are set up again.",
+      ],
+      confirm: "Restore Defaults",
       working: "Restoring…",
     },
   },
@@ -222,7 +257,7 @@ export const BOX_TEXTS = {
     use: "Waits until nothing runs in the box: an agent, a terminal or a service still does",
     turn: "Waits for its turn",
     ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy and its CA file in the Agent Vault tab",
-    settings: "Waits until the plugin's settings can be read",
+    settings: "Waits until the plugin's settings can be read: if it goes on waiting, check them in the Agent Vault tab",
   },
   /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
   endingWait: "Ending the wait…",
@@ -257,6 +292,9 @@ export const BOX_TEXTS = {
     confirm: "Update All",
     starting: "Starting…",
     building: "Building the box image",
+    /** While the queue is on hold: nothing is built before the plugin's settings were read. */
+    held: "Waits for the plugin's settings",
+    onHold: "On hold",
     follow: (n: number) => `${count(n, "box", "boxes")} ${n === 1 ? "follows" : "follow"}`,
     /** How far it is, in one sentence. */
     progress: ({ updated, total, waiting, failed, left }: Record<UpdateCount, number>) =>
