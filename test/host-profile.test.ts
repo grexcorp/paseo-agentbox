@@ -126,7 +126,7 @@ for (const [what, env, profile, refusal] of [
   });
 }
 
-test("BM34: in box mode Podman gets the socket and HOME only for CONTAINER_HOST as unix:// with an absolute path; the copies' folder needs a socket folder other than /", () => {
+test("BM34: in box mode Podman gets the socket, HOME and TMPDIR only for CONTAINER_HOST as unix:// with an absolute path; the copies' folder needs a socket folder other than /", () => {
   const boxMode = (env: Record<string, string>) => {
     const profile = hostProfile({ ...BOX_MODE, ...env });
     assert.equal(profile.kind, "boxMode");
