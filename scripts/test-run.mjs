@@ -3,9 +3,9 @@
 // test/linear-cost.ts), one at a time and with no other file beside them, so a busy neighbour (a file that builds a
 // whole TypeScript program) does not slow the work a cost check times (docs/classes/more-than-linear-work.md). The
 // second run runs also when the first fails, so one run shows every failure. A caller may run one of the two alone
-// (`HALVES`): CI runs each in a job of its own.
+// (`HALVES`): CI runs each in jobs of its own, the first in several parts side by side (`partOf`).
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 export const DIR = "test";
@@ -22,6 +22,22 @@ export function testFiles() {
 /** Whether the test file `file` holds a cost check. */
 export function hasCostCheck(file) {
   return COST_IMPORT.test(readFileSync(file, "utf8"));
+}
+
+/**
+ * Part `index` (from 1) of `total` parts of `files`: the largest file first, each to the part with the least in it so
+ * far. Every file is in exactly one part. The size stands for the time a file takes, so there is no list of times to
+ * keep; Node's own `--test-shard` deals the files out by name, which put most of the slow ones into one part.
+ */
+export function partOf(files, index, total, sizeOf = (file) => statSync(file).size) {
+  const parts = Array.from({ length: total }, () => ({ size: 0, files: [] }));
+  const sized = files.map((file) => ({ file, size: sizeOf(file) })).sort((a, b) => b.size - a.size);
+  for (const { file, size } of sized) {
+    const least = parts.reduce((a, b) => (b.size < a.size ? b : a));
+    least.size += size;
+    least.files.push(file);
+  }
+  return parts[index - 1].files.sort();
 }
 
 /**

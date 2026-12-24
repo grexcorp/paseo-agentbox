@@ -7,7 +7,7 @@ npm run format        # Prettier writes the formatting of the code, JSON and YAM
 npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
-npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two
+npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 a third of the files of the first
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
@@ -30,14 +30,14 @@ refuse to start with less than 8 GB of available memory (`scripts/many-tests-gua
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
-of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
+of `npm test` alone, the one without cost checks in parts; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
 Podman, a systemd user manager, the npm registry in reach and the kernel features in docs/limits.md ("Box mode: what the
 kernel must offer"), `test:box-mode` only
 with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
 puts a stand-in at Tailscale's addresses). `main` takes pull requests
-through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
+through its merge queue only: every job of a pull request (each a required check of the ruleset, the jobs `test-others-part` through `test-others`) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
 is merely behind `main` needs nothing: the queue's run tests it on the newest `main`. Only a conflict with `main` (`gh
