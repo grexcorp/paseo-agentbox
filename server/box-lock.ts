@@ -180,8 +180,8 @@ export async function boxRuns(state: string): Promise<void> {
 }
 
 /**
- * The box whose state folder is `state` is gone (deleted without its data, or its *Set Up Again* removed it and pasta
- * refused the new one as too old, or a neutral box not created while the image build failed): the next start creates it
+ * The box whose state folder is `state` is gone (deleted without its data, or its *Set Up Again* ended with neither the
+ * new container nor the old one, or a neutral box not created while the image build failed): the next start creates it
  * again, and the own starter says why (`mark`). Never throws.
  */
 export async function markMissing(state: string, mark: MissingMark = CREATE_MISSING): Promise<void> {

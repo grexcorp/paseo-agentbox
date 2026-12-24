@@ -176,10 +176,12 @@ Paseo does not remove it when you uninstall the plugin.
   `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
   and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
-- `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a creation
-  that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+- `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
+  container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
+- `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
+  undone or finished at the plugin's next start (invariant B30); gone afterwards.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).

@@ -281,6 +281,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     now,
   });
+  // A Set Up Again the daemon's end cut off leaves one usable box: ended now, and by the box's next job at the latest.
+  void boxes.settleSwaps();
   // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.
   if (profile.settings.preview.refused) {
     log(

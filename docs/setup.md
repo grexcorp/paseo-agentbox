@@ -251,7 +251,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
-  container is left alone; one with the label that is no such box counts as skipped. The exact Podman calls: invariant B27.
+  container is left alone; one with the label that is no such box counts as skipped, but for an old one *Set Up Again* put aside. The exact Podman calls: invariant B27.
 - **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
   Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. While the image of this plugin version is
   not built, the [setup](#setup-checklist) has the step *Build the box image*; once it is, its opened last row says so and
@@ -336,8 +336,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     four of 27100 to 27499 that follow from the box's port (47100 has 27100 to 27103), so no two boxes share one, the
     same ones come back when the number goes down and up, and *Delete Box* with its chats frees them with it. All of the
     above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where another program
-    holds one of them, the box can't be made, with that port named; at *Set Up Again* the old container is gone by then,
-    so the box starts again only once that port is free or the number is lower (invariant B39).
+    holds one of them, the box can't be made, with that port named; at *Set Up Again* the box then stays as it was, with
+    the previews it had (invariants B30 and B39).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
     runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also
@@ -372,7 +372,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
-- **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings* it
+- **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
@@ -384,7 +384,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
   box whose creation failed after the box ran: the step inside the box that lets Paseo read the chat history runs
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
-  fails ends it as *build failed* and leaves the box as it was. The whole job may take the build's 30 minutes and a
+  fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
+  then it is stopped and put aside as `paseo-agentbox-<name>.old`, and when the new one does not start it comes back, as
+  it was before, running or stopped, also after Paseo itself ended midway. A box that was stopped is stopped again
+  afterwards. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
 
@@ -1169,7 +1172,7 @@ before you start anything in it: the plugin stops the box, copies its old home i
 makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
 *Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
 in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
-up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box starts again at its next use. The old home stays where it was,
+up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box is back as it was. The old home stays where it was,
 `PASEO_HOME/plugin-data/agentbox/boxes/<name>/home`, and takes its space until *Delete Box* with its chats and settings
 removes both homes; a line in the daemon log names each box whose home was taken over. A home of its name that lies in
 the `--box-homes` folder already, from an earlier box mode, is never replaced: the box `none` gets that one, and for a
