@@ -87,7 +87,8 @@ other systems are untested ([all
 requirements](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#before-you-start-and-install)).
 Then:
 
-1. **Install** *Agentbox* from the plugin store in Paseo, or run this on the computer Paseo runs on:
+1. **Install** *Agentbox*: run this on the computer Paseo runs on, or take it from the plugin store in Paseo once it is
+   listed there:
 
    ```bash
    paseo plugin install npm:paseo-agentbox

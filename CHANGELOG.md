@@ -1,6 +1,50 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+The first stable version of *Agentbox*, a [Paseo](https://paseo.sh) plugin. Coding agents install packages, run code and
+use your accounts. Agentbox gives each project a box of its own for that, and lets its agents use services without
+handing out the tokens.
+
+### What it does
+
+- **A box per project.** A project's agents, terminals and setup commands run in a container of their own, with rootless
+  Podman, apart from your other projects. The *Boxes* tab names what is still missing on your computer and creates,
+  starts, stops, updates and deletes the boxes.
+- **Services without tokens in the box.** A proxy outside the box, Infisical Agent Vault, adds the real token on the way
+  out. You choose per project which services its agents may use.
+- **Boxes that stay up to date.** Update one box or all of them with a press, or let them update themselves every week
+  (off unless you turn it on). A box in use waits, so no running agent is cut off.
+- **Box mode, optional.** Without it, an agent can leave something in its project that Paseo then runs on your computer,
+  outside the box. Box mode closes that way ([which setup fits you](docs/guide/which-setup.md)).
+- **Messages between projects.** Off until you turn them on: an agent asks an agent of another project, only along
+  routes you allow.
+- **Scheduled runs that tidy up.** For the schedules you switch on and those agents set up, a run with nothing new is
+  archived and a run with news sends you a push.
+- **Several Claude accounts.** See how much of each account's limits is used, choose an account per project, and let
+  agents move on when one is at its limit. This needs a gateway of your own.
+- **The *Connections* page** shows for each project its box, its services, its Claude account and whom it may message.
+
+### Get started
+
+Run `paseo plugin install npm:paseo-agentbox` on the computer Paseo runs on, then open *Settings → Plugins → Agentbox* and
+the tab *Boxes*: its *Setup* leads you through the rest. You need Paseo 0.22.4 or later, its app too, Claude Code or Codex,
+and rootless Podman 4.2.0 or later on Linux ([all requirements](docs/setup.md#before-you-start-and-install)).
+
+### Good to know
+
+- **A project's files belong to its box** once the box is made: you no longer write them yourself, and files only their
+  owner may read, such as an `.env`, are closed to you
+  ([how to take a project back](docs/setup.md#take-a-project-back)). In box mode the same holds, but there you hand the
+  folders over yourself, before the first box ([how](docs/setup.md#box-mode-hand-over-the-folders)).
+- **A box is not a virtual machine:** it shares your computer's kernel. What separates projects, and what does not, stands
+  in [Security](docs/security.md). The plugin has had no independent security audit.
+- **Coming from *Agent Vault for Infisical*** (`paseo-infisical-agent-vault`): this is another plugin, which takes over
+  no settings ([the steps](docs/setup.md#coming-from-the-old-plugin)).
+- **License:** [MITNC-1.0](LICENSE), with terms like MIT's for everyone except Anthropic; not an open source license as
+  the OSI defines it. Parts from Podman and Paseo stay under Apache-2.0 ([notices](THIRD_PARTY_NOTICES)).
+
+### Changed since 1.0.0-rc.2
 
 - **The daemon log says why Podman failed.** When the box list, an image build or an action of a box fails, its line has
   Podman's own reason beside the exit code, and for a build the step it failed at. For your own Containerfile the step and
@@ -14,9 +58,14 @@
   image build, a start now says that Podman isn't answering right now and to try again in a minute. The next try asks
   Podman anew.
 
-### Good to know
+### Coming from a prerelease
 
-- **Helper containers an earlier prerelease left behind** in box mode are not recognized; remove them once by hand.
+- **Update** with `paseo plugin update agentbox`, also if you installed it with `@next`. In box mode run
+  `~/.local/lib/paseo-box/box-mode/setup.sh update` instead, which also renews box mode's files
+  ([what it does](docs/setup.md#box-mode-update)); it restarts Paseo, so running agents and terminals end.
+- **Your boxes then show *Update available*,** as each version of the plugin has its own box image. *Update All…* builds it
+  once and renews them; until then they go on as they are.
+- **Helper containers a prerelease left behind** in box mode are not recognized; remove them once by hand.
   `podman ps --all --no-trunc --filter status=created --filter status=initialized` lists containers that never started:
   the plugin's have an image `localhost/paseo-agentbox-box` and a command that begins with `-c`. Remove each with
   `podman rm <id>`; the old images then go with the next clean-up.
