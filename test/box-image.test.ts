@@ -7,9 +7,11 @@ import fc from "fast-check";
 import pkg from "../package.json" with { type: "json" };
 import { BoxCommand } from "../server/box-command";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, imageTag } from "../server/box-image";
+import { BoxImageStore } from "../server/box-image-store";
 import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { logLine } from "../server/log-text";
 import { createPlugin } from "../server/plugin";
 import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
@@ -248,6 +250,31 @@ test("B235: a helper container that never started goes at the clean-up, and with
   );
   assert.equal(readFileSync(join(dir, "podman-removed"), "utf8"), `${old}\n`);
   assert.deepEqual(logs, []);
+});
+
+test("B235: when Podman gives no answer to the removal of a helper container, the clean-up asks for no further one", async () => {
+  const left = ["a", "b"].map((id) => ({ Id: id.repeat(64), State: "created", Created: 1 }));
+  const removed: string[] = [];
+  const logs: string[] = [];
+  const store = new BoxImageStore({
+    command: {
+      stopping: false,
+      podman: async (argv) => {
+        if (argv[0] === "rm") {
+          removed.push(argv.at(-1)!);
+          return { ok: false, kind: "timeout", reason: logLine`timed out` };
+        }
+        const images = [{ Id: "f".repeat(64), Names: [BOX_IMAGE], Created: 1 }];
+        const stdout = JSON.stringify(argv[0] === "images" ? images : argv.includes("--filter") ? left : []);
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    },
+    data: new DataFolder(tempDir("av-image-store-"), { land: (write) => write() }),
+    log: (line) => logs.push(line),
+  });
+  await store.tidy([BOX_IMAGE]);
+  assert.deepEqual(removed, [left[0]!.Id]);
+  assert.deepEqual(logs, ["box image: a helper container left behind could not be removed (timed out)"]);
 });
 
 /** A host on which the plugin never built its image, as `podman images` says it. */

@@ -165,8 +165,10 @@ export class BoxImageStore {
       if (run.ok && run.code <= 2) continue;
       if (!command.stopping)
         log(
-          logLine`box image: a helper container left behind could not be removed (${run.ok ? podmanExit(run) : run.reason})`,
+          logLine`box image: a helper container left behind could not be removed (${run.ok ? outside(run.code) : run.reason})`,
         );
+      // A Podman that gives no answer now gets no further call, each of which box actions would wait for.
+      if (!run.ok) return;
     }
   }
 

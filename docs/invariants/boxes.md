@@ -559,7 +559,7 @@ agreement to builds (B38) never goes with an image, nor while the own Containerf
 its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
 remove it. Each helper has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
 container with it that is `created`, `initialized` or `exited` and older than an hour, longer than any helper may take.
-One left behind by the build itself goes with a later clean-up.
+One left behind by the build itself goes with a later clean-up, and so do the rest when Podman gives one removal no answer.
 
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
@@ -610,7 +610,8 @@ build dialog says so.
 - "B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date,
   and the old image goes with its last box" (`test/box-mode/image-build.test.ts`)
 - "B235: a helper container that never started goes at the clean-up, and with it the old image; a foreign, a running and
-  a new one stay" (`test/box-image.test.ts`)
+  a new one stay", "B235: when Podman gives no answer to the removal of a helper container, the clean-up asks for no
+  further one" (`test/box-image.test.ts`)
 - "B235 with a real Podman over its socket: a helper whose call ended before Podman made its container stays, never
   started; a later clean-up removes it and the old image, not a running or a foreign container"
   (`test/box-mode/image-build.test.ts`)
