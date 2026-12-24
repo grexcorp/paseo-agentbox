@@ -1286,7 +1286,11 @@ export class BuiltInBoxes {
         },
         left,
       );
-      return run ?? this.keepNow(name, swap);
+      if (run !== null) return run;
+      const kept = await this.keepNow(name, swap);
+      // Without a note nothing would end the mark after a cut: the box is one to start from here on.
+      if (kept === null && (await this.swap(name)) === null) await boxRuns(boxStateFolder(data, name));
+      return kept;
     }).catch((error: unknown): Failed => ({
       kind: "failed",
       failure: "cannotStart",
@@ -1324,7 +1328,7 @@ export class BuiltInBoxes {
       back.release();
       // Not once the plugin stops: its next start does it from the note, and no session comes in before.
       if (stopped !== null && command.stopping) {
-        await markMissing(state);
+        if ((await this.swap(name)) !== null) await markMissing(state);
         return stopped;
       }
     }
@@ -1560,9 +1564,8 @@ export class BuiltInBoxes {
     }
     // Only the very folder this swap copied, on which no session ever ran.
     const copy = this.homeCopyPath(name);
-    const copied =
-      swap.home !== null && copy !== null && swap.home.path === this.homePath(name) && (await this.boxHomesUsable());
-    if (swap.home !== null && copied) {
+    const usable = copy !== null && (await this.boxHomesUsable());
+    if (usable && swap.home?.path === this.homePath(name)) {
       const there = await lstat(swap.home.path).catch(() => null);
       if (there?.isDirectory() && there.ino === swap.home.inode) await data.moveFolder(swap.home.path, copy);
     }
@@ -1579,7 +1582,8 @@ export class BuiltInBoxes {
       networkRenewed(boxStateFolder(data, name));
       if (started !== null) log(logLine`box ${outside(name)}: the old container is back, but did not start`);
     }
-    if (copied) await this.dropHomeCopy(name);
+    // Also a copy the note does not name yet: what lies there is always a swap's.
+    if (usable) await this.dropHomeCopy(name);
     return gone ? "gone" : "there";
   }
 

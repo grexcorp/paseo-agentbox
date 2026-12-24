@@ -3261,6 +3261,51 @@ test("B30 box mode: a swap whose note can neither be written nor removed once th
   assertOneBox(w, "web", "running", "ended by the next start");
 });
 
+test("B30: a swap whose note had to be removed, as it can't be written, leaves a box to start when the daemon ends or the plugin stops after that", async (t) => {
+  for (const ends of ["daemon", "stop"] as const) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    if (ends === "stop") await w.act({ action: "stop", name: "web" });
+    const write = w.data.write.bind(w.data);
+    w.data.write = (path, content, mode) =>
+      path.endsWith(SWAP_FILE) && content.includes('"done":true')
+        ? Promise.reject(Object.assign(new Error("planted"), { code: "ENOSPC" }))
+        : write(path, content, mode);
+    const podman = w.command.podman.bind(w.command);
+    let reached = false;
+    w.command.podman = async (argv, limits) => {
+      if (argv[0] !== "exec") return podman(argv, limits);
+      reached = true;
+      if (ends === "daemon") return new Promise(() => undefined);
+      w.command.stop();
+      return podman(argv, limits);
+    };
+    t.after(() => w.command.stop());
+    assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+    await until(() => reached, "a step after the run");
+    if (ends === "stop") await w.actions.settled();
+    daemonGone(w, "web");
+    const v = world(undefined, undefined, false, { root: w.root });
+    await v.builtIn.settleSwaps();
+    // Without the note no one knows that the box was stopped: it runs.
+    assertOneBox(v, "web", "running", ends);
+  }
+});
+
+test("B30 box mode: a copied home whose note can't be written goes with the swap, so a full disk has its space back", async () => {
+  const w = world(undefined, undefined, true);
+  oldBox(w, "web", w.project("web"));
+  const write = w.data.write.bind(w.data);
+  w.data.write = (path, content, mode) =>
+    path.endsWith(SWAP_FILE) && content.includes('"inode"')
+      ? Promise.reject(Object.assign(new Error("planted"), { code: "ENOSPC" }))
+      : write(path, content, mode);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "failed");
+  assertOneBox(w, "web", "running", "the old box");
+  assert.deepEqual(readdirSync(w.boxHomes), []);
+});
+
 test("B30 box mode: a home that came to the box's place meanwhile is not the swap's own: a Set Up Again that fails at it leaves it as it is", async () => {
   const w = world(undefined, undefined, true);
   oldBox(w, "web", w.project("web"));

@@ -935,7 +935,7 @@ container and whether it runs (a paused one counts as running, and `unpause` com
 paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
 paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
 record and the same home. Once that ends 0 the note says that nothing is to be undone any more, or goes where it can't be
-written; when neither works the job fails, and the mark keeps every start out. So what a session wrote is never taken
+written; without a note the mark goes at once; when neither works the job fails, and the mark keeps every start out. So what a session wrote is never taken
 for the swap's own. Then `rm --force --ignore paseo-agentbox-<name>.old`, the steps above, a `stop` with a limit of its
 own for a box that was stopped, and last the mark and the note go. An `rm` that fails is a log line, and the note stays
 for the next job or start of the plugin. A box without a container (deleted without its data) has no
@@ -975,7 +975,9 @@ container can come back.
   or Delete Box, which takes one put aside too" (`test/built-in-boxes.test.ts`)
 - "B30 box mode: a swap whose note can't be written or removed once the new container runs is never undone later, so what
   the box wrote since stays", "B30 box mode: a swap whose note can neither be written nor removed once the new container
-  runs fails and keeps every start out until it is ended", "B30 box mode: a home that came to the box's place meanwhile
+  runs fails and keeps every start out until it is ended", "B30: a swap whose note had to be removed, as it can't be
+  written, leaves a box to start when the daemon ends or the plugin stops after that", "B30 box mode: a copied home whose
+  note can't be written goes with the swap, so a full disk has its space back", "B30 box mode: a home that came to the box's place meanwhile
   is not the swap's own: a Set Up Again that fails at it leaves it as it is", "B30 box mode: the old box is back before
   the copied home is removed, however long that takes" (`test/built-in-boxes.test.ts`)
 - "B30: a stopped box is stopped again when a step after its run uses the job's time up, and when the daemon ends in that
