@@ -237,8 +237,8 @@ export interface OwnStarterStart {
   /** For a service of paseo.json: the port the starter forwards into the box (`servicePort`); absent for others. */
   servicePort?: number;
   /**
-   * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets `HOME`
-   * (`BOX_MODE_PODMAN_ENV`, the host profile's `podmanVariables`).
+   * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets the rest of
+   * `BOX_MODE_PODMAN_ENV` (the host profile's `podmanVariables`).
    */
   containerHost: boolean;
   /**
