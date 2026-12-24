@@ -1105,8 +1105,8 @@ A file names a live process only while a process with its pid and its start time
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
 is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time counts
 for nothing and stays: a session file is removed only by whom it belongs to, the starter or its watcher (which ends the
-session only while the file is there), and by *Delete* with data with the whole folder. One that a crash of both left stays
-until then, or until a starter of its pid writes it anew; an entry no starter made (another name, a folder) counts for nothing too (a folder
+session only while the file is there), and by *Delete* with data with the whole folder. One that a crash of both, or a starter
+ended before its watcher ran, left stays until then, or until a starter of its pid writes it anew; an entry no starter made (another name, a folder) counts for nothing too (a folder
 stays).
 While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.

@@ -230,7 +230,8 @@ module the plugin reads with: the starter text holds `server/lock-reader.mjs` as
 defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
 job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.
 The session file means that something of the session may still run in the box: the starter removes it only once nothing
-of it does (OS4), else its watcher after its own tries, so it is gone after any end.
+of it does (OS4), else its watcher after its own tries. Ended before its watcher runs (a signal while the box starts), or with it, it leaves
+the file, which then counts for nothing (B32).
 It holds the box only while the starter lives: once the starter was killed hard or gave up on a Podman that does not
 answer, a job on the box may begin while the watcher still ends the session; a swap then finds what still runs (B32).
 
