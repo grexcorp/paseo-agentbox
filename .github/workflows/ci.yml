@@ -44,8 +44,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   # The test files without a cost check, several at once, in parts of about six minutes (one job took 11 to 14). Each
-  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here
-  # and change the parts of the job stress with it.
+  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here and
+  # change the parts of the job stress with it.
   test-others-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest

@@ -1,12 +1,12 @@
 #!/bin/bash
-# The stress job's rounds: the whole suite, or the part of it the arguments name, once per round, each with a new seed from `randomSeed`
-# (test/property.ts), through the shared lock. Prints each round's seed and its failing tests, so all the
-# failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
-# to the log, with a notice naming the seed, and the round goes to each failing test's annotation
-# (scripts/gh-annotations.mjs, through SEED_SWEEP_ROUND). Usage: scripts/seed-sweep.sh [rounds, default 3]
-# [arguments for `npm test`, such as --half=others --part=1/3]. SEED_SWEEP_ROUND, when set, is the first round's
-# number. The default is for a local run; each of CI's stress jobs runs one part of one round
-# (.github/workflows/ci.yml, job `stress`).
+# The stress job's rounds: the whole suite, or the part of it the arguments name, once per round, each with a new seed
+# from `randomSeed` (test/property.ts), through the shared lock. Prints each round's seed and its failing tests, so
+# all the failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI
+# (CI set) to the log, with a notice naming the seed, and the round goes to each failing test's annotation
+# (scripts/gh-annotations.mjs, through SEED_SWEEP_ROUND). Usage: scripts/seed-sweep.sh [rounds, default 3] [arguments
+# for `npm test`, such as --half=others --part=1/3]. SEED_SWEEP_ROUND, when set, is the first round's number. The
+# default is for a local run; each of CI's stress jobs runs one part of one round (.github/workflows/ci.yml, job
+# `stress`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p tmp
