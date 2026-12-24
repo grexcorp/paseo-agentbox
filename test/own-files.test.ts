@@ -242,12 +242,21 @@ test("B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds n
   assert.ok(!w.logs[0]!.includes("debian"), "nothing of the file's text is logged");
 });
 
-test("B28 B76: an own build that fails ends with its own fixed reason, never Podman's output", async () => {
+test("B28 B76: an own build that fails ends with its own fixed reason, Podman's output only in the log", async () => {
   const w = world({ containerfile: OWN });
   writeFileSync(join(w.run, "podman-build"), "fail-own");
+  // More than is kept of the output, before its end.
+  const long = "progress\n".repeat(20_000);
+  writeFileSync(join(w.run, "podman-build-prints"), `${long}STEP 3/4: RUN fetch --key hunter2\nToken: hunter2\n`);
+  writeFileSync(
+    join(w.run, "podman-error"),
+    'Error: building at STEP "RUN fetch --key hunter2": while running runtime: exit status 125\n',
+  );
   const job = await w.build();
   assert.deepEqual([job?.state, job?.reason], ["failed", OWN_BUILD_FAILED]);
-  assert.deepEqual(w.logs, ["box image: build: failed (own image: exit 125)"]);
+  assert.deepEqual(w.logs, [
+    `box image: build: failed (own image: step 3/4 RUN, exit 125: while running runtime: exit status 125; last output: Token: *** | ${MARKER} | ${MARKER})`,
+  ]);
   assert.ok(!JSON.stringify(job).includes(MARKER));
 });
 

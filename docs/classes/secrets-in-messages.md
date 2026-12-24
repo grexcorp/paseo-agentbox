@@ -5,6 +5,8 @@
 Errors are built in one place (`toError` in `server/infisical.ts`), which removes secrets before shortening.
 A log line describes an error through `server/log-text.ts`: `failure` gives its code or class name, never its
 message; `infisicalFailure` gives an error from Infisical as the text `toError` left of it.
+Why a Podman run failed is read from its output in one place, `server/podman-exit.ts`, which removes what looks like a
+secret before shortening (LG4).
 The type holds it: the sink and the `log` of every part take only a `LogText`, which only `server/log-text.ts` makes,
 so a message, a request or a response object placed in a log line without one of its builders fails the typecheck.
 An RPC's error reaches the client only as an `RpcError` (`server/stop.ts`), whose text is a `LogText`: every RPC is
@@ -39,6 +41,7 @@ where it is built.
 
 **Covered by:**
 
+- LG4
 - S6 (session model and the tests listed under it, the RPC path and the error fields of answers among them)
 - SB5 (`test/sb-texts.test.ts`)
 - PC6 (`test/sb-paseo-cli.test.ts`)

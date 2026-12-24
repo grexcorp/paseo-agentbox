@@ -50,11 +50,15 @@ parsing writes it; checking it again keeps it.
 
 Without `podman` on the `PATH`, with an exit other than 0, a signal, a timeout, more than 1 MiB of output, output that
 is not JSON or not an array, the answer is "not available", never an error; the log gets one line with the reason (none
-when `podman` is not there), and neither the log nor the answer holds any of Podman's output.
+when `podman` is not there), for an exit other than 0 with Podman's own from its error output (LG4).
+The same line comes again only once a list was read in between, or once the plugin stops.
+Neither the log nor the answer holds what the list printed, and no length of the error output fails a list.
 
 **Test:**
 
-- "B3: a Podman list that fails gives no box list, no error, and a log line without its output"
+- "B3: a Podman list that fails gives no box list, no error, and a log line with the reason, without the list's output"
+- "B221: a list that fails says Podman's reason once, and again only after a list or for another reason; a long error
+  output changes nothing"
 - "boxes rpc: without Podman on the PATH, no box list and no log line"
 
 ### B4
@@ -198,7 +202,7 @@ variables of B4. A request the builder refuses starts no program and no job.
 **Test:**
 
 - "B12: a request the builder refuses starts nothing"
-- "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+- "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, with Podman's reason only in the log"
   (`test/boxes-interface.test.ts`, with the folder and the variables of each run)
 
 ### B13
@@ -223,11 +227,12 @@ An action's outcome is a kind, for every action alike: exit 0 `done`; a box in u
 has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
-One log line per finished job; neither it, nor the call's answer, nor the job holds any of Podman's output.
+One log line per finished job, for a refused step with Podman's reason (LG4); neither the call's answer nor the job
+holds any of Podman's output.
 
 **Test:**
 
-- "B14: each outcome gives its kind; neither log nor answer nor job holds Podman's output"
+- "B14: each outcome gives its kind; neither answer nor job holds Podman's output, the log only why Podman refused"
 
 ### B15
 
@@ -481,14 +486,14 @@ state, `imageCurrent` when its image is the present one (B28), as preview `<base
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
-is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
+name; Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
+is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
-its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *Create Box* and *Delete Box* run
+its log line ends with it, the exit code and Podman's reason: `box action: <action> <name>: refused (<step>, exit <code>: <reason>)` (B150, LG4). *Create Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*.
@@ -500,7 +505,7 @@ without a log line and an action fails as *could not start*.
   output"
 - "B27: without Podman, a PATH folder the program check would refuse gives no log line either"
 - "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
-- "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+- "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, with Podman's reason only in the log"
 - "B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the
   box's own record, and nothing Podman printed reaches job or log"
 - "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
@@ -522,7 +527,7 @@ agreed (B38), through *Set Up Again* (B30) and through the making of a box while
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
-log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
+log line names the runner's reason, or the exit code with the step, Podman's reason and the last lines printed (LG4). The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null), `askFirst` (B38) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
@@ -572,8 +577,7 @@ build dialog says so.
 - "B28: the Containerfile brings Claude Code and Codex and runs as the box user"
 - "B28: the build writes the Containerfile into the plugin's data folder and runs Podman's build with fixed arguments,
   as a job that ends done"
-- "B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, never Podman's
-  output"
+- "B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, Podman's output only in the log"
 - "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
   start"
 - "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
@@ -603,7 +607,7 @@ build dialog says so.
   (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and
   why" (`test/own-files.test.ts`)
-- "B28 B76: an own build that fails ends with its own fixed reason, never Podman's output" (`test/own-files.test.ts`)
+- "B28 B76: an own build that fails ends with its own fixed reason, Podman's output only in the log" (`test/own-files.test.ts`)
 - "B28 B76 box mode: the own Containerfile is read through the helper container, for the list at most every 30
   seconds" (`test/own-files.test.ts`)
 - "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
@@ -831,8 +835,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
   (`test/built-in-boxes.test.ts`)
-- "B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log
-  line, never with Podman's output" (`test/built-in-boxes.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason only in the log line" (`test/built-in-boxes.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"

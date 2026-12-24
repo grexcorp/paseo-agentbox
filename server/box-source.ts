@@ -2,6 +2,7 @@ import type { BoxesResult } from "../shared/rpc";
 import type { BoxCommand, RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxListFromPodman, PODMAN_LIST_ARGV } from "./podman-boxes";
+import { podmanExit } from "./podman-exit";
 import { SharedRead } from "./shared-read";
 import { wallMs } from "./time";
 
@@ -25,12 +26,15 @@ export interface BoxSourceOptions {
 
 /**
  * The box list: runs Podman's list through the one runner (`server/box-command.ts`, `server/podman-boxes.ts`), reading
- * at most 1 MiB of its output and not its error output, for at most 5 s. A failure is one log line with the reason on
- * each read and no list. Podman's output never reaches the log or the answer, only the checked fields of the list.
+ * at most 1 MiB of its output, for at most 5 s. A failure is no list and one log line with the reason, Podman's own from
+ * its error output for an exit other than 0 (`podmanExit`); the same line again only once a list came in between. What
+ * the list holds reaches the answer only as its checked fields, and never the log.
  */
 export class BoxSource {
   private readonly shared = new SharedRead(() => this.run());
   private readonly now: () => number;
+  /** The log line of the last read, when that failed. */
+  private failed: LogText | null = null;
 
   constructor(private readonly options: BoxSourceOptions) {
     this.now = options.now ?? wallMs;
@@ -47,14 +51,19 @@ export class BoxSource {
     Omit<BoxesResult, "jobs" | "starter" | "image" | "attachmentsOld" | "homesWithoutRecord" | "updates" | "weekly">
   > {
     const checkedAt = new Date(this.now()).toISOString();
-    const { command, log } = this.options;
+    const { command } = this.options;
+    const log = (line: LogText) => {
+      // A list is read every minute: a failure that lasts is said once. A stop comes once, and each read says it.
+      if (line !== this.failed || command.stopping) this.options.log(line);
+      this.failed = line;
+    };
     const previewBase = command.previewBase();
     const none = { available: false, boxes: [], skipped: 0, checkedAt, previewBase };
     const limits: RunLimits = {
       timeoutMs: this.options.timeoutMs ?? BOX_TIMEOUT_MS,
       maxBytes: MAX_BOX_OUTPUT_BYTES,
       whenOver: "fail",
-      stderr: false,
+      stderr: true,
     };
     // Through the one runner, so the stop ends it and starts none once it has begun.
     const outcome = await command.podman(PODMAN_LIST_ARGV, limits);
@@ -66,7 +75,7 @@ export class BoxSource {
       return none;
     }
     if (outcome.code !== 0) {
-      log(logLine`box list: exit ${outside(outcome.code)}`);
+      log(logLine`box list: ${podmanExit(outcome)}`);
       return none;
     }
     const image = this.options.currentImage === undefined ? null : await this.options.currentImage();
@@ -80,6 +89,7 @@ export class BoxSource {
       log(logLine`box list: ${outside(list.reason)}`);
       return none;
     }
+    this.failed = null;
     return {
       available: true,
       boxes: list.boxes,

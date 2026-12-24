@@ -199,7 +199,7 @@ export const NO_SYSTEMD_RUN =
 
 /**
  * Built-in way: a step of Podman ended with an exit code other than 0 (B150), so the job ended refused: the step as a
- * fixed text, the job's reason. The log line adds the exit code; nothing Podman printed.
+ * fixed text, the job's reason. The log line adds the exit code and Podman's own reason (`server/podman-exit.ts`).
  */
 export const PODMAN_STEP_REFUSED = {
   imageCheck: "Podman refused the image check",

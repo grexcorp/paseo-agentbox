@@ -19,6 +19,7 @@ import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { TOOL_PACKAGES, type NewestTools } from "./newest-tools";
 import type { OwnFiles } from "./own-files";
+import { buildExit, podmanExit } from "./podman-exit";
 import { podmanBuildArgv, podmanImageExistsArgv, podmanOwnBuildArgv, podmanReadyArgv } from "./podman-boxes";
 import { wallMs } from "./time";
 
@@ -85,7 +86,7 @@ export function boxImageName(image: string): boolean {
 export const IMAGE_CHECK_TIMEOUT_MS = 5_000;
 /** How long an image's first container waits for the steps of the actions under way: as long as the shortest may take. */
 const STEPS_WAIT_MS = 2 * 60_000;
-/** The most read of the build's output, only to drain it; it is never kept. */
+/** The most kept of the build's output, for the log line of one that failed. */
 const BUILD_OUTPUT_BYTES = 64 * 1024;
 
 /** The folder in the plugin's data folder the build writes the Containerfile into and builds from. */
@@ -135,8 +136,8 @@ export type FreshImage =
  * The image line and its build. One build at a time; the latest one is kept until the next starts. The first build of a
  * host comes only from the tab's dialog (`build`, invariant B38); a box's own (`fresh`) runs once the user agreed. The
  * dialog's is answered at once; the job runs on and shows in the boxes answer. Podman's
- * output is never read into a job, an answer or the log: a failure is one of `IMAGE_JOB_FAILURES`, and the log line
- * names the exit code or the runner's reason.
+ * output is never read into a job or an answer: a failure is one of `IMAGE_JOB_FAILURES`, and the log line names the
+ * runner's reason, or the exit code with the step and the end of the output (`buildExit`).
  */
 export class BoxImage {
   /** The latest build; `image` is the one it made boxes start from, once it is done. */
@@ -315,11 +316,11 @@ export class BoxImage {
       timeoutMs: left.limit(left.ms),
       maxBytes: BUILD_OUTPUT_BYTES,
       whenOver: "cut",
-      stderr: false,
+      stderr: true,
     };
     const run = await this.options.command.podman(podmanReadyArgv(image), limits);
     if (!run.ok) return { failure: FAILURES[run.kind], detail: logLine`first container: ${run.reason}` };
-    if (run.code !== 0) return { failure: BUILD_FAILED, detail: logLine`first container: exit ${outside(run.code)}` };
+    if (run.code !== 0) return { failure: BUILD_FAILED, detail: logLine`first container: ${podmanExit(run)}` };
     if (id !== undefined) await this.store.markReady(id);
     return READY;
   }
@@ -501,7 +502,7 @@ export class BoxImage {
     if (left.passed) return { failure: "timed out", detail: logLine`timeout` };
     // The plugin's build first, with the whole limit the deadline started with; the own build with what is left.
     const timeoutMs = own === null ? left.ms : left.limit(left.ms);
-    const limits = { timeoutMs, maxBytes: BUILD_OUTPUT_BYTES, whenOver: "cut", stderr: false } as const;
+    const limits = { timeoutMs, maxBytes: BUILD_OUTPUT_BYTES, whenOver: "tail", stderr: true } as const;
     const result = await command.podman(
       own === null ? podmanBuildArgv(folder) : podmanOwnBuildArgv(folder, own),
       limits,
@@ -512,7 +513,7 @@ export class BoxImage {
       const failure = result.kind === "tooMuchOutput" ? failed : FAILURES[result.kind];
       return { failure, detail: detail(result.reason) };
     }
-    if (result.code !== 0) return { failure: failed, detail: detail(logLine`exit ${outside(result.code)}`) };
+    if (result.code !== 0) return { failure: failed, detail: detail(buildExit(result)) };
     return { failure: null, detail: outside("") };
   }
 }

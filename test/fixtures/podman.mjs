@@ -46,6 +46,8 @@
 // no answer (125), an `exec -i` is a session in the box for that long, and any other start but an `exec` takes a fifth of
 // it longer. A session in a box that does not run, and a
 // `stop`, `rename` or `rm` of a box while one runs, is a line of $XDG_RUNTIME_DIR/podman-broken.
+// With $XDG_RUNTIME_DIR/podman-error, any start that ends with another exit code than 0 prints that file's text on its error
+// output as it ends; with podman-build-prints, `build` prints that one first on its standard output.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -59,6 +61,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -67,6 +70,9 @@ const dir = process.env.XDG_RUNTIME_DIR;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+process.on("exit", (code) => {
+  if (code !== 0) writeSync(2, read("podman-error") ?? "");
+});
 if (args[0] === "info") {
   process.stdout.write(
     read("podman-info.json") ??
@@ -291,8 +297,8 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   if (failing("container") || there === undefined) process.exitCode = 125;
   else process.stdout.write(`${JSON.stringify(there.mounts ?? [])}\n`);
 } else if (args[0] === "build") {
-  process.stdout.write(MARKER);
-  process.stderr.write(MARKER);
+  process.stdout.write(`${read("podman-build-prints") ?? ""}${MARKER}`);
+  process.stderr.write(`${MARKER}\n`);
   const behavior = (read("podman-build") ?? "").trim();
   if (behavior === "fail" || (behavior === "fail-own" && args.some((a) => a.startsWith("--build-arg=")))) {
     process.exitCode = 125;

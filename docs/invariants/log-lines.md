@@ -109,3 +109,28 @@ another name) is not found.
   vm, a module loaded by a name made at run time"
 - "server/child-run.ts hands out a run's result, its process's end and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
 - "source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker"
+
+### LG4
+
+A Podman run of the box list, of an image build or of a step of a box action that ends with an exit other than 0 is
+logged with its exit code and why (`server/podman-exit.ts`): Podman's last `Error:` with what follows it, else the last
+lines of its error output, at most 300 characters.
+A build's line also names the step it failed at by its number and instruction, never its text (which Podman's error
+repeats, with the image's variables), and the last 5 lines the step printed, at most the last 400 characters.
+What looks like a secret goes before the cut (`withoutSecrets`): a URL's user, password and query, the value after a
+word that names one, and the forms tokens have.
+The error output of a program in a box (`podman exec`) is never read.
+None of this reaches an answer: the app keeps its fixed texts.
+
+**Test:**
+
+- "B221: a failed run reads as its exit code and Podman's own reason, on one line", "B221: a failed build names its step
+  without the step's text, Podman's reason and the step's last lines", "B221: what looks like a secret is taken out of
+  the reason" and "B221: a long output of many lines with control characters gives one short line"
+  (`test/podman-exit.test.ts`)
+- "B28 B76: an own build that fails ends with its own fixed reason, Podman's output only in the log"
+  (`test/own-files.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason
+  only in the log line" (`test/built-in-boxes.test.ts`)
+- "B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text"
+  (`test/box-mode/image-build.test.ts`)
