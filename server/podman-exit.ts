@@ -1,8 +1,7 @@
 // How a Podman run that did not end with 0 reads in the daemon's log: its exit code and why, from what it printed. That
 // text is foreign, so it is made here alone: short, on one line (server/log-text.ts), and with what looks like a secret
-// taken out. The few patterns for that find no secret of an unknown form, so what the commands of the host's own
-// Containerfile print is never logged, and of a build's step only its number and instruction. Nothing of it goes into an
-// answer.
+// taken out. The few patterns for that find no secret of an unknown form, so of a build of the host's own Containerfile
+// only the step's number and instruction and the exit code are logged. Nothing of it goes into an answer.
 
 import { logLine, outside, type LogText } from "./log-text";
 
@@ -42,10 +41,10 @@ export function boxFilesExit({ code, stderr }: PodmanExit, { own }: { own: boole
 }
 
 /**
- * The same for an image build, with the step it failed at (`step 3/7 RUN`). With `printed`, only for the plugin's own
- * Containerfile, which is public, also the last lines printed since it began, of the standard output first and then of
- * the error output. Without it Podman's reason is told from what a command printed: by the words only Podman puts
- * before a step (`stepError`), or by no command having run yet.
+ * The same for an image build, with the step it failed at (`step 3/7 RUN`). Podman's reason and the last lines printed
+ * since that step began, of the standard output first and then of the error output, only with `printed`: for the
+ * plugin's own Containerfile, which is public. The error output of any other cannot be told apart from what its
+ * commands print, so there the step and the exit code are all.
  */
 export function buildExit(
   { code, stdout, stderr }: PodmanExit & { stdout: string },
@@ -54,12 +53,11 @@ export function buildExit(
   const out = lines(stdout);
   const at = out.findLastIndex((line) => STEP.test(line));
   const [, number, instruction, rest = ""] = STEP.exec(out[at] ?? "") ?? [];
+  const from = instruction === undefined ? logLine`` : logLine`step ${outside(`${number} ${instruction}`)}, `;
+  if (!printed) return logLine`${from} ${withReason(code, "")}`;
   const all = lines(stderr);
-  const step = instruction === undefined ? undefined : `${instruction}${rest}`;
-  const error = printed || noCommandYet(out) ? podmanError(all, step) : stepError(all, step);
-  const end = withReason(code, error?.text ?? "");
-  const where = instruction === undefined ? end : logLine`step ${outside(`${number} ${instruction}`)}, ${end}`;
-  if (!printed) return where;
+  const error = podmanError(all, instruction === undefined ? undefined : `${instruction}${rest}`);
+  const where = logLine`${from} ${withReason(code, error?.text ?? "")}`;
   const last = [out.slice(at + 1), all.slice(0, error?.at)]
     .map((lasting) => lasting.slice(-LINES).map(shown).join(" | "))
     .filter((text) => text !== "")
@@ -90,21 +88,6 @@ function podmanError(all: readonly string[], step?: string): { text: string; at:
   if (at < 0) return undefined;
   // Joined before the step's text goes, as that can have lines of its own (a heredoc).
   return { text: shown(withoutStep(all.slice(at).join(" ").slice(ERROR.length), step)), at };
-}
-
-/** What Podman says of a failed step, also behind words of a command that ended without a line break. */
-function stepError(all: readonly string[], step?: string): { text: string; at: number } | undefined {
-  const text = all.join(" ");
-  const from = Math.max(...STEP_ERRORS.map((begin) => text.lastIndexOf(begin)));
-  if (from < 0) return undefined;
-  return { text: shown(withoutStep(text.slice(from + ERROR.length), step)), at: all.length };
-}
-const STEP_ERRORS = [`${ERROR}building at STEP "`, `${ERROR}committing container for step {`];
-
-/** Whether a build's output `out`, kept from its first step on, holds no `RUN`. */
-function noCommandYet(out: readonly string[]): boolean {
-  if (out.length > 0 && !/^(?:\[1\/\d{1,4}\] )?STEP 1\b/.test(out[0]!)) return false;
-  return !out.some((line) => /^run$/i.test(STEP.exec(line)?.[2] ?? ""));
 }
 
 /** Where Podman's errors repeat a step: its text, or all of it with the image's variables. */

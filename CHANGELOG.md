@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **The daemon log says why Podman failed.** When the box list, an image build or an action of a box fails, its line has
-  Podman's own reason beside the exit code, and for a build the step it failed at. What the commands of your own
-  Containerfile print is not logged.
+  Podman's own reason beside the exit code, and for a build the step it failed at. For your own Containerfile the step and
+  the exit code are all, as the output may hold a secret.
 
 ## 1.0.0-rc.2
 

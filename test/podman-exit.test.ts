@@ -44,64 +44,33 @@ const failedRun = {
     'API key: hunter2\nError: building at STEP "RUN curl -u "me": hunter2 && false": while running runtime: exit status 100\n',
 };
 
-test("B221: a failed build of the own image names its step without its text and Podman's reason, nothing the commands print", () => {
+test("B221: a failed build of the own image says only its step's number and instruction and the exit code", () => {
   const reads = (run: Parameters<typeof buildExit>[0]) => buildExit(run, { printed: false });
-  assert.equal(reads(failedRun), "step 3/3 RUN, exit 100: while running runtime: exit status 100");
-  assert.equal(reads({ ...failedRun, stderr: "API key: hunter2\n" }), "step 3/3 RUN, exit 100");
-  // Podman itself failed, not a command of the step; its error repeats the image's variables.
-  assert.equal(
-    reads({
-      code: 125,
-      stdout: "[1/2] STEP 2/3: ENV WORD=hunter2\n",
-      stderr:
-        "Error: committing container for step {Env:[WORD=hunter2] Command:env Original:ENV WORD=hunter2}: copying layers: no space left on device\n",
-    }),
-    "step 2/3 ENV, exit 125: committing container copying layers: no space left on device",
-  );
-  // A command's own `Error:` is none of Podman's, also where Podman's follows it on the same line or there is none.
-  const run = { code: 1, stdout: "STEP 2/2: RUN ./x\n" };
-  const own = "Error: login failed, password is hunter2\n  at foo (hunter3)\nretrying...";
-  assert.equal(
-    reads({ ...run, stderr: `${own}Error: building at STEP "RUN ./x": while running runtime: exit status 1\n` }),
-    "step 2/2 RUN, exit 1: while running runtime: exit status 1",
-  );
-  assert.equal(reads({ ...run, stderr: own }), "step 2/2 RUN, exit 1");
-  // Also when the output kept no longer reaches back to the command.
-  assert.equal(reads({ code: 1, stdout: "STEP 3/3: COPY a b\n", stderr: own }), "step 3/3 COPY, exit 1");
-  // Before any command ran each error is Podman's.
-  assert.equal(
-    reads({
-      code: 125,
-      stdout: "STEP 1/2: FROM localhost/base\n",
-      stderr: "Error: creating build container: no space\n",
-    }),
-    "step 1/2 FROM, exit 125: creating build container: no space",
-  );
-  assert.equal(reads({ code: 125, stdout: "", stderr: "Error: unable to connect\n" }), "exit 125: unable to connect");
-  // A heredoc's lines are the step's text.
-  assert.equal(
-    reads({
-      code: 125,
-      stdout: "STEP 2/2: COPY <<EOF /x (line1...)\n",
-      stderr:
-        "Error: committing container for step {Heredocs:[{Content:line1\npw hunter2\nEOF}]}: copying layers: no space\n",
-    }),
-    "step 2/2 COPY, exit 125: committing container copying layers: no space",
-  );
+  assert.equal(reads(failedRun), "step 3/3 RUN, exit 100");
+  assert.equal(reads({ ...failedRun, stdout: "[1/2] STEP 2/3: ENV WORD=hunter2\n" }), "step 2/3 ENV, exit 100");
+  // Without the step's own line, with one a command made up, and when a long line left nothing of the output.
+  for (const stdout of ["words\n", "STEP 9/9: hunter2\n", ""])
+    assert.equal(reads({ ...failedRun, stdout, stderr: "Error: password is hunter2" }), "exit 100");
+});
+
+test("B221: Podman's reason for a failed build of the plugin's image leaves the step's text out", () => {
+  const reads = (instruction: string, stderr: string) =>
+    buildExit({ code: 125, stdout: `STEP 2/2: ${instruction}\n`, stderr }, { printed: true });
   // Which file is missing stays.
   assert.equal(
-    reads({
-      code: 125,
-      stdout: "STEP 2/2: COPY a b\n",
-      stderr:
-        'Error: building at STEP "COPY a b": checking on sources: copier: stat: "/a": no such file or directory\n',
-    }),
+    reads(
+      "COPY a b",
+      'Error: building at STEP "COPY a b": checking on sources: copier: stat: "/a": no such file or directory\n',
+    ),
     'step 2/2 COPY, exit 125: checking on sources: copier: stat: "/a": no such file or directory',
   );
-  // Without the step's own line, and with a line a command made up.
+  // Podman itself failed, not a command of the step; its error repeats the image's variables and a heredoc's lines.
   assert.equal(
-    reads({ ...failedRun, stdout: "STEP 9/9: hunter2\n" }),
-    "exit 100: while running runtime: exit status 100",
+    reads(
+      "COPY <<EOF /x (line1...)",
+      "Error: committing container for step {Env:[A=b] Heredocs:[{Content:line1\nline2\nEOF}]}: copying layers: no space\n",
+    ),
+    "step 2/2 COPY, exit 125: committing container copying layers: no space",
   );
 });
 

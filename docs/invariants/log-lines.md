@@ -115,11 +115,11 @@ another name) is not found.
 A Podman run of the box list, of an image build or of a step of a box action that ends with an exit other than 0 is
 logged with its exit code and why (`server/podman-exit.ts`): Podman's last `Error:` with what follows it, else the last 3
 lines of its error output, at most 300 characters.
-A build's line also names the step it failed at by its number and instruction, never its text (which Podman's error
-repeats, with the image's variables).
-Only for the plugin's own Containerfile, which is public, it also has the last 3 lines of each output since that step
-began, at most 200 characters of each; what the commands of the host's own Containerfile print is never logged.
-There Podman's reason counts only behind the words it puts before a step (`stepError`), or while no `RUN` has begun.
+A build's line also names the step it failed at by its number and instruction, never its text.
+Only for the plugin's own Containerfile, which is public, it has Podman's reason and the last 3 lines of each output
+since that step began, at most 200 characters of each.
+For the host's own Containerfile the step and the exit code are all: what its commands print cannot be told apart from
+Podman's reason for sure.
 The error output of a program in a box (`podman exec`) is never read, and of a step that goes through a box's files
 (`podman unshare`, `podman rm`) only the cause at the end of the last line is logged, never a name.
 Each line is cut to 500 characters, after a whole word, before a few patterns replace what looks like a secret by `***`:
@@ -132,7 +132,8 @@ None of this reaches an answer: the app keeps its fixed texts.
 **Test:**
 
 - "B221: a failed run reads as its exit code and Podman's own reason, on one line", "B221: a failed build
-  of the own image names its step without its text and Podman's reason, nothing the commands print", "B221: a failed build
+  of the own image says only its step's number and instruction and the exit code", "B221: Podman's reason for a failed build
+  of the plugin's image leaves the step's text out", "B221: a failed build
   of the plugin's image also says the last lines of each output since its step began", "B221: a host program's words
   about a box's files give only the cause, never a name", "B221: what looks like a secret is taken out of the reason" and
   "B221: a long output of many lines with control characters gives one short line"
