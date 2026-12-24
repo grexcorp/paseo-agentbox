@@ -128,6 +128,7 @@ export class Boxes {
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
   private readonly actions: BoxActions;
+  private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
     const { data, daemonEnv, profile, lifetime, caFile, previews, log, now } = options;
@@ -196,9 +197,18 @@ export class Boxes {
     return this.actions.start(input, projects);
   }
 
-  /** Resolves once every action and image build under way has ended (the tests wait on it). */
+  /**
+   * At the plugin's start: ends each *Set Up Again* the daemon's end cut off while it swapped a box's container
+   * (`BuiltInBoxes.settleSwaps`). Never throws.
+   */
+  settleSwaps(): Promise<void> {
+    this.swaps = this.builtIn.settleSwaps();
+    return this.swaps;
+  }
+
+  /** Resolves once every action, image build and swap being ended (`settleSwaps`) is through (the tests wait on it). */
   async settled(): Promise<void> {
-    await Promise.all([this.actions.settled(), this.image.settled()]);
+    await Promise.all([this.actions.settled(), this.image.settled(), this.swaps]);
   }
 
   /** The build the user confirmed (`BoxImage.build`); answers at once, its progress comes with the answer's image line. */

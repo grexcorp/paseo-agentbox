@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Set Up Again keeps your old box until the new one runs.** If the new one can't start, for example because a preview
+  port is taken, the old one comes back as it was, and the tab still says why. A box you had stopped stays stopped.
+
 ## 1.0.0-rc.1
 
 The first version of *Agentbox*, as a prerelease to try out: a [Paseo](https://paseo.sh) plugin that gives each project

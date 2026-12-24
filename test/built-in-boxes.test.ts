@@ -54,11 +54,13 @@ import {
   BOX_OPTIONS,
   CA_COPY_FILE,
   COPY_SCRIPT,
+  asideName,
   containerName,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
   RUN_LABEL,
 } from "../server/podman-boxes";
+import { SWAP_FILE } from "../server/box-swap";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
 import {
@@ -126,15 +128,17 @@ function world(
     env?: NodeJS.ProcessEnv;
     /** How many previews a box gets, asked at each `podman run`; not given to the boxes when unset. */
     previews?: () => number | Promise<number>;
+    /** The root of an earlier world: the plugin started anew on the same host. */
+    root?: string;
   } = {},
 ) {
   const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid, previews } = more;
-  const root = tempDir("av-built-in-");
+  const root = more.root ?? tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
   const home = boxMode ? paseoHome : join(root, "home");
   const boxHomes = join(root, "box-homes");
-  if (boxMode) mkdirSync(boxHomes);
+  if (boxMode) mkdirSync(boxHomes, { recursive: true });
   const dataDir = join(root, "data");
   const ca = join(root, "ca.pem");
   for (const dir of [run, home, join(paseoHome, "uploads")]) mkdirSync(dir, { recursive: true });
@@ -646,7 +650,7 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
-    ["rm", "--force", "--ignore", containerName("web")],
+    ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
     ["unshare", "rm", "-rf", "--", w.boxHome("web")],
   ]);
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
@@ -833,7 +837,7 @@ test("B29: Delete Box without data removes only the container; Create Box again 
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   await w.act({ action: "rm", name: "web" });
-  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web")]]);
+  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web"), asideName("web")]]);
   assert.ok(existsSync(join(w.boxHome("web"), ".gitconfig")));
   assert.ok(lstatSync(w.historyLink(web)).isSymbolicLink());
 
@@ -1116,14 +1120,15 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
     ["ps", "rm"],
   );
   assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
-  // Set Up Again meets the same pasta.
+  // Set Up Again of a box deleted without its data meets the same pasta.
   rmSync(join(w.run, "podman-pasta"));
   await w.act({ action: "new", name: "web", project: "prj_web" });
-  writeFileSync(join(w.run, "podman-pasta"), "");
   assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false, "the box was made");
+  await w.act({ action: "rm", name: "web" });
+  writeFileSync(join(w.run, "podman-pasta"), "");
   const again = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([again.state, again.reason], ["failed", PASTA_TOO_OLD]);
-  // B129: the old box went before the run: its next start says pasta too, not that the box could not start.
+  // B129: no old box to bring back: its next start says pasta too, not that the box could not start.
   assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
 });
 
@@ -1657,12 +1662,9 @@ test("B30: Set Up Again that moves the box's worktrees folder into a folder a bo
   const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
   w.podmanRuns();
   assert.deepEqual(w.actions.start({ action: "renew", name: "slow" }, list), { ok: true });
-  // Set Up Again has checked its folders and removes the old box: box b is created now.
+  // Set Up Again has checked its folders and stops the old box: box b is created now.
   const runs = join(w.run, "podman-runs");
-  await until(
-    () => readFileSync(runs, "utf8").includes(`"rm","--force","--ignore","${containerName("slow")}"`),
-    "the old box goes",
-  );
+  await until(() => readFileSync(runs, "utf8").includes(`"stop","${containerName("slow")}"`), "the old box stops");
   assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
   await w.actions.settled();
   const made = ["slow", "b"].filter((name) => w.actions.list().find((j) => j.name === name)?.state === "done");
@@ -1670,29 +1672,50 @@ test("B30: Set Up Again that moves the box's worktrees folder into a folder a bo
   assert.ok(!nested(mounted), `${made.join(" ")}: ${JSON.stringify(mounted)}`);
 });
 
-test("B30: Set Up Again names its new worktrees folder in the record before the old box goes: one whose run fails still holds it, so a box whose project folder holds it is refused; a removal that fails keeps the record as it was", async () => {
+test("B30: while Set Up Again swaps the box, both its worktrees folders count as the box's; one whose run fails leaves the record with the folder the old box mounts", async () => {
   const w = world();
   const a = nestedProject(w, "a", "a");
   const b = nestedProject(w, "b", "b");
+  const config = (root: string) =>
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root } }));
+  config(join(b, "trees"));
   assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
-  const before = join(w.paseoHome, "worktrees", worktreesHash(a));
-  const after = join(b, "trees", worktreesHash(a));
-  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
-  // The old box stays when its removal fails: the record keeps the folder it mounts.
-  writeFileSync(join(w.run, "podman-fail"), "rm\n");
-  const kept = await w.act({ action: "renew", name: "a" });
-  assert.deepEqual([kept.state, kept.reason], ["refused", PODMAN_STEP_REFUSED.rm]);
-  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, before);
-  // The old box is gone, the new one does not run: the record names the folder the run took.
+  const before = join(b, "trees", worktreesHash(a));
+  const after = join(w.root, "trees", worktreesHash(a));
+  const recorded = () => JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees as string;
+  assert.equal(recorded(), before);
+  config(join(w.root, "trees"));
+
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "a" });
   assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
-  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, after);
+  assert.equal(recorded(), before);
   rmSync(join(w.run, "podman-fail"));
-  w.podmanRuns();
-  const job = await w.act({ action: "new", name: "b", project: "prj_b" });
-  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
-  assert.deepEqual(w.podmanRuns(), []);
+
+  // The new container is about to run: the record names its folder, and box b may not hold the old one's either.
+  const podman = w.command.podman.bind(w.command);
+  let go = () => undefined as void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  let reached = false;
+  w.command.podman = async (argv, limits) => {
+    if (argv[0] === "run" && argv.includes(`--name=${containerName("a")}`)) {
+      reached = true;
+      await held;
+    }
+    return podman(argv, limits);
+  };
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "renew", name: "a" }, list), { ok: true });
+  await until(() => reached, "the new container is about to run");
+  assert.equal(recorded(), after);
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  const jobOf = (name: string) => w.actions.list().find((j) => j.name === name);
+  await until(() => jobOf("b")?.state !== "running", "box b is refused");
+  assert.equal(jobOf("b")?.reason, "no project folder");
+  go();
+  await w.actions.settled();
+  assert.equal(jobOf("a")?.state, "done");
+  assert.equal((await w.act({ action: "new", name: "b", project: "prj_b" })).state, "done");
 });
 
 test("B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in another's fails as no project folder with nothing run", async () => {
@@ -1857,7 +1880,7 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   assert.ok(run!.includes(`--volume=${copy}:${w.ca}:ro`), JSON.stringify(run));
   assert.ok(!volumeSources(run!).includes(w.ca));
 
-  // Set Up Again copies the CA the launches get now, before it replaces the box.
+  // Set Up Again copies the CA the launches get now, before it touches the box.
   const renewed = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
   writeFileSync(w.ca, renewed);
   const again = await w.act({ action: "renew", name: "web" });
@@ -1865,11 +1888,11 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   const runs = w.podmanRuns();
   assert.deepEqual(
     runs.map((argv) => argv[0]),
-    ["build", "run", "rm", "run", "exec"],
+    ["build", "run", "ps", "stop", "rename", "run", "rm", "exec"],
   );
   assert.deepEqual(runs[1], caCopyRun(w.root, renewed));
   assert.equal(readFileSync(copy, "utf8"), renewed);
-  assert.deepEqual(withoutRunLabel(runs[3]!), withoutRunLabel(run!));
+  assert.deepEqual(withoutRunLabel(runs[5]!), withoutRunLabel(run!));
 });
 
 test("B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the box left as it was", async () => {
@@ -2290,7 +2313,7 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   symlinkSync(join(victim, "secret"), join(w.boxHome("web"), "linked-file"));
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
-  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web")]]);
+  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web"), asideName("web")]]);
   assert.ok(!existsSync(w.boxHome("web")));
   assert.ok(existsSync(w.boxHomes));
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
@@ -2335,6 +2358,14 @@ function treeOf(folder: string, at = ""): string[] {
     });
 }
 
+/** The names and states of Podman's containers in `w`. */
+const containersOf = (w: ReturnType<typeof world>) =>
+  readFileSync(join(w.run, "podman-containers"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { name: string; state?: string })
+    .map(({ name, state = "running" }) => [name, state]);
+
 /** The steps of Podman since the last look, each by its first word. */
 const steps = (w: ReturnType<typeof world>) => w.podmanRuns().map((argv) => argv[0]);
 
@@ -2365,9 +2396,9 @@ test("B166 box mode: Set Up Again of a box made outside box mode takes a copy of
   const runs = w.podmanRuns();
   const at = (what: string[]) => runs.findIndex((argv) => what.every((arg, i) => argv[i] === arg));
   const stop = at(["stop", containerName("web")]);
-  const rm = at(["rm", "--force", "--ignore", containerName("web")]);
+  const rm = at(["rm", "--force", "--ignore", asideName("web")]);
   const run = runs.findIndex((argv) => argv.includes(`--volume=${home}:/home/node`));
-  assert.ok(at(["build"]) < stop && stop < rm && rm < run, JSON.stringify(runs.map((argv) => argv[0])));
+  assert.ok(at(["build"]) < stop && stop < run && run < rm, JSON.stringify(runs.map((argv) => argv[0])));
   assert.ok(runs[run]?.includes("--publish=127.0.0.1:47150:47150"));
   assert.deepEqual(await w.builtIn.attachmentsOld(["web"]), []);
   assert.equal(readFileSync(join(worktree, "a.jsonl"), "utf8"), "the chat\n");
@@ -2379,7 +2410,6 @@ test("B166 box mode: Set Up Again of a box made outside box mode takes a copy of
   writeFileSync(join(home, ".claude", ".credentials.json"), "a newer login\n");
   assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
   assert.equal(readFileSync(join(home, ".claude", ".credentials.json"), "utf8"), "a newer login\n");
-  assert.ok(!steps(w).includes("stop"));
   assert.equal(w.logs.filter((line) => line === said).length, 1);
 });
 
@@ -2418,13 +2448,16 @@ test("B166 box mode: the neutral box takes its old home over too, at Set Up Agai
 });
 
 test("B166 box mode: while Podman does not say the box has stopped, or has a box of the name at Create Box, nothing is copied and the box stays", async () => {
-  for (const fails of ["container", "stop"]) {
+  for (const [fails, step] of [
+    ["ps", "look"],
+    ["stop", "stop"],
+  ] as const) {
     const w = world(undefined, undefined, true);
     const old = oldBox(w, "web", w.project("web"));
     const before = treeOf(old);
     writeFileSync(join(w.run, "podman-fail"), `${fails}\n`);
     const job = await w.act({ action: "renew", name: "web" });
-    assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.stop], fails);
+    assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED[step]], fails);
     assert.deepEqual(readdirSync(w.boxHomes), [], fails);
     assert.deepEqual(treeOf(old), before, fails);
     assert.ok(!steps(w).includes("rm"), fails);
@@ -2437,12 +2470,12 @@ test("B166 box mode: while Podman does not say the box has stopped, or has a box
   assert.ok(!steps(w).includes("stop"));
 });
 
-test("B166 box mode: a copy that fails, runs past the job's time or meets the plugin's stop leaves no new home, no rest, the old home as it was and the old box; an rm that fails leaves no copy", async () => {
+test("B166 box mode: a copy that fails, runs past the job's time or meets the plugin's stop leaves no new home, no rest, the old home as it was and the old box; a run that fails leaves no copy either", async () => {
   for (const [how, state, reason] of [
     ["unreadable", "failed", "could not start"],
     ["late", "failed", "timed out"],
     ["stop", "failed", "stopped with the plugin"],
-    ["rm", "refused", PODMAN_STEP_REFUSED.rm],
+    ["run", "failed", PREVIEW_PORT_TAKEN],
   ] as const) {
     let copy = "";
     let begun = false;
@@ -2463,11 +2496,12 @@ test("B166 box mode: a copy that fails, runs past the job's time or meets the pl
     const old = oldBox(w, "web", web);
     const closed = join(old, "SECRET-NAME");
     if (how === "unreadable") writeFileSync(closed, "x", { mode: 0 });
-    if (how === "rm") writeFileSync(join(w.run, "podman-fail"), "rm\n");
+    if (how === "run") writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
     const job = await w.act({ action: "renew", name: "web" });
     assert.deepEqual([job.state, job.reason], [state, reason], `${how}: ${w.logs.join("\n")}`);
     assert.deepEqual(readdirSync(w.boxHomes), [], how);
-    if (how !== "rm") assert.ok(!steps(w).includes("rm"), how);
+    // The old box runs again; after the plugin's stop the next start of the plugin brings it back.
+    assert.deepEqual(containersOf(w), [[containerName("web"), how === "stop" ? "exited" : "running"]], how);
     if (how === "unreadable") rmSync(closed);
     assert.ok(treeOf(old).includes(".claude/.credentials.json 0600 the login\n"), how);
     assert.ok(!w.logs.join("\n").includes("SECRET-NAME"), how);
@@ -2482,7 +2516,6 @@ test("B166 box mode: a new home that is there is never copied over, and a record
   mkdirSync(kept.boxHome("web"));
   assert.equal((await kept.act({ action: "renew", name: "web" })).state, "done");
   assert.deepEqual(readdirSync(kept.boxHome("web")), []);
-  assert.ok(!steps(kept).includes("stop"));
 
   for (const how of ["gone", "other", "link"] as const) {
     const w = world(undefined, undefined, true);
@@ -2926,13 +2959,16 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
   // The same argv but for the label of the one run (B27), which each run has its own of.
   const runs = w.podmanRuns();
   const label = (argv: string[] | undefined) => argv?.find((arg) => arg.startsWith(`--label=${RUN_LABEL}=`)) ?? "";
-  const again = label(runs[2]);
+  const again = label(runs[4]);
   assert.match(again, /=[0-9a-f-]{36}$/);
   assert.notEqual(again, label(created));
   assert.deepEqual(runs, [
     buildArgv(w.dataDir),
-    ["rm", "--force", "--ignore", containerName("web")],
+    ["ps", "--all", "--filter", `label=${BOX_LABEL}=web`, "--format", "json"],
+    ["stop", containerName("web")],
+    ["rename", containerName("web"), asideName("web")],
     created.map((arg) => (arg === label(created) ? again : arg)),
+    ["rm", "--force", "--ignore", asideName("web")],
     gitIdentityExec("web", "name", 'Ada "the" Example', "email", ""),
   ]);
   // Port, record, link and the home's files stay as they were; the plugin wrote nothing into the home.
@@ -2957,11 +2993,11 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   w.podmanRuns();
   const moved = join(w.root, "trees");
   writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: moved } }));
-  // The record names the new folder before the old box goes, also when the new box then does not run.
+  // The record names the old folder still when the new box does not run, as the old one is back.
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
-  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, join(moved, worktreesHash(web)));
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
   const job = await w.act({ action: "renew", name: "web" });
@@ -2991,24 +3027,187 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", PODMAN_STEP_REFUSED.run]);
   assert.deepEqual(
-    // The refused run's container is looked for (B27); it left none.
+    // The refused run's container is looked for (B27); it left none, and the old one comes back.
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "rm", "run", "ps"],
+    ["build", "ps", "stop", "rename", "run", "ps", "ps", "rename", "start"],
   );
 });
 
-test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next start makes it", async () => {
+/** The box `name` is as before: its one container `state`, no mark, no note of a swap. */
+function assertOneBox(w: ReturnType<typeof world>, name: string, state: "running" | "exited", why: string): void {
+  assert.deepEqual(containersOf(w), [[containerName(name), state]], why);
+  const left = readdirSync(join(w.dataDir, "boxes", name));
+  assert.ok(!left.includes(CREATING_FILE) && !left.includes(SWAP_FILE), `${why}: ${left.join(" ")}`);
+}
+
+test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port, brings the old box back as it was, running or stopped, and ends with the reason", async () => {
+  for (const state of ["running", "exited"] as const) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    if (state === "exited") await w.act({ action: "stop", name: "web" });
+    const [old] = readFileSync(join(w.run, "podman-containers"), "utf8").split("\n");
+    const record = readFileSync(w.record("web"), "utf8");
+    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+    const taken = await w.act({ action: "renew", name: "web" });
+    assert.deepEqual([taken.state, taken.reason, taken.port], ["failed", PREVIEW_PORT_TAKEN, 47100]);
+    assertOneBox(w, "web", state, state);
+    assert.equal(
+      (JSON.parse(readFileSync(join(w.run, "podman-containers"), "utf8")) as { id: string }).id,
+      (JSON.parse(old!) as { id: string }).id,
+      "the old container",
+    );
+    assert.equal(readFileSync(w.record("web"), "utf8"), record);
+    rmSync(join(w.run, "podman-run-refuses"));
+    assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+    // A stopped box is so again once it is set up.
+    assertOneBox(w, "web", state, `${state}, set up again`);
+  }
+});
+
+/** The box's mark names a daemon that is gone, as after its end; without a mark nothing changes. */
+function daemonGone(w: ReturnType<typeof world>, name: string): void {
+  const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
+  if (existsSync(mark)) writeFileSync(mark, "4194305 1");
+}
+
+for (const boxMode of [false, true]) {
+  test(`B30${boxMode ? " box mode" : ""}: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next start or the next start in the box, and none makes a box beside it`, async (t) => {
+    const ways = (["running", "exited"] as const).flatMap((state) =>
+      (["plugin", "start"] as const).map((next) => ({ state, next })),
+    );
+    for (const cut of ["ps", "stop", "rename", "run", "rm"] as const)
+      await Promise.all(
+        ways.map(async ({ state, next }) => {
+          const why = `${cut}, ${state}, ${next}`;
+          const w = world(undefined, undefined, boxMode);
+          const web = w.project("web");
+          if (boxMode) oldBox(w, "web", web);
+          else await w.act({ action: "new", name: "web", project: "prj_web" });
+          if (state === "exited") await w.act({ action: "stop", name: "web" });
+          const record = readFileSync(w.record("web"), "utf8");
+          if (!boxMode)
+            writeFileSync(
+              join(w.paseoHome, "config.json"),
+              JSON.stringify({ worktrees: { root: join(w.root, "trees") } }),
+            );
+          const podman = w.command.podman.bind(w.command);
+          let reached = false;
+          w.command.podman = async (argv, limits) => {
+            const result = await podman(argv, limits);
+            if (argv[0] !== cut || argv.includes("--rm")) return result;
+            reached = true;
+            return new Promise(() => undefined);
+          };
+          t.after(() => w.command.stop());
+          assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+          await until(() => reached, why);
+          daemonGone(w, "web");
+
+          const v = world(undefined, undefined, boxMode, { root: w.root });
+          v.project("web");
+          v.podmanRuns();
+          const swapped = existsSync(join(w.dataDir, "boxes", "web", SWAP_FILE));
+          assert.equal(swapped, cut !== "ps", why);
+          if (next === "plugin" || !swapped) await v.builtIn.settleSwaps();
+          else {
+            assert.deepEqual(await v.actions.ensure("web", "prj_web", async () => v.projects), { ok: true }, why);
+            await v.actions.settled();
+            assert.equal(v.actions.list()[0]?.state, "done", `${why}: ${v.logs.join("\n")}`);
+          }
+          assertOneBox(v, "web", state, why);
+          assert.ok(!v.podmanRuns().some((argv) => argv[0] === "run"), why);
+          const isNew = cut === "run" || cut === "rm";
+          if (!isNew) assert.equal(readFileSync(w.record("web"), "utf8"), record, why);
+          else if (!boxMode) assert.notEqual(readFileSync(w.record("web"), "utf8"), record, why);
+          if (boxMode) assert.deepEqual(readdirSync(w.boxHomes), isNew ? ["web"] : [], why);
+        }),
+      );
+  });
+}
+
+test("B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back too", async (t) => {
+  const w = world(undefined, undefined, true);
+  const old = oldBox(w, "web", w.project("web"));
+  const before = treeOf(old);
+  const podman = w.command.podman.bind(w.command);
+  let reached = false;
+  w.command.podman = async (argv, limits) => {
+    if (argv[0] !== "run" || argv.includes("--rm")) return podman(argv, limits);
+    reached = true;
+    return new Promise(() => undefined);
+  };
+  t.after(() => w.command.stop());
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => reached, "the new container is about to run");
+  assert.deepEqual(readdirSync(w.boxHomes), ["web"]);
+  daemonGone(w, "web");
+  const v = world(undefined, undefined, true, { root: w.root });
+  await v.builtIn.settleSwaps();
+  assertOneBox(v, "web", "running", "the old box");
+  assert.deepEqual(readdirSync(w.boxHomes), []);
+  assert.deepEqual(treeOf(old), before);
+});
+
+test("B30: an old container that can't be brought back leaves the box missing with home and project, and the next start tries again and makes none; one that is gone has the box made anew", async () => {
+  for (const gone of [false, true]) {
+    const w = world();
+    const web = w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const podman = w.command.podman.bind(w.command);
+    let renamed = 0;
+    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+    w.command.podman = async (argv, limits) => {
+      if (argv[0] === "rename" && ++renamed === 2) {
+        if (gone) writeFileSync(join(w.run, "podman-containers"), "");
+        return { ok: true, code: 125, stdout: "", stderr: "" };
+      }
+      return podman(argv, limits);
+    };
+    const job = await w.act({ action: "renew", name: "web" });
+    assert.deepEqual([job.state, job.reason], ["failed", PREVIEW_PORT_TAKEN]);
+    assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
+    assert.ok(existsSync(join(w.boxHome("web"), ".gitconfig")) && existsSync(join(web, "README.md")));
+    assert.ok(w.logs.some((line) => line.startsWith("box web: its cut off Set Up Again could not be undone yet")));
+    rmSync(join(w.run, "podman-run-refuses"));
+    w.podmanRuns();
+    assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: true });
+    await w.actions.settled();
+    assertOneBox(w, "web", "running", `gone: ${gone}`);
+    assert.equal(steps(w).includes("run"), gone);
+  }
+});
+
+test("B30: an old container Podman does not remove once the new one runs is a log line, and goes with the next Set Up Again or Delete Box, which takes one put aside too", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
-  writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
-  const taken = await w.act({ action: "renew", name: "web" });
-  assert.deepEqual([taken.state, taken.reason], ["failed", PREVIEW_PORT_TAKEN]);
-  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
-  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
-  rmSync(join(w.run, "podman-run-refuses"));
-  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
-  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
+  const both = [
+    [asideName("web"), "exited"],
+    [containerName("web"), "running"],
+  ];
+  const renewed = async () => {
+    writeFileSync(join(w.run, "podman-fail"), "rm\n");
+    assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+    rmSync(join(w.run, "podman-fail"));
+    assert.deepEqual(containersOf(w), both);
+    assert.ok(!existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)));
+    assert.ok(w.logs.includes("box web: the old container stays for now, as it could not be removed"));
+  };
+  await renewed();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assertOneBox(w, "web", "running", "the next Set Up Again");
+  // Stopped by its user meanwhile, the new box is not taken for one that failed.
+  await renewed();
+  await w.act({ action: "stop", name: "web" });
+  const v = world(undefined, undefined, false, { root: w.root });
+  await v.builtIn.settleSwaps();
+  assertOneBox(v, "web", "exited", "the next start of the plugin");
+  await w.act({ action: "start", name: "web" });
+  await renewed();
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  assert.deepEqual(containersOf(w), []);
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web", SWAP_FILE)));
 });
 
 test("B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no project folder with nothing run", async () => {
@@ -3056,7 +3255,7 @@ test("B30: a build under way is joined, never a second one started, and Set Up A
   assert.deepEqual([job?.state, job?.reason], ["done", null]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
-    ["rm", "run", "exec"],
+    ["ps", "stop", "rename", "run", "rm", "exec"],
   );
 });
 
@@ -3124,7 +3323,7 @@ test("B30: a Git value that cannot be read, or that the box would not take, leav
   assert.deepEqual([unread.state, unread.reason], ["done", null]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "rm", "run"],
+    ["build", "ps", "stop", "rename", "run", "rm"],
   );
   assert.ok(w.logs.includes("box renew: the daemon user's Git user.name could not be read, the box keeps its own"));
   assert.ok(w.logs.includes("box renew: the daemon user's Git user.email could not be read, the box keeps its own"));
@@ -3321,12 +3520,11 @@ test("B33: a start that found the box missing just before another start's creati
   assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false);
 });
 
-test("B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one whose new container is there, or whose old one stays, does not", async () => {
+test("B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off once its new container runs does not", async () => {
   const manual = manualClock();
   const w = world(undefined, undefined, false, { clock: manual.clock });
   w.project("web");
   const podman = w.command.podman.bind(w.command);
-  const failure = (kind: "cannotStart" | "timeout") => ({ ok: false as const, kind, reason: logLine`planted` });
   for (const [name, project] of [
     ["web", "prj_web"],
     [NO_BOX, null],
@@ -3334,32 +3532,24 @@ test("B30: a Set Up Again that fails once the old container is gone leaves the b
     const mark = join(w.dataDir, "boxes", name, CREATING_FILE);
     await w.actions.ensure(name, project, async () => w.projects);
     await w.actions.settled();
-    /** Set Up Again with the step `step` ending as `kind`, after `before`; whether the box is marked missing then. */
-    const renewed = async (step: "run" | "rm", kind: "cannotStart" | "timeout", before?: () => void) => {
-      rmSync(mark, { force: true });
-      containerThere(w.run, name);
+    /** Set Up Again of the box without a container, its run ending as `kind`, after `before`; whether it is missing. */
+    const renewed = async (kind: "cannotStart" | "timeout", before?: () => void) => {
+      writeFileSync(join(w.run, "podman-containers"), "");
       w.command.podman = async (argv, limits) => {
-        if (argv[0] !== step) return podman(argv, limits);
+        if (argv[0] !== "run") return podman(argv, limits);
         before?.();
         // Cut off by the job's own limit.
         if (kind === "timeout") manual.advance(BUILT_IN_RENEW_TIMEOUT_MS);
-        return failure(kind);
+        return { ok: false, kind, reason: logLine`planted` };
       };
       const job = await w.act({ action: "renew", name });
       w.command.podman = podman;
       assert.equal(job.state, "failed");
       return existsSync(mark) && readFileSync(mark, "utf8") === CREATE_MISSING;
     };
-    const gone = () => writeFileSync(join(w.run, "podman-containers"), "");
-    assert.equal(await renewed("run", "cannotStart"), true, `${name}: Podman did not start`);
-    assert.equal(await renewed("run", "timeout"), true, `${name}: cut off before the new container`);
-    assert.equal(
-      await renewed("run", "timeout", () => containerThere(w.run, name)),
-      false,
-      `${name}: cut off after it`,
-    );
-    assert.equal(await renewed("rm", "timeout", gone), true, `${name}: rm cut off, the container gone`);
-    assert.equal(await renewed("rm", "timeout"), false, `${name}: rm cut off, the container there`);
+    assert.equal(await renewed("cannotStart"), true, `${name}: Podman did not start`);
+    assert.equal(await renewed("timeout"), true, `${name}: cut off before the new container`);
+    assert.equal(await renewed("timeout", () => containerThere(w.run, name)), false, `${name}: cut off after it`);
   }
 });
 

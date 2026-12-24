@@ -6,6 +6,7 @@ import {
   boxNameOf,
   boxSchemaFor,
   MAX_BOXES,
+  BOX_NAME_PATTERN,
   PREVIEW_PORTS,
   previewAddress,
   previewsOf,
@@ -17,6 +18,7 @@ import { isPreviewPort, MORE_PREVIEW_PORTS, previewPorts, PREVIEWS_MAX } from ".
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 import {
   BOX_LABEL,
+  asideName,
   boxListFromPodman,
   containerName,
   MORE_PREVIEW_PORTS_LABEL,
@@ -522,6 +524,15 @@ test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped
   assert.equal(result.skipped, 7);
   assert.equal(result.boxes[0]?.name, "box-0");
   assert.equal(result.boxes.at(-1)?.name, "box-999");
+});
+
+test("B1 B30: the container Set Up Again put aside is neither a box nor counted as skipped, whatever box it is of", () => {
+  const aside = (name: string) => ({ ...container(name, null, "exited"), Names: [asideName(name)] });
+  const listed = [container("a"), aside("a"), aside("b"), { ...aside("c"), Labels: { [BOX_LABEL]: "a" } }];
+  const result = boxListFromPodman(JSON.stringify(listed), DEFAULT_PREVIEW_BASE, IMAGE);
+  assert.ok(result.ok);
+  assert.deepEqual([result.boxes.map((box) => box.name), result.skipped], [["a"], 1]);
+  assert.ok(!BOX_NAME_PATTERN.test(asideName("a").slice(containerName("").length)), "no box can have its name");
 });
 
 test("B1: a name two containers claim is not guessed at; extra keys are dropped", () => {

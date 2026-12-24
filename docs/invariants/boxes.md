@@ -17,7 +17,8 @@ runner builds the internal seam whose knob it sets); what the *Boxes* tab shows 
 Reading Podman's list output (`boxListFromPodman`, B27's form) never throws; output that is not JSON or not an array
 gives no list; of an array, every kept entry matches the schema (Podman's other keys dropped), a container is kept
 exactly when it is a built-in box (B27) whose entry is valid and no other valid container has its name, at most the
-first 1000 are kept, and kept plus skipped is the number of containers. The list stays a typed object from Podman's
+first 1000 are kept, and kept plus skipped is the number of containers, but for a box's old container *Set Up Again*
+put aside (B30), which is neither. The list stays a typed object from Podman's
 JSON to the boxes answer: nothing writes it back to text in between.
 
 **Test:**
@@ -26,6 +27,7 @@ JSON to the boxes answer: nothing writes it back to text in between.
 - "B1: arbitrary output never throws; a list keeps only boxes and accounts for every entry"
 - "B1: at most 1000 boxes are kept, the first ones; the rest count as skipped"
 - "B1: a name two containers claim is not guessed at; extra keys are dropped"
+- "B1 B30: the container Set Up Again put aside is neither a box nor counted as skipped, whatever box it is of"
 
 ### B2
 
@@ -583,7 +585,7 @@ folder or lies above one, lies inside Paseo's home or the data folder, or lies i
 home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
 any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
 check runs once more on the one chain that writes records, together with the record's write (at *Set Up Again*
-together with writing the new worktrees folder into the record before the old box goes), so no two boxes made or
+together with writing the new worktrees folder into the record before the old box stops), so no two boxes made or
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
 not mounted, with the same log line. A record `boxes/<name>/box.json` that a *Delete Box* without data kept
 for another project folder (links resolved on both sides), and a kept home with no readable record naming the
@@ -626,7 +628,7 @@ the project folder as working folder and the plugin's image; then one `exec` as 
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
-`rm --force --ignore paseo-agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
+`rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30); with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
@@ -677,25 +679,25 @@ file, so a renewed one reaches the box with its next start. In box mode, when th
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
 nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
 --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
-runs before the box's `run` (at *Set Up Again* before its `rm`), writes the text as `proxy-ca.pem` there (0644, the
+runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as `proxy-ca.pem` there (0644, the
 folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
 line. So no other mount lies in or above Paseo's home. Delete with data
-runs only `rm --force --ignore paseo-agentbox-<name>` and removes the home itself, following no link, read-only folders
+runs only the same `rm` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
 A box made outside box mode has its home in its state folder still (`<data folder>/boxes/<name>/home`). In box mode
 *Set Up Again* and *Create Box* take a copy of it over, only while the box's record is there and names its project,
 nothing lies at `<box homes>/<name>` (whatever does is never replaced) and the old home is a real folder, no link; the
-neutral box's too. First, exactly `container exists paseo-agentbox-<name>`: a container that is there, *Set Up Again*
-stops (after its image, CA and rules, before the record's write and the `rm`) and *Create Box* fails on as its name
+neutral box's too. First, *Set Up Again* stops the container there is (B30's `stop`), and *Create Box* runs exactly
+`container exists paseo-agentbox-<name>` and fails on one that is there as its name
 taken; a `stop` or a look that does not end as expected ends the job `refused` with nothing copied. So no box writes
 in the old home while the daemon copies it: `PASEO_HOME` is not mounted `nosymfollow`, and a box could put a link in a
 folder's place. The copy (`DataFolder.copyTree`) grows in `<box homes>/.taking-over-<name>`, no box's name, takes links as
 links with their targets as written and follows none, keeps modes and times, leaves sockets, pipes and devices out,
 and ends with the job's time or the plugin's stop; it needs the old home's space again. It becomes the home by one
-rename, at *Set Up Again* after the old box's `rm`. A copy that fails ends the job `failed` with a fixed reason (the log
-adds the error's code, never a file's name), with nothing left of it, the old home as it was and the old box still
-there; the plugin's stop waits at most half a second for that clean-up, and what it or an end of the daemon left goes
+rename, at *Set Up Again* once the old container is put aside. A copy that fails ends the job `failed` with a fixed reason (the log
+adds the error's code, never a file's name), with nothing left of it, the old home as it was and the old box back
+as B30 says; the plugin's stop waits at most half a second for that clean-up, and what it or an end of the daemon left goes
 with the next try. After a copy of the neutral box's home that failed no upkeep tick tries again, only a start without a project, *Set Up Again* or a
 new start of the plugin. The old home stays; a log line names the box taken over.
 Then every history link of the daemon user into the old home points to the same place in the new one. *Delete Box* with data
@@ -867,7 +869,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   box mode: the neutral box takes its old home over too, at Set Up Again and when a start creates it", "B166 box mode:
   while Podman does not say the box has stopped, or has a box of the name at Create Box, nothing is copied and the box
   stays", "B166 box mode: a copy that fails, runs past the job's time or meets the plugin's stop leaves no new home,
-  no rest, the old home as it was and the old box; an rm that fails leaves no copy", "B166 box mode: a new home that
+  no rest, the old home as it was and the old box; a run that fails leaves no copy either", "B166 box mode: a new home that
   is there is never copied over, and a record that is gone or another project's, or a link for an old home, takes
   nothing over", "B166 box mode: a Create Box without a record that fails at the new home keeps no record, so the next
   one takes no old home of an unknown project over", "B166 box mode: a Delete Box with data cut off while it removes
@@ -909,27 +911,43 @@ built anew as the image line's job (B28's exact `build`; a build under way is jo
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
 and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
-mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore paseo-agentbox-<name>`; then the same `run` as B29's, with the
-port and project folder of the record and the same home (in box mode a copy of the one from outside it, taken over as B29
-says, the box stopped before the copy); then one `exec` as the box user that sets the daemon
+mode copied anew, which leave the box as it was when they cannot be used; then the swap, below; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
 with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
-it now, and only when that differs from the record's is the record's `worktrees` written anew, before the old box's
-`rm`, so a box whose new run fails still holds it; the old box's folder counts as that box's until its `rm` ends 0,
-and an `rm` that fails writes the record back as it was. Once
+it now, and only when that differs from the record's is the record's `worktrees` written anew, before the old
+container is stopped; the old container's folder counts as that box's too until the new one runs. Once
 the new box runs, and with a project folder, the rights `exec` of B29 runs when the mark
 `<data folder>/boxes/<box>/rights` is there, which creation writes before its `run` (outside box mode, with a project
 folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
 it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it
-(a refused `run` as B29 says; the box is then marked missing, so its next start makes it, as after a `run` that did
-not start; after a `run` that was cut off, or an `rm` that failed, only once `container exists` ends 1, which the
-plugin's stop leaves unasked: then the box stays unmarked); a Git identity
+(a refused `run` as B29 says); a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
+
+**The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
+once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
+container and whether it runs; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
+`worktrees` and, in box mode, the home a copy is to become); B33's mark of a creation under way; the record; `stop
+paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
+paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
+record and the same home. Once that ends 0: the note says so, `rm --force --ignore paseo-agentbox-<name>.old`, the mark
+and the note go; an `rm` that fails is a log line, and the note stays for the next job or start of the plugin. A box
+that was stopped is stopped again after the last step. A box without a container (deleted without its data) has no
+`stop`, `rename` or `rm`.
+
+A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
+where the new container runs all the same it stays; else it is removed, the record's `worktrees` and the home are as
+before the swap (the copy goes, the old home was never touched), the old container gets its name back and is started
+when it ran before. One that does not start then is a stopped box, with a log line. Where no old container is there, or
+Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
+case the note stays. A swap the daemon's end cut off is ended the same way from its note, by the plugin's next start
+(`BuiltInBoxes.settleSwaps`) or, if that comes first, by the box's next *Create Box*, start or *Set Up Again*: until
+then the mark, whose process is gone, keeps every start out of the box (B33), and no box is made while the old
+container can come back.
 
 **Test:**
 
@@ -943,17 +961,27 @@ built-in mode only, that the image is built anew first and about how long that t
   socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
   fails ends it refused" (`test/built-in-boxes.test.ts`)
-- "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, leaves the box marked missing, so its next
-  start makes it" (`test/built-in-boxes.test.ts`)
-- "B30: a Set Up Again that fails once the old container is gone leaves the box marked missing, the shared box too; one
-  whose new container is there, or whose old one stays, does not" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, brings the old box back as it was, running
+  or stopped, and ends with the reason" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
+  start or the next start in the box, and none makes a box beside it", the same in box mode (`test/built-in-boxes.test.ts`)
+- "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
+  too" (`test/built-in-boxes.test.ts`)
+- "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start
+  tries again and makes none; one that is gone has the box made anew" (`test/built-in-boxes.test.ts`)
+- "B30: an old container Podman does not remove once the new one runs is a log line, and goes with the next Set Up Again
+  or Delete Box, which takes one put aside too" (`test/built-in-boxes.test.ts`)
+- "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
+  once its new container runs does not" (`test/built-in-boxes.test.ts`)
+- "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
+  runs again; a stopped box stays stopped" (`test/box-mode/set-up-again.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
   another's fails as no project folder with nothing run", "B30: Set Up Again that moves the box's worktrees folder
-  into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", "B30: Set Up Again
-  names its new worktrees folder in the record before the old box goes: one whose run fails still holds it, so a box
-  whose project folder holds it is refused; a removal that fails keeps the record as it was"
+  into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", "B30: while Set
+  Up Again swaps the box, both its worktrees folders count as the box's; one whose run fails leaves the record with the
+  folder the old box mounts"
   (`test/built-in-boxes.test.ts`)
 - "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
   (`test/built-in-boxes.test.ts`)
@@ -1242,6 +1270,7 @@ Afterwards the plugin builds a missing image by itself, also a new version's.
 How many previews a box gets is one number for the host (`shared/box-settings.ts`, 1 to `PREVIEWS_MAX`, by default 1), checked by
 the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up Again*, a missing box's start and the
 shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
+A further port another program holds at *Set Up Again* leaves the box as it was, with its number of before (B30).
 The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
 follow from it alone. No two boxes share one, the record keeps only the first, and a number that goes down and up
 gives the same ones back.

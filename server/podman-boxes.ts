@@ -71,6 +71,14 @@ export function containerName(box: string): string {
   return CONTAINER_PREFIX + box;
 }
 
+/**
+ * The name the old container of the box `box` has while *Set Up Again* starts the new one (B30). With a dot, which no box
+ * name holds, so it is never another box's container.
+ */
+export function asideName(box: string): string {
+  return `${containerName(box)}.old`;
+}
+
 declare const builtHere: unique symbol;
 /** An argv for Podman; only this module makes one, so no other code hands Podman arguments of its own. */
 export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
@@ -104,6 +112,47 @@ export function podmanStateArgv(action: "stop" | "start", name: string): PodmanA
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string): PodmanArgv {
   return podman(["container", "exists", containerName(name)]);
+}
+
+/**
+ * Renames the box's container: `aside` puts it under `asideName`, `back` gives that one the box's own name again. Pure.
+ */
+export function podmanRenameArgv(name: string, to: "aside" | "back"): PodmanArgv {
+  const names = [containerName(name), asideName(name)];
+  return podman(["rename", ...(to === "aside" ? names : names.reverse())]);
+}
+
+/** Lists the containers with the label of the box `name`, also stopped ones, as JSON (`boxContainers`). Pure. */
+export function podmanBoxContainersArgv(name: string): PodmanArgv {
+  return podman(["ps", "--all", "--filter", `label=${BOX_LABEL}=${name}`, "--format", "json"]);
+}
+
+/** Podman's state (`running`, `exited`, ...) of the box's own container and of the one put aside; null where none is. */
+export interface BoxContainers {
+  box: string | null;
+  aside: string | null;
+}
+
+/** The box `name`'s containers in the output of `podmanBoxContainersArgv`; null when it is no such list. Pure. */
+export function boxContainers(stdout: string, name: string): BoxContainers | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const state = (called: string): string | null => {
+    const found = (parsed as unknown[]).find((container) => namedOnly(container, called)) as { State?: unknown };
+    return found === undefined ? null : String(found.State);
+  };
+  return { box: state(containerName(name)), aside: state(asideName(name)) };
+}
+
+/** Whether `name` is the one name of `container`, an entry of Podman's list. */
+function namedOnly(container: unknown, name: string): boolean {
+  const names = (container as { Names?: unknown } | null)?.Names;
+  return Array.isArray(names) && names.length === 1 && names[0] === name;
 }
 
 /**
@@ -617,9 +666,15 @@ export function podmanInfo(stdout: string): { rootless: boolean; version: string
   return typeof rootless === "boolean" && typeof version === "string" ? { rootless, version } : null;
 }
 
-/** Removes the box's container, also a running one. Pure. */
-export function podmanRmArgv(name: string): PodmanArgv {
-  return podman(["rm", "--force", "--ignore", containerName(name)]);
+/** Removes the box's container `box`, the one put `aside`, or `both`; also a running one. Pure. */
+export function podmanRmArgv(name: string, which: "box" | "aside" | "both"): PodmanArgv {
+  return podman([
+    "rm",
+    "--force",
+    "--ignore",
+    ...(which === "aside" ? [] : [containerName(name)]),
+    ...(which === "box" ? [] : [asideName(name)]),
+  ]);
 }
 
 const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -647,7 +702,8 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * The box list from Podman's `ps --format json` output, checked by `boxSchemaFor(base)`: a container that is not a box
  * (no label, or a name that is not `containerName` of it) or whose entry the check does not take is skipped and
  * counted; so are all entries of a name that more than one valid entry claims (which of them is right is not guessed),
- * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers. Output that is not a JSON
+ * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers but for those *Set Up Again*
+ * put aside (`asideName`), which are neither. Output that is not a JSON
  * array gives no list. Never throws; names no part of the output itself. `image` is the image boxes start from now
  * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
  * at `base` (the host profile's `preview`).
@@ -662,14 +718,21 @@ export function boxListFromPodman(stdout: string, base: PreviewBase, image: stri
   if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
   const schema = boxSchemaFor(base);
   const valid: Box[] = [];
-  for (const container of parsed) {
+  const containers = (parsed as unknown[]).filter((container) => !putAside(container));
+  for (const container of containers) {
     const entry = schema.safeParse(boxFromContainer(container, base, image));
     if (entry.success) valid.push(entry.data);
   }
   const claims = new Map<string, number>();
   for (const box of valid) claims.set(box.name, (claims.get(box.name) ?? 0) + 1);
   const boxes = valid.filter((box) => claims.get(box.name) === 1).slice(0, MAX_BOXES);
-  return { ok: true, boxes, skipped: parsed.length - boxes.length };
+  return { ok: true, boxes, skipped: containers.length - boxes.length };
+}
+
+/** Whether `container` is a box's old one, put aside by *Set Up Again* (`asideName`). */
+function putAside(container: unknown): boolean {
+  const name = (container as { Labels?: Record<string, unknown> | null } | null)?.Labels?.[BOX_LABEL];
+  return typeof name === "string" && BOX_NAME_PATTERN.test(name) && namedOnly(container, asideName(name));
 }
 
 /**
@@ -678,11 +741,11 @@ export function boxListFromPodman(stdout: string, base: PreviewBase, image: stri
  */
 function boxFromContainer(container: unknown, base: PreviewBase, image: string | null): unknown {
   if (typeof container !== "object" || container === null) return null;
-  const { Labels, Names, State, Image } = container as Record<string, unknown>;
+  const { Labels, State, Image } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
   const name = labels[BOX_LABEL];
   if (typeof name !== "string") return null;
-  if (!Array.isArray(Names) || Names.length !== 1 || Names[0] !== containerName(name)) return null;
+  if (!namedOnly(container, containerName(name))) return null;
   const previews = previewsOfLabels(labels[PREVIEW_PORT_LABEL], labels[MORE_PREVIEW_PORTS_LABEL], base);
   return {
     name,

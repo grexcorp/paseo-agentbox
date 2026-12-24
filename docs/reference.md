@@ -178,6 +178,8 @@ Paseo does not remove it when you uninstall the plugin.
   and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a creation
   that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+- `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
+  undone or finished at the plugin's next start (invariant B30); gone afterwards.
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
