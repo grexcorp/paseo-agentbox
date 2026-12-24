@@ -8,6 +8,7 @@ import type { BoxCommand } from "../server/box-command";
 import type { FreshImage } from "../server/box-image";
 import { aloneOnBox, JOB_FILE, sessionHolds, SESSIONS_FOLDER } from "../server/box-lock";
 import type { BoxSource } from "../server/box-source";
+import { BoxWeekly, hostDate, WEEKLY_LOOK_MS, weeklyAfter, weeklyBefore } from "../server/box-weekly";
 import { BoxUpdates, UPDATE_LOOK_MS, UPDATE_TRY_AGAIN_MS, UPDATES_FILE } from "../server/box-updates";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import type { BoxOutcome, BuiltInBoxes } from "../server/built-in-boxes";
@@ -20,7 +21,7 @@ import { outside } from "../server/log-text";
 import { containerName } from "../server/podman-boxes";
 import { BUILD_FAILED, boxActionPlan, PODMAN_STEP_REFUSED } from "../shared/box-actions";
 import { BOX_IMAGE } from "../server/box-image";
-import { boxUpdatesSchema, type BoxUpdateInput } from "../shared/box-updates";
+import { boxWeeklySchema, boxUpdatesSchema, WEEKLY_AFTER_START_MS, type BoxUpdateInput } from "../shared/box-updates";
 import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
@@ -30,7 +31,8 @@ import { tempDir } from "./temp-dir";
 /*
  * Invariant B40: *Update* and *Update All*. The queue (`server/box-updates.ts`) with the real jobs (`BoxActions`), the
  * real lock (`server/box-lock.ts`) and a real data folder; only what Podman does is a stand-in here: a build, and a swap
- * that notes when the box was in use. The last test runs all of it with the Podman stand-in.
+ * that notes when the box was in use. The last tests of B40 run all of it with the Podman stand-in. After them the
+ * weekly update (B41, `server/box-weekly.ts`) on the same stand-ins, with a clock the test sets.
  */
 
 const params = propertyOptions({ seed: 20261224, numRuns: 60 });
@@ -74,18 +76,25 @@ function host(names: readonly string[]) {
       return false;
     },
     leave: (name: string) => rmSync(h.session(name), { force: true }),
+    /** What the setting and the user's agreement to builds say; null while they can't be read. */
+    weekly: false as boolean | null,
+    agreed: true as boolean | null,
+    noList: false,
     file: () => JSON.parse(readFileSync(join(dir, UPDATES_FILE), "utf8")) as Record<string, unknown>,
   };
   return h;
 }
 type Host = ReturnType<typeof host>;
 
-/** The plugin started on `h`. */
-async function plugin(h: Host) {
-  const time = manualClock();
+/**
+ * The plugin started on `h`; `wall`: with the weekly update, at that time of the host's clock; `hold`: before its
+ * settings were read.
+ */
+async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: boolean } = {}) {
+  const time = manualClock(wall === undefined ? {} : { wall });
   const lifetime = new Lifetime({ clock: time.clock });
   const logs: string[] = [];
-  const p = { diskFull: false, dead: false };
+  const p = { diskFull: false, dead: false, clockOff: 0 };
   const data = new DataFolder(h.dir, {
     land: (write) => (p.dead || p.diskFull ? Promise.reject(new Error("no write")) : lifetime.land(write)),
   });
@@ -155,14 +164,14 @@ async function plugin(h: Host) {
       !h.boxes.has(name) ? "noRecord" : h.noFolder.has(name) ? "noProjectFolder" : null,
   } as unknown as BuiltInBoxes;
   const source = {
-    read: async () => ({ available: true, boxes: [...h.boxes.keys()].map((name) => ({ name })) }),
+    read: async () => ({ available: !h.noList, boxes: [...h.boxes.keys()].map((name) => ({ name })) }),
   } as unknown as BoxSource;
   const command = {
     get stopping() {
       return p.dead;
     },
   } as BoxCommand;
-  const now = () => time.clock.wall().getTime();
+  const now = () => time.clock.wall().getTime() + p.clockOff;
   const log = (line: string) => void logs.push(line);
   const actions: BoxActions = new BoxActions({
     command,
@@ -184,10 +193,21 @@ async function plugin(h: Host) {
     log,
     now,
   });
+  const weekly =
+    wall === undefined
+      ? null
+      : new BoxWeekly({
+          updates,
+          consent: { given: async () => h.agreed },
+          setting: async () => h.weekly,
+          lifetime,
+          now,
+        });
   const running = () => actions.list().filter(({ state }) => state === "running");
   /** Until nothing goes on by itself: no look, build, write or job. */
   const quiet = async () => {
     do {
+      await weekly?.settled();
       await updates.settled();
       await actions.settled();
       await updates.settled();
@@ -198,7 +218,7 @@ async function plugin(h: Host) {
     assert.ok(answer);
     return boxUpdatesSchema.parse(answer);
   };
-  await updates.begin();
+  if (!hold) await updates.begin();
   return Object.assign(p, {
     updates,
     actions,
@@ -206,6 +226,15 @@ async function plugin(h: Host) {
     running,
     quiet,
     view,
+    now,
+    /** The setting saved as `on`. */
+    set: async (on: boolean | null) => {
+      h.weekly = on;
+      weekly!.changed();
+      await quiet();
+    },
+    /** The weekly update as the boxes answer has it. */
+    week: async () => boxWeeklySchema.parse(await weekly!.answer()),
     ask: (input: BoxUpdateInput) => updates.ask(input),
     /** The next look, or `ms` of them, and what follows. */
     /** How many timers of the queue wait to fire. */
@@ -856,4 +885,340 @@ test("B40: with Podman's stand-in, a box with the proxy's CA is updated without 
   const { updates } = await p.boxes.answer();
   assert.deepEqual([updates?.waiting, updates?.failures], [[], []]);
   assert.doesNotMatch(readFileSync(join(run, "podman-containers"), "utf8"), /proxy-ca\.pem/);
+});
+
+test("B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are", async () => {
+  const h = host(many(2));
+  const p = await plugin(h, { hold: true });
+  assert.deepEqual(await p.ask(all), { ok: true });
+  await p.pass();
+  assert.equal(h.asks, 0, "built while the settings were not read");
+  const { run, waiting } = await p.view();
+  assert.deepEqual(
+    [run?.phase, waiting],
+    ["build", many(2).map((name) => ({ name, for: "settings" }))],
+    "the answer does not say what it waits for",
+  );
+  await p.updates.begin();
+  await p.quiet();
+  await p.pass();
+  assert.deepEqual([h.asks, h.swaps.length, (await p.view()).run?.phase], [1, 2, "done"]);
+});
+
+test("B229 B40: a click on Update All while the settings are just read builds once", async () => {
+  const h = host(many(2));
+  const p = await plugin(h, { hold: true });
+  await Promise.all([p.ask(all), p.updates.begin()]);
+  await p.quiet();
+  assert.equal(h.asks, 1);
+});
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** Runs `work` with the host in the time zone `zone`. */
+async function inZone(zone: string, work: () => unknown): Promise<void> {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    await work();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
+
+test("B41: its time is Sunday at 3:00 in the host's zone, also in the week of a change to or from summer time", async () => {
+  for (const [zone, at, before, after] of [
+    ["Europe/Berlin", "2026-01-07T12:00:00Z", "2026-01-04T02:00:00Z", "2026-01-11T02:00:00Z"],
+    // Summer time begins at 2:00 on 29 March and ends at 3:00 on 25 October there.
+    ["Europe/Berlin", "2026-03-27T12:00:00Z", "2026-03-22T02:00:00Z", "2026-03-29T01:00:00Z"],
+    ["Europe/Berlin", "2026-03-30T12:00:00Z", "2026-03-29T01:00:00Z", "2026-04-05T01:00:00Z"],
+    ["Europe/Berlin", "2026-10-25T01:30:00Z", "2026-10-18T01:00:00Z", "2026-10-25T02:00:00Z"],
+    ["America/New_York", "2026-03-07T12:00:00Z", "2026-03-01T08:00:00Z", "2026-03-08T07:00:00Z"],
+    ["Asia/Kolkata", "2026-01-10T21:29:59Z", "2026-01-03T21:30:00Z", "2026-01-10T21:30:00Z"],
+    // The time itself has come.
+    ["UTC", "2026-01-11T03:00:00Z", "2026-01-11T03:00:00Z", "2026-01-18T03:00:00Z"],
+  ] as const)
+    await inZone(zone, () => {
+      const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+      const now = Date.parse(at);
+      assert.deepEqual([iso(weeklyBefore(now)), iso(weeklyAfter(now))], [before, after], `${zone} ${at}`);
+    });
+});
+
+/** A Wednesday, and the next two times of the weekly update after it, in UTC. */
+const WEDNESDAY = Date.parse("2026-01-07T12:00:00Z");
+const FIRST = Date.parse("2026-01-11T03:00:00Z");
+const SECOND = FIRST + 7 * DAY;
+const inUtc = (work: () => Promise<void>) => inZone("UTC", work);
+
+test("B41: Weekly updates all boxes once at its time, says when it ran last and runs next, and again a week later", () =>
+  inUtc(async () => {
+    const h = host(many(2));
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    assert.deepEqual(await p.week(), { last: null, next: new Date(FIRST).toISOString() });
+    await p.pass(FIRST - WEDNESDAY - 1);
+    assert.equal(h.builds, 0, "began before its time");
+    await p.pass(MINUTE);
+    assert.equal(h.builds, 1);
+    await p.pass(HOUR);
+    assert.deepEqual([h.builds, [...h.boxes.values()]], [1, [1, 1]]);
+    const { last, next } = await p.week();
+    assert.equal(last?.result, "started");
+    assert.ok(Date.parse(last.at) - FIRST <= WEEKLY_LOOK_MS, last.at);
+    assert.equal(next, new Date(SECOND).toISOString());
+    await p.pass(SECOND - p.now() + MINUTE);
+    assert.equal(h.builds, 2);
+  }));
+
+test("B41: a restart just before or just after its time leaves one run a week", () =>
+  inUtc(async () => {
+    const h = host(many(2));
+    let p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    const restart = async (wall: number) => {
+      p.end();
+      p = await plugin(h, { wall });
+      await p.quiet();
+    };
+    await restart(FIRST - MINUTE);
+    await p.pass(5 * MINUTE);
+    assert.equal(h.builds, 0, "10 minutes after a start at the earliest");
+    await p.pass(5 * MINUTE);
+    assert.equal(h.builds, 1);
+    for (const later of [12 * MINUTE, 40 * MINUTE, 3 * DAY]) {
+      await restart(FIRST + later);
+      await p.pass(HOUR);
+      assert.equal(h.builds, 1, `again ${later} ms after its time`);
+    }
+  }));
+
+test("B41: times missed while the plugin was off are made up for by one run, 10 minutes after its start", () =>
+  inUtc(async () => {
+    const h = host(many(2));
+    const before = await plugin(h, { wall: WEDNESDAY });
+    await before.set(true);
+    before.end();
+    const back = FIRST + 23 * DAY;
+    const p = await plugin(h, { wall: back });
+    assert.equal((await p.week()).next, new Date(back + WEEKLY_AFTER_START_MS).toISOString());
+    await p.pass(WEEKLY_AFTER_START_MS - 1);
+    assert.equal(h.builds, 0);
+    await p.pass(1);
+    assert.equal(h.builds, 1);
+    await p.pass(DAY);
+    assert.equal(h.builds, 1);
+    assert.equal((await p.week()).next, new Date(FIRST + 28 * DAY).toISOString());
+  }));
+
+test("B41: a host's clock set back or forward leaves one run a week, and one that was years ahead does not hold it up", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    await p.pass(FIRST - WEDNESDAY + MINUTE);
+    assert.equal(h.builds, 1);
+    // An hour, then three days back: the same Sunday comes again.
+    for (const back of [HOUR, 3 * DAY]) {
+      p.clockOff -= back;
+      await p.pass(back + 5 * MINUTE);
+      assert.equal(h.builds, 1, `${back} ms back`);
+    }
+    // Forward past the next one.
+    p.clockOff += SECOND + HOUR - p.now();
+    await p.pass(MINUTE);
+    assert.equal(h.builds, 2);
+    p.clockOff += 3 * 365 * DAY;
+    await p.pass(MINUTE);
+    assert.equal(h.builds, 3);
+    p.clockOff -= 3 * 365 * DAY;
+    // The date years ahead is replaced at the next look; nothing runs for it.
+    await p.pass(MINUTE);
+    assert.equal((await p.week()).next, new Date(SECOND + 7 * DAY).toISOString());
+    await p.pass(7 * DAY);
+    assert.equal(h.builds, 4);
+  }));
+
+test("B41: a date noted by a clock years ahead gives way to the last Sunday; nothing runs at once, then the next Sunday as ever", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    let p = await plugin(h, { wall: WEDNESDAY + 3 * 365 * DAY });
+    await p.set(true);
+    p.end();
+    // Set right on that Sunday at 1:00: it runs at 3:00.
+    p = await plugin(h, { wall: FIRST - 2 * HOUR });
+    await p.pass(HOUR);
+    assert.deepEqual([h.builds, (await p.week()).next], [0, new Date(FIRST).toISOString()]);
+    await p.pass(HOUR + MINUTE);
+    assert.equal(h.builds, 1);
+  }));
+
+test("B41: in a time zone further west a Sunday already done doesn't come again, also after Off and Weekly", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    let p = await plugin(h, { wall: FIRST - HOUR });
+    await p.set(true);
+    await p.pass(HOUR + MINUTE);
+    assert.equal(h.builds, 1);
+    await inZone("America/New_York", async () => {
+      // Still Saturday there.
+      p.end();
+      p = await plugin(h, { wall: FIRST + HOUR });
+      await p.set(false);
+      await p.set(true);
+      await p.pass(3 * DAY);
+      assert.equal(h.builds, 1);
+      assert.equal((await p.week()).next, "2026-01-18T08:00:00.000Z");
+    });
+  }));
+
+test("B41: turned off and on while the clock is a day behind, a Sunday already done doesn't come again", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    const p = await plugin(h, { wall: FIRST - HOUR });
+    await p.set(true);
+    await p.pass(HOUR + MINUTE);
+    p.clockOff = -DAY;
+    await p.set(false);
+    await p.set(true);
+    p.clockOff = 0;
+    await p.pass(DAY);
+    assert.equal(h.builds, 1);
+  }));
+
+test("B41: Off, a setting that can't be read, and no agreement to builds start nothing", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(false);
+    await p.pass(14 * DAY);
+    assert.deepEqual([h.asks, h.swaps], [0, []]);
+    await p.set(null);
+    await p.pass(14 * DAY);
+    assert.equal(h.asks, 0);
+
+    // Turned on, it begins with the next time, not with those before.
+    await p.set(true);
+    await p.pass(DAY);
+    assert.equal(h.asks, 0);
+    // Not readable at its time: nothing, and it follows once it can be read.
+    h.weekly = null;
+    await p.pass(7 * DAY);
+    assert.equal(h.asks, 0);
+    h.weekly = true;
+    // Whether the user agreed is not known: the same.
+    h.agreed = null;
+    await p.pass(HOUR);
+    assert.equal(h.asks, 0);
+    h.agreed = true;
+    await p.pass(MINUTE);
+    assert.equal(h.asks, 1);
+
+    // Never agreed: that week is passed over and says so, also once the user agrees.
+    h.agreed = false;
+    await p.pass(7 * DAY);
+    h.agreed = true;
+    await p.pass(DAY);
+    assert.deepEqual([h.asks, (await p.week()).last?.result], [1, "notAllowed"]);
+
+    // Off and on again: what came in between is not made up for.
+    await p.set(false);
+    await p.pass(14 * DAY);
+    await p.set(true);
+    await p.pass(HOUR);
+    assert.equal(h.asks, 1);
+  }));
+
+test("B41: a run that fails says so and waits for the next week; one under way is not begun again", () =>
+  inUtc(async () => {
+    const h = host(many(2));
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    const week = async () => {
+      await p.pass(weeklyAfter(p.now()) - p.now() + MINUTE);
+      const seen = [h.asks, (await p.week()).last?.result];
+      await p.pass(3 * DAY);
+      assert.equal(h.asks, seen[0], "tried again within the week");
+      return seen;
+    };
+    h.buildFails = true;
+    assert.deepEqual(await week(), [1, "buildFailed"]);
+    h.buildFails = false;
+    h.noList = true;
+    assert.deepEqual(await week(), [1, "noList"]);
+    h.noList = false;
+    h.noFolder = new Set(many(2));
+    assert.deepEqual(await week(), [1, "noBoxes"]);
+    h.noFolder.clear();
+    h.use("box-0");
+    assert.deepEqual(await week(), [2, "started"]);
+    // The run still waits for the box in use.
+    assert.deepEqual(await week(), [2, "underWay"]);
+    h.leave("box-0");
+    await p.pass();
+    assert.deepEqual([h.boxes.get("box-0"), h.asks], [h.image, 2]);
+  }));
+
+test("B41: a run that can't be noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", () =>
+  inUtc(async () => {
+    const h = host(many(1));
+    writeFileSync(join(h.dir, UPDATES_FILE), JSON.stringify({ run: null, clicks: [], failures: [] }));
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    assert.equal(p.logs.length, 0, p.logs.join());
+    p.diskFull = true;
+    await p.pass(FIRST - WEDNESDAY + HOUR);
+    assert.equal(h.asks, 0);
+    p.diskFull = false;
+    await p.pass(MINUTE);
+    assert.equal(h.asks, 1);
+  }));
+
+test("B41: starts, ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday", async () => {
+  const step = fc.oneof(
+    {
+      weight: 6,
+      arbitrary: fc.record({ kind: fc.constant("pass" as const), ms: fc.integer({ min: 1, max: 9 * DAY }) }),
+    },
+    fc.record({ kind: fc.constant("restart" as const), ms: fc.integer({ min: 0, max: 20 * DAY }) }),
+    fc.record({ kind: fc.constant("set" as const), on: fc.constantFrom(true, false, null) }),
+    // How far the clock is off, within the limit B41 draws (a date more than 8 days ahead is replaced), from now on, until a restart.
+    fc.record({ kind: fc.constant("clock" as const), ms: fc.integer({ min: -2 * DAY, max: 2 * DAY }) }),
+    fc.record({ kind: fc.constant("zone" as const), zone: fc.constantFrom("UTC", "America/New_York", "Asia/Tokyo") }),
+  );
+  await inZone("Europe/Berlin", () =>
+    fc.assert(
+      fc.asyncProperty(fc.array(step, { maxLength: 14 }), async (steps) => {
+        process.env.TZ = "Europe/Berlin";
+        const h = host(many(1));
+        let p = await plugin(h, { wall: Date.parse("2026-03-18T12:00:00Z") });
+        await p.set(true);
+        const sundays = new Set<string>();
+        for (const s of steps) {
+          const before = h.asks;
+          if (s.kind === "pass") await p.pass(s.ms);
+          else if (s.kind === "set") await p.set(s.on);
+          else if (s.kind === "clock") p.clockOff = s.ms;
+          else if (s.kind === "zone") process.env.TZ = s.zone;
+          else {
+            const wall = p.now() - p.clockOff + s.ms;
+            p.end();
+            p = await plugin(h, { wall });
+            await p.quiet();
+          }
+          if (h.asks === before) continue;
+          assert.equal(h.asks, before + 1);
+          assert.equal(h.weekly, true, "began while not on");
+          const sunday = hostDate(weeklyBefore(p.now()));
+          assert.ok(!sundays.has(sunday), `a second run for ${sunday}`);
+          sundays.add(sunday);
+        }
+        p.end();
+      }),
+      params,
+    ),
+  );
 });

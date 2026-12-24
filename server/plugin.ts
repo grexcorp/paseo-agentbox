@@ -263,6 +263,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
     return DEFAULT_BOX_SETTINGS.previews;
   };
+  /** Whether the boxes are updated every week, as saved; null where that cannot be read. */
+  const weeklyNow = async (): Promise<boolean | null> => {
+    const state = await boxSettings.read().catch(() => null);
+    return state?.status === "ready" ? (state.values as BoxSettings).updates === "weekly" : null;
+  };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
@@ -280,12 +285,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     lifetime: stop,
     caFile: boxCaFile,
     previews: previewsNow,
+    weekly: weeklyNow,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
     npm: fetch,
     log,
     now,
   });
+  boxSettings.subscribe(() => boxes.settingsChanged());
   // A Set Up Again the daemon's end cut off leaves one usable box: ended now, and by the box's next job at the latest.
   void boxes.settleSwaps();
   // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.

@@ -86,9 +86,11 @@ the daemon user, without a shell, in the folder `/`, and gets only the few varia
 into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
 B28). It downloads the base system and the tools from Docker Hub, Debian's package servers and npm at build time; the image
 is only as trustworthy as those sources. So the first build on a host runs only after the user agreed in a dialog that
-names them (invariant B38).
+names them (invariant B38). With *Update boxes automatically* on *Weekly* the plugin downloads and builds a new image from
+the same sources every week, without asking again, and sets the boxes up from it. It is off unless someone turns it on,
+in a dialog that says so; whoever has the daemon's password can (invariant B41).
 
-After that agreement the daemon itself also asks `registry.npmjs.org`, over HTTPS, for the newest version of
+Once the user agreed to the first build, the daemon itself also asks `registry.npmjs.org`, over HTTPS, for the newest version of
 `@anthropic-ai/claude-code` and `@openai/codex`: before each image build, and by itself at most once a day, so the tab can
 say *Update available*. It sends the names of the two packages and nothing about the host, its projects or its boxes; npm
 sees the host's IP address, as at a build. Of the answer it takes only a version of three numbers, and only to compare it: nothing is

@@ -10,6 +10,7 @@ import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
+import { BoxWeekly } from "./box-weekly";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
@@ -70,6 +71,8 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
+  weekly?: (() => Promise<boolean | null>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Asks npm for the newest tools (B42); without, npm is never asked. */
@@ -137,6 +140,7 @@ export class Boxes {
   private readonly builtIn: BuiltInBoxes;
   private readonly actions: BoxActions;
   private readonly updates: BoxUpdates;
+  private readonly weekly: BoxWeekly;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -185,6 +189,13 @@ export class Boxes {
       log,
       ...timing,
     });
+    this.weekly = new BoxWeekly({
+      updates: this.updates,
+      consent: this.image.consent,
+      setting: options.weekly ?? (async () => null),
+      lifetime,
+      ...timing,
+    });
   }
 
   /**
@@ -211,9 +222,11 @@ export class Boxes {
           : box,
       ),
     );
+    const weekly = await this.weekly.answer();
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer();
-    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld, homesWithoutRecord, updates };
+    const jobs = this.actions.list();
+    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly };
   }
 
   /**
@@ -234,6 +247,11 @@ export class Boxes {
     return this.updates.begin();
   }
 
+  /** The boxes' settings were saved: whether the weekly update is on is read anew. */
+  settingsChanged(): void {
+    this.weekly.changed();
+  }
+
   /**
    * At the plugin's start: ends each *Set Up Again* the daemon's end cut off while it swapped a box's container
    * (`BuiltInBoxes.settleSwaps`). Never throws.
@@ -246,6 +264,7 @@ export class Boxes {
   /** Resolves once every action, image build and swap being ended (`settleSwaps`) is through (the tests wait on it). */
   async settled(): Promise<void> {
     await this.tools?.settled();
+    await this.weekly.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     // What the ended actions left to the queue; boxes it updates next are not waited for.

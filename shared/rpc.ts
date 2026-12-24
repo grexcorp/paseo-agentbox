@@ -2,7 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
-import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema } from "./box-updates";
+import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
@@ -296,7 +296,7 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * `homesWithoutRecord` lists, in box mode, the box homes no record gives to a project: *Create Box* of such a name asks
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
- * that is not known.
+ * that is not known; `weekly` is the weekly update's last and next time, null likewise.
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -316,6 +316,7 @@ export const boxesRpc = defineRpc({
       attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
       homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
       updates: boxUpdatesSchema.nullable(),
+      weekly: boxWeeklySchema.nullable(),
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),
