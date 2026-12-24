@@ -1,22 +1,26 @@
 import { rmSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CREATE_MISSING, CREATING_FILE } from "../shared/box-record";
 import type { BoxOutcome } from "./built-in-boxes";
-import { holderOf, holds } from "./lock-reader.mjs";
+import { holderOf, holds, SWAP_WORD } from "./lock-reader.mjs";
 import { errorCode, logLine, outside } from "./log-text";
 
 /*
  * The lock of a built-in box (spec S5, "What replaces `box-enter`": "Every session holds the box shared; *Set Up
  * Again*, *Stop*, *Delete* take it alone and are refused while a session uses it; a start during such a job is refused").
+ * *Set Up Again* takes it only while it swaps the container, not while it builds the image, and a start then waits (B215).
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
- * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`), read by
+ * held by the daemon while one of those jobs runs (with `SWAP_WORD` after it for a swap). Each names its process by pid and start time (`HOLDER`), read by
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
- * reads, so of a start and a job at the same time at least one sees the other and gives way. A file whose process is
- * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
- * process's); a stale session file is removed here.
+ * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
+ * refused or, at a swap, waits with its session file there until the job file is gone. A file whose process is gone
+ * counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's). A
+ * session file is removed only by whom it belongs to, the starter or its watcher, and by *Delete* with data with the
+ * whole folder: one that a crash of both, or a starter ended before its watcher ran, left stays until then,
+ * or until a starter of its pid writes it anew.
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
@@ -80,7 +84,10 @@ function ownHolder(): string {
   return own;
 }
 
-/** Whether a live session holds the box whose state folder is `state`; drops the files of sessions that are gone. */
+/**
+ * Whether a live session holds the box whose state folder is `state`. It removes no file: a starter may be between the
+ * open and the write of its own, and the watcher of one that was killed ends the session only while its file is there.
+ */
 async function inUse(state: string): Promise<boolean> {
   let names: string[];
   try {
@@ -89,50 +96,58 @@ async function inUse(state: string): Promise<boolean> {
     if ((error as { code?: unknown }).code === "ENOENT") return false;
     throw error;
   }
-  let used = false;
   for (const name of names) {
-    const file = join(state, SESSIONS_FOLDER, name);
     // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
     // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
-    const content = /^[1-9][0-9]*$/.test(name)
-      ? await readFile(file, "utf8").catch((error: unknown) => {
-          if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
-          throw error;
-        })
-      : "";
-    if (content.startsWith(`${name} `) && holds(content)) used = true;
-    else await unlink(file).catch(() => undefined);
+    if (!/^[1-9][0-9]*$/.test(name)) continue;
+    const content = await readFile(join(state, SESSIONS_FOLDER, name), "utf8").catch((error: unknown) => {
+      if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
+      throw error;
+    });
+    if (content.startsWith(`${name} `) && holds(content)) return true;
   }
-  return used;
+  return false;
+}
+
+/** How a job ends whose box's lock could not be taken. */
+const noLock = (error: unknown): BoxOutcome => ({
+  kind: "failed",
+  failure: "cannotStart",
+  reason: logLine`the box's lock: ${outside(errorCode(error) ?? "error")}`,
+});
+
+/**
+ * How a job on the box whose state folder is `state` ends for a session that holds the box now, null while none does.
+ * Only a look that takes nothing: a session may begin right after it. Never throws.
+ */
+export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
+  try {
+    return (await inUse(state)) ? { kind: "inUse" } : null;
+  } catch (error) {
+    return noLock(error);
+  }
 }
 
 /**
- * Runs `work` with the box whose state folder is `state` held alone: `inUse` while a session holds it, and no session starts while `work` runs. The job file goes once `work`
- * ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (failed, `cannotStart`). Never
- * throws when `work` does not.
+ * Runs `work` with the box whose state folder is `state` held alone: `inUse` while a session holds it, and no session
+ * starts while `work` runs: with `starts` `wait` one waits until it has ended, else it is refused. The job file goes
+ * once `work` ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (failed,
+ * `cannotStart`). Never throws when `work` does not.
  */
-export async function aloneOnBox(state: string, work: () => Promise<BoxOutcome>): Promise<BoxOutcome> {
+export async function aloneOnBox(
+  state: string,
+  work: () => Promise<BoxOutcome>,
+  starts: "refused" | "wait" = "refused",
+): Promise<BoxOutcome> {
   const job = join(state, JOB_FILE);
-  const noLock = (error: unknown): BoxOutcome => ({
-    kind: "failed",
-    failure: "cannotStart",
-    reason: logLine`the box's lock: ${outside(errorCode(error) ?? "error")}`,
-  });
   try {
     await mkdir(state, { recursive: true, mode: 0o700 });
-    await writeFile(job, ownHolder(), { mode: 0o600 });
+    await writeFile(job, ownHolder() + (starts === "wait" ? SWAP_WORD : ""), { mode: 0o600 });
   } catch (error) {
     return noLock(error);
   }
   try {
-    let used: boolean;
-    try {
-      used = await inUse(state);
-    } catch (error) {
-      return noLock(error);
-    }
-    if (used) return { kind: "inUse" };
-    return await work();
+    return (await sessionHolds(state)) ?? (await work());
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
   }

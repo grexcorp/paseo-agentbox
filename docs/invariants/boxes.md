@@ -951,7 +951,7 @@ built anew as the image line's job (B28's exact `build`; a build under way is jo
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
 and leaves the box as it was (with an own Containerfile both of B28's builds). The caller may ask for the image that
 is there instead (`RenewImage`; the tab's *Set Up Again* always builds): `there` builds only while it is missing, as
-B29 does, `recent` also when it was built 24 hours ago or earlier; in box mode B29's copy of the CA,
+B29 does, `recent` also when it was built 24 hours ago or earlier; from here on the box is held alone (B32); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
 mode copied anew, which leave the box as it was when they cannot be used; then the swap, below; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
@@ -972,7 +972,7 @@ built-in mode only, that the image is built anew first and about how long that t
 
 **The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
 once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
-container and whether it runs (a paused one counts as running, and `unpause` comes before its `stop`); the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
+container and whether it runs (a paused one counts as running, and `unpause` comes before the look and its `stop`); B32's look at what runs in it; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
 `worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
 paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
 paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
@@ -1032,7 +1032,7 @@ container can come back.
 - "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
   once its new container runs does not" (`test/built-in-boxes.test.ts`)
 - "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
-  runs again; a stopped box stays stopped" (`test/box-mode/set-up-again.test.ts`)
+  runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
@@ -1086,14 +1086,29 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 
 In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
-`sessions/`; while a session file names a live process the job runs no Podman step and ends `inUse` (a typed outcome, never a word in its output), and the job
-file goes.
+`sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
+outcome, never a word in its output), and the job file goes.
+*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
+nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
+on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
+` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
+fetch there (`AppGit.endBackground`), as the click did before.
+Under that lock, right before the swap, it also asks what runs in the box without a session (`podman top <container> pid
+args`): anything but the box's first process, the command that one was given, with or without its entrypoint (the image's `sleep infinity`, or an own
+Containerfile's) and `sleep infinity`, such as a program started with `podman exec` by hand or one that left its
+session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
+paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
+again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
+later. *Stop* and *Delete* do not ask that. Known limit: what
+is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
-is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time is
-removed and counts for nothing; an entry no starter made (another name, a folder) counts for nothing too (a folder
+is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time counts
+for nothing and stays: a session file is removed only by whom it belongs to, the starter or its watcher (which ends the
+session only while the file is there), and by *Delete* with data with the whole folder. One that a crash of both, or a starter
+ended before its watcher ran, left stays until then, or until a starter of its pid writes it anew; an entry no starter made (another name, a folder) counts for nothing too (a folder
 stays).
-While such a job runs its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
+While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.
 *Create Box* and *Start* take nothing alone.
 
@@ -1101,8 +1116,18 @@ While such a job runs its job file stands, so no own starter goes in (invariant 
 
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
   session that is gone, or whose pid a process of another start time has now, counts for nothing", "B32: while Set Up
-  Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the
-  job" (`test/built-in-boxes.test.ts`)
+  Again builds the image, the box is free: a session that starts meanwhile goes on, the job ends in use with the image
+  built and the box as it was", "B32: a background fetch of the app that began while the image was built is ended before
+  the swap and doesn't keep the box", "B32: a session file that is still empty as Set Up Again looks at the click stays,
+  so the session that writes it then holds the box", "B32: what an ended session leaves in the box for a moment, as a
+  background fetch whose starter was killed, doesn't keep it", "B32: no job removes the session file of a starter
+  that was killed, as the starter's watcher ends the session only while it is there", "B32: Set Up
+  Again holds the box while it swaps the container: the job file names the
+  daemon by pid and start time and says that a start may wait; it goes with the job", "B32: a start while Set Up Again
+  swaps the box waits and then runs in the new box", "B32: a program that runs in the box without a session keeps Set Up
+  Again from swapping it: in use, the box as it was, a paused one paused", "B32: only a box's first process and its sleep
+  are nothing that runs in it", "B32: starts and Set Up Again in any order: each start runs in a box that runs, and no
+  box is swapped while a session runs in it" (`test/built-in-boxes.test.ts`)
 
 ### B33
 

@@ -31,17 +31,32 @@
 // when its image is no line of podman-images.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
+// With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
 // 1 (125 when `container` is a line of podman-fail); an `rm` of the name takes it out. A `run` of a box that ends 0 adds
-// its container there too, running; `stop`, `start` and `unpause` change its `state` (without one it runs) and `rename` its name
+// its container there too, running; `stop`, `start`, `pause` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
-// containers, by their names (125 when `ps` is a line of podman-fail). A `stop` that ends 0 writes the
+// containers, by their names (125 when `ps` is a line of podman-fail). `top` lists a running container's processes: those
+// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
+// With $XDG_RUNTIME_DIR/podman-session-ms, for the own starter (server/own-starter.ts): its look at the box's routes gets
+// no answer (125), an `exec -i` is a session in the box for that long, and any other start but an `exec` takes a fifth of
+// it longer. A session in a box that does not run, and a
+// `stop`, `rename` or `rm` of a box while one runs, is a line of $XDG_RUNTIME_DIR/podman-broken.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -119,8 +134,12 @@ const containers = () =>
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-const keep = (list) =>
-  writeFileSync(join(dir, "podman-containers"), list.map((c) => `${JSON.stringify(c)}\n`).join(""));
+const keep = (list) => {
+  // In one step, as other starts of this program may read it now.
+  const own = join(dir, `podman-containers.${process.pid}`);
+  writeFileSync(own, list.map((c) => `${JSON.stringify(c)}\n`).join(""));
+  renameSync(own, join(dir, "podman-containers"));
+};
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 const made = (state = "created") => {
   const id = String(containers().length + 1).padStart(64, "a");
@@ -129,8 +148,27 @@ const made = (state = "created") => {
 const setState = (name, state) => {
   if (containers().some((c) => c.name === name)) keep(containers().map((c) => (c.name === name ? { ...c, state } : c)));
 };
+const sessionMs = read("podman-session-ms");
+if (sessionMs !== null) {
+  if (args[0] === "exec" && args.some((a) => a.includes("/proc/net/route"))) process.exit(125);
+  const broken = (why) => appendFileSync(join(dir, "podman-broken"), `${why}\n`);
+  if (args[0] === "exec" && args[1] === "-i") {
+    const session = `podman-session.${process.pid}`;
+    writeFileSync(join(dir, session), "");
+    const box = args.find((a) => a.startsWith("paseo-agentbox-"));
+    if (!containers().some((c) => c.name === box && c.state === "running")) broken("a session in no running box");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(sessionMs));
+    rmSync(join(dir, session));
+    process.exit(0);
+  }
+  if (["stop", "rename", "rm"].includes(args[0]) && readdirSync(dir).some((f) => f.startsWith("podman-session.")))
+    broken(`${args[0]} while a session runs`);
+  if (args[0] !== "exec") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(sessionMs) / 5);
+}
 const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what);
 const refuses = read("podman-run-refuses");
+if (args[0] === "run" && !args.includes("--rm") && read("podman-run-gate") !== null)
+  while (!existsSync(join(dir, "podman-run-go"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run="))) {
   const run = args.find((a) => a.startsWith("label=paseo-agentbox.run=")).split("=")[2];
   for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);
@@ -140,6 +178,14 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const listed = containers().filter((c) => names.includes(c.name));
   if (failing("ps")) process.exitCode = 125;
   else process.stdout.write(JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running" }))));
+} else if (args[0] === "top") {
+  if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
+    process.exitCode = 125;
+  else
+    process.stdout.write(
+      `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
+    );
+  rmSync(join(dir, "podman-top-once"), { force: true });
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))
@@ -240,6 +286,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const fails = failing(args[0]) || container.startsWith("paseo-agentbox-refuse");
   if (!fails && args[0] === "run") made("running");
   if (!fails && args[0] === "stop") setState(container, "exited");
+  if (!fails && args[0] === "pause") setState(container, "paused");
   if (!fails && (args[0] === "start" || args[0] === "unpause")) setState(container, "running");
   if (!fails && args[0] === "rm" && containers().some((c) => args.includes(c.name)))
     keep(containers().filter((c) => !args.includes(c.name)));

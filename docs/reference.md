@@ -175,7 +175,8 @@ Paseo does not remove it when you uninstall the plugin.
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
+  and one while *Stop* or *Delete* runs or *Set Up Again* swaps the container (then with the word `swap`), each with its
+  process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
   container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
@@ -312,7 +313,7 @@ stays disabled until the box name is typed exactly (case counts, no spaces trimm
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
 [Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
-replaces it or ten minutes have passed: *in use* (a chat or terminal is open in the box), a refusal, or a failure; where
+replaces it or ten minutes have passed: *in use* (a chat, a terminal or another program runs in the box), a refusal, or a failure; where
 the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too
 many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the

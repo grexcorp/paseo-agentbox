@@ -612,7 +612,10 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   // With a reason the notice says where it stands: the opened row's last error.
   const failed = (verb: string) => `Couldn't ${verb} “research-notes”. Try again, or open its row to see why.`;
   assert.deepEqual(outcome({ action: "stop", state: "inUse" }), [
-    ["warning", "“research-notes” is still in use: a chat or terminal is open in it. Close it, then try again."],
+    [
+      "warning",
+      "“research-notes” is still in use: a chat, a terminal or another program runs in it. Close it, then try again.",
+    ],
   ]);
   assert.deepEqual(outcome({ action: "renew", state: "refused" }), [
     ["danger", "Couldn't set up “research-notes”. Try again."],

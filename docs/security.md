@@ -207,7 +207,7 @@ comes only with `rm`. `rm none` is never run, with or without it. The Podman cal
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's password can
 create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home and
 history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
-terminal runs in the box (invariant B32). With that option on, the app unlocks *Delete Box and Chats* only once the box
+terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). With that option on, the app unlocks *Delete Box and Chats* only once the box
 name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
 

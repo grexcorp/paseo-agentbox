@@ -1,23 +1,28 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { profileOf } from "./harness";
 import { test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  closeSync,
   existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
+  openSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import fc from "fast-check";
 import {
   BOX_ACTION_TIMEOUT_MS,
   BoxActions,
@@ -56,11 +61,13 @@ import {
   COPY_SCRIPT,
   asideName,
   containerName,
+  onlyIdles,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
   RUN_LABEL,
 } from "../server/podman-boxes";
 import { SWAP_FILE } from "../server/box-swap";
+import { OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, ownStarterWrap } from "../server/own-starter";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
 import {
@@ -94,6 +101,7 @@ import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 import { REAL_CLOCK, type Clock } from "../server/time";
+import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -129,6 +137,10 @@ function world(
     env?: NodeJS.ProcessEnv;
     /** How many previews a box gets, asked at each `podman run`; not given to the boxes when unset. */
     previews?: () => number | Promise<number>;
+    /** Ends the app's background fetch in a box. */
+    endBackground?: (name: string) => Promise<void>;
+    /** How long the look for programs without a session is made again; once when unset. */
+    lookAgainMs?: number;
     /** The root of an earlier world: the plugin started anew on the same host. */
     root?: string;
   } = {},
@@ -194,6 +206,8 @@ function world(
     profile: profileOf(daemonEnv),
     caFile: async () => ({ path: ca, fetched: false }),
     ...(previews === undefined ? {} : { previews: async () => previews() }),
+    endBackground: more.endBackground,
+    lookAgainMs: more.lookAgainMs ?? 0,
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
@@ -793,7 +807,8 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   // Create Box and Start take nothing alone.
   assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
   // A session whose process is gone, or whose pid a live process of another start time has now (a starter killed
-  // hard, its pid used again), or a file without a start time: each file goes, and the job runs.
+  // hard, its pid used again), or a file without a start time: each stays, as only a starter and its watcher remove
+  // their file, and the job runs.
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
   rmSync(join(sessions, String(process.pid)));
   for (const [name, content] of [
@@ -807,30 +822,296 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
     w.podmanRuns();
     assert.equal((await w.act({ action: "stop", name: "web" })).state, "done", content);
     assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]], content);
-    assert.deepEqual(readdirSync(sessions), ["777"], content);
+    assert.deepEqual(readdirSync(sessions).sort(), [name, "777"].sort(), content);
+    assert.equal(readFileSync(join(sessions, name), "utf8"), content);
     rmSync(join(sessions, "777"), { recursive: true });
+    rmSync(join(sessions, name));
   }
+  // One a crash left, whose pid another process has now, keeps no job from the box, however often: only Delete with data
+  // removes it, with the whole folder.
+  const left = join(sessions, String(process.pid));
+  writeFileSync(left, `${process.pid} 1`);
+  for (const request of [
+    { action: "renew", name: "web" },
+    { action: "stop", name: "web" },
+    { action: "renew", name: "web" },
+    { action: "rm", name: "web", data: false },
+  ]) {
+    assert.equal((await w.act(request)).state, "done", JSON.stringify(request));
+    assert.equal(readFileSync(left, "utf8"), `${process.pid} 1`, JSON.stringify(request));
+  }
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(sessions));
 });
 
-test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async (t) => {
+/** This test's own process as an own starter that holds the box `name`; the returned call ends that session. */
+function sessionIn(w: ReturnType<typeof world>, name: string): () => void {
+  const sessions = join(w.dataDir, "boxes", name, SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  const file = join(sessions, String(process.pid));
+  writeFileSync(file, holderOf(process.pid)!);
+  return () => rmSync(file);
+}
+
+test("B32: while Set Up Again builds the image, the box is free: a session that starts meanwhile goes on, the job ends in use with the image built and the box as it was", async (t) => {
   const w = world();
   // Also after a failed assertion: the build that waits for it would keep the test process running.
   t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
+  const before = readFileSync(join(w.run, "podman-containers"), "utf8");
+  const record = readFileSync(w.record("web"), "utf8");
   writeFileSync(join(w.run, "podman-build"), "gate");
+  w.podmanRuns();
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
-  const job = join(w.dataDir, "boxes", "web", JOB_FILE);
-  // The file is there before its text: a starter that reads it empty has its session file there already, and the job
-  // reads those only after its text.
-  await until(
-    () => existsSync(job) && readFileSync(job, "utf8") === holderOf(process.pid),
-    "the job file names the daemon",
-  );
+  await until(() => w.podmanRuns().some(([word]) => word === "build"), "the build runs");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web", JOB_FILE)), "no lock while the image is built");
+  const ends = sessionIn(w, "web");
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "inUse");
+  assert.deepEqual(steps(w), [], "no step on the box");
+  assert.ok(existsSync(join(w.run, "podman-built")), "the image is built");
+  assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), before);
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  for (const file of [JOB_FILE, CREATING_FILE, SWAP_FILE])
+    assert.ok(!existsSync(join(w.dataDir, "boxes", "web", file)), file);
+  ends();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done", "once it ended, the box is set up");
+});
+
+test("B32: a background fetch of the app that began while the image was built is ended before the swap and doesn't keep the box", async (t) => {
+  let ends: (() => void) | null = null;
+  const w = world(undefined, undefined, false, {
+    endBackground: async (name) => {
+      assert.equal(name, "web");
+      ends?.();
+    },
+  });
+  t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-build"), "gate");
+  w.podmanRuns();
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => w.podmanRuns().some(([word]) => word === "build"), "the build runs");
+  ends = sessionIn(w, "web");
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
+});
+
+test("B32: a session file that is still empty as Set Up Again looks at the click stays, so the session that writes it then holds the box", async (t) => {
+  const w = world();
+  t.after(() => writeFileSync(join(w.run, "podman-build-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const sessions = join(w.dataDir, "boxes", "web", SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  // A starter between the open and the write of its file.
+  const file = openSync(join(sessions, String(process.pid)), "w");
+  writeFileSync(join(w.run, "podman-build"), "gate");
+  w.podmanRuns();
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => w.podmanRuns().some(([word]) => word === "build"), "the build runs");
+  writeSync(file, holderOf(process.pid)!);
+  closeSync(file);
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "inUse");
+  assert.equal((await w.act({ action: "stop", name: "web" })).state, "inUse");
+});
+
+test("B32: what an ended session leaves in the box for a moment, as a background fetch whose starter was killed, doesn't keep it", async () => {
+  const w = world(undefined, undefined, false, { lookAgainMs: 10_000 });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-top-once"), "57          git fetch\n");
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(steps(w).slice(0, 5), ["build", "ps", "top", "top", "stop"]);
+});
+
+test("B32: no job removes the session file of a starter that was killed, as the starter's watcher ends the session only while it is there", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const sessions = join(w.dataDir, "boxes", "web", SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, "4194305"), "4194305 1");
+  writeFileSync(join(w.run, "podman-top"), "57          git fetch\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "inUse");
+  assert.deepEqual(readdirSync(sessions), ["4194305"]);
+  rmSync(join(w.run, "podman-top"));
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(readdirSync(sessions), ["4194305"]);
+});
+
+test("B32: Set Up Again holds the box while it swaps the container: the job file names the daemon by pid and start time and says that a start may wait; it goes with the job", async (t) => {
+  const w = world();
+  // Also after a failed assertion: the run that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-run-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-run-gate"), "");
+  w.podmanRuns();
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  const job = join(w.dataDir, "boxes", "web", JOB_FILE);
+  await until(() => w.podmanRuns().some(([word]) => word === "run"), "the new container is being made");
+  assert.equal(readFileSync(job, "utf8"), `${holderOf(process.pid)} swap`);
+  writeFileSync(join(w.run, "podman-run-go"), "");
+  await w.actions.settled();
+  assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
   assert.ok(!existsSync(job));
+});
+
+/** An own starter for the box `name` of `w`, as Paseo starts it, against the same stand-in for Podman. */
+function starterIn(w: ReturnType<typeof world>, name: string): { stderr: () => string; code: Promise<number | null> } {
+  const script = join(w.root, "own-starter.mjs");
+  writeFileSync(script, OWN_STARTER_SOURCE);
+  const [program, ...args] = ownStarterWrap({
+    node: process.execPath,
+    script,
+    podman: join(podmanFolder(), "podman"),
+    startThrough: [],
+    box: name,
+    state: join(w.dataDir, "boxes", name),
+    workdir: w.root,
+    env: [],
+    transcripts: null,
+    containerHost: false,
+  });
+  const child = spawn(program!, [...args, "true"], { env: w.daemonEnv, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  return { stderr: () => stderr, code: new Promise((resolve) => child.on("close", resolve)) };
+}
+
+test("B32: a start while Set Up Again swaps the box waits and then runs in the new box", async (t) => {
+  const w = world();
+  t.after(() => writeFileSync(join(w.run, "podman-run-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const old = readFileSync(join(w.run, "podman-containers"), "utf8");
+  writeFileSync(join(w.run, "podman-session-ms"), "1");
+  writeFileSync(join(w.run, "podman-run-gate"), "");
+  w.podmanRuns();
+  const seen: string[][] = [];
+  const next = () => seen.push(...w.podmanRuns());
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => next() > 0 && seen.some(([word]) => word === "run"), "the new container is being made");
+  const starter = starterIn(w, "web");
+  await until(() => starter.stderr() !== "", "the start says that it waits");
+  assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`);
+  writeFileSync(join(w.run, "podman-run-go"), "");
+  assert.equal(await starter.code, 0, starter.stderr());
+  await w.actions.settled();
+  assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
+  next();
+  const at = (word: string, option?: string) =>
+    seen.findIndex((argv) => argv[0] === word && (option === undefined || argv[1] === option));
+  assert.ok(at("run") < at("start") && at("start") < at("exec", "-i"), JSON.stringify(seen.map((argv) => argv[0])));
+  assert.ok(!existsSync(join(w.run, "podman-broken")), "the session ran in a running box");
+  assert.notEqual(readFileSync(join(w.run, "podman-containers"), "utf8"), old, "the new container");
+  assertOneBox(w, "web", "running", "after the swap");
+});
+
+test("B32: a program that runs in the box without a session keeps Set Up Again from swapping it: in use, the box as it was, a paused one paused", async () => {
+  for (const state of ["running", "paused"]) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const file = join(w.run, "podman-containers");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"running"', `"${state}"`));
+    const before = readFileSync(file, "utf8");
+    writeFileSync(join(w.run, "podman-top"), "57          node server.js\n");
+    w.podmanRuns();
+    assert.equal((await w.act({ action: "renew", name: "web" })).state, "inUse", state);
+    assert.deepEqual(
+      steps(w),
+      state === "paused" ? ["build", "ps", "unpause", "top", "pause"] : ["build", "ps", "top"],
+    );
+    assert.equal(readFileSync(file, "utf8"), before, state);
+    assertOneBox(w, "web", state, state);
+    rmSync(join(w.run, "podman-top"));
+    assert.equal((await w.act({ action: "renew", name: "web" })).state, "done", state);
+  }
+  // A step before the box's stop fails: a paused one is paused again too.
+  const p = world();
+  p.project("web");
+  await p.act({ action: "new", name: "web", project: "prj_web" });
+  const containers = join(p.run, "podman-containers");
+  const paused = readFileSync(containers, "utf8").replace('"running"', '"paused"');
+  writeFileSync(
+    containers,
+    paused + paused.replace(containerName("web"), asideName("web")).replace(/"id":"a/, '"id":"b'),
+  );
+  writeFileSync(join(p.run, "podman-fail"), "rm\n");
+  assert.equal((await p.act({ action: "renew", name: "web" })).state, "refused");
+  assert.deepEqual(containersOf(p)[0], [containerName("web"), "paused"]);
+  // Podman could not say what runs: nothing is swapped either.
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-fail"), "top\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
+  assertOneBox(w, "web", "running", "no answer");
+});
+
+test("B32: only a box's first process and its sleep are nothing that runs in it", () => {
+  const head = "PID         COMMAND\n1           /run/podman-init -- sleep infinity\n";
+  for (const [text, idle] of [
+    [head, true],
+    [`${head}2           sleep infinity  \n`, true],
+    [`${head}2           sleep infinity\n31          sleep 60\n`, false],
+    [`${head}2           sleep infinity\n31          bash -c sleep infinity\n`, false],
+    [`${head}2           sleep infinity\n12          [node] <defunct>\n`, false],
+    [`${head}2           sleep infinity\n10          1 sleep infinity\n`, false],
+    // An own Containerfile may name another command: the one the first process was given, and only that.
+    ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n", true],
+    ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n9 tail -f /dev/zero\n", false],
+    // The node image's entrypoint stands before it and becomes the command.
+    ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n2 tail -f /dev/null\n", true],
+    ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n7 node x.js\n", false],
+    ["PID         COMMAND\n", false],
+    ["", false],
+  ] as const)
+    assert.equal(onlyIdles(text), idle, JSON.stringify(text));
+});
+
+const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
+
+test("B32: starts and Set Up Again in any order: each start runs in a box that runs, and no box is swapped while a session runs in it", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-session-ms"), "500");
+  // When a start comes: once Podman was started so often since the job began, and so many ms later. By steps, so the
+  // short time between two of them is met on a slow machine too.
+  const start = fc.record({ steps: fc.integer({ min: 0, max: 5 }), ms: fc.integer({ min: 0, max: 100 }) });
+  await fc.assert(
+    fc.asyncProperty(fc.array(start, { minLength: 1, maxLength: 3 }), async (starts) => {
+      let steps = 0;
+      w.podmanRuns();
+      let jobEnded = false;
+      const job = w.act({ action: "renew", name: "web" }).finally(() => (jobEnded = true));
+      const ended = await Promise.all(
+        starts.map(async ({ steps: after, ms }) => {
+          // A job that ended in use takes fewer steps.
+          await until(() => (steps += w.podmanRuns().length) >= after || jobEnded, "the step", { everyMs: 5 });
+          await pause(ms);
+          const starter = starterIn(w, "web");
+          return { code: await starter.code, stderr: starter.stderr() };
+        }),
+      );
+      const { state } = await job;
+      assert.ok(state === "done" || state === "inUse", state);
+      for (const { code, stderr } of ended) assert.equal(code, 0, stderr);
+      assert.equal(existsSync(join(w.run, "podman-broken")), false, "no swap under a session");
+      assertOneBox(w, "web", "running", state);
+    }),
+    SWAP_RUNS,
+  );
 });
 
 test("B29: Delete Box without data removes only the container; Create Box again keeps the home and the port", async () => {
@@ -1890,11 +2171,11 @@ test("B29 box mode: the proxy's CA reaches the box as a copy the host user's hel
   const runs = w.podmanRuns();
   assert.deepEqual(
     runs.map((argv) => argv[0]),
-    ["build", "run", "ps", "stop", "rename", "run", "rm", "exec"],
+    ["build", "run", "ps", "top", "stop", "rename", "run", "rm", "exec"],
   );
   assert.deepEqual(runs[1], caCopyRun(w.root, renewed));
   assert.equal(readFileSync(copy, "utf8"), renewed);
-  assert.deepEqual(withoutRunLabel(runs[5]!), withoutRunLabel(run!));
+  assert.deepEqual(withoutRunLabel(runs[6]!), withoutRunLabel(run!));
 });
 
 test("B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the box left as it was", async () => {
@@ -2961,12 +3242,13 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
   // The same argv but for the label of the one run (B27), which each run has its own of.
   const runs = w.podmanRuns();
   const label = (argv: string[] | undefined) => argv?.find((arg) => arg.startsWith(`--label=${RUN_LABEL}=`)) ?? "";
-  const again = label(runs[4]);
+  const again = label(runs[5]);
   assert.match(again, /=[0-9a-f-]{36}$/);
   assert.notEqual(again, label(created));
   assert.deepEqual(runs, [
     buildArgv(w.dataDir),
     ["ps", "--all", "--filter", `label=${BOX_LABEL}=web`, "--format", "json"],
+    ["top", containerName("web"), "pid", "args"],
     ["stop", containerName("web")],
     ["rename", containerName("web"), asideName("web")],
     created.map((arg) => (arg === label(created) ? again : arg)),
@@ -3031,12 +3313,12 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
   assert.deepEqual(
     // The refused run's container is looked for (B27); it left none, and the old one comes back.
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "ps", "stop", "rename", "run", "ps", "ps", "rename", "start"],
+    ["build", "ps", "top", "stop", "rename", "run", "ps", "ps", "rename", "start"],
   );
 });
 
 /** The box `name` is as before: its one container `state`, no mark, no note of a swap. */
-function assertOneBox(w: ReturnType<typeof world>, name: string, state: "running" | "exited", why: string): void {
+function assertOneBox(w: ReturnType<typeof world>, name: string, state: string, why: string): void {
   assert.deepEqual(containersOf(w), [[containerName(name), state]], why);
   for (const file of [CREATING_FILE, SWAP_FILE])
     assert.ok(!existsSync(join(w.dataDir, "boxes", name, file)), `${why}: ${file}`);
@@ -3397,7 +3679,7 @@ test("B30: Set Up Again of a paused box lets it go on first, as a paused one can
   writeFileSync(file, readFileSync(file, "utf8").replace('"running"', '"paused"'));
   w.podmanRuns();
   assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
-  assert.deepEqual(steps(w).slice(0, 4), ["build", "ps", "unpause", "stop"]);
+  assert.deepEqual(steps(w).slice(0, 5), ["build", "ps", "unpause", "top", "stop"]);
   assertOneBox(w, "web", "running", "set up again");
 });
 
@@ -3485,7 +3767,7 @@ test("B30: a build under way is joined, never a second one started, and Set Up A
   assert.deepEqual([job?.state, job?.reason], ["done", null]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
-    ["ps", "stop", "rename", "run", "rm", "exec"],
+    ["ps", "top", "stop", "rename", "run", "rm", "exec"],
   );
 });
 
@@ -3553,7 +3835,7 @@ test("B30: a Git value that cannot be read, or that the box would not take, leav
   assert.deepEqual([unread.state, unread.reason], ["done", null]);
   assert.deepEqual(
     w.podmanRuns().map((argv) => argv[0]),
-    ["build", "ps", "stop", "rename", "run", "rm"],
+    ["build", "ps", "top", "stop", "rename", "run", "rm"],
   );
   assert.ok(w.logs.includes("box renew: the daemon user's Git user.name could not be read, the box keeps its own"));
   assert.ok(w.logs.includes("box renew: the daemon user's Git user.email could not be read, the box keeps its own"));

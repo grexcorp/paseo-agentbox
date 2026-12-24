@@ -271,6 +271,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const untrusted = new UntrustedStore(data, stop);
   // The built-in boxes, behind their one interface (server/boxes.ts). Its runs' deadlines are the lifetime's; the stop
   // kills its runs under way and keeps new ones from starting. A new box gets the CA file launches get now.
+  let appGit: AppGit | null = null;
   const boxes = new Boxes({
     data,
     daemonEnv,
@@ -278,6 +279,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     lifetime: stop,
     caFile: boxCaFile,
     previews: previewsNow,
+    // One that began while the image was built.
+    endBackground: async (name) => appGit?.endBackground(name),
     log,
     now,
   });
@@ -387,7 +390,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   if (inBoxMode) keepNeutral();
   // In box mode, Paseo's own fetch, pull and push run in the project's box (server/app-git.ts).
-  let appGit: AppGit | null = null;
   if (profile.kind === "boxMode" && profile.gitSocket !== null) {
     appGit = new AppGit({
       socket: profile.gitSocket,

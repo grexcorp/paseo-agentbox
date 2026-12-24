@@ -114,6 +114,32 @@ export function podmanUnpauseArgv(name: string): PodmanArgv {
   return podman(["unpause", containerName(name)]);
 }
 
+/** Freezes the box's container again, one `podmanUnpauseArgv` let go on. Pure. */
+export function podmanPauseArgv(name: string): PodmanArgv {
+  return podman(["pause", containerName(name)]);
+}
+
+/** Lists the processes in the box's running container, each with its pid there and its words (`onlyIdles`). Pure. */
+export function podmanProcessesArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "args"]);
+}
+
+/**
+ * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
+ * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
+ * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
+ * (`BOX_CONTAINERFILE`). False for anything else, also a list that is none. Pure.
+ */
+export function onlyIdles(stdout: string): boolean {
+  const [, ...lines] = stdout.trimEnd().split("\n");
+  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
+  const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
+  // From its " -- " on, so only whole words given to it count.
+  const given = first.slice(first.indexOf(" -- ") + 3);
+  const idle = (words: string) => words === "sleep infinity" || (first.includes(" -- ") && given.endsWith(` ${words}`));
+  return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
+}
+
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string): PodmanArgv {
   return podman(["container", "exists", containerName(name)]);
