@@ -190,7 +190,7 @@ export class BoxActions {
             ? builtIn.renew(plan.name, timeoutMs)
             : builtIn.setState(plan.action, plan.name, timeoutMs);
     const stateFolder = this.options.stateFolder;
-    const alone = ALONE.has(plan.action);
+    const alone = takesAlone(plan.action);
     // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
     const creates = plan.action === "new";
     // Not a box that is there: it stays as it is, without a mark.
@@ -291,7 +291,7 @@ export class BoxActions {
  * The actions that take the box alone from their begin to their end (spec S5): a session in the box makes them end
  * `inUse`. *Set Up Again* takes it only for its swap (`BuiltInBoxes.renew`).
  */
-const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["stop", "rm"]);
+const takesAlone = (action: BoxAction): boolean => action === "stop" || action === "rm";
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 

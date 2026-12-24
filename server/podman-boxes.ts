@@ -131,11 +131,11 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
  */
 export function onlyIdles(stdout: string): boolean {
   const [, ...lines] = stdout.trimEnd().split("\n");
-  const processes = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
-  const first = processes.find((process) => process?.[1] === "1")?.[2] ?? "";
+  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
+  const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
   const given = first.indexOf(" -- ");
   const idle = ["sleep infinity", ...(given < 0 ? [] : [first.slice(given + " -- ".length)])];
-  return processes.length > 0 && processes.every((p) => p !== null && (p[1] === "1" || idle.includes(p[2] ?? "")));
+  return entries.length > 0 && entries.every((p) => p !== null && (p[1] === "1" || idle.includes(p[2] ?? "")));
 }
 
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
