@@ -7,7 +7,7 @@ npm run format        # Prettier writes the formatting of the code, JSON and YAM
 npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
-npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 a third of the files of the first
+npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 one of three parts of the first
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved

@@ -1,7 +1,7 @@
-// scripts/test-run.mjs: the parts CI's jobs `test-others-part` run side by side.
+// scripts/test-parts.mjs: the parts CI's jobs `test-others-part` run side by side.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { partOf } from "../scripts/test-run.mjs";
+import { partOf } from "../scripts/test-parts.mjs";
 
 const SIZES: Record<string, number> = { a: 5, b: 90, c: 40, d: 5, e: 60, f: 1, g: 5 };
 const files = Object.keys(SIZES);

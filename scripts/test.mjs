@@ -4,7 +4,8 @@
 // `node --test`. Outside CI it refuses to start with too little memory
 // (scripts/many-tests-guard.mjs).
 import { refuseOnLowMemory } from "./many-tests-guard.mjs";
-import { DIR, HALVES, hasCostCheck, partOf, runSplit, testFiles } from "./test-run.mjs";
+import { partOf } from "./test-parts.mjs";
+import { DIR, HALVES, hasCostCheck, runSplit, testFiles } from "./test-run.mjs";
 
 const REPORTERS = [
   "--test-reporter=spec",
