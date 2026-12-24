@@ -536,7 +536,7 @@ after it. So it is a build's last step, within its 30 minutes and before it coun
 --network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
 *Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own
-limits (`server/box-work.ts`); it waits before for the steps of those under way, at most 2 minutes. After it failed the
+limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
 neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
 5 s is a failed box list with a log line, never boxes out of date.
 An image that is there without it (a build cut off, an own Containerfile taken away again) gets it before the next box starts from it.
@@ -591,7 +591,8 @@ build dialog says so.
   removed while the present image is not there or Podman gives no list", "B214: a build ends with the first container of its
   image, in a box's user namespace, before any box is touched; one that fails fails the build", "B214: an action that begins
   while the image's first container runs waits for it, however long, and ends well", "B214: an own Containerfile edited
-  while its image is made ready does not cost the box that image", "B214: a list of images Podman does not give is no
+  while its image is made ready does not cost the box that image", "B214: a failed first container holds the neutral
+  box back only while boxes would start from that image", "B214: a list of images Podman does not give is no
   list of boxes, never boxes out of date", "B214: after a failed first container the neutral box does not try it again by itself"
   (`test/built-in-boxes.test.ts`, `test/own-files.test.ts`)
 - "B214: the first container of an image waits for the steps under way, not for an action that waits for the image, and

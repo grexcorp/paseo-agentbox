@@ -267,8 +267,11 @@ export class Boxes {
     const image = await this.image.read();
     const asks = image?.askFirst === true;
     const failed = this.image.job()?.state === "failed" && image?.present !== true;
-    // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing.
-    if (!asks && !failed && this.image.missed() === null) return false;
+    // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing. Only the
+    // one boxes start from now counts, not one of an own Containerfile that has been changed back since.
+    const now = await this.image.listImage();
+    const missed = now !== null && this.image.missed(now) !== null;
+    if (!asks && !failed && !missed) return false;
     const state = boxStateFolder(this.options.data, NO_BOX);
     if ((await creationMark(state)) !== "running")
       await markMissing(state, asks ? CREATE_NOT_ALLOWED : CREATE_IMAGE_FAILED);

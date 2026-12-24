@@ -240,10 +240,8 @@ export class BoxImage {
   }
 
   /** Why the last try to have the image `image` ready for boxes failed (`ready`), or null when none did since. */
-  missed(image?: string): ImageJobFailure | null {
-    return this.notReady !== null && (image ?? this.notReady.image) === this.notReady.image
-      ? this.notReady.failure
-      : null;
+  missed(image: string): ImageJobFailure | null {
+    return this.notReady?.image === image ? this.notReady.failure : null;
   }
 
   /**

@@ -17,6 +17,7 @@ import { BoxActions } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
 import { BoxSource } from "../server/box-source";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, ownImageName } from "../server/box-image";
+import { Boxes } from "../server/boxes";
 import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
@@ -151,6 +152,7 @@ function world(
     return image!.job();
   };
   return {
+    daemonEnv,
     list,
     root,
     run,
@@ -329,6 +331,33 @@ test("B214: an own Containerfile edited while its image is made ready does not c
   assert.deepEqual(early, [], "no image goes before the box runs");
   const own = fixtureImageId(ownImageName(OWN), 2);
   assert.ok(!upkeep().some(({ argv }) => argv[0] === "rmi" && argv[1] === own), "the box uses it now");
+});
+
+test("B214: a failed first container holds the neutral box back only while boxes would start from that image", async () => {
+  const w = world({ containerfile: OWN });
+  const { daemonEnv } = w;
+  const boxes = new Boxes({
+    data: new DataFolder(w.dataDir, { land: (write) => write() }),
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => null,
+    log: (m) => w.logs.push(m),
+  });
+  const build = async () => {
+    assert.deepEqual(boxes.buildImage(), { ok: true });
+    await boxes.settled();
+    return boxes.image.job()?.state;
+  };
+  assert.equal(await build(), "done", w.logs.join("\n"));
+  assert.equal(await boxes.neutralHeld(), false);
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, `${OWN}RUN true\n`);
+  writeFileSync(join(w.run, "podman-ready"), "fail");
+  assert.equal(await build(), "failed");
+  assert.equal(await boxes.neutralHeld(), true);
+  // Changed back: the image of that text is there and ready.
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, OWN);
+  assert.equal(await boxes.neutralHeld(), false);
 });
 
 test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is no JSON object starts nothing", async () => {
