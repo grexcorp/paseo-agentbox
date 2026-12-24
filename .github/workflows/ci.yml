@@ -43,8 +43,9 @@ jobs:
       - run: npm run smoke
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
-  # The test files without a cost check, several at once, in parts of about six minutes (one job took 11 to 14). Each
-  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here.
+  # The test files without a cost check, several at once, in parts (one job took 11 to 14 minutes). Each file is
+  # in exactly one part (scripts/test-parts.mjs). For more parts, add a number here and change the parts of the job
+  # stress with it; one test of over four minutes (test/session.model.test.ts) sets how short a part can get.
   test-others-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -52,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -289,16 +290,27 @@ jobs:
           TAG: ${{ matrix.tag }}
         run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch and the start variables failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
 
-  # The whole suite in rounds, each with a new seed: CONTRIBUTING.md (top) says why and where the seed comes from;
+  # The whole suite in rounds, with new seeds: CONTRIBUTING.md (top) says why and where the seed comes from;
   # docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure. The number of rounds is
   # set here and only here: one on each push to main, so a red round shows a few minutes after the merge, and five
-  # every night, when nobody waits for it. Not on pull requests: a red round there is rarely the pull request's
-  # fault, and every merge would wait for it. CONTRIBUTING.md says what a red run on main becomes.
+  # every night, when nobody waits for it. Each round runs in the parts of `npm test` that test-others-part and
+  # test-costs run, each part in a job of its own with a seed of its own. Not on pull requests: a red round
+  # there is rarely the pull request's fault, and every merge would wait for it. CONTRIBUTING.md says what a red run on
+  # main becomes.
   stress:
     if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    # A round takes five to six minutes on the runner (2026-12-21: three rounds 15.6 minutes median, 18.3 at most).
-    timeout-minutes: ${{ github.event_name == 'schedule' && 40 || 15 }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        round: ${{ fromJSON(github.event_name == 'schedule' && '[1, 2, 3, 4, 5]' || '[1]') }}
+        tests:
+          - --half=others --part=1/4
+          - --half=others --part=2/4
+          - --half=others --part=3/4
+          - --half=others --part=4/4
+          - --half=costs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -308,7 +320,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - name: The whole suite with a new seed, once per round
+      - name: One part of a round, with a new seed
         env:
-          ROUNDS: ${{ github.event_name == 'schedule' && 5 || 1 }}
-        run: scripts/seed-sweep.sh "$ROUNDS"
+          SEED_SWEEP_ROUND: ${{ matrix.round }}
+        run: scripts/seed-sweep.sh 1 ${{ matrix.tests }}

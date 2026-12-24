@@ -43,7 +43,8 @@ of `main` and of the pull requests queued before it), and the queue squashes eac
 is merely behind `main` needs nothing: the queue's run tests it on the newest `main`. Only a conflict with `main` (`gh
 pr view <n> --json mergeStateStatus` says `DIRTY`) gets `origin/main` merged in and pushed (no rebase, no force-push),
 then its checks run again. The stress job runs the whole suite
-in rounds, each with a new seed, on each push to `main` and every night, not on pull requests (the job `stress` in
+in rounds, each in the parts CI runs `npm test` in and each part with a new seed, on
+each push to `main` and every night, not on pull requests (the job `stress` in
 `.github/workflows/ci.yml` sets how many rounds each gets): a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. The job `paseo-upstream` also runs only
