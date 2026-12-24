@@ -262,8 +262,13 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
   shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
-  No registry and no image from CI: the image is built on this computer only. A build again leaves the earlier
-  image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
+  No registry and no image from CI: the image is built on this computer only. A build ends with
+  a first, throwaway container of the new image: Podman then rewrites the owners of the image's files once, which takes some
+  minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits.
+- **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
+  once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your
+  own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes
+  them once. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
   once, nothing is built, no agent, terminal or command starts, and *Create Box…* opens the build dialog. You agree by
   confirming *Build Image…*, or *Set Up Box Mode…* in the app, whose dialog names the downloads too. From then on
@@ -271,9 +276,9 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   counts as agreed. `setup.sh on` in a terminal does not: it asks nothing and names no download, so press
   *Build Image…* once after it. The agreement is a file in the [data folder](reference.md#files-the-plugin-keeps);
   delete it and the plugin's images to be asked again (invariant B38).
-- **A box is up to date** when it runs the image of this plugin version: its name is
-  `localhost/paseo-agentbox-box:<plugin version>`, so after an update of the plugin every box shows *Update
-  available* until it is set up again from the new image. With an own Containerfile (below) it is the own image of
+- **A box is up to date** when it runs the present image of this plugin version,
+  `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
+  shows *Update available* until it is set up again. With an own Containerfile (below) it is the own image of
   its text now.
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox

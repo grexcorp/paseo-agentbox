@@ -6,7 +6,7 @@
 // podman-never-built is there, of an earlier version's box image (so the host has agreed to the image build); 125 when
 // `images` is a line of podman-fail.
 // `ps` prints the file
-// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it), unless $XDG_RUNTIME_DIR/podman-ps says otherwise:
+// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it; with the text `live` the boxes `run` made), unless $XDG_RUNTIME_DIR/podman-ps says otherwise:
 // `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
 // never ends, `grandchild` starts a program of its own that keeps the output open (its pid in grandchild-ps.pid) and
 // ends, `background` starts one that holds no output (`<its pid> <this pid>` in background-ps.pid) and ends. `image exists TAG` ends 0 when TAG is a line of
@@ -40,6 +40,7 @@
 // containers, by their names (125 when `ps` is a line of podman-fail). A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -53,6 +54,55 @@ if (args[0] === "info") {
     read("podman-info.json") ??
       JSON.stringify({ host: { security: { rootless: true } }, version: { Version: "5.4.2" } }),
   );
+  process.exit(0);
+}
+// The images as Podman keeps them: each line of podman-images is one built then, and only the last line of a name still
+// has it. `podman-foreign` holds further ones, a JSON array of `{ Id, Names, Created }`; `rmi` notes what it removed in
+// podman-removed. `images` with `--format=json`, `ps` without a filter, `rmi` and the first container of an image
+// (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs: `after` is how many of those came before.
+const imageId = (line) => createHash("sha256").update(line).digest("hex");
+const hostImages = () => {
+  const lines = (read("podman-images") ?? "").split("\n").filter(Boolean);
+  const removed = (read("podman-removed") ?? "").split("\n");
+  const created = Number(read("podman-image-created") ?? Math.floor(Date.now() / 1000));
+  return [
+    ...lines.map((tag, i) => ({
+      Id: imageId(`${i} ${tag}`),
+      Names: lines.lastIndexOf(tag) === i ? [tag] : null,
+      Created: created - lines.length + i,
+    })),
+    ...JSON.parse(read("podman-foreign") ?? "[]"),
+  ].filter(({ Id }) => !removed.includes(Id));
+};
+const imageNamed = (name) => hostImages().find(({ Names }) => Names?.includes(name))?.Id;
+const upkeep = () => {
+  const after = (read("podman-runs") ?? "").split("\n").filter(Boolean).length;
+  appendFileSync(join(dir, "podman-upkeep"), `${JSON.stringify({ argv: args, after })}\n`);
+};
+if (args[0] === "images" && args.includes("--format=json")) {
+  if ((read("podman-fail") ?? "").split("\n").includes("images")) process.exit(125);
+  const all = args.includes("--all");
+  process.stdout.write(JSON.stringify(hostImages().filter(({ Names }) => all || Names !== null)));
+  process.exit(0);
+}
+if (args[0] === "ps" && args.includes("--format=json")) {
+  upkeep();
+  const used = (read("podman-containers") ?? "").split("\n").filter(Boolean);
+  process.stdout.write(JSON.stringify(used.map((line) => ({ ImageID: JSON.parse(line).image ?? "" }))));
+  process.exit(0);
+}
+if (args[0] === "rmi") {
+  upkeep();
+  if ((read("podman-containers") ?? "").includes(args[1])) process.exit(2);
+  appendFileSync(join(dir, "podman-removed"), `${args[1]}\n`);
+  process.exit(0);
+}
+if (args[0] === "run" && args.includes("--entrypoint=/bin/true")) {
+  upkeep();
+  const behavior = (read("podman-ready") ?? "").trim();
+  if (behavior === "fail") process.exit(126);
+  while (behavior === "gate" && !existsSync(join(dir, "podman-ready-go")))
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
   process.exit(0);
 }
 if (args[0] === "images") {
@@ -74,7 +124,7 @@ const keep = (list) =>
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 const made = (state = "created") => {
   const id = String(containers().length + 1).padStart(64, "a");
-  keep([...containers(), { id, name: option("name"), run: runLabel, state }]);
+  keep([...containers(), { id, name: option("name"), run: runLabel, state, image: imageNamed(args.at(-1)) }]);
 };
 const setState = (name, state) => {
   if (containers().some((c) => c.name === name)) keep(containers().map((c) => (c.name === name ? { ...c, state } : c)));
@@ -128,6 +178,19 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     writeFileSync(join(dir, "background-ps.pid"), `${child.pid} ${process.pid}`);
     child.unref();
     process.stdout.write("[]");
+  } else if (read("podman-ps.json") === "live") {
+    // The boxes `run` made, from the images they were made from.
+    const box = (name) => /^paseo-agentbox-(.*?)(\.old)?$/.exec(name)?.[1];
+    process.stdout.write(
+      JSON.stringify(
+        containers().map((c) => ({
+          Names: [c.name],
+          Labels: { "paseo-agentbox.box": box(c.name) },
+          State: c.state,
+          ImageID: c.image,
+        })),
+      ),
+    );
   } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
   const fails = (read("podman-fail") ?? "").split("\n").includes("image");

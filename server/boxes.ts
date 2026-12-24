@@ -139,7 +139,7 @@ export class Boxes {
     const own = new OwnFiles({ command, daemonEnv, profile, dataDir: data.dir, ...timing });
     this.image = new BoxImage({ command, data, log, own, ...timing });
     // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
-    this.source = new BoxSource({ command, currentImage: () => this.image.listImage(), log, ...timing });
+    this.source = new BoxSource({ command, currentImage: () => this.image.currentId(), log, ...timing });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,

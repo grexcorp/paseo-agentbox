@@ -378,7 +378,7 @@ function container(name: unknown, port: Record<number, true> | { label: unknown 
     Names: [containerName(String(name))],
     Labels: { [BOX_LABEL]: name, other: "x", ...portLabel },
     State: state,
-    Image: IMAGE,
+    ImageID: IMAGE,
   };
 }
 
@@ -402,7 +402,7 @@ const validContainerArb = fc
       state,
     );
     return {
-      value: { ...extra, ...box, Image: current ? IMAGE : "localhost/other:old" } as Entry,
+      value: { ...extra, ...box, ImageID: current ? IMAGE : "another image" } as Entry,
       box: {
         name,
         state,

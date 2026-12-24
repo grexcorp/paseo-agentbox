@@ -88,12 +88,15 @@ function psDir(behavior: string): string {
   return dir;
 }
 
+/** The id of the image boxes start from now. */
+const CURRENT = "c".repeat(64);
+
 /** A container as `podman ps --format json` prints it, a built-in box unless the fields say otherwise. */
 const container = (box: string, fields: Record<string, unknown> = {}) => ({
   Names: [containerName(box)],
   Labels: { [BOX_LABEL]: box, other: "x" },
   State: "running",
-  Image: BOX_IMAGE,
+  ImageID: CURRENT,
   Id: "0123abc",
   ...fields,
 });
@@ -124,7 +127,12 @@ async function settledJobs(boxes: Boxes): Promise<BoxJob[]> {
 function listWith(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
-  const list = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
+  const list = new BoxSource({
+    command,
+    currentImage: async () => CURRENT,
+    log: (m) => logs.push(m),
+    ...(timeoutMs ? { timeoutMs } : {}),
+  });
   return { list, command, logs };
 }
 
@@ -741,7 +749,7 @@ test("B27: the list is Podman's boxes in the box list's form, with no log line",
     join(dir, "podman-ps.json"),
     JSON.stringify([
       container("web", port("web", "47100")),
-      container("db", { State: "exited", Image: "localhost/paseo-agentbox-box:old", ...port("db", "47199") }),
+      container("db", { State: "exited", ImageID: "f".repeat(64), ...port("db", "47199") }),
       // A preview port label outside PREVIEW_PORTS, or not written as the plugin writes one, gives no preview.
       container("low", port("low", "47099")),
       container("high", port("high", "47200")),

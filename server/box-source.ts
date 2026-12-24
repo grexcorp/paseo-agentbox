@@ -14,8 +14,8 @@ export interface BoxSourceOptions {
   /** The one runner of Podman, shared with the actions; it holds the stop check. */
   command: BoxCommand;
   /**
-   * The image boxes start from now (`BoxImage.listImage`), which a box has to run from to be up to date; null when it
-   * cannot be told. By default the image of this plugin version.
+   * The id of the image boxes start from now (`BoxImage.currentId`), which a box has to run from to be up to date; null
+   * when it cannot be told, as without this.
    */
   currentImage?: () => Promise<string | null>;
   log: (text: LogText) => void;
@@ -68,7 +68,7 @@ export class BoxSource {
       log(logLine`box list: exit ${outside(outcome.code)}`);
       return none;
     }
-    const image = this.options.currentImage === undefined ? undefined : await this.options.currentImage();
+    const image = (await this.options.currentImage?.()) ?? null;
     const list = boxListFromPodman(outcome.stdout, previewBase, image);
     if (!list.ok) {
       log(logLine`box list: ${outside(list.reason)}`);
