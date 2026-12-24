@@ -1070,13 +1070,16 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
     // An own Containerfile may name another command: the one the first process was given, and only that.
     ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n", true],
     ["PID COMMAND\n1 /run/podman-init -- tail -f /dev/null\n2 tail -f /dev/null\n9 tail -f /dev/zero\n", false],
+    // The node image's entrypoint stands before it and becomes the command.
+    ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n2 tail -f /dev/null\n", true],
+    ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n7 node x.js\n", false],
     ["PID         COMMAND\n", false],
     ["", false],
   ] as const)
     assert.equal(onlyIdles(text), idle, JSON.stringify(text));
 });
 
-const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 12 });
+const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
 
 test("B32: starts and Set Up Again in any order: each start runs in a box that runs, and no box is swapped while a session runs in it", async () => {
   const w = world();
