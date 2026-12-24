@@ -127,7 +127,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
   that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
   wrap and are refused without one, so the hooks are not their only cover: without the plugin (turned off, reloading,
-  crashed) or while Podman is missing, they fail in box mode instead of running on the host ([Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)).
+  crashed) they fail in box mode instead of running on the host; while Podman is missing, the plugin refuses every start, also outside box mode ([Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)).
 - Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the

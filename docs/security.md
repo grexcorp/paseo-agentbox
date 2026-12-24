@@ -652,8 +652,8 @@ What it does not close:
   refusal runs for them. One started without a wrap before the patch, by the same Paseo version, would be adopted as
   it is.
 - Another plugin's wrap. The patched Paseo starts a port script, a terminal or a worktree command behind any wrap a
-  plugin gives, not only the way into the box. In built-in mode the plugin refuses a start another plugin
-  wrapped first (invariant LW5); otherwise another plugin's wrap stands. A plugin runs in the daemon and is trusted as
+  plugin gives, not only the way into the box. The plugin refuses a start another plugin
+  wrapped first (invariant LW5); while Agentbox is off, another plugin's wrap stands. A plugin runs in the daemon and is trusted as
   such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.
