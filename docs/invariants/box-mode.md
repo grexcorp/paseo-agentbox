@@ -880,6 +880,7 @@ The daemon's `TMPDIR` is `/tmp/pb-<host uid>-<the boxes' uid>`, made by the boxe
 So with a `PASEO_HOME` too long for the terminal worker's socket the worker never falls back to `/tmp/paseo-<uid>`,
 which a Paseo of a host user with the same uid may own: Paseo, as of 0.21.6, takes `$TMPDIR/paseo-<uid>` before it
 (premise `terminal-socket`).
+Podman gets it too, in place of `/tmp/storage-run-<uid>`, which another user of the host may own (B4, B29, OS1).
 A folder of that name that is a link, no folder, not the boxes' user's or not mode 700, or a name too long for the
 socket, is left as it is: the daemon gets a new folder of the boxes' user from `mktemp`, and the starter says so on
 stderr.
@@ -985,7 +986,7 @@ nothing started).
 - "BM34: the host profile of a daemon with no variable of box mode: the host", "BM34: the host profile of a daemon
   with box mode complete", "BM34: the host profile of a daemon with box mode without the box homes' folder: refused",
   "BM34: the host profile of a daemon with a box homes' folder that is one of the other data roots: refused", "BM34: in
-  box mode Podman gets the socket and HOME only for CONTAINER_HOST as unix:// with an absolute path; the copies' folder
+  box mode Podman gets the socket, HOME and TMPDIR only for CONTAINER_HOST as unix:// with an absolute path; the copies' folder
   needs a socket folder other than /", "BM34: each setting of the boxes, set or not, reads the same in the profile of
   host", "BM34: a preview base the plugin's rule does not take is named and refused, and the default stands" in
   `test/host-profile.test.ts`

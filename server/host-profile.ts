@@ -48,9 +48,11 @@ const CONTAINER_HOST = "CONTAINER_HOST";
 /**
  * What Podman gets in box mode beside `BOX_COMMAND_ENV`: the socket, and `HOME` (Paseo's home there), below
  * which rootless Podman looks for its configuration; without `HOME` or `XDG_CONFIG_HOME` it fails at once, and box
- * mode's daemon has no `XDG_RUNTIME_DIR` to fall back on. The built-in way and the own starter both pass these.
+ * mode's daemon has no `XDG_RUNTIME_DIR` to fall back on. So also `TMPDIR`, the daemon's own folder: without both
+ * Podman's client takes `/tmp/storage-run-<uid>`, and fails at once when another user of the host made that first.
+ * The built-in way and the own starter both pass these.
  */
-export const BOX_MODE_PODMAN_ENV = Object.freeze([CONTAINER_HOST, "HOME"] as const);
+export const BOX_MODE_PODMAN_ENV = Object.freeze([CONTAINER_HOST, "HOME", "TMPDIR"] as const);
 
 /**
  * What the git wrapper (`box-mode/bin/git`, `git` on box mode's PATH) runs Git by, as its starter sets it: without

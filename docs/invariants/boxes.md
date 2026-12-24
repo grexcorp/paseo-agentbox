@@ -59,7 +59,7 @@ when `podman` is not there), and neither the log nor the answer holds any of Pod
 
 Podman gets exactly the arguments of B27, no shell, the folder `/`, and of the
 daemon's variables only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`, those that are set (and in
-box mode B29's `CONTAINER_HOST` and `HOME`): also not
+box mode B29's `CONTAINER_HOST`, `HOME` and `TMPDIR`): also not
 one Node adds from the daemon's own environment (`NODE_V8_COVERAGE`, left out by `childEnv` in `server/child-run.ts`).
 *Narrowed:* a daemon run under Node's permission model (`--permission`) has Node add its permission flags to the
 program's `NODE_OPTIONS`, whatever the plugin hands on, so that a Node program runs under them too
@@ -68,6 +68,10 @@ program's `NODE_OPTIONS`, whatever the plugin hands on, so that a Node program r
 **Test:**
 
 - "B4: Podman's environment holds only the allowed variables, and only those set"
+- "B220: in box mode Podman gets the daemon's TMPDIR, so its client never takes /tmp/storage-run-<uid>, which another
+  user may own; outside box mode it does not" (`test/boxes-interface.test.ts`), and with a real Podman "B220 box mode
+  with the plugin: the box list is read while /tmp/storage-run-<uid> belongs to another user"
+  (`test/box-mode/plugin.test.ts`)
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Podman"
   (`test/child-run.test.ts`)
 - "B27: the list is Podman's boxes in the box list's form, with no log line"
@@ -654,8 +658,9 @@ leaves its link, which still points only into the box's home, until *Delete Box*
 
 In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
 Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with
-it the daemon's `HOME` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its configuration), and
-outside box mode neither. *Create Box*, and *Delete Box* with data, first check the box
+it the daemon's `HOME` and `TMPDIR` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its
+configuration, and without `TMPDIR` when another user owns `/tmp/storage-run-<uid>`), and
+outside box mode none of them. *Create Box*, and *Delete Box* with data, first check the box
 homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
 nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
 job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and

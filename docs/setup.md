@@ -158,7 +158,7 @@ never named by a setting:
 
 - with fixed arguments and no shell, in the folder `/`, as the daemon user;
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
-  (those that are set; in box mode also `CONTAINER_HOST` and `HOME`), so rootless Podman works and nothing else is passed on;
+  (those that are set; in box mode also `CONTAINER_HOST`, `HOME` and `TMPDIR`), so rootless Podman works and nothing else is passed on;
 - for at most 5 seconds: then the process group (Podman and what it started in it) is killed; after a normal end
   nothing is killed;
 - reading at most 1 MiB of its standard output (more counts as a failure, and the process group is killed then, as at
@@ -780,6 +780,10 @@ When a folder of that name is not the boxes' user's with mode 700 (invariant BM3
 gives the daemon a new folder from `mktemp` instead and says so in its log. The folder stays after the daemon stops;
 `/tmp` is emptied at the next boot.
 
+The plugin's Podman calls get this `TMPDIR` too. The daemon has no `XDG_RUNTIME_DIR`, and without either Podman takes
+`/tmp/storage-run-<uid>`, again with the uid the daemon sees: when another user of the host owns that folder, every
+call fails with exit 1 ("... exists and it is not writeable only by the current user").
+
 `TMPDIR` is a path of the host. Built-in boxes get only the variables they name, so it does not reach them.
 
 ## Box mode: built-in boxes
@@ -804,7 +808,9 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image
   build and every start go over the socket
   ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). With it they get the daemon's `HOME`
-  (Paseo's home), below which rootless Podman looks for its configuration. Outside box mode they get neither.
+  (Paseo's home), below which rootless Podman looks for its configuration, and its `TMPDIR`
+  ([Box mode: the daemon's temporary folder](#box-mode-the-daemons-temporary-folder)). Outside box mode they get none
+  of the three.
 - **The project folder** must lie in a data root (not be one), and not in the box homes' folder; else *Create Box*
   fails as *no project folder*. The other rules for the folder stay.
 - **Worktrees.** Paseo's worktrees folder of a project is mounted only under the rules of the data roots: it lies in
