@@ -208,7 +208,9 @@ export class Boxes {
 
   /** Resolves once every action, image build and swap being ended (`settleSwaps`) is through (the tests wait on it). */
   async settled(): Promise<void> {
-    await Promise.all([this.actions.settled(), this.image.settled(), this.swaps]);
+    await Promise.all([this.actions.settled(), this.swaps]);
+    // Last: an ended action has the old images go.
+    await this.image.settled();
   }
 
   /** The build the user confirmed (`BoxImage.build`); answers at once, its progress comes with the answer's image line. */
@@ -264,7 +266,9 @@ export class Boxes {
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();
     const asks = image?.askFirst === true;
-    if (!asks && (this.image.job()?.state !== "failed" || image?.present === true)) return false;
+    const failed = this.image.job()?.state === "failed" && image?.present !== true;
+    // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing.
+    if (!asks && !failed && this.image.missed() === null) return false;
     const state = boxStateFolder(this.options.data, NO_BOX);
     if ((await creationMark(state)) !== "running")
       await markMissing(state, asks ? CREATE_NOT_ALLOWED : CREATE_IMAGE_FAILED);

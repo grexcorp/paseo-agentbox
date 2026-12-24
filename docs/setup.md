@@ -264,7 +264,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
   No registry and no image from CI: the image is built on this computer only. A build ends with
   a first, throwaway container of the new image: Podman then rewrites the owners of the image's files once, which takes some
-  minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits.
+  minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits, and an agent, terminal or command
+  started then may take that long or fail; those that run already go on.
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
   once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your
   own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes

@@ -7,10 +7,13 @@ import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import {
+  hostImages,
   podmanAllImagesArgv,
   podmanBoxImagesArgv,
   podmanRemoveImageArgv,
   podmanUsedImagesArgv,
+  usedImages,
+  type HostImage,
   type PodmanArgv,
 } from "./podman-boxes";
 
@@ -29,18 +32,6 @@ const REMOVE_LIMITS: RunLimits = { timeoutMs: 5 * 60_000, maxBytes: 64 * 1024, w
 
 const idSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const noteSchema = z.object({ images: z.array(z.object({ id: idSchema, ready: z.boolean() })) });
-const imagesSchema = z.array(
-  z.object({ Id: idSchema, Names: z.array(z.string()).nullish(), Created: z.number().nullish() }),
-);
-const usedSchema = z.array(z.object({ ImageID: z.string() }));
-
-/** An image as Podman lists it. */
-export interface HostImage {
-  id: string;
-  names: readonly string[];
-  /** When it was built, in ms since 1970; null when Podman does not say. */
-  createdAt: number | null;
-}
 
 /** Whether `name` is one a build of the plugin gave, of any version. */
 const pluginName = (name: string): boolean =>
@@ -58,10 +49,10 @@ export class BoxImageStore {
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
-  /** The image `name` means now, or null when there is none or Podman gave no list. Never throws. */
-  async named(name: string, left?: Deadline): Promise<HostImage | null> {
+  /** The image `name` means now, null when there is none, undefined when Podman gave no list. Never throws. */
+  async named(name: string, left?: Deadline): Promise<HostImage | null | undefined> {
     const images = await this.images(podmanBoxImagesArgv(), left);
-    return images?.find((image) => image.names.includes(name)) ?? null;
+    return images === null ? undefined : (images.find((image) => image.names.includes(name)) ?? null);
   }
 
   /** Notes the images that have a name of the plugin now, before a build takes it from them. Never throws. */
@@ -124,37 +115,23 @@ export class BoxImageStore {
   }
 
   /** The ids of the images any container uses, also a stopped one or one that is no box; null without an answer. */
-  private async used(): Promise<Set<string> | null> {
-    const containers = usedSchema.safeParse(await this.listed(podmanUsedImagesArgv()));
-    return containers.success ? new Set(containers.data.map(({ ImageID }) => ImageID)) : null;
+  private used(): Promise<Set<string> | null> {
+    return this.listed(podmanUsedImagesArgv(), usedImages);
   }
 
-  private async images(argv: PodmanArgv, left?: Deadline): Promise<HostImage[] | null> {
-    const images = imagesSchema.safeParse(await this.listed(argv, left));
-    if (!images.success) return null;
-    return images.data.map(({ Id, Names, Created }) => ({
-      id: Id,
-      names: Names ?? [],
-      createdAt: typeof Created === "number" ? Created * 1000 : null,
-    }));
+  private images(argv: PodmanArgv, left?: Deadline): Promise<HostImage[] | null> {
+    return this.listed(argv, hostImages, left);
   }
 
-  /** The JSON a list of Podman's printed; undefined when it gave none. */
-  private async listed(argv: PodmanArgv, left?: Deadline): Promise<unknown> {
-    if (left?.passed) return undefined;
+  /** What `read` makes of the list Podman printed; null when it gave none. */
+  private async listed<T>(argv: PodmanArgv, read: (stdout: string) => T | null, left?: Deadline): Promise<T | null> {
+    if (left?.passed) return null;
     const timeoutMs = left?.limit(LIST_LIMITS.timeoutMs) ?? LIST_LIMITS.timeoutMs;
     const run = await this.options.command.podman(argv, { ...LIST_LIMITS, timeoutMs });
     return ProgramAnswer.ofRun(run).read({
-      refused: () => undefined,
-      failed: () => undefined,
-      answer: ({ code, stdout }): unknown => {
-        if (code !== 0) return undefined;
-        try {
-          return JSON.parse(stdout) as unknown;
-        } catch {
-          return undefined;
-        }
-      },
+      refused: () => null,
+      failed: () => null,
+      answer: ({ code, stdout }) => (code === 0 ? read(stdout) : null),
     });
   }
 

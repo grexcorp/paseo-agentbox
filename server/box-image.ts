@@ -12,6 +12,7 @@ import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJob
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
 import { BoxImageStore } from "./box-image-store";
+import { BoxWork } from "./box-work";
 import { BuildConsent } from "./build-consent";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -81,6 +82,8 @@ export function boxImageName(image: string): boolean {
 
 /** How long the image check may take. */
 export const IMAGE_CHECK_TIMEOUT_MS = 5_000;
+/** How long an image's first container waits for the steps of the actions under way: as long as the shortest may take. */
+const STEPS_WAIT_MS = 2 * 60_000;
 /** The most read of the build's output, only to drain it; it is never kept. */
 const BUILD_OUTPUT_BYTES = 64 * 1024;
 
@@ -115,9 +118,11 @@ export interface BoxImageOptions {
 
 /** How a build, or one step of it, ended: null for well. */
 interface BuildEnd {
-  failure: ImageJob["reason"];
+  failure: ImageJobFailure | null;
   detail: LogText;
 }
+
+const READY: BuildEnd = { failure: null, detail: outside("") };
 
 /** How a build that a box waits for ended: the image, or why there is none, also as the user was never asked. */
 export type FreshImage =
@@ -138,11 +143,13 @@ export class BoxImage {
   readonly consent: BuildConsent;
   /** The plugin's images by id: which one a name means, and the old ones. */
   private readonly store: BoxImageStore;
-  /** The step of `ready` under way. */
-  private preparing: Promise<unknown> | null = null;
-  /** The clean-up under way or last, and whether another one is to follow it. */
+  /** The boxes' actions, which wait while an image is made ready or old ones go. */
+  readonly work = new BoxWork(() => this.tidyNow());
+  /** The image that could not be made ready last, and why. */
+  private notReady: { image: string; failure: ImageJobFailure } | null = null;
+  /** The clean-up under way or last, and whether one is to come. */
   private tidied: Promise<void> = Promise.resolve();
-  private tidyNext = false;
+  private untidy = false;
 
   constructor(private readonly options: BoxImageOptions) {
     this.now = options.now ?? wallMs;
@@ -207,10 +214,20 @@ export class BoxImage {
     return target.ok ? target.image : null;
   }
 
-  /** The id of the image boxes start from now, or null when it is not there or cannot be told. Never throws. */
-  async currentId(): Promise<string | null> {
+  /**
+   * The id of the image boxes start from now, for the box list: null when it is not there or its Containerfile is not
+   * usable, undefined when Podman did not say. Never throws.
+   */
+  async currentId(): Promise<string | null | undefined> {
     const name = await this.listImage();
-    return name === null ? null : ((await this.store.named(name))?.id ?? null);
+    if (name === null) return null;
+    const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
+    try {
+      const image = await this.store.named(name, left);
+      return image === undefined ? undefined : (image?.id ?? null);
+    } finally {
+      left.release();
+    }
   }
 
   /** Whether the image boxes start from now is there and was built within `RECENT_IMAGE_MS`. Never throws. */
@@ -222,30 +239,47 @@ export class BoxImage {
     return age >= 0 && age < RECENT_IMAGE_MS;
   }
 
+  /** Why the last try to have the image `image` ready for boxes failed (`ready`), or null when none did since. */
+  missed(image?: string): ImageJobFailure | null {
+    return this.notReady !== null && (image ?? this.notReady.image) === this.notReady.image
+      ? this.notReady.failure
+      : null;
+  }
+
   /**
    * Has the image `image`, which is there, ready for boxes: a throwaway container of it makes Podman rewrite the owners
    * of its files, once for each image (`podmanReadyArgv`). That takes minutes, in which Podman answers no other call,
    * so it is a build's last step, before the build counts as done; else it runs only for an image that a build left
-   * without it. One at a time. Null once it is ready, else why not. Never throws.
+   * without it. The boxes' actions wait meanwhile, and it waits for the steps of those under way (`BoxWork.alone`).
+   * Null once it is ready, else why not. Never throws.
    */
   async ready(image: string, left: Deadline): Promise<ImageJobFailure | null> {
     return (await this.prepare(image, left)).failure;
   }
 
   private async prepare(image: string, left: Deadline): Promise<BuildEnd> {
-    // Looked at and set in one go, so of two that waited only one begins.
-    while (this.preparing !== null) await this.preparing;
-    const run = this.prepareNow(image, left);
-    const step = run.finally(() => {
-      if (this.preparing === step) this.preparing = null;
-    });
-    this.preparing = step;
-    return step;
+    if (await this.isReady(image, left)) return READY;
+    const { command } = this.options;
+    const end = await this.work.alone(
+      // Asked again: another one may have made it ready meanwhile.
+      async () => ((await this.isReady(image, left)) ? READY : this.firstContainer(image, left)),
+      async (idle) => {
+        const wait = command.deadline(STEPS_WAIT_MS);
+        await wait.wait(() => idle, { resolve: undefined });
+        wait.release();
+      },
+    );
+    this.notReady = end.failure === null ? null : { image, failure: end.failure };
+    return end;
   }
 
-  private async prepareNow(image: string, left: Deadline): Promise<BuildEnd> {
-    const id = (await this.store.named(image, left))?.id ?? null;
-    if (id !== null && (await this.store.ready(id))) return { failure: null, detail: outside("") };
+  private async isReady(image: string, left: Deadline): Promise<boolean> {
+    const id = (await this.store.named(image, left))?.id;
+    return id !== undefined && (await this.store.ready(id));
+  }
+
+  private async firstContainer(image: string, left: Deadline): Promise<BuildEnd> {
+    const id = (await this.store.named(image, left))?.id;
     if (left.passed) return { failure: "timed out", detail: logLine`timeout` };
     const limits: RunLimits = {
       timeoutMs: left.limit(left.ms),
@@ -256,36 +290,39 @@ export class BoxImage {
     const run = await this.options.command.podman(podmanReadyArgv(image), limits);
     if (!run.ok) return { failure: FAILURES[run.kind], detail: logLine`first container: ${run.reason}` };
     if (run.code !== 0) return { failure: BUILD_FAILED, detail: logLine`first container: exit ${outside(run.code)}` };
-    if (id !== null) await this.store.markReady(id);
-    return { failure: null, detail: outside("") };
-  }
-
-  /**
-   * Resolves once no step of `ready` is under way, null when none is: Podman answers nothing meanwhile, so a box's
-   * action waits here rather than run into a limit of its own. Never throws.
-   */
-  prepared(): Promise<void> | null {
-    if (this.preparing === null) return null;
-    return (async () => {
-      while (this.preparing !== null) await this.preparing;
-    })();
+    if (id !== undefined) await this.store.markReady(id);
+    return READY;
   }
 
   /**
    * Removes the plugin's old images no container uses any more (`BoxImageStore.tidy`), after a build and after each
-   * box that was replaced or deleted. In the background: a box's action does not wait for some GB to go. Never throws.
+   * box that was replaced or deleted. In the background, and only while no action and no build is under way: one of
+   * them may be about to start a box from an image no container uses yet. Never throws.
    */
   tidy(): void {
-    if (this.tidyNext) return;
-    this.tidyNext = true;
-    this.tidied = this.tidied.then(async () => {
-      await this.prepared();
-      this.tidyNext = false;
-      if (this.options.command.stopping) return;
-      const target = await this.target(true);
-      // Without the own Containerfile's text it is not known which own image boxes start from now.
-      if (target.ok) await this.store.tidy([BOX_IMAGE, target.image]);
-    });
+    this.untidy = true;
+    this.tidyNow();
+  }
+
+  private tidyNow(): void {
+    if (!this.untidy || !this.work.none || this.latest?.job.state === "running" || this.options.command.stopping)
+      return;
+    this.untidy = false;
+    this.tidied = this.tidied.then(() =>
+      this.work.alone(
+        async () => {
+          // One began since: the last to end calls again.
+          if (!this.work.none || this.latest?.job.state === "running") {
+            this.untidy = true;
+            return;
+          }
+          const target = await this.target(true);
+          // Without the own Containerfile's text it is not known which own image boxes start from now.
+          if (target.ok) await this.store.tidy([BOX_IMAGE, target.image]);
+        },
+        () => Promise.resolve(),
+      ),
+    );
   }
 
   /**

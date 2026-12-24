@@ -34,6 +34,7 @@ import {
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
 import { fixtureImageId, nodeFolder, podmanFolder } from "./box-fixtures";
+import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -304,6 +305,30 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
   assert.equal(boxRuns(runs)[0]!.at(-1), ownImageName(changed));
   ps(fixtureImageId(ownImageName(changed), 4));
   assert.equal(await current(), true);
+});
+
+test("B214: an own Containerfile edited while its image is made ready does not cost the box that image", async () => {
+  const w = world({ containerfile: OWN });
+  w.project("web");
+  writeFileSync(join(w.run, "podman-ready"), "gate");
+  const upkeep = () => {
+    const file = join(w.run, "podman-upkeep");
+    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line) as { argv: string[]; after: number });
+  };
+  const made = w.act({ action: "new", name: "web", project: "prj_web" });
+  await until(() => upkeep().some(({ argv }) => argv.includes("--entrypoint=/bin/true")), "the first container");
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, `${OWN}RUN true\n`);
+  writeFileSync(join(w.run, "podman-ready-go"), "");
+  assert.equal((await made).state, "done", w.logs.join("\n"));
+  await w.image.settled();
+  const runs = w.podmanRuns();
+  const started = runs.findIndex((argv) => argv[0] === "run" && !argv.includes("--rm"));
+  assert.equal(runs[started]!.at(-1), ownImageName(OWN));
+  const early = upkeep().filter(({ argv, after }) => argv[0] === "rmi" && after <= started);
+  assert.deepEqual(early, [], "no image goes before the box runs");
+  const own = fixtureImageId(ownImageName(OWN), 2);
+  assert.ok(!upkeep().some(({ argv }) => argv[0] === "rmi" && argv[1] === own), "the box uses it now");
 });
 
 test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is no JSON object starts nothing", async () => {

@@ -52,6 +52,7 @@ import {
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
+import type { BoxLease } from "./box-work";
 import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { boxSwapText, parseBoxSwap, SWAP_FILE, type BoxSwap } from "./box-swap";
 import { readCertificates, type CaFile } from "./ca-file";
@@ -161,7 +162,7 @@ export interface BuiltInBoxesOptions {
    * The image line's build, which *Set Up Again* runs first or joins, and *Create Box* when the image is not there yet;
    * and the image a new box starts from.
    */
-  image: Pick<BoxImage, "fresh" | "job" | "target" | "recent" | "ready" | "prepared" | "tidy">;
+  image: Pick<BoxImage, "fresh" | "job" | "target" | "recent" | "ready" | "missed" | "tidy" | "work">;
   /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
@@ -721,7 +722,7 @@ export class BuiltInBoxes {
     source: Pick<BoxSource, "read">,
   ): Promise<Failed | null> {
     if (!(await this.hasRecord(name))) return null;
-    await this.options.image.prepared();
+    await this.options.image.work.opened();
     const list = await source.read();
     if (!list.available) {
       // The list does not say why: a stop, a refused Podman (B16, B26) or none there ends the next step alike.
@@ -759,14 +760,15 @@ export class BuiltInBoxes {
     timeoutMs: number,
     choice: HomeChoice | null = null,
   ): Promise<BoxOutcome> {
-    await this.options.image.prepared();
+    const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.make(name, projectId, projects, deadline, choice);
+      return await this.make(name, projectId, projects, deadline, choice, lease);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
+      lease.end();
     }
   }
 
@@ -776,6 +778,7 @@ export class BuiltInBoxes {
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
     choice: HomeChoice | null,
+    lease: BoxLease,
   ): Promise<BoxOutcome> {
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
@@ -828,7 +831,7 @@ export class BuiltInBoxes {
     // The image before anything of the box is made, built when it is not there (B150): a build that fails leaves
     // nothing of the box. The build has a limit of its own: the creation's steps after it get what was left of the
     // job's time when it began.
-    const chosen = await this.newImage(name, left);
+    const chosen = await this.newImage(name, left, lease);
     if ("kind" in chosen) return chosen;
     const rest = this.options.command.deadline(chosen.left);
     try {
@@ -1194,20 +1197,21 @@ export class BuiltInBoxes {
    * step. Never throws.
    */
   async renew(name: string, timeoutMs: number, from: RenewImage = "build"): Promise<BoxOutcome> {
-    await this.options.image.prepared();
+    const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.remake(name, from, deadline);
+      return await this.remake(name, from, deadline, lease);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
       this.swapping.delete(name);
       deadline.release();
       this.options.image.tidy();
+      lease.end();
     }
   }
 
-  private async remake(name: string, from: RenewImage, left: Deadline): Promise<BoxOutcome> {
+  private async remake(name: string, from: RenewImage, left: Deadline, lease: BoxLease): Promise<BoxOutcome> {
     const { command, data, log } = this.options;
     if (!(await this.hasRecord(name))) return noFolder("the box has no record");
     // One cut off before comes to its end first; the record is read after it, as that may write it back.
@@ -1240,7 +1244,7 @@ export class BuiltInBoxes {
 
     // The image first: a build that fails leaves the box as it was. A build under way is joined.
     const build = from === "build" || (from === "recent" && !(await this.options.image.recent(left)));
-    const built = build ? await this.build(left) : await this.newImage(name, left);
+    const built = build ? await this.build(left, lease) : await this.newImage(name, left, lease);
     if (typeof built !== "string" && "kind" in built) return built;
     const image = typeof built === "string" ? built : built.image;
 
@@ -1633,7 +1637,7 @@ export class BuiltInBoxes {
    * The project folder stays. Never throws.
    */
   async remove(name: string, withData: boolean, timeoutMs: number): Promise<BoxOutcome> {
-    await this.options.image.prepared();
+    const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.drop(name, withData, deadline);
@@ -1642,6 +1646,7 @@ export class BuiltInBoxes {
     } finally {
       deadline.release();
       this.options.image.tidy();
+      lease.end();
     }
   }
 
@@ -1715,24 +1720,28 @@ export class BuiltInBoxes {
    * build runs within its own limit, not the job's. Ends with the image and the ms that were left of the
    * job's time when that began; or how the job ends.
    */
-  private async newImage(name: string, left: Deadline): Promise<{ image: string; left: number } | BoxOutcome> {
+  private async newImage(
+    name: string,
+    left: Deadline,
+    lease: BoxLease,
+  ): Promise<{ image: string; left: number } | BoxOutcome> {
     // The plugin's image first: in box mode the own Containerfile is read in a container of it.
     const plugin = await this.imageThere(podmanImageExistsArgv(), left);
     if (typeof plugin !== "boolean") return plugin;
     if (plugin) {
       const target = await this.options.image.target(false, left);
       if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
-      if (target.own === null) return this.readyImage(target.image, left);
+      if (target.own === null) return this.readyImage(name, target.image, left, lease);
       const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
       if (typeof own !== "boolean") return own;
-      if (own) return this.readyImage(target.image, left);
+      if (own) return this.readyImage(name, target.image, left, lease);
     }
     const last = this.options.image.job();
     if (name === NO_BOX && last?.state === "failed" && last.reason !== null) return buildFailed(last.reason);
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {
-      const image = await this.build(during);
+      const image = await this.build(during, lease);
       return typeof image === "string" ? { image, left: ms } : image;
     } finally {
       during.release();
@@ -1740,11 +1749,21 @@ export class BuiltInBoxes {
   }
 
   /** The image `image`, which is there, once boxes start from it at once; `newImage`'s end. */
-  private async readyImage(image: string, left: Deadline): Promise<{ image: string; left: number } | BoxOutcome> {
+  private async readyImage(
+    name: string,
+    image: string,
+    left: Deadline,
+    lease: BoxLease,
+  ): Promise<{ image: string; left: number } | BoxOutcome> {
+    // The neutral box starts no such step after one that failed, as it starts no build then.
+    const missed = name === NO_BOX ? this.options.image.missed(image) : null;
+    if (missed !== null) return buildFailed(missed);
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {
+      lease.pause();
       const failure = await this.options.image.ready(image, during);
+      await lease.resume();
       return failure === null ? { image, left: ms } : buildFailed(failure);
     } finally {
       during.release();
@@ -1762,10 +1781,12 @@ export class BuiltInBoxes {
    * The image line's build (`BoxImage.fresh`) within `left`: a build under way is joined. Ends with the image it made,
    * or how the job ends, the build's fixed reason as the job's.
    */
-  private async build(left: Deadline): Promise<string | BoxOutcome> {
+  private async build(left: Deadline, lease: BoxLease): Promise<string | BoxOutcome> {
+    lease.pause();
     const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
       resolve: { ok: false, failure: "timed out" } as const,
     });
+    await lease.resume();
     return built.ok ? built.image : buildFailed(built.failure);
   }
 
@@ -1840,8 +1861,8 @@ export class BuiltInBoxes {
 
   /** *Stop* or *Start*: one Podman step on the box's container, within `timeoutMs`. Never throws. */
   async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
-    const prepared = this.options.image.prepared();
-    if (prepared !== null) await prepared;
+    const begun = this.options.image.work.begin();
+    const lease = begun instanceof Promise ? await begun : begun;
     const left = this.options.command.deadline(timeoutMs);
     try {
       if (this.settling.has(name)) await this.settling.get(name);
@@ -1851,6 +1872,7 @@ export class BuiltInBoxes {
       return done();
     } finally {
       left.release();
+      lease.end();
     }
   }
 

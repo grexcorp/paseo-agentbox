@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -535,10 +535,14 @@ button can't be pressed, and the list is read every 2 s.
 after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
 --network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
-*Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own limits.
+*Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own
+limits (`server/box-work.ts`); it waits before for the steps of those under way, at most 2 minutes. After it failed the
+neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
+5 s is a failed box list with a log line, never boxes out of date.
 An image that is there without it (a build cut off, an own Containerfile taken away again) gets it before the next box starts from it.
 
-**Old images** go after a build, a *Set Up Again* and a *Delete*, in the background (`BoxImageStore.tidy`): exactly
+**Old images** go after a build, a *Set Up Again* and a *Delete*, in the background
+and only while no such action and no build is under way (`BoxImageStore.tidy`): exactly
 `rmi <id>`, never with `--force` and never a general prune, for each image the plugin noted by its id
 (`box-images.json` in the data folder: whatever has one of the plugin's image names before a build or at a clean-up)
 that no container uses, also none that is no box, that has no name but the plugin's, and that is not the present one
@@ -586,9 +590,14 @@ build dialog says so.
   plugin's image of an earlier version goes, and one somebody also gave a name of their own stays", "B214: nothing is
   removed while the present image is not there or Podman gives no list", "B214: a build ends with the first container of its
   image, in a box's user namespace, before any box is touched; one that fails fails the build", "B214: an action that begins
-  while the image's first container runs waits for it, however long, and ends well" (`test/built-in-boxes.test.ts`)
+  while the image's first container runs waits for it, however long, and ends well", "B214: an own Containerfile edited
+  while its image is made ready does not cost the box that image", "B214: a list of images Podman does not give is no
+  list of boxes, never boxes out of date", "B214: after a failed first container the neutral box does not try it again by itself"
+  (`test/built-in-boxes.test.ts`, `test/own-files.test.ts`)
+- "B214: the first container of an image waits for the steps under way, not for an action that waits for the image, and
+  actions that begin wait for it", "B214: old images go only once no action is under way" (`test/box-work.test.ts`)
 - "B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date,
-  and the old image goes with its last box" (`test/box-mode/box-image.test.ts`)
+  and the old image goes with its last box" (`test/box-mode/image-build.test.ts`)
 - "B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so"
   (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and

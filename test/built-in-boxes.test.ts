@@ -4086,3 +4086,25 @@ test("B214: an action that begins while the image's first container runs waits f
   );
   await w.image.settled();
 });
+
+test("B214: a list of images Podman does not give is no list of boxes, never boxes out of date", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-fail"), "images\n");
+  w.logs.length = 0;
+  assert.deepEqual(await w.current(), {});
+  assert.deepEqual(w.logs, ["box list: the box image could not be read"]);
+});
+
+test("B214: after a failed first container the neutral box does not try it again by itself", async () => {
+  const w = await twoBoxes();
+  writeFileSync(join(w.run, "podman-ready"), "fail");
+  assert.equal((await w.builtIn.renew("web", 60_000)).kind, "failed");
+  const tried = firstContainers(w.run).length;
+  const made = await w.builtIn.create(NO_BOX, null, async () => [], 60_000);
+  assert.equal(made.kind === "failed" && made.failure, "imageBuildFailed");
+  assert.equal(firstContainers(w.run).length, tried);
+  // A project's box does, and then the neutral one is made too.
+  rmSync(join(w.run, "podman-ready"));
+  assert.equal((await w.builtIn.renew("web", 60_000, "there")).kind, "done");
+  assert.equal((await w.builtIn.create(NO_BOX, null, async () => [], 60_000)).kind, "done");
+});

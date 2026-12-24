@@ -669,6 +669,44 @@ export function podmanUsedImagesArgv(): PodmanArgv {
   return podman(["ps", "--all", "--format=json"]);
 }
 
+/** An image as Podman lists it. */
+export interface HostImage {
+  id: string;
+  names: readonly string[];
+  /** When it was built, in ms since 1970; null when Podman does not say. */
+  createdAt: number | null;
+}
+
+/** The images in the output of `podmanBoxImagesArgv` or `podmanAllImagesArgv`; null when it is no such list. Pure. */
+export function hostImages(stdout: string): HostImage[] | null {
+  const entries = jsonArray(stdout);
+  if (entries === null) return null;
+  const images: HostImage[] = [];
+  for (const entry of entries) {
+    const { Id, Names, Created } = (entry ?? {}) as Record<string, unknown>;
+    const names = Names ?? [];
+    if (typeof Id !== "string" || !CONTAINER_ID.test(Id) || !Array.isArray(names)) return null;
+    images.push({ id: Id, names: names.map(String), createdAt: typeof Created === "number" ? Created * 1000 : null });
+  }
+  return images;
+}
+
+/** The ids of the images in the output of `podmanUsedImagesArgv`; null when it is no such list. Pure. */
+export function usedImages(stdout: string): Set<string> | null {
+  const ids = jsonArray(stdout)?.map((entry) => (entry as { ImageID?: unknown } | null)?.ImageID) ?? null;
+  // One that is not told may be any image: then none is known to be unused.
+  return ids === null || !ids.every((id) => typeof id === "string") ? null : new Set(ids);
+}
+
+function jsonArray(stdout: string): unknown[] | null {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    return Array.isArray(parsed) ? (parsed as unknown[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Removes the image `id`, and the ones without a name it alone was built on. Without `--force`, so Podman refuses while
  * a container uses it. Pure.
