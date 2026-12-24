@@ -53,7 +53,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
  *    `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* it says so once on its error output and
- *    waits until that job ends, at most `SWAP_WAIT_MS`, then writes its session file and reads the job anew. Each side writes before it reads, so one of the two always sees the
+ *    waits until that job ends, at most `SWAP_WAIT_MS`. It goes in only while its session file is there. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
  *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
  * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so
@@ -480,15 +480,15 @@ const me = holderOf(process.pid);
 if (me === null) fail("lock");
 leave = () => rmSync(mine, { force: true });
 process.on("exit", () => leave());
-/** The job that holds the box now (\`jobIn\`), or null. */
-function jobNow() {
+/** The job the job file names (\`jobIn\`), or null. */
+function jobRead() {
   try {
     return jobIn(readFileSync(join(state, JOB_FILE), "utf8"));
   } catch (error) {
     return error.code === "ENOENT" ? null : fail("lock");
   }
 }
-/** Writes the own session file, then reads the job: only a null after a write lets the start go in. */
+/** Writes the own session file. */
 function hold() {
   try {
     mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
@@ -496,9 +496,25 @@ function hold() {
   } catch {
     fail("lock");
   }
-  return jobNow();
 }
-let job = hold();
+/** Whether the own session file is there and whole: a job that met it still empty may have dropped it. */
+function holding() {
+  try {
+    return readFileSync(mine, "utf8") === me;
+  } catch {
+    return false;
+  }
+}
+/** The job that holds the box now; null, on which the start goes in, only with the own file there before the look. */
+function jobNow() {
+  for (;;) {
+    const job = jobRead();
+    if (job !== null || holding()) return job;
+    hold();
+  }
+}
+hold();
+let job = jobNow();
 if (job === "alone") fail("busy");
 
 /** The parent's pid as the kernel has it now (\`process.ppid\` is read once at start). */
@@ -530,8 +546,7 @@ const parentGone = () => {
     if (job === "alone" || Date.now() - since > SWAP_WAIT_MS) fail("busy");
     if (parentGone()) quit();
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
-    // Anew after the wait: the job may have met the file while it was still empty, and removed it.
-    job = jobNow() ?? hold();
+    job = jobNow();
   }
   const mark = join(state, CREATING_FILE);
   let told = false;

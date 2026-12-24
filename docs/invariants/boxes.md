@@ -1088,7 +1088,7 @@ In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`serve
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
 outcome, never a word in its output), and the job file goes.
-*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first, removing no file there, and runs
+*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
 ` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
@@ -1103,8 +1103,9 @@ later. *Stop* and *Delete* do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
-is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time is
-removed and counts for nothing; an entry no starter made (another name, a folder) counts for nothing too (a folder
+is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time counts
+for nothing, and is removed once a job on the box ended done, not before: the watcher of a starter that was killed ends
+the session only while its file is there; an entry no starter made (another name, a folder) counts for nothing too (a folder
 stays).
 While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.
@@ -1118,7 +1119,9 @@ While such a job holds the box its job file stands, so no own starter goes in (i
   built and the box as it was", "B32: a background fetch of the app that began while the image was built is ended before
   the swap and doesn't keep the box", "B32: a session file that is still empty as Set Up Again looks at the click stays,
   so the session that writes it then holds the box", "B32: what an ended session leaves in the box for a moment, as a
-  background fetch whose starter was killed, doesn't keep it", "B32: Set Up Again holds the box while it swaps the container: the job file names the
+  background fetch whose starter was killed, doesn't keep it", "B32: the session file of a starter that was killed
+  stays while its box is not swapped, as the starter's watcher ends the session only while it is there", "B32: Set Up
+  Again holds the box while it swaps the container: the job file names the
   daemon by pid and start time and says that a start may wait; it goes with the job", "B32: a start while Set Up Again
   swaps the box waits and then runs in the new box", "B32: a program that runs in the box without a session keeps Set Up
   Again from swapping it: in use, the box as it was, a paused one paused", "B32: only a box's first process and its sleep

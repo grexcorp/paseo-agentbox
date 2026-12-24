@@ -914,6 +914,21 @@ test("B32: what an ended session leaves in the box for a moment, as a background
   assert.deepEqual(steps(w).slice(0, 5), ["build", "ps", "top", "top", "stop"]);
 });
 
+test("B32: the session file of a starter that was killed stays while its box is not swapped, as the starter's watcher ends the session only while it is there", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const sessions = join(w.dataDir, "boxes", "web", SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, "4194305"), "4194305 1");
+  writeFileSync(join(w.run, "podman-top"), "57          git fetch\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "inUse");
+  assert.deepEqual(readdirSync(sessions), ["4194305"]);
+  rmSync(join(w.run, "podman-top"));
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(readdirSync(sessions), [], "gone with the old container");
+});
+
 test("B32: Set Up Again holds the box while it swaps the container: the job file names the daemon by pid and start time and says that a start may wait; it goes with the job", async (t) => {
   const w = world();
   // Also after a failed assertion: the run that waits for it would keep the test process running.

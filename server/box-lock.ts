@@ -16,10 +16,10 @@ import { errorCode, logLine, outside } from "./log-text";
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap, waits until the job file is gone, then writes its session file anew and reads `job` again, as the job may have dropped
- * a file it met empty. A file whose process is
+ * refused or, at a swap, waits until the job file is gone. Before it goes in it looks that its session file is still there, else writes it and
+ * reads `job` again, as a job may have dropped a file it met empty. A file whose process is
  * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
- * process's); a stale session file is removed here.
+ * process's); a stale session file is removed once a job ended done (`dropGone`).
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
@@ -83,34 +83,39 @@ function ownHolder(): string {
   return own;
 }
 
-/**
- * Whether a live session holds the box whose state folder is `state`. With `drops` the files of sessions that are gone
- * go, only while this process's job file stands: a file met between its starter's open and write looks like one of
- * them, and only a starter that sees the job file writes its own again or is refused.
- */
-async function inUse(state: string, drops: boolean): Promise<boolean> {
+/** The session files of the box whose state folder is `state`, each with whether a live session holds the box by it. */
+async function sessionFiles(state: string): Promise<{ file: string; live: boolean }[]> {
   let names: string[];
   try {
     names = await readdir(join(state, SESSIONS_FOLDER));
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return false;
+    if ((error as { code?: unknown }).code === "ENOENT") return [];
     throw error;
   }
-  let used = false;
-  for (const name of names) {
-    const file = join(state, SESSIONS_FOLDER, name);
-    // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
-    // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
-    const content = /^[1-9][0-9]*$/.test(name)
-      ? await readFile(file, "utf8").catch((error: unknown) => {
-          if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
-          throw error;
-        })
-      : "";
-    if (content.startsWith(`${name} `) && holds(content)) used = true;
-    else if (drops) await unlink(file).catch(() => undefined);
-  }
-  return used;
+  return Promise.all(
+    names.map(async (name) => {
+      const file = join(state, SESSIONS_FOLDER, name);
+      // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
+      // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
+      const content = /^[1-9][0-9]*$/.test(name)
+        ? await readFile(file, "utf8").catch((error: unknown) => {
+            if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
+            throw error;
+          })
+        : "";
+      return { file, live: content.startsWith(`${name} `) && holds(content) };
+    }),
+  );
+}
+
+/**
+ * Drops the files of sessions that are gone: only once a job on the box ended done, which ended whatever ran in it.
+ * Before that the watcher of a starter that was killed needs its file to end the session. A starter whose file was
+ * still empty here writes it again. Never throws.
+ */
+async function dropGone(state: string): Promise<void> {
+  const files = await sessionFiles(state).catch(() => []);
+  for (const { file, live } of files) if (!live) await unlink(file).catch(() => undefined);
 }
 
 /** How a job ends whose box's lock could not be taken. */
@@ -125,13 +130,8 @@ const noLock = (error: unknown): BoxOutcome => ({
  * Only a look that takes nothing: a session may begin right after it. Never throws.
  */
 export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
-  return heldBy(state, false);
-}
-
-/** `sessionHolds`; `drops` as `inUse` has it. */
-async function heldBy(state: string, drops: boolean): Promise<BoxOutcome | null> {
   try {
-    return (await inUse(state, drops)) ? { kind: "inUse" } : null;
+    return (await sessionFiles(state)).some(({ live }) => live) ? { kind: "inUse" } : null;
   } catch (error) {
     return noLock(error);
   }
@@ -156,7 +156,11 @@ export async function aloneOnBox(
     return noLock(error);
   }
   try {
-    return (await heldBy(state, true)) ?? (await work());
+    const held = await sessionHolds(state);
+    if (held !== null) return held;
+    const ended = await work();
+    if (ended.kind === "done") await dropGone(state);
+    return ended;
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
   }
