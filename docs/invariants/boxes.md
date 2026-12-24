@@ -965,8 +965,8 @@ container can come back.
   fails ends it refused" (`test/built-in-boxes.test.ts`)
 - "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, brings the old box back as it was, running
   or stopped, and ends with the reason" (`test/built-in-boxes.test.ts`)
-- "B30: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
-  start or the next start in the box, and none makes a box beside it", the same in box mode (`test/built-in-boxes.test.ts`)
+- "B30 box mode: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
+  start or the next start in the box, and none makes a box beside it" (also outside box mode) (`test/built-in-boxes.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start

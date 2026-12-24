@@ -1262,7 +1262,7 @@ export class BuiltInBoxes {
       home: null,
       done: false,
     };
-    await this.settling.get(name);
+    if (this.settling.has(name)) await this.settling.get(name);
     this.swapping.add(name);
     await this.writeSwap(name, swap);
     let paseo: Awaited<ReturnType<BuiltInBoxes["paseoMounts"]>> | null = null;
@@ -1634,7 +1634,7 @@ export class BuiltInBoxes {
     // The home to remove is `<box homes>/<name>`: only under a folder that may hold homes, never under another.
     const homesProblem = withData ? await this.boxHomesProblem() : null;
     if (homesProblem !== null) return homesProblem;
-    await this.settling.get(name);
+    if (this.settling.has(name)) await this.settling.get(name);
     const rm = await this.step("rm", podmanRmArgv(name, "both"), left);
     if (rm !== null) return rm;
     // The box is gone: the next start in it creates it again (server/box-lock.ts).
@@ -1813,7 +1813,7 @@ export class BuiltInBoxes {
   async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      await this.settling.get(name);
+      if (this.settling.has(name)) await this.settling.get(name);
       const ended = await this.step(action, podmanStateArgv(action, name), left);
       if (ended !== null) return ended;
       networkRenewed(boxStateFolder(this.options.data, name));

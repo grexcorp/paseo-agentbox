@@ -1677,8 +1677,8 @@ test("B30: while Set Up Again swaps the box, both its worktrees folders count as
   const w = world();
   const a = nestedProject(w, "a", "a");
   const b = nestedProject(w, "b", "b");
-  const config = (root: string) =>
-    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root } }));
+  const config = (trees: string) =>
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: trees } }));
   config(join(b, "trees"));
   assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
   const before = join(b, "trees", worktreesHash(a));
@@ -3037,8 +3037,8 @@ test("B30: a build that fails ends Set Up Again failed as build failed and leave
 /** The box `name` is as before: its one container `state`, no mark, no note of a swap. */
 function assertOneBox(w: ReturnType<typeof world>, name: string, state: "running" | "exited", why: string): void {
   assert.deepEqual(containersOf(w), [[containerName(name), state]], why);
-  const left = readdirSync(join(w.dataDir, "boxes", name));
-  assert.ok(!left.includes(CREATING_FILE) && !left.includes(SWAP_FILE), `${why}: ${left.join(" ")}`);
+  for (const file of [CREATING_FILE, SWAP_FILE])
+    assert.ok(!existsSync(join(w.dataDir, "boxes", name, file)), `${why}: ${file}`);
 }
 
 test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port, brings the old box back as it was, running or stopped, and ends with the reason", async () => {
@@ -3073,7 +3073,8 @@ function daemonGone(w: ReturnType<typeof world>, name: string): void {
 }
 
 for (const boxMode of [false, true]) {
-  test(`B30${boxMode ? " box mode" : ""}: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next start or the next start in the box, and none makes a box beside it`, async (t) => {
+  const mode = boxMode ? " box mode" : "";
+  test(`B30${mode}: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next start or the next start in the box, and none makes a box beside it`, async (t) => {
     const ways = (["running", "exited"] as const).flatMap((state) =>
       (["plugin", "start"] as const).map((next) => ({ state, next })),
     );

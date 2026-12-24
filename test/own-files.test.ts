@@ -835,10 +835,10 @@ test("B95 B35 box mode: a helper lists the box's subfolder as the host user, ano
     w.logs.join("\n"),
   );
 
-  // Set Up Again that fails at `rm`, twice: the box still runs on its copy, which stays; once a box runs on a new
+  // Set Up Again that fails at `rename`, twice: the box still runs on its copy, which stays; once a box runs on a new
   // copy, only that copy is kept.
   chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o644);
-  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  writeFileSync(join(w.run, "podman-fail"), "rename\n");
   for (let i = 0; i < 2; i++) assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
   assert.ok(readdirSync(join(folder, "project-rules")).includes(copies[0]!), "the running box's copy is gone");
   assert.equal(readdirSync(join(folder, "project-rules")).length, 3);
