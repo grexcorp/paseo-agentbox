@@ -1428,9 +1428,9 @@ takes the image that is there, also one that waits for days. The queue starts ea
   build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
   offered, and the tab says that it isn't known. *Update All* is offered only while it can start something; its row
   spins only while something of the run moves by itself, and the list is then read every 2 s, not while all that is
-  left is to wait for boxes in use, or for the settings (`settings`) while the queue is on hold. The row counts and
-  names the run's boxes alone; without a run it ends the waiting of several clicks at once. It stays while the box
-  list can't be read.
+  left is to wait for boxes in use, for the proxy's CA, or for the settings (`settings`) while the queue is on hold.
+  The row counts and names the run's boxes alone; without a run it ends the waiting of several clicks at once. It
+  stays while the box list can't be read.
 
 **Test:**
 

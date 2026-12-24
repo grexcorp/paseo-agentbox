@@ -1045,7 +1045,7 @@ const anyUpdates: fc.Arbitrary<BoxUpdatesView | null> = fc.option(
       }),
     ),
     waiting: fc.uniqueArray(
-      fc.record({ name: fc.constantFrom(...NAMES), for: fc.constantFrom("build", "use", "turn", "settings") }),
+      fc.record({ name: fc.constantFrom(...NAMES), for: fc.constantFrom("build", "use", "turn", "ca", "settings") }),
       { maxLength: 4, selector: (w) => w.name },
     ),
     failures: fc.uniqueArray(
@@ -1187,12 +1187,12 @@ test("B40: a box with an update has Update as its row's one button and what it h
 });
 
 test("B40: a box that waits says so quietly and, opened, for what; its waiting can be ended, and a press shows at once", () => {
-  const list = (waits: "build" | "use" | "turn" | "settings") =>
+  const list = (waits: "build" | "use" | "turn" | "ca" | "settings") =>
     answer(
       [box("web-shop", { imageCurrent: false }), box("spare")],
       updatesOf({ waiting: [{ name: "web-shop", for: waits }] }),
     );
-  for (const waits of ["build", "use", "turn", "settings"] as const) {
+  for (const waits of ["build", "use", "turn", "ca", "settings"] as const) {
     const r = row(boxesView(PROJECTS, list(waits)), "Web shop");
     assert.deepEqual(r.line, { state: { word: "Running", dot: "on" }, look: null, text: "Waiting to update" });
     assert.deepEqual(fact(r, "Update"), [BOX_TEXTS.updateWaitsFor[waits]]);
@@ -1201,6 +1201,8 @@ test("B40: a box that waits says so quietly and, opened, for what; its waiting c
       input: { ask: "stopWaiting", name: "web-shop" },
     });
   }
+  // For the proxy's CA it may wait for good, so the text says where to look.
+  assert.match(BOX_TEXTS.updateWaitsFor.ca, /Agent Vault tab/);
   const asked = (of: string, ask: "update" | "stopWaiting" | "stopWaitingAll") =>
     tab({ asked: new Map<string, typeof ask>([[of, ask]]) });
   // Asked just now, it waits; what it waits for comes with the next read, and so does the way to end it.
@@ -1305,10 +1307,18 @@ test("B40: Update All's row says how far it is in one sentence, spins only while
     assert.deepEqual(r?.line, { text: "39 of 41 updated, 1 waiting, 1 left as it was" }, waits);
     assert.deepEqual(r?.facts, [{ label: "In use", value: "web-shop" }], waits);
   }
-  // Nothing moves while the queue is on hold, and the list is not read fast for it.
-  const hold = { run: runOf({ updating: 0, waiting: 1 }), waiting: [{ name: "web-shop", for: "settings" as const }] };
-  assert.deepEqual(says(hold)?.line, { text: "12 of 41 updated, 1 waiting" });
-  assert.equal(pollMs(answer([], updatesOf(hold)), NO_TAB_STATE), 60_000);
+  // Nothing moves while the queue is on hold or the proxy's CA can't be had, and the list is not read fast for it.
+  for (const waits of ["settings", "ca"] as const) {
+    const still = { run: runOf({ updating: 0, waiting: 1 }), waiting: [{ name: "web-shop", for: waits }] };
+    assert.deepEqual(says(still)?.line, { text: "12 of 41 updated, 1 waiting" }, waits);
+    assert.equal(pollMs(answer([], updatesOf(still)), NO_TAB_STATE), 60_000, waits);
+  }
+  // Beside those, one of the run whose turn comes does move.
+  const turn = [
+    { name: "web-shop", for: "ca" as const },
+    { name: "spare", for: "turn" as const },
+  ];
+  assert.equal(says({ run: runOf({ updating: 0, waiting: 2 }), waiting: turn })?.line.state?.dot, "busy");
   // An update under way can't be ended.
   assert.equal(says({ run: runOf({ waiting: 0 }) })?.button, null);
   // Its end asked for: the button can't be pressed again, and the line says so (L26).

@@ -95,8 +95,8 @@ export function runUnderWay(
 }
 
 /**
- * Whether an update moves by itself right now: not while boxes only wait until nothing runs in them, or while the queue
- * is on hold.
+ * Whether an update moves by itself right now: not while boxes only wait until nothing runs in them or for the proxy's
+ * CA, or while the queue is on hold.
  */
 export function updatesMove(updates: BoxUpdatesView | null): boolean {
   if (updates === null) return false;
@@ -107,7 +107,7 @@ export function updatesMove(updates: BoxUpdatesView | null): boolean {
 export function runMoves({ run, waiting }: BoxUpdatesView): boolean {
   if (!runUnderWay(run)) return false;
   if (run.phase === "build" || run.updating > 0) return true;
-  return run.waiting > run.inUse.length && !waiting.some(({ for: what }) => what === "settings");
+  return run.waiting > run.inUse.length && waiting.some(({ for: what }) => what === "turn");
 }
 
 /** The updates of an answer, and when the server read them. */

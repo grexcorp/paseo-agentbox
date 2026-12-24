@@ -153,7 +153,7 @@ delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-i
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
-one of its actions runs or an update goes on, but not while boxes only wait until nothing runs in them, and when you
+one of its actions runs or an update goes on, but not while all that is left only waits, and when you
 press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
 never named by a setting:
 
@@ -411,7 +411,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
   waiting of one box, or in the row above the list that of all; those boxes stay as they are.
   An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays as it is
-  and waits. *Set Up Again* goes on without it.
+  and waits, and its opened row says so. *Set Up Again* goes on without it.
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
