@@ -109,6 +109,11 @@ export function podmanStateArgv(action: "stop" | "start", name: string): PodmanA
   return podman([action, containerName(name)]);
 }
 
+/** Lets the box's paused container go on, as Podman stops none that is paused. Pure. */
+export function podmanUnpauseArgv(name: string): PodmanArgv {
+  return podman(["unpause", containerName(name)]);
+}
+
 /** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string): PodmanArgv {
   return podman(["container", "exists", containerName(name)]);

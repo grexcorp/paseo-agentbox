@@ -251,7 +251,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
-  container is left alone; one with the label that is no such box counts as skipped. The exact Podman calls: invariant B27.
+  container is left alone; one with the label that is no such box counts as skipped, but for an old one *Set Up Again* put aside. The exact Podman calls: invariant B27.
 - **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
   Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. While the image of this plugin version is
   not built, the [setup](#setup-checklist) has the step *Build the box image*; once it is, its opened last row says so and

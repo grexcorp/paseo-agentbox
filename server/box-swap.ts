@@ -15,9 +15,15 @@ export interface BoxSwap {
   running: boolean;
   /** The worktrees folder the box's record named; undefined where the note cannot be read: the record stays as it is. */
   worktrees: string | null | undefined;
-  /** In box mode, the home a copy of the old one becomes in this swap (B166); null when the box has its home. */
-  home: string | null;
-  /** Whether the new container ran: from then on only the old one is left to remove. */
+  /**
+   * In box mode, the home a copy of the old one becomes in this swap (B166), and the copy's inode, which it keeps as it
+   * moves there: only that folder is the swap's to remove. Null while there is no such copy.
+   */
+  home: { path: string; inode: number } | null;
+  /**
+   * Whether the box has the container it keeps: from then on nothing is undone, only one put aside is left to remove. No
+   * start gets into the box before the note says so or is gone, so what is undone was never used.
+   */
   done: boolean;
 }
 
@@ -41,6 +47,6 @@ export function parseBoxSwap(text: string): BoxSwap {
   const { there, running, worktrees, home, done } = raw;
   if (typeof there !== "boolean" || typeof running !== "boolean" || typeof done !== "boolean") return UNREAD;
   if (worktrees !== undefined && worktrees !== null && typeof worktrees !== "string") return UNREAD;
-  if (home !== null && typeof home !== "string") return UNREAD;
+  if (home !== null && (typeof home?.path !== "string" || typeof home.inode !== "number")) return UNREAD;
   return { there, running, worktrees, home, done };
 }

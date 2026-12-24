@@ -244,6 +244,7 @@ function world(
   };
   return {
     ownBox,
+    data,
     command,
     root,
     run,
@@ -3168,7 +3169,7 @@ test("B30: an old container that can't be brought back leaves the box missing wi
     assert.deepEqual([job.state, job.reason], ["failed", PREVIEW_PORT_TAKEN]);
     assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
     assert.ok(existsSync(join(w.boxHome("web"), ".gitconfig")) && existsSync(join(web, "README.md")));
-    assert.ok(w.logs.some((line) => line.startsWith("box web: its cut off Set Up Again could not be undone yet")));
+    assert.ok(w.logs.some((line) => line.startsWith("box web: its Set Up Again could not be undone or finished yet")));
     rmSync(join(w.run, "podman-run-refuses"));
     w.podmanRuns();
     assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: true });
@@ -3208,6 +3209,188 @@ test("B30: an old container Podman does not remove once the new one runs is a lo
   assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
   assert.deepEqual(containersOf(w), []);
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web", SWAP_FILE)));
+});
+
+test("B30 box mode: a swap whose note can't be written or removed once the new container runs is never undone later, so what the box wrote since stays", async () => {
+  for (const [how, old] of [
+    ["write", true],
+    ["remove", true],
+    ["remove", false],
+  ] as const) {
+    const w = world(undefined, undefined, true);
+    oldBox(w, "web", w.project("web"));
+    if (!old) writeFileSync(join(w.run, "podman-containers"), "");
+    const { write, remove } = w.data;
+    const failing = () => Promise.reject(Object.assign(new Error("planted"), { code: "EIO" }));
+    if (how === "write")
+      w.data.write = (path, content, mode) =>
+        path.endsWith(SWAP_FILE) && content.includes('"done":true')
+          ? failing()
+          : write.call(w.data, path, content, mode);
+    else
+      w.data.remove = (...paths) =>
+        paths.some((path) => path.endsWith(SWAP_FILE)) ? failing() : remove.apply(w.data, paths);
+    const job = await w.act({ action: "renew", name: "web" });
+    assert.equal(job.state, "done", `${how}: ${w.logs.join("\n")}`);
+    assert.ok(!existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), how);
+    Object.assign(w.data, { write, remove });
+    writeFileSync(join(w.boxHome("web"), "new-chat"), "days of work\n");
+    await w.act({ action: "stop", name: "web" });
+    const v = world(undefined, undefined, true, { root: w.root });
+    await v.builtIn.settleSwaps();
+    assert.equal(readFileSync(join(w.boxHome("web"), "new-chat"), "utf8"), "days of work\n", how);
+    assertOneBox(v, "web", "exited", how);
+  }
+});
+
+test("B30 box mode: a swap whose note can neither be written nor removed once the new container runs fails and keeps every start out until it is ended", async () => {
+  const w = world(undefined, undefined, true);
+  oldBox(w, "web", w.project("web"));
+  const { write, remove } = w.data;
+  const failing = () => Promise.reject(Object.assign(new Error("planted"), { code: "EIO" }));
+  w.data.write = (path, content, mode) =>
+    path.endsWith(SWAP_FILE) && content.includes('"done":true') ? failing() : write.call(w.data, path, content, mode);
+  w.data.remove = (...paths) =>
+    paths.some((path) => path.endsWith(SWAP_FILE)) ? failing() : remove.apply(w.data, paths);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "failed");
+  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_MISSING);
+  Object.assign(w.data, { write, remove });
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: true });
+  await w.actions.settled();
+  assertOneBox(w, "web", "running", "ended by the next start");
+});
+
+test("B30 box mode: a home that came to the box's place meanwhile is not the swap's own: a Set Up Again that fails at it leaves it as it is", async () => {
+  const w = world(undefined, undefined, true);
+  oldBox(w, "web", w.project("web"));
+  const podman = w.command.podman.bind(w.command);
+  w.command.podman = async (argv, limits) => {
+    const result = await podman(argv, limits);
+    if (argv[0] === "build") {
+      mkdirSync(w.boxHome("web"));
+      writeFileSync(join(w.boxHome("web"), "restored"), "a backup\n");
+    }
+    return result;
+  };
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "failed");
+  assert.equal(readFileSync(join(w.boxHome("web"), "restored"), "utf8"), "a backup\n");
+  assert.deepEqual(readdirSync(w.boxHomes), ["web"]);
+  assertOneBox(w, "web", "running", "the old box");
+});
+
+test("B30 box mode: the old box is back before the copied home is removed, however long that takes", async () => {
+  const manual = manualClock();
+  const w = world(undefined, undefined, true, { clock: manual.clock });
+  oldBox(w, "web", w.project("web"));
+  writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
+  const removeTree = w.data.removeTree.bind(w.data);
+  w.data.removeTree = (path, inTime) => {
+    if (existsSync(join(path, ".claude"))) manual.advance(90_000);
+    return removeTree(path, inTime);
+  };
+  assert.equal((await w.act({ action: "renew", name: "web" })).reason, PREVIEW_PORT_TAKEN);
+  assertOneBox(w, "web", "running", "the old box");
+  assert.deepEqual(readdirSync(w.boxHomes), []);
+});
+
+test("B30: a stopped box is stopped again when a step after its run uses the job's time up, and when the daemon ends in that step", async (t) => {
+  for (const ends of ["job", "daemon"] as const) {
+    const manual = manualClock();
+    const w = world(undefined, undefined, false, { clock: manual.clock });
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    await w.act({ action: "stop", name: "web" });
+    const podman = w.command.podman.bind(w.command);
+    let reached = false;
+    w.command.podman = async (argv, limits) => {
+      if (argv[0] !== "exec") return podman(argv, limits);
+      reached = true;
+      if (ends === "daemon") return new Promise(() => undefined);
+      manual.advance(BUILT_IN_RENEW_TIMEOUT_MS);
+      return { ok: false, kind: "timeout", reason: logLine`planted` };
+    };
+    t.after(() => w.command.stop());
+    if (ends === "job") {
+      assert.equal((await w.act({ action: "renew", name: "web" })).reason, "timed out");
+      assertOneBox(w, "web", "exited", ends);
+      continue;
+    }
+    assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+    await until(() => reached, "the Git identity's step");
+    daemonGone(w, "web");
+    const v = world(undefined, undefined, false, { root: w.root });
+    await v.builtIn.settleSwaps();
+    assertOneBox(v, "web", "exited", ends);
+  }
+});
+
+test("B30: a new container that runs stays the box, also when its run was cut off and the old one can't be removed", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const podman = w.command.podman.bind(w.command);
+  w.command.podman = async (argv, limits) => {
+    const result = await podman(argv, limits);
+    return argv[0] === "run" ? { ok: false, kind: "timeout", reason: logLine`planted` } : result;
+  };
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "failed");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), "not missing");
+  rmSync(join(w.run, "podman-fail"));
+  const v = world(undefined, undefined, false, { root: w.root });
+  await v.builtIn.settleSwaps();
+  assertOneBox(v, "web", "running", "the old one goes at the next start of the plugin");
+});
+
+test("B30: Set Up Again of a paused box lets it go on first, as a paused one can't be stopped, and the new one runs", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const file = join(w.run, "podman-containers");
+  writeFileSync(file, readFileSync(file, "utf8").replace('"running"', '"paused"'));
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(steps(w).slice(0, 4), ["build", "ps", "unpause", "stop"]);
+  assertOneBox(w, "web", "running", "set up again");
+});
+
+test("B30: a box's folders count without a gap while its swap ends or begins between two looks at its state folder", async () => {
+  const w = world();
+  const a = nestedProject(w, "a", "a");
+  const b = nestedProject(w, "b", "b");
+  const config = join(w.paseoHome, "config.json");
+  writeFileSync(config, JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  await w.act({ action: "new", name: "a", project: "prj_a" });
+  const record = JSON.parse(readFileSync(w.record("a"), "utf8")) as { worktrees: string };
+  const now = join(w.root, "trees", worktreesHash(a));
+  const note = join(w.dataDir, "boxes", "a", SWAP_FILE);
+  const swap = { there: true, running: true, worktrees: record.worktrees, home: null, done: false };
+  // The record's read, held between the looks at the note.
+  const boxes = w.builtIn as unknown as {
+    record(name: string): Promise<unknown>;
+    othersFolders(name: string): Promise<string[]>;
+  };
+  const read = boxes.record.bind(w.builtIn);
+  for (const ends of [true, false]) {
+    const middle = () => {
+      writeFileSync(w.record("a"), JSON.stringify({ ...record, worktrees: now }));
+      writeFileSync(note, JSON.stringify(swap));
+    };
+    const before = () => {
+      writeFileSync(w.record("a"), JSON.stringify(record));
+      rmSync(note, { force: true });
+    };
+    if (ends) middle();
+    else before();
+    boxes.record = async (name) => {
+      if (name !== "a") return read(name);
+      if (!ends) middle();
+      const found = await read(name);
+      if (ends) before();
+      return found;
+    };
+    assert.ok((await boxes.othersFolders("b")).includes(record.worktrees), ends ? "ends" : "begins");
+  }
 });
 
 test("B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no project folder with nothing run", async () => {

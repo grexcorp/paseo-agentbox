@@ -122,6 +122,13 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.notEqual(second, first);
   assert.ok(gone(asideName(NAME)));
 
+  // A paused box, which Podman does not stop as it is.
+  sh("podman", ["pause", containerName(NAME)]);
+  const unpaused = await boxes.renew(NAME, LIMIT_MS);
+  assert.equal(unpaused.kind, "done", `${JSON.stringify(unpaused)}\n${said()}`);
+  assert.match(inspect(containerName(NAME)), / running$/);
+  assert.notEqual(inspect(containerName(NAME)), second);
+
   // A stopped box is stopped again.
   assert.equal((await boxes.setState("stop", NAME, LIMIT_MS)).kind, "done");
   const again = await boxes.renew(NAME, LIMIT_MS);

@@ -476,7 +476,7 @@ that label and its one name is `paseo-agentbox-<label value>`, and becomes an en
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
-every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
+every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. The error output of a box's `run`
 is searched, never passed on, for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
@@ -930,19 +930,21 @@ built-in mode only, that the image is built anew first and about how long that t
 
 **The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
 once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
-container and whether it runs; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
-`worktrees` and, in box mode, the home a copy is to become); B33's mark of a creation under way; the record; `stop
+container and whether it runs (a paused one counts as running, and `unpause` comes before its `stop`); the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
+`worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
 paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
 paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
-record and the same home. Once that ends 0: the note says so, `rm --force --ignore paseo-agentbox-<name>.old`, the mark
-and the note go; an `rm` that fails is a log line, and the note stays for the next job or start of the plugin. A box
-that was stopped is stopped again after the last step. A box without a container (deleted without its data) has no
+record and the same home. Once that ends 0 the note says that nothing is to be undone any more, or goes where it can't be
+written; when neither works the job fails, and the mark keeps every start out. So what a session wrote is never taken
+for the swap's own. Then `rm --force --ignore paseo-agentbox-<name>.old`, the steps above, a `stop` with a limit of its
+own for a box that was stopped, and last the mark and the note go. An `rm` that fails is a log line, and the note stays
+for the next job or start of the plugin. A box without a container (deleted without its data) has no
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
 where the new container runs all the same it stays; else it is removed, the record's `worktrees` and the home are as
-before the swap (the copy goes, the old home was never touched), the old container gets its name back and is started
-when it ran before. One that does not start then is a stopped box, with a log line. Where no old container is there, or
+before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
+only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
 case the note stays. A swap the daemon's end cut off is ended the same way from its note, by the plugin's next start
 (`BuiltInBoxes.settleSwaps`) or, if that comes first, by the box's next *Create Box*, start or *Set Up Again*: until
@@ -971,6 +973,16 @@ container can come back.
   tries again and makes none; one that is gone has the box made anew" (`test/built-in-boxes.test.ts`)
 - "B30: an old container Podman does not remove once the new one runs is a log line, and goes with the next Set Up Again
   or Delete Box, which takes one put aside too" (`test/built-in-boxes.test.ts`)
+- "B30 box mode: a swap whose note can't be written or removed once the new container runs is never undone later, so what
+  the box wrote since stays", "B30 box mode: a swap whose note can neither be written nor removed once the new container
+  runs fails and keeps every start out until it is ended", "B30 box mode: a home that came to the box's place meanwhile
+  is not the swap's own: a Set Up Again that fails at it leaves it as it is", "B30 box mode: the old box is back before
+  the copied home is removed, however long that takes" (`test/built-in-boxes.test.ts`)
+- "B30: a stopped box is stopped again when a step after its run uses the job's time up, and when the daemon ends in that
+  step", "B30: a new container that runs stays the box, also when its run was cut off and the old one can't be removed",
+  "B30: Set Up Again of a paused box lets it go on first, as a paused one can't be stopped, and the new one runs", "B30: a
+  box's folders count without a gap while its swap ends or begins between two looks at its state folder"
+  (`test/built-in-boxes.test.ts`)
 - "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
   once its new container runs does not" (`test/built-in-boxes.test.ts`)
 - "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
@@ -1052,7 +1064,8 @@ In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) fi
 `<data folder>/boxes/<box>/creating` with the daemon's pid and start time (as B32's job file); a mark counts as a
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
 whose process is gone or whose pid another process has now) counts as `missing`, never as a box made, as such a
-creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
+creation never got to `podman run`. *Set Up Again* writes the same mark while it swaps the container; one it left is ended
+by its note before anything is made (B30). Once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
 makes up for. A creation of a box that is there marks and changes nothing: with a record, no mark and Podman's list (B27's) naming the

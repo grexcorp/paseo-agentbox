@@ -35,7 +35,7 @@
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
 // 1 (125 when `container` is a line of podman-fail); an `rm` of the name takes it out. A `run` of a box that ends 0 adds
-// its container there too, running; `stop` and `start` change its `state` (without one it runs) and `rename` its name
+// its container there too, running; `stop`, `start` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
@@ -177,7 +177,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const fails = failing(args[0]) || container.startsWith("paseo-agentbox-refuse");
   if (!fails && args[0] === "run") made("running");
   if (!fails && args[0] === "stop") setState(container, "exited");
-  if (!fails && args[0] === "start") setState(container, "running");
+  if (!fails && (args[0] === "start" || args[0] === "unpause")) setState(container, "running");
   if (!fails && args[0] === "rm" && containers().some((c) => args.includes(c.name)))
     keep(containers().filter((c) => !args.includes(c.name)));
   if (failing(args[0])) process.exitCode = 125;

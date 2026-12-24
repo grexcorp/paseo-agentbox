@@ -68,6 +68,7 @@ import {
   podmanBoxContainersArgv,
   podmanRenameArgv,
   podmanStateArgv,
+  podmanUnpauseArgv,
   type BoxContainers,
   CA_COPY_FILE,
   podmanCopyArgv,
@@ -320,6 +321,8 @@ const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
 
 /** How a swap ended: the box has a container of its own (the new one, or the old one again), or none. */
 type Swapped = "there" | "gone";
+/** The same as `oneContainer` leaves it: `withOld` with the new container there and the old one not yet removed. */
+type Left = Swapped | "withOld";
 
 export class BuiltInBoxes {
   /**
@@ -519,11 +522,14 @@ export class BuiltInBoxes {
     const folders: string[] = [];
     for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
       if (other === name) continue;
+      // The note on both sides of the record: a swap writes the note first and removes it last.
+      const before = await this.swap(other);
       const record = await this.record(other);
       if (record === null) continue;
-      const swap = await this.swap(other);
-      const old = swap === null || swap.done ? null : (swap.worktrees ?? null);
-      for (const folder of [record.project, record.worktrees, old])
+      const old = [before, await this.swap(other)].map(
+        (swap) => (swap?.done === false ? swap.worktrees : null) ?? null,
+      );
+      for (const folder of [record.project, record.worktrees, ...old])
         if (folder !== null) folders.push(await real(folder));
     }
     return folders;
@@ -1194,6 +1200,7 @@ export class BuiltInBoxes {
   }
 
   private async remake(name: string, left: Deadline): Promise<BoxOutcome> {
+    const { command, data, log } = this.options;
     if (!(await this.hasRecord(name))) return noFolder("the box has no record");
     // One cut off before comes to its end first; the record is read after it, as that may write it back.
     const settled = await this.settle(name, left);
@@ -1250,19 +1257,20 @@ export class BuiltInBoxes {
     }
     const swap: BoxSwap = {
       there: now.box !== null,
-      running: now.box === "running",
+      running: now.box === "running" || now.box === "paused",
       worktrees: record.worktrees,
-      home: old === null ? null : home,
+      home: null,
       done: false,
     };
     await this.settling.get(name);
     this.swapping.add(name);
     await this.writeSwap(name, swap);
     let paseo: Awaited<ReturnType<BuiltInBoxes["paseoMounts"]>> | null = null;
-    const failed = await this.swapIn(name, record, swap, found, old, left, async (worktrees) => {
+    const paused = now.box === "paused";
+    const failed = await this.swapIn(name, record, swap, paused, found, old, left, async (worktrees) => {
       paseo = await this.paseoMounts();
       const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
-      return this.runStep(
+      const run = await this.runStep(
         {
           name,
           project,
@@ -1278,6 +1286,7 @@ export class BuiltInBoxes {
         },
         left,
       );
+      return run ?? this.keepNow(name, swap);
     }).catch((error: unknown): Failed => ({
       kind: "failed",
       failure: "cannotStart",
@@ -1287,22 +1296,41 @@ export class BuiltInBoxes {
       const tooOld = failed.kind === "failed" && failed.failure === "pastaTooOld";
       const back = this.options.command.deadline(SWAP_BACK_MS);
       try {
-        const ended = await this.endSwap(name, swap, back, true, tooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING);
+        // As noted last: the copied home is in the note since it was made.
+        const noted = (await this.swap(name)) ?? swap;
+        const ended = await this.endSwap(name, noted, back, true, tooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING);
         if (typeof ended !== "string") this.saidNotEnded(name, ended);
       } finally {
         back.release();
       }
       return failed;
     }
-    await this.dropOld(name, swap, left);
+    const state = boxStateFolder(data, name);
+    const rm = swap.there ? await this.step("rm", podmanRmArgv(name, "aside"), left) : null;
+    if (rm !== null) log(logLine`box ${outside(name)}: the old container stays for now, as it could not be removed`);
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, (paseo as { ids: AttachmentIds | null } | null)?.ids ?? null);
+    const rest = await this.finishRenew(name, project, left).catch((error: unknown): Failed => ({
+      kind: "failed",
+      failure: "cannotStart",
+      reason: logLine`box renew: ${outside(errorCode(error))}`,
+    }));
 
-    const rest = await this.finishRenew(name, project, left);
-    // A box that was stopped is so again, also when a step after its run failed.
-    if (!swap.there || swap.running) return rest;
-    const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
-    networkRenewed(boxStateFolder(this.options.data, name));
+    // A box that was stopped is so again, also when a step after its run failed or used the job's time up.
+    let stopped: BoxOutcome | null = null;
+    if (swap.there && !swap.running) {
+      const back = command.deadline(SWAP_BACK_MS);
+      stopped = await this.step("stop", podmanStateArgv("stop", name), back);
+      back.release();
+      // Not once the plugin stops: its next start does it from the note, and no session comes in before.
+      if (stopped !== null && command.stopping) {
+        await markMissing(state);
+        return stopped;
+      }
+    }
+    // Only now, so a daemon that ended in one of these steps leaves the rest of them to `settle`.
+    await boxRuns(state);
+    if (rm === null) await data.remove(this.swapPath(name)).catch(() => undefined);
     return rest.kind === "done" ? (stopped ?? rest) : rest;
   }
 
@@ -1311,12 +1339,13 @@ export class BuiltInBoxes {
    * record, the old container stopped, the copy of the old home `old` made (B166), the old container put aside, the
    * copy put in its place, then `run`. Both containers have the same ports and home, so they never run at once. The
    * box is marked as being created meanwhile: a daemon that ends here leaves it as missing for its starters, so none
-   * comes in before the swap has ended (`settle`). Null when the new container runs, else how the job ends.
+   * comes in before the swap has ended (`settle`). Null when `run` ended so, else how the job ends.
    */
   private async swapIn(
     name: string,
     record: BoxRecord,
     swap: BoxSwap,
+    paused: boolean,
     found: string | null,
     old: string | null,
     left: Deadline,
@@ -1333,37 +1362,25 @@ export class BuiltInBoxes {
     });
     if ("kind" in claimed) return claimed;
     if (swap.there) {
+      const goesOn = paused ? await this.step("stop", podmanUnpauseArgv(name), left) : null;
+      if (goesOn !== null) return goesOn;
       const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
       if (stopped !== null) return stopped;
       networkRenewed(state);
     }
-    const copied = old === null ? null : await this.copyOldHome(name, old, swap.there, left);
-    if (copied !== null) return copied;
+    const copy = old === null ? null : this.homeCopyPath(name);
+    if (old !== null && copy !== null) {
+      const copied = await this.copyOldHome(name, old, swap.there, left);
+      if (copied !== null) return copied;
+      const { ino } = await lstat(copy);
+      await this.writeSwap(name, { ...swap, home: { path: this.homePath(name), inode: ino } });
+    }
     if (swap.there) {
       const aside = await this.step("setAside", podmanRenameArgv(name, "aside"), left);
       if (aside !== null) return aside;
     }
     const taken = old === null ? null : await this.useHomeCopy(name);
     return taken ?? run(claimed.worktrees);
-  }
-
-  /**
-   * The new container of the box `name` runs: the old one goes, then the box's mark, then the note. What stays, as when
-   * Podman refuses, is a log line; the note then says that only the old container is left to remove (`settle`).
-   */
-  private async dropOld(name: string, swap: BoxSwap, left: Deadline): Promise<void> {
-    const { data, log } = this.options;
-    try {
-      // Noted first: from here on a box stopped by its user is not taken for a new one that failed.
-      if (swap.there) await this.writeSwap(name, { ...swap, done: true });
-      const rm = swap.there ? await this.step("rm", podmanRmArgv(name, "aside"), left) : null;
-      await boxRuns(boxStateFolder(data, name));
-      if (rm === null) await data.remove(this.swapPath(name));
-      else log(logLine`box ${outside(name)}: the old container stays for now, as it could not be removed`);
-    } catch (error) {
-      await boxRuns(boxStateFolder(data, name));
-      log(logLine`box ${outside(name)}: the old container stays for now (${outside(errorCode(error))})`);
-    }
   }
 
   /** *Set Up Again*'s steps once the new container runs: what a failed creation left undone, and the Git identity. */
@@ -1441,7 +1458,7 @@ export class BuiltInBoxes {
   /** The log line of a swap that could not be ended. */
   private saidNotEnded(name: string, ended: BoxOutcome): void {
     const why = ended.kind === "failed" ? ended.reason : ended.kind === "refused" ? outside(ended.step) : outside("");
-    this.options.log(logLine`box ${outside(name)}: its cut off Set Up Again could not be undone yet (${why})`);
+    this.options.log(logLine`box ${outside(name)}: its Set Up Again could not be undone or finished yet (${why})`);
   }
 
   /**
@@ -1462,9 +1479,10 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Ends the swap `swap` of the box `name` (`oneContainer`), then its mark (`missing` where no container is left, or
-   * none could be brought back) and then the note, which stays when Podman did not do its part. `own`: the mark is this
-   * swap's; else one of a live process is a creation's and stays. Never throws.
+   * Ends the swap `swap` of the box `name` (`oneContainer`), says so in its note (`keepNow`), then ends its mark
+   * (`missing` where no container is left, or none could be brought back) and then removes the note, which stays when
+   * Podman did not do its part. `own`: the mark is this swap's; else one of a live process is a creation's and stays.
+   * Never throws.
    */
   private async endSwap(
     name: string,
@@ -1474,51 +1492,79 @@ export class BuiltInBoxes {
     missing: MissingMark = CREATE_MISSING,
   ): Promise<Swapped | BoxOutcome> {
     const state = boxStateFolder(this.options.data, name);
-    const ended = await this.oneContainer(name, swap, left).catch((error: unknown): Failed => ({
+    let ended = await this.oneContainer(name, swap, left).catch((error: unknown): Failed => ({
       kind: "failed",
       failure: "cannotStart",
       reason: outside(errorCode(error)),
     }));
+    if (typeof ended === "string" && !swap.done) ended = (await this.keepNow(name, swap)) ?? ended;
     if (own || (await creationMark(state)) !== "running") {
-      if (ended === "there") await boxRuns(state);
+      if (ended === "there" || ended === "withOld") await boxRuns(state);
       // Once the new container ran, a failure only leaves the old one lying there.
       else if (ended === "gone" || !swap.done) await markMissing(state, missing);
     }
-    // A note that stays, as after the plugin's stop, only has the next start look again.
-    if (typeof ended === "string") await this.options.data.remove(this.swapPath(name)).catch(() => undefined);
-    return ended;
+    // A note that stays says that nothing is to be undone (`keepNow`): the next start only looks again.
+    if (ended === "there" || ended === "gone")
+      await this.options.data.remove(this.swapPath(name)).catch(() => undefined);
+    return ended === "withOld" ? "there" : ended;
+  }
+
+  /**
+   * Has the note of the box `name`'s swap say that nothing is to be undone any more (`BoxSwap.done`), or removes it where
+   * it can't be written, as on a full disk: what a session writes from now on is never taken for the swap's own. Null
+   * when either was done, else how the job ends; the box's mark then has to keep every start out.
+   */
+  private async keepNow(name: string, swap: BoxSwap): Promise<Failed | null> {
+    try {
+      await this.writeSwap(name, { ...swap, done: true });
+      return null;
+    } catch {
+      return this.options.data.remove(this.swapPath(name)).then(
+        () => null,
+        (error: unknown): Failed => ({
+          kind: "failed",
+          failure: "cannotStart",
+          reason: logLine`the note of the box's swap: ${outside(errorCode(error))}`,
+        }),
+      );
+    }
   }
 
   /**
    * Leaves the box `name` with one container. Where the new one runs it stays, stopped again when the old one was, and
    * the old one goes. Else the new one goes, the record and the home are as before the swap, and the old one has its
-   * name back and runs when it did; one that does not start is a stopped box, with a log line.
+   * name back and runs when it did; one that does not start is a stopped box, with a log line. The swap's own copy of
+   * a home goes last, as removing a large one takes its time.
    */
-  private async oneContainer(name: string, swap: BoxSwap, left: Deadline): Promise<Swapped | BoxOutcome> {
-    const { data, log } = this.options;
+  private async oneContainer(name: string, swap: BoxSwap, left: Deadline): Promise<Left | BoxOutcome> {
+    const { command, data, log } = this.options;
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
     // Until the old container is put aside, the one of the box's name is the old one.
     const isNew = now.aside !== null || !swap.there;
     if (swap.done || (isNew && now.box === "running")) {
       const rm = now.aside === null ? null : await this.step("rm", podmanRmArgv(name, "aside"), left);
-      if (rm !== null) return rm;
-      if (now.box === null) return "gone";
+      if (now.box === null) return rm ?? "gone";
+      if (rm !== null) log(logLine`box ${outside(name)}: the old container stays for now, as it could not be removed`);
       // With the swap's mark still there no session came in, nor did its user start or stop it.
       const untouched = !swap.done || (await creationMark(boxStateFolder(data, name))) !== "none";
       const stop = untouched && swap.there && !swap.running;
-      return (stop ? await this.step("stop", podmanStateArgv("stop", name), left) : null) ?? "there";
+      const stopped = stop ? await this.step("stop", podmanStateArgv("stop", name), left) : null;
+      if (stopped !== null && command.stopping) return stopped;
+      if (stopped !== null) log(logLine`box ${outside(name)}: could not be stopped again after its Set Up Again`);
+      return rm === null ? "there" : "withOld";
     }
     if (isNew && now.box !== null) {
       const rm = await this.step("rm", podmanRmArgv(name, "box"), left);
       if (rm !== null) return rm;
     }
-    // The home there is only the swap's own copy: `oldHome` found none before it, and no session ever ran on it.
-    if (swap.home !== null && this.boxMode && swap.home === this.homePath(name) && (await this.boxHomesUsable())) {
-      const copy = this.homeCopyPath(name);
-      await this.dropHomeCopy(name);
-      if (copy !== null && (await exists(swap.home))) await data.moveFolder(swap.home, copy);
-      await this.dropHomeCopy(name);
+    // Only the very folder this swap copied, on which no session ever ran.
+    const copy = this.homeCopyPath(name);
+    const copied =
+      swap.home !== null && copy !== null && swap.home.path === this.homePath(name) && (await this.boxHomesUsable());
+    if (swap.home !== null && copied) {
+      const there = await lstat(swap.home.path).catch(() => null);
+      if (there?.isDirectory() && there.ino === swap.home.inode) await data.moveFolder(swap.home.path, copy);
     }
     const record = await this.record(name);
     if (record !== null && swap.worktrees !== undefined && record.worktrees !== swap.worktrees)
@@ -1526,13 +1572,15 @@ export class BuiltInBoxes {
     if (now.aside !== null) {
       const back = await this.step("bringBack", podmanRenameArgv(name, "back"), left);
       if (back !== null) return back;
-    } else if (isNew || now.box === null) return "gone";
-    if (swap.running && (now.aside ?? now.box) !== "running") {
+    }
+    const gone = now.aside === null && (isNew || now.box === null);
+    if (!gone && swap.running && (now.aside ?? now.box) !== "running") {
       const started = await this.step("start", podmanStateArgv("start", name), left);
       networkRenewed(boxStateFolder(data, name));
       if (started !== null) log(logLine`box ${outside(name)}: the old container is back, but did not start`);
     }
-    return "there";
+    if (copied) await this.dropHomeCopy(name);
+    return gone ? "gone" : "there";
   }
 
   /**
