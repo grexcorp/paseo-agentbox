@@ -2722,7 +2722,8 @@ const anySetupLine = fc
     ),
     fc.boolean(),
   )
-  .map(([check, light, reason, closes]) => setupLine(check, light, reason, closes));
+  // As the daemon sends them: only a red line closes starts.
+  .map(([check, light, reason, closes]) => setupLine(check, light, reason, closes && light === "red"));
 const anyBoxList = fc.oneof(
   fc.constant(READING),
   fc.constant(FAILED),
