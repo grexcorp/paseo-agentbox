@@ -577,7 +577,10 @@ test("the lines a start asks are the checklist's lines that close, apart from In
         assert.deepEqual(logs, [], "an open gate logs nothing");
         return;
       }
-      assert.ok(!outcome.ok && (outcome.error as Error).message === SETUP_NOT_COMPLETE, JSON.stringify(outcome));
+      // B38: a start only the image's first build closes is sent to its button.
+      const only = closing.every((l) => l.reason === "imageNotAllowed");
+      const sentence = only ? BUILD_IMAGE_FIRST : SETUP_NOT_COMPLETE;
+      assert.ok(!outcome.ok && (outcome.error as Error).message === sentence, JSON.stringify(outcome));
       // One log line, naming each closing line with its reason in the tab's order.
       assert.deepEqual(logs, [
         `terminal.create.before: setup is not complete, nothing starts: ${closing.map((l) => `${l.check} (${l.reason})`).join(", ")}`,
