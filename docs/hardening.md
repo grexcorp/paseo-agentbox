@@ -94,7 +94,8 @@ says what a hardened host does.
 The topics below are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab checks
 each; a step whose button is *Show How* leads to its topic here. While a check that closes starts is red, every start
 answers "Agentbox: setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)); while only the
-[first build of the box image](#standard-box-image) is open, it names *Build Image* instead.
+[first build of the box image](#standard-box-image) is open, it names *Build Image* instead; while Podman only doesn't
+answer in time, it says that.
 
 <a id="standard-paseo-wrap"></a>
 
@@ -274,7 +275,7 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
 
 A project's `paseo.json` can name services. Before Paseo 0.22.4 their `servicePorts.portScript` runs on the host as the
 daemon user, outside the box, and no plugin hook reaches it; from 0.22.4 on it runs in the project's box, but still on
-the host while the plugin is off or right after Podman disappeared ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
+the host while the plugin is off ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). An agent can
 write that file, and can start the service itself through Paseo's tool `start_workspace_script`. Do not start such
 services from Paseo. Box mode closes this: its Paseo is patched to run a port script only behind the plugin's wrap
 and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names)).

@@ -3164,6 +3164,28 @@ test("B149: a Podman or image line that says the program check refused Podman ke
   }
 });
 
+test("B238: beside a Podman that is late the tab says that starts are closed and hides no other reason", () => {
+  const podman = setupLine("podman", "red", "podmanLate", true);
+  const both = setupView(setupRead([podman, setupLine("image", "red", "podmanLate", true)]), LISTED);
+  assert.deepEqual(
+    both.steps.filter((s) => s.key !== "boxes").map((s) => [s.tone, s.title, s.line.text, s.button?.does.kind]),
+    [
+      [
+        "danger",
+        "Podman is slow to answer",
+        "This computer may be busy, try again in a minute. Agents can't start until then.",
+        "again",
+      ],
+    ],
+  );
+  assert.equal(both.closes, true);
+  const broken = setupView(setupRead([podman, setupLine("image", "red", "imageNotBuildable", true)]), LISTED);
+  assert.deepEqual(
+    broken.steps.filter((s) => s.key !== "boxes").map((s) => s.title),
+    ["Podman is slow to answer", "The box image can't be built"],
+  );
+});
+
 const anySetupLine = fc
   .tuple(
     fc.constantFrom<SetupCheck>("wrap", "podman", "image", "infisical"),

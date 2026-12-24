@@ -11,9 +11,8 @@ A box keeps its agent in, but Paseo itself runs outside the boxes. Without [box
 mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
 on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
 can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
-are not kept apart by project either ([Limits](limits.md#attachments)). Outside box mode, when Podman disappears from
-the daemon's `PATH` while the plugin runs, an agent, terminal or command started in the next 30 seconds may still start,
-and then runs on the host as you, not in a box; after that the setup check refuses every start.
+are not kept apart by project either ([Limits](limits.md#attachments)). When Podman disappears from the
+daemon's `PATH` while the plugin runs, every start of an agent, terminal or command is refused at once.
 
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo daemon
 (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo to the host
@@ -653,8 +652,8 @@ What it does not close:
   refusal runs for them. One started without a wrap before the patch, by the same Paseo version, would be adopted as
   it is.
 - Another plugin's wrap. The patched Paseo starts a port script, a terminal or a worktree command behind any wrap a
-  plugin gives, not only the way into the box. In built-in mode the plugin refuses a start another plugin
-  wrapped first (invariant LW5); otherwise another plugin's wrap stands. A plugin runs in the daemon and is trusted as
+  plugin gives, not only the way into the box. The plugin refuses a start another plugin
+  wrapped first (invariant LW5); while Agentbox is off, another plugin's wrap stands. A plugin runs in the daemon and is trusted as
   such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.

@@ -13,8 +13,11 @@ stand-in for Podman, in `test/own-starter.test.ts`.
 
 ### LW2
 
-Built-in mode is read at once at each start (Podman on the daemon's PATH), so outside it a start awaits nothing more,
-whatever is left of its bound. In built-in mode the own starter's preparation is held to the hook's own bound: past it
+No start goes on without a wrap: each gets the own starter's or is refused. The own starter's preparation looks for
+Podman itself, so when Podman went from the daemon's PATH since the setup checklist's good answer, which may be 30 s old
+(`HOST_FACTS_MS`), all three hooks and the app's git throw `BUILT_IN_REFUSED.podman`, the log gets `<hook>: nothing
+starts in a built-in box: podman cannot start (ENOENT)`, and no session is made (B239).
+The own starter's preparation is held to the hook's own bound: past it
 nothing starts in any of the three hooks, the hook throws `the check did not end in time` and no session is made; a
 preparation that fails otherwise throws a fixed sentence of `BUILT_IN_REFUSED`. The session's wait ends by the same
 bound.
@@ -37,11 +40,17 @@ setup check too. While the only line that closes is a provider still loading in 
 on (`agentToolsLoading`), the start reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` and goes on
 once Paseo finds it not installed; still loading then, it is refused and the log names `agentTools
 (agentToolsLoading)`. An Infisical URL the plugin refuses counts as not set up in the tab.
+Podman's answers that did not come in time (`podman info`; in box mode the helper container that reads an own
+Containerfile) are red and close every start too, with a reason of their own (`podmanLate`, B238). While that is all
+that closes, also when the hook's bound ends while only Podman's answers are missing, and also beside a provider still
+loading, the hook throws `PODMAN_LATE` and the log gets `<hook>: Podman did not answer in time, nothing starts: …`.
+Anything known to be wrong goes before it, with the sentence above. A start never goes on with an earlier answer in
+place of a late one, and a late one that closes is not kept: the next start asks anew, or joins the read still under way.
 
 **Test:**
 
-- "LW2: a preparation that does not end within the hook's bound refuses the start", "LW2: outside built-in mode a start
-  whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
+- "LW2: a preparation that does not end within the hook's bound refuses the start", "B239: when Podman goes from the
+  PATH after a good check, no hook starts anything, no session is made, and the app's git is refused too",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start", "LW2: while Paseo finds no provider's program, terminals and commands still
@@ -49,12 +58,25 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
   "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
-  it" (`test/launch-wrap.test.ts`)
+  it", "B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that
+  went well" (`test/launch-wrap.test.ts`)
+- "B238 box mode: a read of the own Containerfile that Podman did not end in time is not kept for the list"
+  (`test/own-files.test.ts`)
+- "B238: beside a Podman that is late the tab says that starts are closed and hides no other reason"
+  (`test/boxes.view.test.ts`)
 - "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", "LW2: while a
   provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot
   start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the wait closes
   the start, and the log names loading", "LW2: a start another line closes is refused at once, without waiting for a
-  provider still loading", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
+  provider still loading", "B238: while Podman does not answer in time every start is refused, also after a good check,
+  and hears that Podman isn't answering, also when the start's own time ends first; the next start asks anew", "B238: a
+  late Podman beside a provider still loading says that Podman isn't answering, not that the setup is open", "B238: what
+  is known to be wrong goes before a late answer, also while Podman still hangs", "B238: whatever Podman answers, a start
+  goes on only with an answered podman info and an image that is there or can be built", "B238: a Podman that goes from
+  the PATH while it is asked, or comes anew and is late, starts nothing", "B238: a caller with more time than a hook waits
+  for a slow Podman and goes on", "B238: while podman info is late, an image
+  nothing is known of is late too, never one to build; what is known of it stays", "B238: a late answer is a red line in
+  the tab that closes starts", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
   to install, but closes no start", "B151: a wrap missing, a provider list unread and another provider in box mode still
   close every start" (`test/setup-checklist.test.ts`)
 
@@ -393,15 +415,13 @@ account or without a valid gateway address.
 reach the box, with an account or without (`withClaudeRoute` in `server/own-starter.ts`).
 Another plugin's hook may still change the values after the wrap is made: the starter drops both when the token is not
 the placeholder, and an address changed alone goes in.
-Outside built-in boxes only `CLAUDE_GATEWAY_ACCOUNT` is set.
 
 **Test:**
 
 - "OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token",
   "OS8: without an account or a valid gateway address a start in a built-in box gets no route and no token", "OS8: a
   route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or
-  without", "OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables
-  as they were" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
+  without" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
   and the placeholder, never another token", "OS8: the starter passes a named Claude route and token only
   while the token is the placeholder" (`test/own-starter.test.ts`)
 

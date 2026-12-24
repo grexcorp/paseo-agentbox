@@ -1,3 +1,4 @@
+import { logLine } from "../server/log-text";
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
@@ -636,6 +637,17 @@ test("B28 B76 box mode: the own Containerfile is read through the helper contain
   assert.equal(await w.image.listImage(), ownImageName(OWN));
   assert.equal(reads(), 2, "the build's own, then one for the clean-up after it and both lists");
   assert.equal(readFileSync(join(w.dataDir, "box-image", "own", "Containerfile"), "utf8"), OWN);
+});
+
+test("B238 box mode: a read of the own Containerfile that Podman did not end in time is not kept for the list", async () => {
+  const w = world({ containerfile: OWN }, true);
+  const podman = w.command.podman.bind(w.command);
+  w.command.podman = async (argv, limits) =>
+    argv.includes("--rm") ? { ok: false, kind: "timeout", reason: logLine`timeout` } : podman(argv, limits);
+  assert.equal(await w.image.listImage(), null);
+  assert.equal(await w.image.buildable(), "late");
+  w.command.podman = podman;
+  assert.equal(await w.image.listImage(), ownImageName(OWN));
 });
 
 /*

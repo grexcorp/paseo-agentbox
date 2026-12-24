@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from "node:fs";
+import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
@@ -40,21 +40,6 @@ export async function podmanOnPath(pathValue: string | undefined): Promise<boole
     try {
       if ((await stat(candidate)).isFile()) {
         await access(candidate, constants.X_OK);
-        return true;
-      }
-    } catch {
-      // Not there, or not executable: the next entry.
-    }
-  }
-  return false;
-}
-
-/** `podmanOnPath`, answered at once: built-in mode at each start of the launch hooks (`server/launches.ts`), no wait. */
-export function podmanOnPathNow(pathValue: string | undefined): boolean {
-  for (const candidate of podmanCandidates(pathValue)) {
-    try {
-      if (statSync(candidate).isFile()) {
-        accessSync(candidate, constants.X_OK);
         return true;
       }
     } catch {

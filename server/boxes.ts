@@ -55,7 +55,6 @@ export {
   PODMAN,
   PODMAN_LIST_ARGV,
   podmanOnPath,
-  podmanOnPathNow,
   MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
 } from "./podman-boxes";

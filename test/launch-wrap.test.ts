@@ -72,7 +72,8 @@ import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders"
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
-import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { PODMAN_LATE, SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { HOST_FACTS_MS } from "../server/setup-facts";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { tempDir } from "./temp-dir";
 
@@ -243,8 +244,52 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
   assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
 });
 
+test("B239: when Podman goes from the PATH after a good check, no hook starts anything, no session is made, and the app's git is refused too", async (t) => {
+  // A Podman of the test's own, so it can go: the checklist still holds its good answer (`HOST_FACTS_MS`).
+  const folder = tempDir("av-podman-gone-");
+  for (const program of ["podman", "git"]) copyFileSync(join(podmanFolder(), program), join(folder, program));
+  const { host, launches, run, logs, sessions } = launchesIn(t, { env: { PATH: `${folder}:${PATH}` }, now: () => 0 });
+  assert.ok((await run("terminal.create.before", terminal({ workspaceId: null }))).wrap, "with Podman a start goes on");
+  rmSync(join(folder, "podman"));
+  const refused = (error: Error) => error.message === BUILT_IN_REFUSED.podman;
+  for (const [hook, request] of STARTS) {
+    logs.length = 0;
+    await assert.rejects(run(hook, request), refused, label(hook, request));
+    // The start's own refusal, not the setup checklist's, which still takes Podman as there.
+    assert.deepEqual(
+      logs.filter((line) => line.startsWith(`${hook}: `)),
+      [`${hook}: nothing starts in a built-in box: podman cannot start (ENOENT)`],
+    );
+  }
+  const limit = new Lifetime().deadline(HOOK_BOUND_MS);
+  const project = { id: "prj-a", rootPath: PROJECT };
+  await assert.rejects(
+    launches.appGit({ project, cwd: PROJECT, workspace: null }, host.paseo as unknown as PaseoCalls, limit),
+    refused,
+    "app git",
+  );
+  limit.release();
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that went well", async (t) => {
+  let at = 0;
+  const known = launchesIn(t, { now: () => at });
+  assert.ok((await known.run("terminal.create.before", terminal())).wrap);
+  const unknown = launchesIn(t);
+  const before = known.sessions.length;
+  for (const { boxes } of [known, unknown])
+    boxes.command.podman = async () => ({ ok: false, kind: "timeout", reason: logLine`timeout` });
+  for (const [hook, request] of STARTS) {
+    at += HOST_FACTS_MS;
+    for (const { run } of [known, unknown])
+      await assert.rejects(run(hook, request), (error: Error) => error.message === PODMAN_LATE, label(hook, request));
+  }
+  assert.deepEqual([known.sessions.length, unknown.sessions.length], [before, 0]);
+});
+
 test("LW2: a preparation that does not end within the hook's bound refuses the start", async () => {
-  // The start module alone: the setup checklist lets the start through, built-in mode is read at once, and the hook's
+  // The start module alone: the setup checklist lets the start through, and the hook's
   // bound has already passed when the own starter's preparation is waited for. Its sentence goes to Paseo as it is.
   const logs: string[] = [];
   const lifetime = new Lifetime();
@@ -269,39 +314,6 @@ test("LW2: a preparation that does not end within the hook's bound refuses the s
     new Launches(options).prepare("terminal.create.before", terminal() as never, {} as never, passed),
     (error: Error) => error.message === "the check did not end in time",
   );
-  assert.deepEqual(logs, []);
-});
-
-test("LW2: outside built-in mode a start whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once", async () => {
-  // The start module alone, without Podman on the PATH: the setup checklist lets the start through, and the hook's
-  // bound has already passed. Nothing waits for built-in mode there, so the bound refuses nothing.
-  const logs: string[] = [];
-  const lifetime = new Lifetime();
-  const env = { PATH: "/nonexistent" };
-  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
-  const options: LaunchesOptions = {
-    data: unreached,
-    daemonEnv: env,
-    profile: hostProfile(env),
-    boxes: unreached,
-    log: (line) => logs.push(line),
-    lifetime,
-    checklist: { gate: () => Promise.resolve() },
-    startLimit: () => lifetime.deadline(Infinity),
-    hookBudgetMs: 10_000,
-    vault: { loaded: async () => undefined, current: () => null } as never,
-    workspace: () => assert.fail("not reached"),
-    projects: () => assert.fail("not reached"),
-    claude: { seen: () => undefined, accountForOpen: () => assert.fail("not reached") },
-  };
-  const passed = lifetime.deadline(0);
-  const prepared = await new Launches(options).prepare(
-    "terminal.create.before",
-    terminal() as never,
-    {} as never,
-    passed,
-  );
-  assert.equal(prepared, undefined);
   assert.deepEqual(logs, []);
 });
 
@@ -456,12 +468,15 @@ function launchesIn(
     env = {},
     settings = {},
     netGuard = true,
+    now = Date.now,
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
     settings?: Record<string, unknown>;
     /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
     netGuard?: boolean;
+    /** The checklist's clock, for how long its last read of Podman holds. */
+    now?: () => number;
   } = {},
 ) {
   const host = createHost();
@@ -489,7 +504,7 @@ function launchesIn(
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
     }),
-    now: Date.now,
+    now,
     log,
     lifetime,
     netGuardPaths,
@@ -810,43 +825,6 @@ test("OS8: a route or token to Claude in the daemon's or the request's variables
         });
       }
   }
-});
-
-test("OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables as they were", async () => {
-  // The start module alone, without Podman on the PATH: the checklist, which would close the start, lets it through.
-  const lifetime = new Lifetime();
-  const env = { PATH: "/nonexistent" };
-  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
-  const launches = new Launches({
-    data: unreached,
-    daemonEnv: env,
-    profile: hostProfile(env),
-    boxes: unreached,
-    log: () => undefined,
-    lifetime,
-    checklist: { gate: () => Promise.resolve() },
-    startLimit: () => lifetime.deadline(Infinity),
-    hookBudgetMs: 10_000,
-    vault: {
-      loaded: async () => undefined,
-      current: () => null,
-      manager: { trackAgent: () => undefined, untrackAgent: () => undefined },
-    } as never,
-    workspace: () => assert.fail("not reached"),
-    projects: () => assert.fail("not reached"),
-    claude: {
-      seen: () => undefined,
-      accountForOpen: async () => ({ account: "work", route: "https://gateway.example/account/work" }),
-    },
-  });
-  const request = openRequest({ provider: "claude", env: HOST_CLAUDE });
-  const out = await launches.prepare(
-    "agent.open.before",
-    request as never,
-    {} as never,
-    lifetime.deadline(HOOK_BOUND_MS),
-  );
-  assert.deepEqual(out, { ...request, env: { ...HOST_CLAUDE, CLAUDE_GATEWAY_ACCOUNT: "work" } });
 });
 
 test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {

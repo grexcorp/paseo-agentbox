@@ -605,7 +605,9 @@ A red check closes every start, so Paseo opens nothing and says "Agentbox: setup
 what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
-image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
+image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is
+that Podman did not answer in time, most often because the computer is busy, the start says so instead and to try again
+in a minute (`podmanLate`). Infisical and the proxy
 close starts only with *When no session can be fetched* set to *Refuse the start*, and their step says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,

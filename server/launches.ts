@@ -2,7 +2,6 @@ import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@get
 import { proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts } from "./agent-instructions";
 import type { Boxes, ProjectFolder } from "./boxes";
-import { podmanOnPathNow } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
@@ -23,9 +22,9 @@ import { isServiceStart, type StartKind } from "./start-env.mjs";
 
 /*
  * The start of an agent, a terminal or a command (S5, "Launch wrap"): the one module that prepares each start of the
- * three launch hooks, in one order. First the setup checklist's gate (`SetupChecklist.gate`); then, in built-in mode
- * (`podman` on the daemon's PATH, read once per start), the own starter's wrap in the box of the start's project
- * (`server/own-starter.ts`), refused when another plugin set a wrap (noted under the project); then the session
+ * three launch hooks, in one order. First the setup checklist's gate (`SetupChecklist.gate`); then the own starter's
+ * wrap in the box of the start's project (`server/own-starter.ts`), refused when another plugin set a wrap (noted under
+ * the project) or Podman is gone since the gate's read (B239): no start goes on without a wrap; then the session
  * (`grant`), and for an agent its Claude account beside it and the instructions for its box; last the wrap of the
  * final variables. The gate and the session count toward one start budget; the wrap and the session end by the hook's
  * own bound. No other server module uses these building blocks (lint rule `invariant/launch-steps`,
@@ -102,8 +101,8 @@ interface Granted {
 }
 
 /** The variables a start builds on: in a built-in box without a way to Claude the request brought (invariant OS8). */
-function startEnv(env: Record<string, string>, wrap: FinishWrap | undefined): Record<string, string> {
-  return wrap?.inBox ? withClaudeRoute(env, null) : env;
+function startEnv(env: Record<string, string>, wrap: FinishWrap): Record<string, string> {
+  return wrap.inBox ? withClaudeRoute(env, null) : env;
 }
 
 /** A git command of the app in its project's box (`Launches.appGit`). */
@@ -264,23 +263,22 @@ export class Launches {
       this.agentKind(request.provider),
     );
     // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
-    const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
+    const wrapped = (env: Record<string, string>) => ({ wrap: wrap(env) });
     const given = startEnv(request.env, wrap);
-    if (request.purpose === "history") return wrap ? { ...request, env: given, ...wrapped(given) } : undefined;
+    if (request.purpose === "history") return { ...request, env: given, ...wrapped(given) };
     // The Claude account and the session are decided side by side; neither waits for the other.
     const [opened, granted] = await Promise.all([
       claude.accountForOpen(paseo, request).catch((error: unknown) => {
         log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
         return null;
       }),
-      this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox),
+      this.grant(paseo, request.workspaceId, given, limit, wrap.inBox),
     ]);
     if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
     else vault.manager.untrackAgent(request.agentId);
-    // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts; Paseo
-    // before 0.21 sends no capabilities and has no wrap.
+    // The agent gets the instructions for its box, when its provider applies appended texts.
     const instructions =
-      wrap && request.capabilities?.appendSystemPrompt === true
+      request.capabilities?.appendSystemPrompt === true
         ? {
             appendSystemPrompt: [
               ...(request.appendSystemPrompt ?? []),
@@ -290,10 +288,10 @@ export class Launches {
             ],
           }
         : {};
-    if (!granted && !opened) return wrap ? { ...request, env: given, ...wrapped(given), ...instructions } : undefined;
+    if (!granted && !opened) return { ...request, env: given, ...wrapped(given), ...instructions };
     const named = { ...(granted?.env ?? given), ...(opened ? { [ACCOUNT_ENV]: opened.account } : {}) };
     // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
-    const env = wrap?.inBox && opened ? withClaudeRoute(named, opened.route) : named;
+    const env = wrap.inBox && opened ? withClaudeRoute(named, opened.route) : named;
     try {
       return { ...request, env, ...wrapped(env), ...instructions };
     } catch (error) {
@@ -334,12 +332,12 @@ export class Launches {
           : "terminal";
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
     const given = startEnv(request.env, wrap);
-    const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox);
-    if (!granted) return wrap ? { ...request, env: given, wrap: wrap(given) } : undefined;
-    const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
+    const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap.inBox);
+    if (!granted) return { ...request, env: given, wrap: wrap(given) };
+    const wrapped = wrap(granted.env);
     if (hook === "terminal.create.before")
       this.options.vault.manager.trackTerminal(granted.projectId, granted.session.id);
-    return { ...request, env: granted.env, ...wrapped };
+    return { ...request, env: granted.env, wrap: wrapped };
   }
 
   /** The kind of an agent's start: Claude Code's own variables go to no other provider. */
@@ -353,12 +351,13 @@ export class Launches {
   }
 
   /**
-   * The gate of the setup checklist within the start's budget (`limit`), then the wrap of the start in built-in mode, as
-   * a function of the start's final variables, or undefined outside it. Built-in mode is read once and at once, and only
-   * the own starter's preparation held to the hook's own bound (`deadline`); the session then ends by the same bound, so
+   * The gate of the setup checklist within the start's budget (`limit`), then the wrap of the start, as a function of
+   * the start's final variables: there is always one, or the start is refused, also when Podman went from the PATH since
+   * the read the gate kept (`HOST_FACTS_MS`, B239), which the own starter's preparation sees itself. That
+   * preparation is held to the hook's own bound (`deadline`); the session then ends by the same bound, so
    * the wrap and the session together stay within it. A preparation that does not end within the bound refuses the start
    * with the bound's sentence (`the check did not end in time`); one that fails otherwise with the own starter's
-   * sentences (`BUILT_IN_REFUSED`). `request.wrap` is the wrap an earlier plugin set: in built-in mode such a start is
+   * sentences (`BUILT_IN_REFUSED`). `request.wrap` is the wrap an earlier plugin set: such a start is
    * refused (`WRAP_CONFLICT`), noted under the project.
    */
   private async wrapOf(
@@ -368,15 +367,13 @@ export class Launches {
     paseo: PaseoCalls,
     request: { workspaceId: string | null; cwd: string; wrap?: PluginLaunchWrap | undefined },
     kind: () => Promise<StartKind>,
-  ): Promise<FinishWrap | undefined> {
-    const { checklist, daemonEnv, lifetime, log } = this.options;
+  ): Promise<FinishWrap> {
+    const { checklist, lifetime, log } = this.options;
     await checklist.gate(hook, limit, paseo);
     const bound = <T>(work: Promise<T>) =>
       lifetime.wait(work, deadline, {
         reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
       });
-    // Built-in mode, read at once: outside it a start awaits nothing more, whatever is left of its bound.
-    if (!podmanOnPathNow(daemonEnv.PATH)) return undefined;
     if (request.wrap !== undefined) {
       log(logLine`${outside(hook)}: another plugin set a wrap, nothing starts`);
       if (request.workspaceId) await this.recordConflict(paseo, request.workspaceId, deadline);
@@ -453,7 +450,7 @@ export class Launches {
     workspaceId: string | null,
     incoming: Record<string, string>,
     sooner: Deadline,
-    inBox = false,
+    inBox: boolean,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
     const { hookBudgetMs, lifetime, log, vault } = this.options;
