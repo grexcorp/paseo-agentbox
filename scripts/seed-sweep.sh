@@ -13,6 +13,10 @@ mkdir -p tmp
 status=0
 rounds=${1:-3}
 [ $# = 0 ] || shift
+if ! [[ "$rounds" =~ ^[1-9][0-9]*$ ]]; then
+  echo "usage: scripts/seed-sweep.sh [rounds] [arguments for npm test] (got \"$rounds\" as the rounds)" >&2
+  exit 2
+fi
 first=${SEED_SWEEP_ROUND:-1}
 for round in $(seq "$first" $((first + rounds - 1))); do
   seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/property.ts"; console.log(randomSeed())')
