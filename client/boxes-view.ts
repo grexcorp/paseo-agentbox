@@ -728,9 +728,12 @@ function buildFailure(reason: NonNullable<BoxUpdatesView["run"]>["reason"]): str
   return (reason === null ? undefined : says[reason]) ?? BOX_TEXTS.updateAll.failed;
 }
 
-/** The press that updates all boxes (`BoxesView.updateAll`). */
-function updateAllButton({ available, boxes, updates, image }: BoxesResult, tab: TabState): RowButton | null {
-  if (!available || boxes.length === 0 || updates === null) return null;
+/** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
+function updateAllButton(
+  { boxes, updates, image }: Pick<BoxesResult, "boxes" | "updates" | "image">,
+  tab: TabState,
+): RowButton | null {
+  if (boxes.length === 0 || updates === null) return null;
   if (runUnderWay(updates.run) || tab.asked.has(ALL_BOXES)) return null;
   return {
     label: BOX_TEXTS.updateAll.open,
@@ -779,15 +782,16 @@ export function boxesView(
       title: called(name),
       rootPath: null,
     });
-  const finish = (rows: BoxRow[], others: BoxRow[], left: readonly SaidRow[]): BoxesView => ({
+  const finish = (
+    rows: BoxRow[],
+    others: BoxRow[],
+    left: readonly SaidRow[],
+    all: Pick<BoxesView, "run" | "updateAll"> = { run: null, updateAll: null },
+  ): BoxesView => ({
     projects: rows,
     others,
     sections: sectionsOf(rows, others, saved, groups.collapsed, saidFirst(projects, groups), left),
-    run:
-      answer.state === "read" && answer.value.available
-        ? runRow(answer.value.updates, answer.value.checkedAt, tab)
-        : null,
-    updateAll: answer.state === "read" ? updateAllButton(answer.value, tab) : null,
+    ...all,
     pollMs: pollMs(answer, tab),
   });
   const asked = new Set([...tab.asked].flatMap(([name, ask]) => (ask === "update" ? [name] : [])));
@@ -863,7 +867,10 @@ export function boxesView(
     line: {},
     button: null,
   };
-  return finish(rows, others, list.skipped === 0 ? [] : [left]);
+  return finish(rows, others, list.skipped === 0 ? [] : [left], {
+    run: runRow(list.updates, read.checkedAt, tab),
+    updateAll: updateAllButton(list, tab),
+  });
 }
 
 /** A dialog that says what happens and what more there is to know, a line each, before its verb is pressed. */
