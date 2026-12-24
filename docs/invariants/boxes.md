@@ -1407,6 +1407,12 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
   are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
   only once the settings were read and applied, so a new box gets the CA launches get.
+- **The proxy's CA** is never taken from a box by an update. While launches are to get one and none can be had (the proxy
+  was never reached at this address, or the CA file is gone or can't be used), a box whose container mounts it (`mountsCa`)
+  stays as it is and waits (`ca`), without a failure: looked at before a build, and again with the box held alone. No
+  such box is tried again until there is a CA (`BuiltInBoxes.caReady`, asked at each look without Podman). A box
+  without the CA is updated, and so is every box once the settings name neither a proxy nor a CA file. *Set Up Again* goes
+  on without the CA, as someone chose it.
 - **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
   is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
   reason, and no further box is touched.
@@ -1447,10 +1453,14 @@ takes the image that is there, also one that waits for days. The queue starts ea
   a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
   waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
   the one new image", "B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made
-  again" (`test/box-updates.test.ts`)
+  again", "B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on",
+  "B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on",
+  "B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA" (`test/box-updates.test.ts`)
 - "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", "B40: while the
-  settings can't be read a box that waits is not updated, as it would lose the proxy's CA"
+  settings can't be read a box that waits is not updated, as it would lose the proxy's CA",
+  "B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one"
   (`test/boxes-interface.test.ts`)
+- in `test/box-mode/set-up-again.test.ts` (B30's test with a real Podman): what `mountsCa` reads, over the socket too
 - "B40: a box with an update has Update as its row's one button and what it had before in the opened row; without one
   Update stands there", "B40: a box that waits says so quietly and, opened, for what; its waiting can be ended, and a
   press shows at once", "B40: a box's failed update stays in its row's line, says why under it until closed, and when and

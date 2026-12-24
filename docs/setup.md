@@ -410,6 +410,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   Nothing that runs is ever ended for an update: a box waits as long as an agent, a terminal, a service or another
   program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
   waiting of one box, or in the row above the list that of all; those boxes stay as they are.
+  An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays as it is
+  and waits. *Set Up Again* goes on without it.
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,

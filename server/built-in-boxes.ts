@@ -58,7 +58,7 @@ import type { BoxImage } from "./box-image";
 import type { BoxLease } from "./box-work";
 import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { boxSwapText, parseBoxSwap, SWAP_FILE, type BoxSwap } from "./box-swap";
-import { readCertificates, type CaFile } from "./ca-file";
+import { BOX_CA_FILE, readCertificates, type CaFileNow } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -83,7 +83,9 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  mountsCa,
   podmanContainerExistsArgv,
+  podmanMountsArgv,
   podmanGitIdentityArgv,
   podmanImageExistsArgv,
   podmanRemoveHomeArgv,
@@ -174,7 +176,7 @@ export interface BuiltInBoxesOptions {
   /** The host profile: box mode with its folders, and the boxes' settings. */
   profile: HostProfile;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or null for none. */
-  caFile: () => Promise<CaFile | null>;
+  caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
@@ -198,8 +200,6 @@ const LOOK_EVERY_MS = 500;
 const CA_MAX_BYTES = 1024 * 1024;
 /** The same in box mode, where the certificates go to the helper container as one argument. */
 const CA_MAX_BYTES_BOX_MODE = 64 * 1024;
-/** The copy of the CA's certificates in the plugin's data folder that boxes outside box mode mount. */
-export const BOX_CA_FILE = "box-proxy-ca.pem";
 
 /** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
 const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
@@ -312,6 +312,12 @@ const noContainer: Failed = {
   failure: "noContainer",
   reason: outside("the box has no container"),
 };
+/** An update that would take the proxy's CA from the box (B40), as an action's outcome. */
+const noCa: Failed = {
+  kind: "failed",
+  failure: "noCa",
+  reason: outside("the box has the proxy's CA, and there is none to be had now"),
+};
 /** What lies at the place of the box's home is a link or a file, as an action's outcome. */
 const homeNoFolder: Failed = { kind: "failed", failure: "cannotStart", reason: outside("the box home is no folder") };
 /** Why a home without a record is no project's (`BuiltInBoxes.ofProject`), for the log. */
@@ -352,6 +358,13 @@ const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
 
 /** How a swap ended: the box has a container of its own (the new one, or the old one again), or none. */
 type Swapped = "there" | "gone";
+/** The proxy's CA for a box that is made now (`BuiltInBoxes.caSource`). */
+type CaSource =
+  | { kind: "none" }
+  /** `why`: the rest of the log line of a box that gets none. */
+  | { kind: "missing"; why: LogText }
+  /** `copyFolder`: in box mode where the host user's copy goes, else null. */
+  | { kind: "file"; file: string; fetched: boolean; pem: string; copyFolder: string | null };
 /** Whether a paused box goes on for its swap now, from its `unpause` until its `stop` is done; else it is paused again. */
 interface Thaw {
   goesOn: boolean;
@@ -1143,7 +1156,7 @@ export class BuiltInBoxes {
       if (chown !== null) return chown;
     }
 
-    const ca = await this.ca(left);
+    const ca = await this.ca(await this.caSource(), left);
     if (!Array.isArray(ca)) return ca;
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
@@ -1237,7 +1250,9 @@ export class BuiltInBoxes {
    * takes now; `imageBuildFailed` (or the build's other end) with the box left as it was; 1 when Podman refused a later
    * step. The box is held alone only from the built image on (`aloneOnBox`), and a start waits for that; `inUse` for a
    * session at the begin or then, or for a program without one. With `makes` false (an update, B40) a box without a
-   * container gets none: `noContainer`, looked for first and decided with the box held alone, so a deleted box never comes back. Never throws.
+   * container gets none: `noContainer`, looked for first and decided with the box held alone, so a deleted box never comes back.
+   * Nor does an update take the proxy's CA from a box: while there is to be one and none can be had, a box that has it
+   * stays as it is (`noCa`), looked for and decided in the same two places. Never throws.
    */
   async renew(name: string, timeoutMs: number, from: RenewImage = "build", makes: boolean = true): Promise<BoxOutcome> {
     const held = await sessionHolds(boxStateFolder(this.options.data, name));
@@ -1270,6 +1285,10 @@ export class BuiltInBoxes {
       const now = await this.containers(name, left);
       if ("kind" in now) return now;
       if (now.box === null) return noContainer;
+      if (!(await this.caReady())) {
+        const kept = await this.keepsCa(name, left);
+        if (kept !== null) return kept;
+      }
     }
     if (!(await this.hasRecord(name))) return noFolder("the box has no record");
     // One cut off before comes to its end first; the record is read after it, as that may write it back.
@@ -1340,7 +1359,8 @@ export class BuiltInBoxes {
     const { record, home, old, seccomp, image } = from;
     const { port, project } = record;
     // The copies of the CA and of the agent rules before the box is touched: one that fails leaves the box as it was.
-    const ca = await this.ca(left);
+    const caSource = await this.caSource();
+    const ca = await this.ca(caSource, left);
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
@@ -1356,6 +1376,10 @@ export class BuiltInBoxes {
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
     if (now.box === null && !from.makes) return noContainer;
+    if (!from.makes && caSource.kind === "missing") {
+      const kept = await this.keepsCa(name, left);
+      if (kept !== null) return kept;
+    }
     const used = await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {
@@ -2193,59 +2217,81 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The proxy's CA, read-only on the path the launches name, when they get one. The box never mounts the file itself but
-   * a copy that holds only its certificates (`readCertificates`): in box mode the host user's (the profile's
-   * `caCopyFolder`), which a helper container writes now, else one in the data folder, where the CA the plugin fetched lies
-   * as such already. A CA file a setting names in the data folder is refused, and in box mode one where a box can write
-   * (a data root, the box homes). Ends with the mounts, or with why the copy could not be written. Never throws.
+   * The proxy's CA for a new box: its file with the certificates in it, `none` when launches get none by the settings, or
+   * `missing` with why there is to be one but this box can't get it now. Asks nothing of Podman and writes nothing. A CA
+   * file a setting names in the data folder is refused, and in box mode one where a box can write (a data root, the box
+   * homes). Never throws.
    */
-  private async ca(left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
-    const { data, profile, log } = this.options;
-    const ca = await this.options.caFile().catch(() => null);
-    if (ca === null) return [];
+  private async caSource(): Promise<CaSource> {
+    const { data, profile } = this.options;
+    const missing = (why: LogText): CaSource => ({ kind: "missing", why });
+    const ca = await this.options.caFile().catch(() => "missing" as const);
+    if (ca === null) return { kind: "none" };
+    if (ca === "missing") return missing(logLine`the proxy's CA is not to be had now, the box gets none`);
     const file = ca.path;
-    if (!mountable(file) || !(await isFile(file))) {
-      log(logLine`box new: the proxy's CA file is not there, the box gets none`);
-      return [];
-    }
+    if (!mountable(file) || !(await isFile(file)))
+      return missing(logLine`the proxy's CA file is not there, the box gets none`);
     // Where it really lies is checked first, and only that file is read, following no link.
     const where = await real(file);
-    if (!ca.fetched && inside(where, await real(data.dir))) {
-      log(logLine`box new: the proxy's CA file lies in the plugin's own data folder, the box gets none`);
-      return [];
-    }
+    if (!ca.fetched && inside(where, await real(data.dir)))
+      return missing(logLine`the proxy's CA file lies in the plugin's own data folder, the box gets none`);
     if (this.boxMode) {
       const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
-      if (writable.some((folder) => inside(where, folder))) {
-        log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
-        return [];
-      }
+      if (writable.some((folder) => inside(where, folder)))
+        return missing(logLine`the proxy's CA file lies where a box can write, the box gets none in box mode`);
     }
     const read = await readCertificates(where, this.boxMode ? CA_MAX_BYTES_BOX_MODE : CA_MAX_BYTES);
-    if (!read.ok) {
-      log(logLine`box new: the proxy's CA file ${read.why}, the box gets none`);
-      return [];
+    if (!read.ok) return missing(logLine`the proxy's CA file ${read.why}, the box gets none`);
+    const copyFolder = this.boxMode ? await this.copyFolder() : null;
+    if (this.boxMode && copyFolder === null)
+      return missing(logLine`no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
+    return { kind: "file", file, fetched: ca.fetched, pem: read.pem, copyFolder };
+  }
+
+  /** Whether an update leaves a box its CA now: there is one, or by the settings none. Never throws. */
+  async caReady(): Promise<boolean> {
+    return (await this.caSource()).kind !== "missing";
+  }
+
+  /** `noCa` when the box `name`'s container has the proxy's CA, null when it has none; else why that is not known. */
+  private async keepsCa(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    if (left.passed) return timedOut(left);
+    const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
+    const mounts = await this.options.command.podman(podmanMountsArgv(name), limits);
+    if (!mounts.ok) return failedRun(mounts);
+    if (mounts.code !== 0) return refused("look", mounts.code);
+    const has = mountsCa(mounts.stdout);
+    if (has === null)
+      return { kind: "failed", failure: "cannotStart", reason: outside("the box's mounts could not be read") };
+    return has ? noCa : null;
+  }
+
+  /**
+   * The mounts of `source` (`caSource`), read-only on the path the launches name. The box never mounts the file itself
+   * but a copy that holds only its certificates (`readCertificates`): in box mode the host user's (the profile's
+   * `caCopyFolder`), which a helper container writes now, else one in the data folder, where the CA the plugin fetched lies
+   * as such already. Ends with the mounts, or with why the copy could not be written. Never throws.
+   */
+  private async ca(source: CaSource, left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
+    const { data, log } = this.options;
+    if (source.kind === "missing") log(logLine`box new: ${source.why}`);
+    if (source.kind !== "file") return [];
+    const { file, fetched, pem, copyFolder } = source;
+    if (copyFolder !== null) {
+      const copy = await this.step("caCopy", podmanCaCopyArgv(copyFolder, pem), left);
+      if (copy !== null) return copy;
+      return [{ source: join(copyFolder, CA_COPY_FILE), target: file }];
     }
-    if (!this.boxMode) {
-      // The plugin wrote it as a certificate itself, and a renewed one reaches the box with its next start.
-      if (ca.fetched) return [{ source: file, target: file }];
-      const copy = join(data.dir, BOX_CA_FILE);
-      try {
-        await data.write(copy, read.pem, 0o644);
-      } catch (error) {
-        const reason = logLine`the copy of the proxy's CA: ${outside(errorCode(error))}`;
-        return { kind: "failed", failure: "cannotStart", reason };
-      }
-      return [{ source: copy, target: file }];
+    // The plugin wrote it as a certificate itself, and a renewed one reaches the box with its next start.
+    if (fetched) return [{ source: file, target: file }];
+    const copy = join(data.dir, BOX_CA_FILE);
+    try {
+      await data.write(copy, pem, 0o644);
+    } catch (error) {
+      const reason = logLine`the copy of the proxy's CA: ${outside(errorCode(error))}`;
+      return { kind: "failed", failure: "cannotStart", reason };
     }
-    const folder = await this.copyFolder();
-    if (folder === null) {
-      log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
-      return [];
-    }
-    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, read.pem), left);
-    if (copy !== null) return copy;
-    return [{ source: join(folder, CA_COPY_FILE), target: file }];
+    return [{ source: copy, target: file }];
   }
 
   /**

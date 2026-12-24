@@ -8,6 +8,7 @@ import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
+import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
@@ -186,8 +187,8 @@ async function oneReadMs(): Promise<number> {
 }
 
 /** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
-function startPlugin(daemonEnv: NodeJS.ProcessEnv, settingsUnread = false) {
-  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+function startPlugin(daemonEnv: NodeJS.ProcessEnv, settingsUnread = false, settings: Record<string, unknown> = {}) {
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "", ...settings });
   if (settingsUnread) h.fail["settings.read"] = true;
   const time = manualClock();
   const logs: string[] = [];
@@ -1351,6 +1352,41 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
   advance(SETTINGS_RETRY_MS);
   // Its project folder is gone, so its try ends at once.
   await until(async () => (await updates()).failures.length === 1, "the box had its try once the settings were read");
+  await stop();
+});
+
+test("B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, { proxyUrl: "http://127.0.0.1:9", caFile: "" });
+  const kept = join(h.dir, "data");
+  const project = join(dir, "web");
+  for (const folder of [project, join(kept, "boxes", "web", "home")]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify({ port: 47100, project, worktrees: null }));
+  const mounts = [{ Type: "bind", Source: join(kept, "proxy-ca.pem"), Destination: join(kept, "proxy-ca.pem") }];
+  const before = `${JSON.stringify({ name: containerName("web"), state: "running", mounts })}\n`;
+  writeFileSync(join(dir, "podman-containers"), before);
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
+  const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates!;
+  await until(() => logs.some((line) => line.startsWith("box action: update web")), "the box had its try");
+  const { waiting, failures } = await updates();
+  assert.deepEqual([waiting, failures], [[{ name: "web", for: "ca" }], []]);
+  assert.equal(readFileSync(join(dir, "podman-containers"), "utf8"), before);
+
+  const own = join(dir, "own-ca.pem");
+  copyFileSync(join(import.meta.dirname, "fixtures", "ca-a.pem"), own);
+  h.setSettings({ caFile: own });
+  await until(async () => {
+    advance(UPDATE_LOOK_MS);
+    return (await updates()).waiting.length === 0;
+  }, "the box is updated");
+  // The clock stands from here on, so no deadline of the job passes.
+  await until(() => logs.includes("box action: update web: done"), "the update ended");
+  const { waiting: rest, failures: failed } = await updates();
+  assert.deepEqual([rest, failed], [[], []]);
+  assert.match(readFileSync(join(dir, "podman-containers"), "utf8"), /box-proxy-ca\.pem/);
   await stop();
 });
 

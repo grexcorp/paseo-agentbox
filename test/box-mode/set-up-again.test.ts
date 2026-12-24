@@ -6,13 +6,14 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
 import { BoxWork } from "../../server/box-work";
 import { ownImageName } from "../../server/box-image";
 import { boxStateFolder, BuiltInBoxes, type BuiltInBoxesOptions } from "../../server/built-in-boxes";
+import type { CaFileNow } from "../../server/ca-file";
 import { DataFolder } from "../../server/data-dir";
 import { hostProfile } from "../../server/host-profile";
 import { Lifetime } from "../../server/lifetime";
@@ -20,8 +21,10 @@ import {
   asideName,
   boxContainers,
   containerName,
+  mountsCa,
   onlyIdles,
   podmanBoxContainersArgv,
+  podmanMountsArgv,
   podmanProcessesArgv,
   podmanRenameArgv,
 } from "../../server/podman-boxes";
@@ -86,13 +89,14 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   };
   const logs: string[] = [];
   let previews = 1;
+  let caFile: CaFileNow = null;
   const boxes = new BuiltInBoxes({
     command,
     data,
     image,
     daemonEnv,
     profile,
-    caFile: async () => null,
+    caFile: async () => caFile,
     previews: async () => previews,
     log: (line) => logs.push(line),
   });
@@ -150,6 +154,19 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.match(inspect(containerName(NAME)), / running$/);
   assert.notEqual(inspect(containerName(NAME)), second);
 
+  // An update never takes the proxy's CA from a box (B40); one that has none is updated.
+  caFile = "missing";
+  assert.equal((await boxes.renew(NAME, LIMIT_MS, "there", false)).kind, "done", said());
+  const own = join(base, "ca.pem");
+  copyFileSync(join(import.meta.dirname, "..", "fixtures", "ca-a.pem"), own);
+  caFile = { path: own, fetched: false };
+  assert.equal((await boxes.renew(NAME, LIMIT_MS, "there", false)).kind, "done", said());
+  const withCa = inspect(containerName(NAME));
+  caFile = "missing";
+  const kept = await boxes.renew(NAME, LIMIT_MS, "there", false);
+  assert.equal(kept.kind === "failed" && kept.failure, "noCa", `${JSON.stringify(kept)}\n${said()}`);
+  assert.equal(inspect(containerName(NAME)), withCa);
+
   // A stopped box is stopped again.
   assert.equal((await boxes.setState("stop", NAME, LIMIT_MS)).kind, "done");
   const again = await boxes.renew(NAME, LIMIT_MS);
@@ -167,6 +184,7 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
   };
+  assert.equal(mountsCa(remote(podmanMountsArgv(NAME))), false, "Set Up Again left it without the CA");
   const listed = () => boxContainers(remote(podmanBoxContainersArgv(NAME)), NAME);
   remote(podmanRenameArgv(NAME, "aside"));
   assert.deepEqual(listed(), { box: null, aside: "exited" });

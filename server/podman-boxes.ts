@@ -6,6 +6,7 @@ import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddres
 import type { PreviewBase } from "../shared/preview-base";
 import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
+import { BOX_CA_FILE, PROXY_CA_FILE } from "./ca-file";
 
 /*
  * The built-in boxes in Podman: every argv Podman gets, and Podman's answer in the plugin's own typed form. One home for
@@ -156,6 +157,27 @@ export function podmanRenameArgv(name: string, to: "aside" | "back"): PodmanArgv
 /** Lists the containers with the label of the box `name`, also stopped ones, as JSON (`boxContainers`). Pure. */
 export function podmanBoxContainersArgv(name: string): PodmanArgv {
   return podman(["ps", "--all", "--filter", `label=${BOX_LABEL}=${name}`, "--format", "json"]);
+}
+
+/** Prints what the box's container mounts, also a stopped one's, as JSON (`mountsCa`). Pure. */
+export function podmanMountsArgv(name: string): PodmanArgv {
+  return podman(["container", "inspect", "--format={{json .Mounts}}", containerName(name)]);
+}
+
+/**
+ * Whether the output of `podmanMountsArgv` names the proxy's CA: a mount of the file the plugin fetched, or of a copy it
+ * made (`CA_FILES`), wherever the box has it. Null when it is no such list. Pure.
+ */
+export function mountsCa(stdout: string): boolean | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const sources = parsed.map((mount) => (mount as { Source?: unknown } | null)?.Source);
+  return sources.some((source) => typeof source === "string" && CA_FILES.has(posix.basename(source)));
 }
 
 /** Podman's state (`running`, `exited`, ...) of the box's own container and of the one put aside; null where none is. */
@@ -473,6 +495,8 @@ export function podmanRemoveHomeArgv(home: string): PodmanArgv {
 
 /** The file name of the CA's copy in the host profile's `caCopyFolder`. */
 export const CA_COPY_FILE = "proxy-ca.pem";
+/** The names of the files a box's CA is mounted from. */
+const CA_FILES: ReadonlySet<string> = new Set([PROXY_CA_FILE, CA_COPY_FILE, BOX_CA_FILE]);
 /** The file names of the agent rules' copies there (`server/own-files.ts`). */
 export const RULES_COPY_FILES = Object.freeze({
   claudeSettings: "claude-managed-settings.json",

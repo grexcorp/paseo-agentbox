@@ -11,11 +11,13 @@ import type { BoxSource } from "../server/box-source";
 import { BoxUpdates, UPDATE_LOOK_MS, UPDATE_TRY_AGAIN_MS, UPDATES_FILE } from "../server/box-updates";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import type { BoxOutcome, BuiltInBoxes } from "../server/built-in-boxes";
+import { BOX_CA_FILE, type CaFileNow } from "../server/ca-file";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { holderOf } from "../server/lock-reader.mjs";
 import { outside } from "../server/log-text";
+import { containerName } from "../server/podman-boxes";
 import { BUILD_FAILED, boxActionPlan, PODMAN_STEP_REFUSED } from "../shared/box-actions";
 import { BOX_IMAGE } from "../server/box-image";
 import { boxUpdatesSchema, type BoxUpdateInput } from "../shared/box-updates";
@@ -52,6 +54,10 @@ function host(names: readonly string[]) {
     byHand: new Set<string>(),
     noFolder: new Set<string>(),
     failing: new Map<string, BoxOutcome>(),
+    /** Whether the proxy's CA can be had, the boxes that have it, and how often an update wanted it in vain. */
+    ca: true,
+    withCa: new Set<string>(),
+    noCa: 0,
     buildFails: false,
     /** Holds each build, or each swap, until opened. */
     buildGate: Promise.resolve(),
@@ -101,6 +107,10 @@ async function plugin(h: Host) {
     const held = await sessionHolds(h.state(name));
     if (held !== null) return held;
     if (!h.boxes.has(name)) return { kind: "failed", failure: "noContainer", reason: outside("no container") };
+    if (!h.ca && h.withCa.has(name)) {
+      h.noCa++;
+      return { kind: "failed", failure: "noCa", reason: outside("no CA") };
+    }
     if (from === "build" || h.image === 0) {
       const built = await fresh();
       if (!built.ok)
@@ -140,6 +150,7 @@ async function plugin(h: Host) {
       return { kind: "done" };
     },
     alreadyThere: async () => null,
+    caReady: async () => h.ca,
     notUpdatable: async (name: string) =>
       !h.boxes.has(name) ? "noRecord" : h.noFolder.has(name) ? "noProjectFolder" : null,
   } as unknown as BuiltInBoxes;
@@ -642,8 +653,44 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
   );
 });
 
+test("B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on", async () => {
+  const h = host(["a", "b", "c"]);
+  h.ca = false;
+  h.withCa.add("a").add("b");
+  let p = await plugin(h);
+  assert.deepEqual(await p.ask({ ask: "updateAll" }), { ok: true });
+  await p.quiet();
+  const waits = [
+    { name: "a", for: "ca" },
+    { name: "b", for: "ca" },
+  ];
+  const stays = async () => {
+    const { run, waiting, failures } = await p.view();
+    assert.deepEqual([h.swaps, run?.phase, run?.inUse, waiting, failures], [["c"], "swap", [], waits, []]);
+  };
+  await stays();
+  assert.equal(h.noCa, 2);
+  for (let i = 0; i < 5; i++) await p.pass();
+  await stays();
+  assert.equal(h.noCa, 2, "no box is tried while there is no CA");
+  p.end();
+  p = await plugin(h);
+  await p.quiet();
+  await stays();
+  // A click tries at once and changes nothing; its end leaves the box as it is.
+  assert.deepEqual(await p.ask({ ask: "update", name: "a" }), { ok: true });
+  await p.quiet();
+  await stays();
+  assert.deepEqual(await p.ask({ ask: "stopWaiting", name: "b" }), { ok: true });
+  h.ca = true;
+  await p.pass();
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([h.swaps, run?.phase, waiting, failures], [["c", "a"], "done", [], []]);
+  p.end();
+});
+
 /** A host with the Podman stand-in and the box `web` made on it; `start` starts the plugin's boxes anew. */
-async function podmanHost() {
+async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null) {
   const root = tempDir("av-box-updates-podman-");
   const run = join(root, "run");
   const home = join(root, "home");
@@ -666,7 +713,7 @@ async function podmanHost() {
       daemonEnv,
       profile: hostProfile(daemonEnv),
       lifetime,
-      caFile: async () => null,
+      caFile,
       log: () => undefined,
       cgroup: async () => NO_UNIT,
     });
@@ -679,7 +726,7 @@ async function podmanHost() {
   );
   await p.boxes.settled();
   await p.boxes.goOnUpdating();
-  return { p, start, run, web, file: join(root, "data", UPDATES_FILE) };
+  return { p, start, root, run, web, file: join(root, "data", UPDATES_FILE) };
 }
 
 test("B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from the one new image", async () => {
@@ -731,4 +778,80 @@ test("B40: with Podman's stand-in, a deleted box that still stands in the queue'
     const { boxes, updates, jobs, image } = await p.boxes.answer();
     assert.deepEqual([boxes, updates?.waiting, updates?.failures, jobs, image?.job], [[], [], [], [], null], `${data}`);
   }
+});
+
+test("B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on", async () => {
+  const own = join(tempDir("av-box-updates-ca-"), "ca.pem");
+  writeFileSync(own, readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8"));
+  const there: CaFileNow = { path: own, fetched: false };
+  let now: CaFileNow = there;
+  const { p, run } = await podmanHost(async () => now);
+  /** The box's container: which one, and what CA it mounts. */
+  const container = () => {
+    const [box, ...more] = readFileSync(join(run, "podman-containers"), "utf8").trim().split("\n");
+    assert.deepEqual(more, []);
+    const { name, state, image, mounts } = JSON.parse(box ?? "") as Record<string, string> & {
+      mounts: { Source: string; Destination: string }[];
+    };
+    assert.deepEqual([name, state], [containerName("web"), "running"]);
+    return { image, ca: mounts.filter((m) => m.Destination === own).map((m) => m.Source.split("/").at(-1)) };
+  };
+  const builds = () => readFileSync(join(run, "podman-runs"), "utf8").split('"argv":["build"').length - 1;
+  const jobs = () => readFileSync(join(run, "podman-runs"), "utf8").split('"argv":["rename"').length - 1;
+  const updates = async () => {
+    const { updates } = await p.boxes.answer();
+    return [updates?.waiting, updates?.failures];
+  };
+  const waits = [[{ name: "web", for: "ca" }], []];
+  assert.deepEqual(container().ca, [BOX_CA_FILE]);
+  // An old image, so each update would build one.
+  writeFileSync(join(run, "podman-image-created"), "1");
+
+  // None from the start, and an own file that is gone: no build, the box untouched.
+  for (const none of ["missing", { path: `${own}.gone`, fetched: false }] as const) {
+    now = none;
+    assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+    await p.boxes.settled();
+    assert.deepEqual([await updates(), container().ca, builds(), jobs()], [waits, [BOX_CA_FILE], 0, 0]);
+  }
+  // There when the update begins, gone once the image is built.
+  now = there;
+  writeFileSync(join(run, "podman-build"), "gate");
+  p.time.advance(UPDATE_LOOK_MS);
+  await until(() => builds() === 1, "the build runs");
+  now = "missing";
+  writeFileSync(join(run, "podman-build-go"), "");
+  await p.boxes.settled();
+  assert.deepEqual([await updates(), container().ca, jobs()], [waits, [BOX_CA_FILE], 0]);
+  // There again.
+  now = there;
+  p.time.advance(UPDATE_LOOK_MS);
+  await p.boxes.settled();
+  assert.deepEqual([await updates(), container().ca, jobs()], [[[], []], [BOX_CA_FILE], 1]);
+
+  // Set Up Again is the user's own choice, and leaves the box without one; from then on an update waits for none.
+  now = "missing";
+  assert.deepEqual(
+    p.boxes.act({ action: "renew", name: "web" }, async () => []),
+    { ok: true },
+  );
+  await p.boxes.settled();
+  assert.deepEqual([container().ca, jobs()], [[], 2]);
+  assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+  await p.boxes.settled();
+  assert.deepEqual([await updates(), container().ca, jobs()], [[[], []], [], 3]);
+});
+
+test("B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA", async () => {
+  const own = join(tempDir("av-box-updates-no-proxy-"), "ca.pem");
+  writeFileSync(own, readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8"));
+  let now: CaFileNow = { path: own, fetched: false };
+  const { p, run } = await podmanHost(async () => now);
+  assert.match(readFileSync(join(run, "podman-containers"), "utf8"), /box-proxy-ca\.pem/);
+  now = null;
+  assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+  await p.boxes.settled();
+  const { updates } = await p.boxes.answer();
+  assert.deepEqual([updates?.waiting, updates?.failures], [[], []]);
+  assert.doesNotMatch(readFileSync(join(run, "podman-containers"), "utf8"), /proxy-ca\.pem/);
 });

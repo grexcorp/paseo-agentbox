@@ -91,10 +91,11 @@ export const boxUpdatesSchema = z.object({
     .nullable(),
   /**
    * The boxes that wait, by a click or in the run: for the run's image (`build`), until nothing runs in the box any more
-   * (`use`: an agent, a terminal, a service or another program), for their turn (`turn`), or, while the queue is on hold,
+   * (`use`: an agent, a terminal, a service or another program), for their turn (`turn`), until the
+   * proxy's CA can be had, which the box has now and an update would take away (`ca`), or, while the queue is on hold,
    * until the plugin's settings were read and applied (`settings`).
    */
-  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build", "settings"]) })),
+  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build", "ca", "settings"]) })),
   /** Each box's failed update, until one succeeds. */
   failures: z.array(boxUpdateFailureSchema),
 });

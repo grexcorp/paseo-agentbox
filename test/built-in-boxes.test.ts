@@ -43,13 +43,8 @@ import {
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
-import {
-  BOX_CA_FILE,
-  boxStateFolder,
-  BuiltInBoxes,
-  transcriptsSlug,
-  type ProjectFolder,
-} from "../server/built-in-boxes";
+import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import { BOX_CA_FILE } from "../server/ca-file";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { logLine } from "../server/log-text";

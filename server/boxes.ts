@@ -11,7 +11,7 @@ import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, net
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
-import type { CaFile } from "./ca-file";
+import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
@@ -66,7 +66,7 @@ export interface BoxesOptions {
   /** The runs' deadlines; its stop kills the runs under way and keeps new ones from starting. */
   lifetime: Registrar;
   /** The CA file whose certificates a new box gets: the one launches get now, null for none. */
-  caFile: () => Promise<CaFile | null>;
+  caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */

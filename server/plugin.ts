@@ -42,7 +42,7 @@ import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from ".
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import type { CaFile } from "./ca-file";
+import type { CaFileNow } from "./ca-file";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { EnteredValueError, runConnectionTest, type ConnectionTestDeps, withEntered } from "./connection-test";
@@ -759,10 +759,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /** The same for a new box, with whether the plugin fetched it itself. */
-  async function boxCaFile(): Promise<CaFile | null> {
+  async function boxCaFile(): Promise<CaFileNow> {
     const s = connection?.settings;
-    const path = s ? await caFileFor(s) : "";
-    return path === "" ? null : { path, fetched: !s?.caFile };
+    if (!s) return "missing";
+    const path = await caFileFor(s);
+    if (path === "") return s.proxyUrl ? "missing" : null;
+    return { path, fetched: !s.caFile };
   }
 
   /** A start that comes once the stop has begun is refused, so none runs unwrapped. */

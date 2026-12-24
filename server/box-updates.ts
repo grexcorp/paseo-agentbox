@@ -139,7 +139,7 @@ export interface BoxUpdatesOptions {
   actions: Pick<BoxActions, "update">;
   image: Pick<BoxImage, "fresh">;
   source: Pick<BoxSource, "read">;
-  builtIn: Pick<BuiltInBoxes, "notUpdatable">;
+  builtIn: Pick<BuiltInBoxes, "notUpdatable" | "caReady">;
   stateFolder: (name: string) => string;
   data: DataFolder;
   lifetime: Registrar;
@@ -170,6 +170,8 @@ export class BoxUpdates {
   private readonly later = new Map<string, () => void>();
   /** The boxes whose last try found something without a session. */
   private readonly usedOnce = new Set<string>();
+  /** The boxes whose last try found that it would take the proxy's CA from them: not tried while there is none. */
+  private readonly wantCa = new Set<string>();
   /** Whether the queue goes on (`begin`), a look is under way, and another one is to follow it. */
   private open = false;
   private wentOn = false;
@@ -278,6 +280,7 @@ export class BoxUpdates {
     if (action === "update") this.active.delete(name);
     if (outcome.kind !== "inUse") this.usedOnce.delete(name);
     if (outcome.kind === "done") {
+      this.wantCa.delete(name);
       if (action === "rm" || action === "new") this.forget(name);
       else if (action === "update") this.updated(name, mine);
       else if (action === "renew") this.updated(name, null);
@@ -288,6 +291,7 @@ export class BoxUpdates {
       // Once the stop has begun a job ends for that alone: the box still waits, and the next start goes on.
       if (outcome.kind === "inUse") this.tryLater(name);
       else if (outcome.kind === "failed" && outcome.failure === "noContainer") this.forget(name);
+      else if (outcome.kind === "failed" && outcome.failure === "noCa") this.wantCa.add(name);
       else
         this.failed(
           job,
@@ -373,6 +377,7 @@ export class BoxUpdates {
   /** What the box `name` waits for, once there is an image for it. */
   private waitsFor(name: string): Exclude<BoxUpdatesView["waiting"][number]["for"], "build"> {
     if (!this.open) return "settings";
+    if (this.wantCa.has(name)) return "ca";
     return this.held.has(name) || this.later.has(name) ? "use" : "turn";
   }
 
@@ -476,9 +481,10 @@ export class BoxUpdates {
 
   private async lookOnce(): Promise<void> {
     const held = new Set<string>();
+    if (this.due().some((name) => this.wantCa.has(name)) && (await this.options.builtIn.caReady())) this.wantCa.clear();
     for (const name of this.due()) {
       if (this.registration.begun) return;
-      if (this.active.has(name) || this.later.has(name)) continue;
+      if (this.active.has(name) || this.later.has(name) || this.wantCa.has(name)) continue;
       // Only a look that saves a job: whether the box is free is decided under its lock. An unreadable one gets the job.
       if ((await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse") held.add(name);
       else this.start(name);
@@ -528,6 +534,7 @@ export class BoxUpdates {
   private tryNow(name: string): void {
     this.later.get(name)?.();
     this.later.delete(name);
+    this.wantCa.delete(name);
     this.look();
   }
 

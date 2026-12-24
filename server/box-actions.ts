@@ -1,5 +1,6 @@
 import {
   NO_BOX,
+  NO_CA,
   NO_CONTAINER,
   BUILD_FAILED,
   BUILD_NOT_ALLOWED,
@@ -345,6 +346,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   noProjectFolder: "no project folder",
   noContainer: NO_CONTAINER,
+  noCa: NO_CA,
   otherProjectData: OTHER_PROJECTS_DATA,
   keptWithoutRecord: KEPT_WITHOUT_RECORD,
   nameTaken: BOX_NAME_TAKEN,

@@ -38,7 +38,8 @@
 // 1 (125 when `container` is a line of podman-fail); an `rm` of the name takes it out. A `run` of a box that ends 0 adds
 // its container there too, running; `stop`, `start`, `pause` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
-// containers, by their names (125 when `ps` is a line of podman-fail). `top` lists a running container's processes: those
+// containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
+// `{{json .Mounts}}` prints the volumes its `run` named (125 for no such container). `top` lists a running container's processes: those
 // a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-session-ms, for the own starter (server/own-starter.ts): its look at the box's routes gets
@@ -141,9 +142,18 @@ const keep = (list) => {
   renameSync(own, join(dir, "podman-containers"));
 };
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
+// Each `--volume=SOURCE:DESTINATION:options` of a `run`, as `container inspect` names it.
+const mounts = () =>
+  args
+    .filter((a) => a.startsWith("--volume="))
+    .map((a) => a.slice("--volume=".length).split(":"))
+    .map(([Source, Destination]) => ({ Type: "bind", Source, Destination }));
 const made = (state = "created") => {
   const id = String(containers().length + 1).padStart(64, "a");
-  keep([...containers(), { id, name: option("name"), run: runLabel, state, image: imageNamed(args.at(-1)) }]);
+  keep([
+    ...containers(),
+    { id, name: option("name"), run: runLabel, state, image: imageNamed(args.at(-1)), mounts: mounts() },
+  ]);
 };
 const setState = (name, state) => {
   if (containers().some((c) => c.name === name)) keep(containers().map((c) => (c.name === name ? { ...c, state } : c)));
@@ -244,6 +254,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
 } else if (args[0] === "container" && args[1] === "exists") {
   const fails = (read("podman-fail") ?? "").split("\n").includes("container");
   process.exitCode = fails ? 125 : containers().some((c) => c.name === args[2]) ? 0 : 1;
+} else if (args[0] === "container" && args[1] === "inspect" && option("format") === "{{json .Mounts}}") {
+  const there = containers().find((c) => c.name === args.at(-1));
+  if (failing("container") || there === undefined) process.exitCode = 125;
+  else process.stdout.write(`${JSON.stringify(there.mounts ?? [])}\n`);
 } else if (args[0] === "build") {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);

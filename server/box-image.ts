@@ -490,6 +490,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
   noProjectFolder: "could not start",
   noContainer: "could not start",
+  noCa: "could not start",
   otherProjectData: "could not start",
   keptWithoutRecord: "could not start",
   nameTaken: "could not start",
