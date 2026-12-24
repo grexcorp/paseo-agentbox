@@ -690,7 +690,7 @@ test("B40: a box an update would take the proxy's CA from waits for it, is not t
 });
 
 /** A host with the Podman stand-in and the box `web` made on it; `start` starts the plugin's boxes anew. */
-async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null) {
+async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null, logs: string[] = []) {
   const root = tempDir("av-box-updates-podman-");
   const run = join(root, "run");
   const home = join(root, "home");
@@ -714,7 +714,7 @@ async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null) {
       profile: hostProfile(daemonEnv),
       lifetime,
       caFile,
-      log: () => undefined,
+      log: (line) => logs.push(line),
       cgroup: async () => NO_UNIT,
     });
     return { boxes, time, lifetime, data };
@@ -785,7 +785,8 @@ test("B40: with Podman's stand-in, an update never takes the proxy's CA from a b
   writeFileSync(own, readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8"));
   const there: CaFileNow = { path: own, fetched: false };
   let now: CaFileNow = there;
-  const { p, run } = await podmanHost(async () => now);
+  const logs: string[] = [];
+  const { p, run } = await podmanHost(async () => now, logs);
   /** The box's container: which one, and what CA it mounts. */
   const container = () => {
     const [box, ...more] = readFileSync(join(run, "podman-containers"), "utf8").trim().split("\n");
@@ -819,9 +820,10 @@ test("B40: with Podman's stand-in, an update never takes the proxy's CA from a b
   writeFileSync(join(run, "podman-build"), "gate");
   p.time.advance(UPDATE_LOOK_MS);
   await until(() => builds() === 1, "the build runs");
-  now = "missing";
+  now = { path: `${own}.gone`, fetched: false };
   writeFileSync(join(run, "podman-build-go"), "");
   await p.boxes.settled();
+  assert.ok(!logs.some((line) => line.includes("the proxy's CA file is not there")), logs.join("\n"));
   assert.deepEqual([await updates(), container().ca, jobs()], [waits, [BOX_CA_FILE], 0]);
   // There again.
   now = there;

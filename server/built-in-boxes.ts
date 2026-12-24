@@ -361,8 +361,8 @@ type Swapped = "there" | "gone";
 /** The proxy's CA for a box that is made now (`BuiltInBoxes.caSource`). */
 type CaSource =
   | { kind: "none" }
-  /** `why`: the rest of the log line of a box that gets none. */
-  | { kind: "missing"; why: LogText }
+  /** `why`: the rest of the log line of a box that gets none; null for one without a line. */
+  | { kind: "missing"; why: LogText | null }
   /** `copyFolder`: in box mode where the host user's copy goes, else null. */
   | { kind: "file"; file: string; fetched: boolean; pem: string; copyFolder: string | null };
 /** Whether a paused box goes on for its swap now, from its `unpause` until its `stop` is done; else it is paused again. */
@@ -1156,7 +1156,9 @@ export class BuiltInBoxes {
       if (chown !== null) return chown;
     }
 
-    const ca = await this.ca(await this.caSource(), left);
+    const caSource = await this.caSource();
+    this.saidNoCa(caSource);
+    const ca = await this.ca(caSource, left);
     if (!Array.isArray(ca)) return ca;
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
@@ -1380,6 +1382,7 @@ export class BuiltInBoxes {
       const kept = await this.keepsCa(name, left);
       if (kept !== null) return kept;
     }
+    this.saidNoCa(caSource);
     const used = await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {
@@ -2224,10 +2227,10 @@ export class BuiltInBoxes {
    */
   private async caSource(): Promise<CaSource> {
     const { data, profile } = this.options;
-    const missing = (why: LogText): CaSource => ({ kind: "missing", why });
+    const missing = (why: LogText | null): CaSource => ({ kind: "missing", why });
     const ca = await this.options.caFile().catch(() => "missing" as const);
     if (ca === null) return { kind: "none" };
-    if (ca === "missing") return missing(logLine`the proxy's CA is not to be had now, the box gets none`);
+    if (ca === "missing") return missing(null);
     const file = ca.path;
     if (!mountable(file) || !(await isFile(file)))
       return missing(logLine`the proxy's CA file is not there, the box gets none`);
@@ -2246,6 +2249,11 @@ export class BuiltInBoxes {
     if (this.boxMode && copyFolder === null)
       return missing(logLine`no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
     return { kind: "file", file, fetched: ca.fetched, pem: read.pem, copyFolder };
+  }
+
+  /** The log line of a box that is made without the CA there is to be. */
+  private saidNoCa(source: CaSource): void {
+    if (source.kind === "missing" && source.why !== null) this.options.log(logLine`box new: ${source.why}`);
   }
 
   /** Whether an update leaves a box its CA now: there is one, or by the settings none. Never throws. */
@@ -2273,8 +2281,7 @@ export class BuiltInBoxes {
    * as such already. Ends with the mounts, or with why the copy could not be written. Never throws.
    */
   private async ca(source: CaSource, left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
-    const { data, log } = this.options;
-    if (source.kind === "missing") log(logLine`box new: ${source.why}`);
+    const { data } = this.options;
     if (source.kind !== "file") return [];
     const { file, fetched, pem, copyFolder } = source;
     if (copyFolder !== null) {
