@@ -4,21 +4,26 @@
 # failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
 # to the log, with a notice naming the seed, and the round goes to each failing test's annotation
 # (scripts/gh-annotations.mjs, through SEED_SWEEP_ROUND). Usage: scripts/seed-sweep.sh [rounds, default 3]
-# The default is for a local run; the stress job passes its own number (.github/workflows/ci.yml, job `stress`).
+# [arguments for `npm test`, such as --half=others --part=1/3]. SEED_SWEEP_ROUND, when set, is the first round's
+# number. The default is for a local run; each of CI's stress jobs runs one part of one round
+# (.github/workflows/ci.yml, job `stress`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p tmp
 status=0
-for round in $(seq 1 "${1:-3}"); do
+rounds=${1:-3}
+[ $# = 0 ] || shift
+first=${SEED_SWEEP_ROUND:-1}
+for round in $(seq "$first" $((first + rounds - 1))); do
   seed=$(node --import tsx --input-type=module -e 'import { randomSeed } from "./test/property.ts"; console.log(randomSeed())')
   [[ "$seed" =~ ^-?[0-9]+$ ]] || { echo "seed-sweep: cannot draw a seed (got \"$seed\")" >&2; exit 1; }
   if [ -n "${CI:-}" ]; then
     echo "::notice title=Round $round::FC_SEED=$seed"
     echo "Round $round: FC_SEED=$seed"
-    FC_SEED=$seed SEED_SWEEP_ROUND=$round npm test || status=1
+    FC_SEED=$seed SEED_SWEEP_ROUND=$round npm test -- "$@" || status=1
   else
     out="tmp/seed-sweep-$seed.txt"
-    FC_SEED=$seed scripts/locked.sh npm test >"$out" 2>&1
+    FC_SEED=$seed scripts/locked.sh npm test -- "$@" >"$out" 2>&1
     code=$?
     if [ "$code" = 0 ]; then
       echo "Round $round: FC_SEED=$seed passes"
