@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
 import { BOX_IMAGE, BoxImage } from "../../server/box-image";
@@ -26,6 +27,7 @@ const LIMIT_MS = 180_000;
 let base = "";
 let podman = "";
 const started: ChildProcess[] = [];
+const relays: Server[] = [];
 
 before(() => {
   base = tempDir("b214-");
@@ -54,6 +56,7 @@ exec /usr/bin/podman --root "${join(base, "storage")}" --runroot "${join(base, "
 
 after(() => {
   for (const child of started) child.kill("SIGKILL");
+  for (const relay of relays) relay.close();
   if (podman !== "") spawnSync(podman, ["rm", "--force", "--time=0", "--ignore", ...NAMES.map(containerName)]);
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
 });
@@ -171,30 +174,48 @@ test("B235 with a real Podman over its socket: a helper whose call ended before 
   let said = "";
   service.stderr.on("data", (chunk: Buffer) => (said += chunk.toString()));
   await until(() => existsSync(socket), "the Podman service's socket", { timeoutMs: 30_000, everyMs: 100 });
-  const remote = { env: { ...daemonEnv, CONTAINER_HOST: `unix://${socket}` } };
-  // The socket is there before the service has read its storage, which takes the same lock: it answers once first.
-  const answered = spawnSync("/usr/bin/podman", ["ps"], { ...remote, encoding: "utf8", timeout: 60_000 });
-  assert.equal(answered.status, 0, `${answered.stderr}\n${said}`);
-
-  // Podman is busy: its lock on the containers is held here, so the service waits with the container it is asked for.
+  // Podman is busy just as the container is asked for: its lock on the containers is held here from then on. Not before,
+  // as the client's look at the image needs the same lock.
   const lock = join(base, "storage", "overlay-containers", "containers.lock");
-  const holder = spawn(
-    "/usr/bin/python3",
-    [
-      "-c",
-      "import fcntl, sys, time\nf = open(sys.argv[1], 'r+')\nfcntl.lockf(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(600)",
-      lock,
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
-  started.push(holder);
-  let held = "";
-  holder.stdout.on("data", (chunk: Buffer) => (held += chunk.toString()));
-  await until(() => held.includes("held"), "the lock is held", { timeoutMs: 30_000 });
+  const program = `import fcntl, sys, time
+f = open(sys.argv[1], "r+")
+fcntl.lockf(f, fcntl.LOCK_EX)
+print("held", flush=True)
+time.sleep(600)`;
+  let holder: ChildProcess | undefined;
+  const hold = () =>
+    new Promise<void>((resolve) => {
+      const child = spawn("/usr/bin/python3", ["-c", program, lock], { stdio: ["ignore", "pipe", "inherit"] });
+      child.stdout.once("data", () => resolve());
+      started.push(child);
+      holder = child;
+    });
+  // Between the client and the service: passes every byte on, and an end of the client as it comes.
+  const between = join(base, "between.sock");
+  const relay = createServer((from) => {
+    const to = connect(socket);
+    from.on("data", (chunk: Buffer) => {
+      if (holder !== undefined || !/^POST \S+\/containers\/create/.test(chunk.toString("latin1")))
+        return void to.write(chunk);
+      from.pause();
+      void hold().then(() => {
+        to.write(chunk);
+        from.resume();
+      });
+    });
+    to.on("data", (chunk: Buffer) => from.write(chunk));
+    for (const [one, other] of [
+      [from, to],
+      [to, from],
+    ] as const)
+      one.on("error", () => undefined).on("close", () => other.destroy());
+  });
+  relays.push(relay);
+  await new Promise<void>((resolve) => relay.listen(between, resolve));
   const own = join(base, "own-containerfile");
   writeFileSync(own, "ARG BOX_IMAGE\n");
   const client = spawn("/usr/bin/podman", [...podmanOwnReadArgv(own, 64 * 1024)], {
-    ...remote,
+    env: { ...daemonEnv, CONTAINER_HOST: `unix://${between}` },
     stdio: "ignore",
   });
   started.push(client);
@@ -203,14 +224,14 @@ test("B235 with a real Podman over its socket: a helper whose call ended before 
     () =>
       readFileSync("/proc/locks", "utf8")
         .split("\n")
-        .some((line) => line.includes("->") && line.includes(inode)),
+        .some((line) => holder !== undefined && line.includes("->") && line.includes(inode)),
     "the service waits for the lock",
     { timeoutMs: 60_000 },
   );
   // The call's time is over, as the plugin's runner ends it.
   client.kill("SIGKILL");
   await until(() => client.signalCode !== null, "the client ended");
-  holder.kill("SIGKILL");
+  holder?.kill("SIGKILL");
   const helpers = () =>
     JSON.parse(sh(podman, ["ps", "--all", `--filter=label=${HELPER_LABEL}`, "--format=json"])) as Array<{
       Id: string;
