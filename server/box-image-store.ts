@@ -6,6 +6,7 @@ import { BOX_IMAGE, BOX_IMAGE_REPOSITORIES } from "./box-image";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
+import { toolVersionsSchema, type ToolVersions } from "./newest-tools";
 import {
   hostImages,
   podmanAllImagesArgv,
@@ -31,7 +32,14 @@ const LIST_LIMITS: RunLimits = { timeoutMs: 30_000, maxBytes: 8 << 20, whenOver:
 const REMOVE_LIMITS: RunLimits = { timeoutMs: 5 * 60_000, maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
 
 const idSchema = z.string().regex(/^[0-9a-f]{64}$/);
-const noteSchema = z.object({ images: z.array(z.object({ id: idSchema, ready: z.boolean() })) });
+const notedSchema = z.object({
+  /** Whether a box starts from the image at once. */
+  ready: z.boolean(),
+  /** What npm named as the tools' newest versions right before the image was built; none for one that isn't known of. */
+  newest: toolVersionsSchema.optional(),
+});
+type Noted = z.output<typeof notedSchema>;
+const noteSchema = z.object({ images: z.array(notedSchema.extend({ id: idSchema })) });
 
 /** Whether `name` is one a build of the plugin gave, of any version. */
 const pluginName = (name: string): boolean =>
@@ -44,8 +52,8 @@ export interface BoxImageStoreOptions {
 }
 
 export class BoxImageStore {
-  /** The plugin's images by id, and whether a box starts from each at once; read from the note once, then kept here. */
-  private noted: Promise<Map<string, boolean>> | null = null;
+  /** The plugin's images by id; read from the note once, then kept here. */
+  private noted: Promise<Map<string, Noted>> | null = null;
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
@@ -62,15 +70,39 @@ export class BoxImageStore {
 
   /** Whether a box starts from the image `id` at once (`BoxImage.ready`). Never throws. */
   async ready(id: string): Promise<boolean> {
-    return (await this.known()).get(id) === true;
+    return (await this.known()).get(id)?.ready === true;
   }
 
   /** Notes that a box starts from the image `id` at once. Never throws. */
   async markReady(id: string): Promise<void> {
     const known = await this.known();
-    if (known.get(id) === true) return;
-    known.set(id, true);
+    const noted = known.get(id);
+    if (noted?.ready === true) return;
+    known.set(id, { ...noted, ready: true });
     await this.save(known);
+  }
+
+  /** Whether any image's versions at its build are noted; asks Podman nothing. Never throws. */
+  async anyNewestAtBuild(): Promise<boolean> {
+    return [...(await this.known()).values()].some(({ newest }) => newest !== undefined);
+  }
+
+  /** What npm named as newest when the image `id` was built, null when that was not noted. Never throws. */
+  async newestAtBuild(id: string): Promise<ToolVersions | null> {
+    return (await this.known()).get(id)?.newest ?? null;
+  }
+
+  /**
+   * Notes that the image `name` was just built, with what npm named as newest before that; false when Podman did not
+   * say which image that is. Never throws.
+   */
+  async built(name: string, newest: ToolVersions, left?: Deadline): Promise<boolean> {
+    const id = (await this.named(name, left))?.id;
+    if (id === undefined) return false;
+    const known = await this.known();
+    known.set(id, { ready: false, ...known.get(id), newest });
+    await this.save(known);
+    return true;
   }
 
   /**
@@ -81,6 +113,7 @@ export class BoxImageStore {
    */
   async tidy(keep: readonly string[]): Promise<void> {
     const { command, log } = this.options;
+    const before = [...(await this.known()).keys()];
     const images = await this.images(podmanAllImagesArgv());
     if (images === null || !images.some(({ names }) => names.includes(BOX_IMAGE))) return;
     await this.note(images.filter(({ names }) => names.some(pluginName)));
@@ -100,9 +133,10 @@ export class BoxImageStore {
       if (!command.stopping)
         log(logLine`box image: an old image could not be removed (${run.ok ? outside(run.code) : run.reason})`);
     }
-    // Forgotten once gone: by the list before, so one that just went is forgotten the next time.
+    // Forgotten once gone: by the list before, so one that just went is forgotten the next time, and one a build made
+    // since is not taken for gone.
     const there = new Set(images.map(({ id }) => id));
-    const gone = [...known.keys()].filter((id) => !there.has(id));
+    const gone = before.filter((id) => !there.has(id));
     for (const id of gone) known.delete(id);
     if (gone.length > 0) await this.save(known);
   }
@@ -110,7 +144,7 @@ export class BoxImageStore {
   private async note(images: readonly HostImage[]): Promise<void> {
     const known = await this.known();
     const fresh = images.filter(({ id }) => !known.has(id));
-    for (const { id } of fresh) known.set(id, false);
+    for (const { id } of fresh) known.set(id, { ready: false });
     if (fresh.length > 0) await this.save(known);
   }
 
@@ -140,15 +174,15 @@ export class BoxImageStore {
   }
 
   /** A note that is not there or cannot be read names no image: its old images then stay. */
-  private known(): Promise<Map<string, boolean>> {
+  private known(): Promise<Map<string, Noted>> {
     return (this.noted ??= readFile(this.path, "utf8")
-      .then((text) => new Map(noteSchema.parse(JSON.parse(text)).images.map(({ id, ready }) => [id, ready])))
-      .catch(() => new Map<string, boolean>()));
+      .then((text) => new Map(noteSchema.parse(JSON.parse(text)).images.map(({ id, ...noted }) => [id, noted])))
+      .catch(() => new Map<string, Noted>()));
   }
 
   /** Writes the note; when that fails, what this plugin knows still holds until it ends. */
-  private async save(known: ReadonlyMap<string, boolean>): Promise<void> {
-    const note = { images: [...known].map(([id, ready]) => ({ id, ready })) } satisfies z.output<typeof noteSchema>;
+  private async save(known: ReadonlyMap<string, Noted>): Promise<void> {
+    const note = { images: [...known].map(([id, noted]) => ({ id, ...noted })) } satisfies z.output<typeof noteSchema>;
     try {
       await this.options.data.write(this.path, `${JSON.stringify(note)}\n`, 0o600);
     } catch (error) {

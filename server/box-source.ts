@@ -14,8 +14,7 @@ export interface BoxSourceOptions {
   /** The one runner of Podman, shared with the actions; it holds the stop check. */
   command: BoxCommand;
   /**
-   * The id of the image boxes start from now (`BoxImage.currentId`), which a box has to run from to be up to date; null
-   * when there is none, as without this, undefined when Podman did not say: then there is no list either.
+   * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as without this, undefined when Podman did not say: then there is no list either.
    */
   currentImage?: () => Promise<string | null | undefined>;
   log: (text: LogText) => void;

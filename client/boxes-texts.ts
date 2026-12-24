@@ -258,7 +258,7 @@ export const BOX_TEXTS = {
     services: "Agent Vault services",
     claude: "Claude account",
   },
-  /** In a box's line while it runs an older image; the opened row says what to do. */
+  /** In a box's line while it runs an older image or npm has newer tools (B42); the opened row says what to do. */
   updateAvailable: "Update available",
   updateHow: "Choose Update… to get it",
   /** In a box's line after an update that failed, until one succeeds; the opened row says when and why. */

@@ -90,6 +90,12 @@ names them (invariant B38). With *Update boxes automatically* on *Weekly* the pl
 the same sources every week, without asking again, and sets the boxes up from it. It is off unless someone turns it on,
 in a dialog that says so; whoever has the daemon's password can (invariant B41).
 
+Once the user agreed to the first build, the daemon itself also asks `registry.npmjs.org`, over HTTPS, for the newest version of
+`@anthropic-ai/claude-code` and `@openai/codex`: before each image build, and by itself at most once a day, so the tab can
+say *Update available*. It sends the names of the two packages and nothing about the host, its projects or its boxes; npm
+sees the host's IP address, as at a build. Of the answer it takes only a version of three numbers, and only to compare it: nothing is
+downloaded or built because of it (invariant B42).
+
 <a id="own-files"></a>
 
 The host's own Containerfile and agent rules for every built-in box (docs: [Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules))

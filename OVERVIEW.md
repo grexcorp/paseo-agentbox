@@ -49,8 +49,11 @@ systems are untested. Without Podman no agent, terminal or command starts.
 
 What the image build downloads: a Node base system from Docker Hub, Git and other packages from Debian's servers, and
 Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. The image of a later
-version of the plugin is built from the same sources without asking again. *Update boxes automatically* in the *Boxes*
-tab, off by default, downloads and builds a new image every week and updates your boxes from it.
+version of the plugin is built from the same sources without asking again. From then on the plugin also asks the npm
+registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is the
+newest, so the tab can say *Update available*. It sends only the names of the two packages.
+*Update boxes automatically* in the *Boxes* tab, off by default, downloads and builds a new image every week and updates
+your boxes from it.
 
 For services you also need an Infisical Agent Vault project with a running proxy; for several Claude accounts, a gateway
 of your own that holds their logins. Every step:

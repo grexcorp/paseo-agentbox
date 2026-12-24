@@ -1,6 +1,6 @@
 {
   "name": "paseo-agentbox",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "Paseo plugin that gives each project a box of its own for its coding agents, and services without tokens in the box",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {

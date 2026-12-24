@@ -288,6 +288,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     weekly: weeklyNow,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
+    npm: fetch,
     log,
     now,
   });

@@ -516,7 +516,7 @@ The box image of the built-in Podman way (`server/box-image.ts`). Its name is `l
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
 characters a tag cannot hold become `-`). A box is up to date
 exactly when its container's image id (`ImageID` in Podman's list) is the one this name means now, so after a build
-every box not made from it is out of date. The Containerfile is part of the server bundle and copies nothing of the host in.
+every box not made from it is out of date; so is every box while npm has newer tools (B42). The Containerfile is part of the server bundle and copies nothing of the host in.
 A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and, once the user
 agreed (B38), through *Set Up Again* (B30) and through the making of a box while the image is missing (B29). The call
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
@@ -1389,7 +1389,7 @@ is not busy (B9). An opened row says when the box has another number than is set
 
 *Update* of a box and *Update All* go through one queue (`server/box-updates.ts`), asked for through
 `agentbox.boxes.update`. An update is *Set Up Again* (B30) with another image: a click's takes the image that is there
-while it is younger than `RECENT_IMAGE_MS`, else a new build; *Update All* builds exactly once, then each of its boxes
+while it is younger than `RECENT_IMAGE_MS` and npm has no newer tools (B42), else a new build; *Update All* builds exactly once, then each of its boxes
 takes the image that is there, also one that waits for days. The queue starts each update as a job of its box
 (`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
 (B32): no button and no file updates a box something runs in.
@@ -1526,3 +1526,37 @@ rules.
 - "B41: under Update boxes automatically stand the last run, also one that failed, and the next, or what is missing",
   "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week"
   (`test/boxes.view.test.ts`)
+
+### B42
+
+Whether npm has a newer Claude Code or Codex than at the last image build (`server/newest-tools.ts`). The daemon reads
+`https://registry.npmjs.org/<package>/latest` for the two packages the Containerfile installs (`TOOL_PACKAGES`), without a
+redirect and with nothing of this host in the request.
+
+- **When.** Before each build, which only runs once the user agreed (B38), and by itself at most once per
+  `TOOLS_ASK_MS`, counted from the last question of either kind. The time is noted in `newest-tools.json` before the question, so
+  a restart or a missing answer brings no second one, and a day that can't be noted is not asked for. By itself only while
+  the user agreed and the versions at the present image's build are noted: else there is nothing to compare.
+- **What counts.** Each image keeps what npm named right before its build (`newest` in `box-images.json`), not the versions
+  in it, so an own Containerfile that sets an older one gives no lasting hint, and a version that comes out during the build
+  is newer than it. Once npm names a later version of either package than the present image has noted, no box is up to date
+  (`imageCurrent`), and a click on *Update* builds, also with an image younger than `RECENT_IMAGE_MS`. The answer to the
+  tab holds neither tool nor version. An older version than at the build is no update.
+- **Not known.** Only a version of three plain numbers is taken, from an answer of at most 64 KiB within
+  `TOOLS_ANSWER_MS`. Anything else is one log line, no error in the tab, and leaves what npm named before; a build goes on without. An image
+  without noted versions is compared with nothing.
+
+**Test:**
+
+- "B42: a newer version at npm shows Update available at every box, without a tool or a number, also over a restart",
+  "B42: nothing is asked before the user agreed to the image build, nor while there is no image to compare with",
+  "B42: after the agreement each package is asked for at most once a day, over restarts too, with nothing but its
+  name", "B42: a day that can't be noted is not asked for", "B42: an update ends the hint at its box and Update All at
+  every box, also with an own Containerfile that sets an older version", "B42: with the image younger than a day, a
+  newer version alone has Update build", "B42: no answer or one that is no plain version changes nothing, in either
+  direction", "B42: an older version at npm than at the build, as after one taken back, is no update", "B42: the
+  versions are read before the build: one that appears while it runs counts as new", "B42: a build npm gave no version
+  for is made all the same, and nothing is taken for newer than it", "B42: npm is asked once a day also where the
+  plugin never runs for an hour", "B42: the versions are noted also when Podman gave no list of its images right after
+  the build", "B42: a clean-up that began before a build ended leaves what was noted for its image", "B42: the plugin
+  asks npm itself, at the build the user agreed to and not before" (`test/newest-tools.test.ts`)

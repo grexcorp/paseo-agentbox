@@ -11,12 +11,24 @@ import { settingsDefinition, settingsSchema, type Settings } from "../shared/set
 import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
+import { TOOL_PACKAGES } from "../server/newest-tools";
 import { BOUND_PASSED } from "../server/stop";
 import { hostProfile, type HostProfile } from "../server/host-profile";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 import { tempDir } from "./temp-dir";
+
+/** The addresses the plugin asked npm's registry for (B42) since a test emptied the list: a stand-in answers them. */
+export const npmAsked: string[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  // Only these: the box mode tests pass npm's own requests on to the real registry.
+  if (!TOOL_PACKAGES.some((tool) => url === `https://registry.npmjs.org/${tool}/latest`)) return realFetch(input, init);
+  npmAsked.push(url);
+  return Response.json({ version: "1.0.0" });
+};
 
 /**
  * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and

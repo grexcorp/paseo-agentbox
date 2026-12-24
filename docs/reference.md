@@ -190,7 +190,9 @@ Paseo does not remove it when you uninstall the plugin.
   ([Setup](setup.md#image-build-allowed)).
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
-  ([Setup](setup.md#built-in-boxes)).
+  ([Setup](setup.md#built-in-boxes)), and which versions of Claude Code and Codex npm named as newest when each was built.
+- `newest-tools.json` (mode 600): the versions npm named as newest last, and when it was asked: at
+  `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
   failed update, so a restart goes on with them; also up to when the weekly update is done and how its last time ended.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
@@ -306,7 +308,7 @@ Some parts that open and close move softly (a quarter of a second); which places
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name after the icon of a box). Under the name stands one quiet line: the box's state with its dot (*Running*, *Stopped*,
 *No network*, *Not working* when Podman reports the box as `dead`, or with a spinner what a job under way does, such as
-*Stopping…*), then *Update available* while the box runs an older image, *Waiting to update* while its update waits, or
+*Stopping…*), then *Update available* while the box runs an older image or npm has a [newer Claude Code or Codex](setup.md#newer-tools), *Waiting to update* while its update waits, or
 *Update failed* until one succeeds. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
 At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
