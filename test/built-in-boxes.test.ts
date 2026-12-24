@@ -2085,6 +2085,7 @@ const caCopyRun = (root: string, pem = CA_PEM) => [
   "--rm",
   "--pull=never",
   "--network=none",
+  "--label=paseo-agentbox.helper",
   "--user=0:0",
   "--entrypoint=/bin/sh",
   `--volume=${root}:${root}`,

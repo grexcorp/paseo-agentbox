@@ -7,9 +7,11 @@ import fc from "fast-check";
 import pkg from "../package.json" with { type: "json" };
 import { BoxCommand } from "../server/box-command";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, imageTag } from "../server/box-image";
+import { BoxImageStore } from "../server/box-image-store";
 import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { logLine } from "../server/log-text";
 import { createPlugin } from "../server/plugin";
 import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
@@ -45,11 +47,12 @@ function parts(
   daemonEnv: NodeJS.ProcessEnv,
   timeoutMs?: number,
   dataDir = join(tempDir("av-image-data-"), "agentbox"),
+  now?: () => number,
 ) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(dataDir, { land: (write) => write() });
-  const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs });
+  const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs, now });
   return { image, command, logs, dataDir };
 }
 
@@ -199,6 +202,79 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
   assert.equal((await read()).image?.present, true);
   assert.equal(readFileSync(join(h.dir, "data", "box-image", "Containerfile"), "utf8"), CONTAINERFILE);
   await stop();
+});
+
+test("B235: a helper container that never started goes at the clean-up, and with it the old image; a foreign, a running and a new one stay", async () => {
+  const dir = runDir();
+  const now = Date.now();
+  const { image, logs } = parts(env(dir), undefined, undefined, () => now);
+  const old = "1".repeat(64);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(
+    join(dir, "podman-foreign"),
+    JSON.stringify([{ Id: old, Names: ["localhost/paseo-agentbox-box:0.9.0"], Created: 1 }]),
+  );
+  const minutesAgo = (minutes: number) => Math.floor(now / 1000) - minutes * 60;
+  const helper = { labels: { "paseo-agentbox.helper": "" } };
+  const container = (id: string, of: object) => ({ id: id.repeat(64), image: "f".repeat(64), ...of });
+  const left = [
+    container("a", { ...helper, image: old, state: "created", created: minutesAgo(61) }),
+    container("b", { ...helper, image: old, state: "initialized", created: minutesAgo(61) }),
+    container("c", { ...helper, image: old, state: "exited", created: minutesAgo(61) }),
+  ];
+  const staying = [
+    container("d", { state: "created", created: minutesAgo(61) }),
+    container("e", { ...helper, state: "running", created: minutesAgo(61) }),
+    container("0", { ...helper, state: "created", created: minutesAgo(59) }),
+    container("2", { ...helper, state: "created" }),
+    container("3", { ...helper, state: "paused", created: minutesAgo(61) }),
+  ];
+  const file = join(dir, "podman-containers");
+  writeFileSync(file, [...left, ...staying].map((c) => `${JSON.stringify(c)}\n`).join(""));
+  image.tidy();
+  await image.settled();
+  const ids = readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => (JSON.parse(line) as { id: string }).id);
+  assert.deepEqual(
+    ids,
+    staying.map(({ id }) => id),
+  );
+  // By its id and without --force, so Podman refuses one that runs by now.
+  assert.deepEqual(
+    runs(dir)
+      .map(({ argv }) => argv)
+      .filter(([step]) => step === "rm"),
+    left.map(({ id }) => ["rm", id]),
+  );
+  assert.equal(readFileSync(join(dir, "podman-removed"), "utf8"), `${old}\n`);
+  assert.deepEqual(logs, []);
+});
+
+test("B235: when Podman gives no answer to the removal of a helper container, the clean-up asks for no further one", async () => {
+  const left = ["a", "b"].map((id) => ({ Id: id.repeat(64), State: "created", Created: 1 }));
+  const removed: string[] = [];
+  const logs: string[] = [];
+  const store = new BoxImageStore({
+    command: {
+      stopping: false,
+      podman: async (argv) => {
+        if (argv[0] === "rm") {
+          removed.push(argv.at(-1)!);
+          return { ok: false, kind: "timeout", reason: logLine`timed out` };
+        }
+        const images = [{ Id: "f".repeat(64), Names: [BOX_IMAGE], Created: 1 }];
+        const stdout = JSON.stringify(argv[0] === "images" ? images : argv.includes("--filter") ? left : []);
+        return { ok: true, code: 0, stdout, stderr: "" };
+      },
+    },
+    data: new DataFolder(tempDir("av-image-store-"), { land: (write) => write() }),
+    log: (line) => logs.push(line),
+  });
+  await store.tidy([BOX_IMAGE]);
+  assert.deepEqual(removed, [left[0]!.Id]);
+  assert.deepEqual(logs, ["box image: a helper container left behind could not be removed (timed out)"]);
 });
 
 /** A host on which the plugin never built its image, as `podman images` says it. */

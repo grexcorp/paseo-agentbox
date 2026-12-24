@@ -24,6 +24,8 @@ export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
+/** The label of a throwaway container of the plugin (`hostHelper`), so one Podman never started is found again. */
+export const HELPER_LABEL = "paseo-agentbox.helper";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
@@ -629,6 +631,7 @@ function hostHelper(volumes: readonly string[], script: string, args: readonly s
     "--rm",
     "--pull=never",
     "--network=none",
+    `--label=${HELPER_LABEL}`,
     "--user=0:0",
     "--entrypoint=/bin/sh",
     ...volumes.map((volume) => `--volume=${volume}`),
@@ -717,6 +720,30 @@ export function podmanAllImagesArgv(): PodmanArgv {
 /** Lists every container, also a stopped one or one that is no box, as JSON: each entry names its image's id. Pure. */
 export function podmanUsedImagesArgv(): PodmanArgv {
   return podman(["ps", "--all", "--format=json"]);
+}
+
+/** Lists the plugin's throwaway containers (`HELPER_LABEL`), also those that do not run, as JSON. Pure. */
+export function podmanHelpersArgv(): PodmanArgv {
+  return podman(["ps", "--all", "--filter", `label=${HELPER_LABEL}`, "--format=json"]);
+}
+
+/**
+ * The ids of the containers in the output of `podmanHelpersArgv` that do not run and were made before `before` (ms since
+ * 1970); one whose entry does not say so is left out. Pure.
+ */
+export function leftHelpers(stdout: string, before: number): string[] {
+  return (jsonArray(stdout) ?? []).flatMap((entry) => {
+    const { Id, State, Created } = (entry ?? {}) as Record<string, unknown>;
+    const idle = State === "created" || State === "initialized" || State === "exited";
+    const old = typeof Created === "number" && Created * 1000 < before;
+    return typeof Id === "string" && CONTAINER_ID.test(Id) && idle && old ? [Id] : [];
+  });
+}
+
+/** Removes the container `id`. Without `--force`, so Podman refuses while it runs. Pure. */
+export function podmanRemoveHelperArgv(id: string): PodmanArgv {
+  if (!CONTAINER_ID.test(id)) throw new Error("not a container's id");
+  return podman(["rm", id]);
 }
 
 /** An image as Podman lists it. */

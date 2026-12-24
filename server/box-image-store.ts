@@ -10,14 +10,18 @@ import { toolVersionsSchema, type ToolVersions } from "./newest-tools";
 import { podmanExit } from "./podman-exit";
 import {
   hostImages,
+  leftHelpers,
   podmanAllImagesArgv,
   podmanBoxImagesArgv,
+  podmanHelpersArgv,
+  podmanRemoveHelperArgv,
   podmanRemoveImageArgv,
   podmanUsedImagesArgv,
   usedImages,
   type HostImage,
   type PodmanArgv,
 } from "./podman-boxes";
+import { wallMs } from "./time";
 
 /*
  * Which images on this host are the plugin's, by their ids (invariant B28): the one an image name means now, those a
@@ -31,6 +35,11 @@ export const BOX_IMAGES_FILE = "box-images.json";
 const LIST_LIMITS: RunLimits = { timeoutMs: 30_000, maxBytes: 8 << 20, whenOver: "fail", stderr: true };
 /** How long the removal of one image, some GB, may take. */
 const REMOVE_LIMITS: RunLimits = { timeoutMs: 5 * 60_000, maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
+/**
+ * How old a helper container has to be to count as left behind: well past the longest limit of one, the half hour and
+ * some minutes of a *Set Up Again*, so none that is about to start is taken.
+ */
+const HELPER_LEFT_MS = 60 * 60_000;
 
 const idSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const notedSchema = z.object({
@@ -50,6 +59,7 @@ export interface BoxImageStoreOptions {
   command: Pick<BoxCommand, "podman" | "stopping">;
   data: DataFolder;
   log: (text: LogText) => void;
+  now?: () => number;
 }
 
 export class BoxImageStore {
@@ -108,7 +118,7 @@ export class BoxImageStore {
 
   /**
    * Removes the noted images no container uses, but for those with a name in `keep` and those that somebody gave a name
-   * of their own. Nothing goes while this version's image is not there, whose name also says that builds are allowed
+   * of their own; first the helper containers left behind, which would keep theirs. Nothing goes while this version's image is not there, whose name also says that builds are allowed
    * (B38). Podman itself refuses an image a container uses or another image is built on, so one that came into use
    * meanwhile stays, for the next time. Never throws.
    */
@@ -118,6 +128,7 @@ export class BoxImageStore {
     const images = await this.images(podmanAllImagesArgv());
     if (images === null || !images.some(({ names }) => names.includes(BOX_IMAGE))) return;
     await this.note(images.filter(({ names }) => names.some(pluginName)));
+    await this.removeLeftHelpers();
     const used = await this.used();
     if (used === null) return;
     const known = await this.known();
@@ -140,6 +151,25 @@ export class BoxImageStore {
     const gone = before.filter((id) => !there.has(id));
     for (const id of gone) known.delete(id);
     if (gone.length > 0) await this.save(known);
+  }
+
+  /** Removes the plugin's helper containers Podman made after their call had ended, so never started nor removed. */
+  private async removeLeftHelpers(): Promise<void> {
+    const { command, log, now = wallMs } = this.options;
+    const before = now() - HELPER_LEFT_MS;
+    const left = await this.listed(podmanHelpersArgv(), (stdout) => leftHelpers(stdout, before));
+    for (const id of left ?? []) {
+      if (command.stopping) return;
+      const run = await command.podman(podmanRemoveHelperArgv(id), LIST_LIMITS);
+      // 0 gone, 1 gone before, 2 runs by now.
+      if (run.ok && run.code <= 2) continue;
+      if (!command.stopping)
+        log(
+          logLine`box image: a helper container left behind could not be removed (${run.ok ? outside(run.code) : run.reason})`,
+        );
+      // When Podman gives no answer, no further one is asked for: box actions wait for each.
+      if (!run.ok) return;
+    }
   }
 
   private async note(images: readonly HostImage[]): Promise<void> {

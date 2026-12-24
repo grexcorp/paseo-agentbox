@@ -159,7 +159,7 @@ export class BoxImage {
     this.now = options.now ?? wallMs;
     const { command, data, log } = options;
     this.consent = new BuildConsent({ command, data, log, now: this.now });
-    this.store = new BoxImageStore({ command, data, log });
+    this.store = new BoxImageStore({ command, data, log, now: this.now });
   }
 
   /**

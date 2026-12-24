@@ -125,7 +125,8 @@ The error output of a program in a box (`podman exec`) is never read, and of a s
 Each line is cut to 500 characters, after a whole word, before a few patterns replace what looks like a secret by `***`:
 a URL's user, password and query, an `Authorization` header's value, what follows `token=` and the like, and the forms
 tokens have.
-The helper containers that read a host file or copy a project's rules, the removal of old images and the look whether builds are allowed
+The helper containers that read a host file or copy a project's rules, the removal of old images and of helper containers
+left behind, and the look whether builds are allowed
 log only the exit code.
 None of this reaches an answer: the app keeps its fixed texts.
 

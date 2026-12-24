@@ -555,6 +555,12 @@ that no container uses, also none that is no box, that has no name but the plugi
 built on, such as an earlier base system. Nothing goes while the present image is not there, so the
 agreement to builds (B38) never goes with an image, nor while the own Containerfile can't be read or Podman gives no list.
 
+**Helper containers left behind** go first at each such clean-up, as they keep their image: when a helper's call ends at
+its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
+remove it. Each helper has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
+container with it that is `created`, `initialized` or `exited` and older than an hour, longer than any helper may take.
+One left behind by the build itself goes with a later clean-up, and so do the rest when Podman gives one removal no answer.
+
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
 rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
@@ -603,6 +609,12 @@ build dialog says so.
   actions that begin wait for it", "B214: old images go only once no action is under way" (`test/box-work.test.ts`)
 - "B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date,
   and the old image goes with its last box" (`test/box-mode/image-build.test.ts`)
+- "B235: a helper container that never started goes at the clean-up, and with it the old image; a foreign, a running and
+  a new one stay", "B235: when Podman gives no answer to the removal of a helper container, the clean-up asks for no
+  further one" (`test/box-image.test.ts`)
+- "B235 with a real Podman over its socket: a helper whose call ended before Podman made its container stays, never
+  started; a later clean-up removes it and the old image, not a running or a foreign container"
+  (`test/box-mode/image-build.test.ts`)
 - "B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so"
   (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and
@@ -722,7 +734,7 @@ as it was). Only the CA the plugin fetched itself, which it writes as a certific
 file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
 nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
---user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
+--label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
 runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as `proxy-ca.pem` there (0644, the
 folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
 line. So no other mount lies in or above Paseo's home. Delete with data
@@ -759,7 +771,7 @@ mounts as it is, also readable by others. In box mode the starter checks
 them as the host user (exit 78, one sentence, nothing started): an absolute path to a file reached without links,
 neither in `PASEO_HOME` nor in a data root (the box homes' folder is one), root's or the host user's alone to change
 with every folder above it (so never the boxes' uid's); there a helper container reads each, as the host user,
-exactly `run --rm --pull=never --network=none --user=0:0 --entrypoint=/bin/sh --volume=<file>:<file>:ro <image> -c
+exactly `run --rm --pull=never --network=none --label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<file>:<file>:ro <image> -c
 <script> sh <file>`, of at most 64 KiB. Claude's file has to be a JSON object. *Create Box*, after the image checks,
 and *Set Up Again*, after the CA's copy, read the two rules files a variable names; one that cannot be used ends the
 job `failed` as `agent rules not usable` with no box run (at *Set Up Again* the box left as it was), the log naming the
