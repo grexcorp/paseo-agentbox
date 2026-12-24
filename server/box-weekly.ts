@@ -1,4 +1,4 @@
-import type { BoxWeeklyView } from "../shared/box-updates";
+import { WEEKLY_AFTER_START_MS, WEEKLY_HOUR, type BoxWeeklyView } from "../shared/box-updates";
 import type { BoxUpdates, WeeklyMark } from "./box-updates";
 import type { BuildConsent } from "./build-consent";
 import type { Registrar, Registration } from "./lifetime";
@@ -6,17 +6,15 @@ import { wallMs } from "./time";
 
 /** How often the weekly update looks whether its time has come. */
 export const WEEKLY_LOOK_MS = 60_000;
-/** How long after the plugin's start it begins at the earliest, also one whose time passed while the plugin was off. */
-export const WEEKLY_AFTER_START_MS = 10 * 60_000;
-/** Its hour on a Sunday, in the time zone of the host. */
-const HOUR = 3;
-/** A mark further ahead than this was written while the host's clock was wrong: with it no week would come for long. */
+/** A mark further ahead than this doesn't fit the host's clock: one of the two is, or was, wrong. */
 const MARK_AHEAD_MS = 8 * 24 * 60 * 60_000;
+/** How long the clock has to say so until the mark is the one taken for wrong; a clock is set right sooner after a start. */
+export const WEEKLY_MARK_WRONG_MS = 24 * 60 * 60_000;
 
-/** The Sunday `weeks` after the one of `at`'s week, at `HOUR` by the host's clock, also over a change to or from summer time. */
+/** The Sunday `weeks` after the one of `at`'s week, at its hour by the host's clock, also over a change to or from summer time. */
 function sunday(at: number, weeks: number): number {
   const day = new Date(at);
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - day.getDay() + 7 * weeks, HOUR).getTime();
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - day.getDay() + 7 * weeks, WEEKLY_HOUR).getTime();
 }
 
 /** The last time of the weekly update up to `at`. */
@@ -31,11 +29,21 @@ export function weeklyAfter(at: number): number {
   return time > at ? time : sunday(at, 1);
 }
 
-/** Whether the mark `since` can be so at `now`. */
-const plausible = (since: number, now: number): boolean => since <= now + MARK_AHEAD_MS;
+/** The date of `at` by the host's calendar, `YYYY-MM-DD`; two compare as text. */
+export function hostDate(at: number): string {
+  const day = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${String(day.getFullYear()).padStart(4, "0")}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+}
+
+/** The time of the weekly update on the date `done`, by the host's clock now. */
+function timeOn(done: string): number {
+  const [year, month, day] = done.split("-").map(Number) as [number, number, number];
+  return new Date(year, month - 1, day, WEEKLY_HOUR).getTime();
+}
 
 export interface BoxWeeklyOptions {
-  updates: Pick<BoxUpdates, "weekly" | "weeklySince" | "updateWeekly">;
+  updates: Pick<BoxUpdates, "weekly" | "weeklyDone" | "updateWeekly">;
   consent: Pick<BuildConsent, "given">;
   /** Whether the setting says *Weekly*, read anew; null while it can't be read. Never throws. */
   setting: () => Promise<boolean | null>;
@@ -45,8 +53,8 @@ export interface BoxWeeklyOptions {
 
 /**
  * The weekly update (B41): on Sundays at 3:00 by the host's clock it begins *Update All* (`BoxUpdates.updateWeekly`). The
- * mark in the queue's file says up to when its times are dealt with, so each is dealt with once, over restarts too, and
- * however many were missed, one run follows. While the setting, the mark or the user's agreement can't be read nothing
+ * mark in the queue's file is the date of the last Sunday dealt with, so each is dealt with once, over restarts and in
+ * another time zone too, and however many were missed, one run follows. While the setting, the mark or the user's agreement can't be read nothing
  * begins, and the next look asks again.
  */
 export class BoxWeekly {
@@ -55,6 +63,9 @@ export class BoxWeekly {
   /** Whether `WEEKLY_AFTER_START_MS` have passed; `readyAt` says when on the wall clock, only to be shown. */
   private ready = false;
   private readonly readyAt: number;
+  /** While the mark is too far ahead of the clock: what ends the wait until it is taken for wrong, and whether it is. */
+  private ahead: (() => void) | null = null;
+  private markWrong = false;
   private looking: Promise<void> | null = null;
   private again = false;
   private readonly registration: Registration;
@@ -82,10 +93,9 @@ export class BoxWeekly {
     const mark = await this.options.updates.weekly();
     if (mark === null) return null;
     const now = this.now();
-    const since = mark.since === null ? now : Date.parse(mark.since);
     const next = this.due(mark)
       ? Math.max(now, this.ready ? now : this.readyAt)
-      : weeklyAfter(plausible(since, now) ? Math.max(now, since) : now);
+      : weeklyAfter(mark.done === null || this.tooFarAhead(mark) ? now : Math.max(now, timeOn(mark.done)));
     return { last: mark.last, next: new Date(next).toISOString() };
   }
 
@@ -94,9 +104,35 @@ export class BoxWeekly {
     while (this.looking !== null) await this.looking;
   }
 
+  /** The date of the last Sunday whose time has passed. */
+  private lastSunday(): string {
+    return hostDate(weeklyBefore(this.now()));
+  }
+
   /** Whether a time passed that is not dealt with. */
-  private due({ since }: WeeklyMark): boolean {
-    return since !== null && weeklyBefore(this.now()) > Date.parse(since);
+  private due({ done }: WeeklyMark): boolean {
+    return done !== null && this.lastSunday() > done;
+  }
+
+  private tooFarAhead({ done }: WeeklyMark): boolean {
+    return done !== null && timeOn(done) > this.now() + MARK_AHEAD_MS;
+  }
+
+  /**
+   * Whether the mark was written while the host's clock was wrong: with it no week would come for long. Right after a
+   * start it may be the clock that is wrong, so only once it has said so for `WEEKLY_MARK_WRONG_MS`.
+   */
+  private wrong(mark: WeeklyMark): boolean {
+    if (!this.tooFarAhead(mark)) {
+      this.ahead?.();
+      this.ahead = null;
+      this.markWrong = false;
+    } else
+      this.ahead ??= this.registration.later(WEEKLY_MARK_WRONG_MS, () => {
+        this.markWrong = true;
+        this.look();
+      });
+    return this.markWrong;
   }
 
   /** Looks once, one look at a time; one asked for meanwhile follows. */
@@ -114,8 +150,9 @@ export class BoxWeekly {
     const { updates, consent, setting } = this.options;
     const mark = await updates.weekly();
     if (mark === null) return;
+    const wrong = this.wrong(mark);
     const begins = this.ready && this.due(mark);
-    if (!begins && !this.unread && (mark.since === null || plausible(Date.parse(mark.since), this.now()))) return;
+    if (!begins && !this.unread && !wrong) return;
     const agreed = begins ? await consent.given() : null;
     // Saved again from here on, it is read once more.
     this.unread = false;
@@ -124,10 +161,10 @@ export class BoxWeekly {
     if (this.registration.begun) return;
     if (on === null) this.unread = true;
     else if (!on) {
-      if (mark.since !== null && !(await updates.weeklySince(null))) this.unread = true;
-    } else if (mark.since === null || !plausible(Date.parse(mark.since), this.now())) {
+      if (mark.done !== null && !(await updates.weeklyDone(null))) this.unread = true;
+    } else if (mark.done === null || wrong) {
       // Turned on now: the times before are none of its own.
-      if (!(await updates.weeklySince(new Date(this.now()).toISOString()))) this.unread = true;
-    } else if (begins && agreed !== null) await updates.updateWeekly(agreed ? null : "notAllowed");
+      if (!(await updates.weeklyDone(this.lastSunday()))) this.unread = true;
+    } else if (begins && agreed !== null) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
   }
 }

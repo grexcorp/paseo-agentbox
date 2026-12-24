@@ -101,6 +101,11 @@ export const boxUpdatesSchema = z.object({
 });
 export type BoxUpdatesView = z.output<typeof boxUpdatesSchema>;
 
+/** The hour of the weekly update on a Sunday, in the time zone of the host. */
+export const WEEKLY_HOUR = 3;
+/** How long after the plugin's start it begins at the earliest, also one whose time passed while the plugin was off. */
+export const WEEKLY_AFTER_START_MS = 10 * 60_000;
+
 /**
  * What became of the weekly update's last time (invariant B41): its run began (`started`), and its image build failed
  * (`buildFailed`, only in an answer and while that run is the last one); an *Update All* was still under way; as

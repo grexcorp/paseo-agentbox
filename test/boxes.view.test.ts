@@ -79,6 +79,8 @@ import {
   boxUpdateInputSchema,
   UPDATE_RUN_PHASES,
   type BoxUpdatesView,
+  WEEKLY_AFTER_START_MS,
+  WEEKLY_HOUR,
   weeklyLastSchema,
   type WeeklyLast,
 } from "../shared/box-updates";
@@ -1380,9 +1382,11 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
 test("B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", () => {
   const { title, text, facts } = BOX_TEXTS.settings.weeklyDialog;
   assert.equal(title, titleCase(title));
-  assert.match(text, /Every Sunday at 3:00 .* a new box image is built/);
+  assert.match(text, new RegExp(`Every Sunday at ${WEEKLY_HOUR}:00 .* a new box image is built`));
   const loads = facts.find(({ label }) => label === "Downloads every week");
   assert.match(loads?.value ?? "", /Docker Hub.*Debian.*npm/);
+  const off = facts.find(({ label }) => label === "If Paseo was off");
+  assert.match(off?.value ?? "", new RegExp(` ${WEEKLY_AFTER_START_MS / 60_000} minutes after`));
 });
 
 test("B40: the waiting of several boxes ends at once also without a run, beside what became of the last one", () => {
@@ -3639,6 +3643,7 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     setUpDialog("web-shop")!,
     updateDialog("web-shop"),
     updateDialog(null),
+    BOX_TEXTS.settings.weeklyDialog,
     createDialog("p-shop", keptHome("web-shop"), null),
     imageBuildDialog(false),
     imageBuildDialog(true),

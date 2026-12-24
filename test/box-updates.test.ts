@@ -8,7 +8,14 @@ import type { BoxCommand } from "../server/box-command";
 import type { FreshImage } from "../server/box-image";
 import { aloneOnBox, JOB_FILE, sessionHolds, SESSIONS_FOLDER } from "../server/box-lock";
 import type { BoxSource } from "../server/box-source";
-import { BoxWeekly, WEEKLY_AFTER_START_MS, WEEKLY_LOOK_MS, weeklyAfter, weeklyBefore } from "../server/box-weekly";
+import {
+  BoxWeekly,
+  hostDate,
+  WEEKLY_LOOK_MS,
+  WEEKLY_MARK_WRONG_MS,
+  weeklyAfter,
+  weeklyBefore,
+} from "../server/box-weekly";
 import { BoxUpdates, UPDATE_LOOK_MS, UPDATE_TRY_AGAIN_MS, UPDATES_FILE } from "../server/box-updates";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import type { BoxOutcome, BuiltInBoxes } from "../server/built-in-boxes";
@@ -21,7 +28,7 @@ import { outside } from "../server/log-text";
 import { containerName } from "../server/podman-boxes";
 import { BUILD_FAILED, boxActionPlan, PODMAN_STEP_REFUSED } from "../shared/box-actions";
 import { BOX_IMAGE } from "../server/box-image";
-import { boxWeeklySchema, boxUpdatesSchema, type BoxUpdateInput } from "../shared/box-updates";
+import { boxWeeklySchema, boxUpdatesSchema, WEEKLY_AFTER_START_MS, type BoxUpdateInput } from "../shared/box-updates";
 import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
@@ -1042,10 +1049,36 @@ test(
     await p.pass(MINUTE);
     assert.equal(h.builds, 3);
     p.clockOff -= 3 * 365 * DAY;
+    // Found so at a look, then given up a day later.
     await p.pass(MINUTE);
+    await p.pass(WEEKLY_MARK_WRONG_MS);
     assert.equal((await p.week()).next, new Date(SECOND + 7 * DAY).toISOString());
     await p.pass(7 * DAY);
     assert.equal(h.builds, 4);
+  }),
+);
+
+test(
+  "B41: a clock far behind after a start, set right within the day, and a move to a time zone further west begin no second run",
+  inUtc(async () => {
+    const h = host(many(1));
+    let p = await plugin(h, { wall: FIRST - HOUR });
+    await p.set(true);
+    await p.pass(HOUR + MINUTE);
+    assert.equal(h.builds, 1);
+    p.end();
+    p = await plugin(h, { wall: FIRST - 10 * DAY });
+    await p.pass(5 * HOUR);
+    p.clockOff = 10 * DAY + HOUR;
+    await p.pass(DAY);
+    assert.equal(h.builds, 1, "the clock was far behind");
+    p.end();
+    await inZone("America/New_York", async () => {
+      p = await plugin(h, { wall: FIRST + 3 * DAY });
+      await p.pass(HOUR);
+      assert.equal(h.builds, 1, "its time came again further west");
+      assert.equal((await p.week()).next, "2026-01-18T08:00:00.000Z");
+    });
   }),
 );
 
@@ -1143,7 +1176,7 @@ test(
   }),
 );
 
-test("B41: at any time of starts, ends, clock changes and saves of the setting there is at most one run for each of its times", async () => {
+test("B41: starts, ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday", async () => {
   const step = fc.oneof(
     {
       weight: 6,
@@ -1151,22 +1184,26 @@ test("B41: at any time of starts, ends, clock changes and saves of the setting t
     },
     fc.record({ kind: fc.constant("restart" as const), ms: fc.integer({ min: 0, max: 20 * DAY }) }),
     fc.record({ kind: fc.constant("set" as const), on: fc.constantFrom(true, false, null) }),
+    // How far the clock is off from now on, until a restart.
     fc.record({ kind: fc.constant("clock" as const), ms: fc.integer({ min: -2 * DAY, max: 2 * DAY }) }),
+    fc.record({ kind: fc.constant("zone" as const), zone: fc.constantFrom("UTC", "America/New_York", "Asia/Tokyo") }),
   );
   await inZone("Europe/Berlin", () =>
     fc.assert(
       fc.asyncProperty(fc.array(step, { maxLength: 14 }), async (steps) => {
+        process.env.TZ = "Europe/Berlin";
         const h = host(many(1));
         let p = await plugin(h, { wall: Date.parse("2026-03-18T12:00:00Z") });
         await p.set(true);
-        const times = new Set<number>();
+        const sundays = new Set<string>();
         for (const s of steps) {
           const before = h.asks;
           if (s.kind === "pass") await p.pass(s.ms);
           else if (s.kind === "set") await p.set(s.on);
-          else if (s.kind === "clock") p.clockOff += s.ms;
+          else if (s.kind === "clock") p.clockOff = s.ms;
+          else if (s.kind === "zone") process.env.TZ = s.zone;
           else {
-            const wall = p.now() + s.ms;
+            const wall = p.now() - p.clockOff + s.ms;
             p.end();
             p = await plugin(h, { wall });
             await p.quiet();
@@ -1174,9 +1211,9 @@ test("B41: at any time of starts, ends, clock changes and saves of the setting t
           if (h.asks === before) continue;
           assert.equal(h.asks, before + 1);
           assert.equal(h.weekly, true, "began while not on");
-          const time = weeklyBefore(p.now());
-          assert.ok(!times.has(time), `a second run for ${new Date(time).toISOString()}`);
-          times.add(time);
+          const sunday = hostDate(weeklyBefore(p.now()));
+          assert.ok(!sundays.has(sunday), `a second run for ${sunday}`);
+          sundays.add(sunday);
         }
         p.end();
       }),

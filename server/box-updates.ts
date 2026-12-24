@@ -59,11 +59,11 @@ interface Click {
 }
 
 /**
- * How far the weekly update is (B41, `server/box-weekly.ts`): each of its times up to `since` is dealt with, null while
- * it is off; and what became of the last one. It lies in the queue's file, so a run and its mark are one write.
+ * How far the weekly update is (B41, `server/box-weekly.ts`): the date of the last Sunday that is dealt with, by the
+ * host's calendar (null while it is off); and what became of the last one. It lies in the queue's file, so a run and its mark are one write.
  */
 export interface WeeklyMark {
-  since: string | null;
+  done: string | null;
   last: WeeklyLast | null;
 }
 
@@ -75,7 +75,7 @@ interface State {
   weekly: WeeklyMark;
 }
 
-const NEVER_WEEKLY: WeeklyMark = { since: null, last: null };
+const NEVER_WEEKLY: WeeklyMark = { done: null, last: null };
 const EMPTY: State = { run: null, clicks: new Map(), failures: new Map(), weekly: NEVER_WEEKLY };
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
@@ -94,7 +94,7 @@ const fileSchema = z.object({
   clicks: z.array(z.object({ name: nameSchema, since: z.string() })),
   failures: z.array(boxUpdateFailureSchema),
   /** Not in a file from before the weekly update. */
-  weekly: z.object({ since: z.iso.datetime().nullable(), last: weeklyLastSchema.nullable() }).default(NEVER_WEEKLY),
+  weekly: z.object({ done: z.iso.date().nullable(), last: weeklyLastSchema.nullable() }).default(NEVER_WEEKLY),
 });
 
 function stateText({ run, clicks, failures, weekly }: State): string {
@@ -151,10 +151,16 @@ function stopped(state: State, name: string): State {
   };
 }
 
-/** `state` with the weekly update dealt with up to `at`, and what became of it. */
-const weekDone = (state: State, at: string, result: WeeklyLast["result"]): State => ({
+/** A time of the weekly update as it is dealt with: its Sunday's date, and when that is. */
+interface Week {
+  done: string;
+  at: string;
+}
+
+/** `state` with `week` dealt with, and what became of it. */
+const weekDone = (state: State, { done, at }: Week, result: WeeklyLast["result"]): State => ({
   ...state,
-  weekly: { since: at, last: { at, result } },
+  weekly: { done, last: { at, result } },
 });
 
 export interface BoxUpdatesOptions {
@@ -266,30 +272,30 @@ export class BoxUpdates {
   async weekly(): Promise<WeeklyMark | null> {
     if (!(await this.load())) return null;
     const { run, weekly } = this.state;
-    const { since, last } = weekly;
+    const { done, last } = weekly;
     // The run the week began, while it is the last one.
     const failed = last?.result === "started" && run?.phase === "failed" && run.startedAt === last.at;
-    return { since, last: failed ? { at: last.at, result: "buildFailed" } : last };
+    return { done, last: failed ? { at: last.at, result: "buildFailed" } : last };
   }
 
-  /** Notes that the weekly update's times up to `since` are dealt with (null: it is off); false when that can't be kept. */
-  async weeklySince(since: string | null): Promise<boolean> {
-    return (await this.asked((state) => ({ ...state, weekly: { ...state.weekly, since } }))).ok;
+  /** Notes the Sundays up to `done` as dealt with (null: the weekly update is off); false when that can't be kept. */
+  async weeklyDone(done: string | null): Promise<boolean> {
+    return (await this.asked((state) => ({ ...state, weekly: { ...state.weekly, done } }))).ok;
   }
 
   /**
-   * The weekly update's time has come: *Update All* as a click starts it, or with `skipped` nothing but the note of why
+   * The time of the weekly update on the Sunday `done` has come: *Update All* as a click starts it, or with `skipped` nothing but the note of why
    * not. Whatever becomes of it, the week is dealt with in the same write; not written, nothing began.
    */
-  async updateWeekly(skipped: "notAllowed" | null): Promise<void> {
+  async updateWeekly(done: string, skipped: "notAllowed" | null): Promise<void> {
     if (!(await this.load())) return;
-    const at = this.time();
-    if (skipped === null) await this.updateAll(at);
-    else await this.asked((state) => weekDone(state, at, skipped));
+    const week = { done, at: this.time() };
+    if (skipped === null) await this.updateAll(week);
+    else await this.asked((state) => weekDone(state, week, skipped));
   }
 
-  /** `weekly`: the time the weekly update began it, which the state then notes with what became of it. */
-  private async updateAll(weekly: string | null = null): Promise<BoxUpdateAnswer> {
+  /** `weekly`: the time of the weekly update that began it, which the state then notes with what became of it. */
+  private async updateAll(weekly: Week | null = null): Promise<BoxUpdateAnswer> {
     const noted = (state: State, result: WeeklyLast["result"]) =>
       weekly === null ? state : weekDone(state, weekly, result);
     const nothing = async (reason: "noList" | "noBoxes"): Promise<BoxUpdateAnswer> => {
@@ -308,7 +314,7 @@ export class BoxUpdates {
       id: randomUUID(),
       phase: "build",
       reason: null,
-      startedAt: weekly ?? this.time(),
+      startedAt: weekly?.at ?? this.time(),
       endedAt: null,
       boxes: new Map(boxes.map((name) => [name, "waiting"])),
       skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),

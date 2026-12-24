@@ -280,7 +280,7 @@ The screen sends an action only through one function whose parameter is the view
 `client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
 anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
 The screen hands on only the request a view-model object holds (a button's, a dialog's), and it has no select that could
-send one: the tab's one select, the boxes' setting, stands in a component of its own (`client/box-settings.tsx`) that
+send one: the tab's only selects, the boxes' settings, stand in a component of their own (`client/box-settings.tsx`) that
 writes its settings document and knows no request.
 
 **Test:**
@@ -1489,9 +1489,10 @@ takes the image that is there, also one that waits for days. The queue starts ea
 *Update All* (B40) by itself, on Sundays at 3:00 in the time zone of the host (`server/box-weekly.ts`), with all of B40's
 rules.
 
-- **Once for each time.** The queue's file notes up to when the times are dealt with (`weekly`), in the same write as the run:
-  not written, nothing began. So a restart repeats and loses none. However many times were missed, one run follows. A
-  mark more than 8 days ahead, from a host's clock that was wrong, counts as made now.
+- **Once for each Sunday.** The queue's file notes the date of the last Sunday dealt with (`weekly`), by the host's calendar and
+  in the same write as the run: not written, nothing began. So a restart or another time zone repeats and loses none.
+  However many were missed, one run follows. A date more than 8 days ahead, noted while the host's clock was wrong, is given
+  up only once the clock has said so for `WEEKLY_MARK_WRONG_MS`, as after a start it may be the clock that is wrong.
 - **At the earliest `WEEKLY_AFTER_START_MS` after the plugin's start**, then looked at every `WEEKLY_LOOK_MS`.
 - **Turned on,** it begins with the next time; those before, or while it was off, are not made up for.
 - **Nothing begins** while the setting can't be read or it isn't known whether the user agreed to builds (B38): it is looked at
@@ -1509,10 +1510,11 @@ rules.
   updates all boxes once at its time, says when it ran last and runs next, and again a week later", "B41: a restart just
   before or just after its time leaves one run a week", "B41: times missed while the plugin was off are made up for by one
   run, 10 minutes after its start", "B41: a host's clock set back or forward leaves one run a week, and one that was
-  years ahead does not hold it up", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
+  years ahead does not hold it up", "B41: a clock far behind after a start, set right within the day, and a move to a time
+  zone further west begin no second run", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
   "B41: a run that fails says so and waits for the next week; one under way is not begun again", "B41: a run that can't be
-  noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: at any time of
-  starts, ends, clock changes and saves of the setting there is at most one run for each of its times"
+  noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: starts,
+  ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday"
   (`test/box-updates.test.ts`)
 - "B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and
   its answer says when" (`test/boxes-interface.test.ts`)

@@ -64,22 +64,25 @@ export function BoxSettingsSection({
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
         {saved.state === "read" ? (
-          <>
+          // Not a fragment: the card draws its line between its own children only.
+          [
             <SettingsSelect
+              key="previews"
               label={T.previews}
               hint={T.previewsHint}
               value={String(saved.value.previews)}
               options={COUNTS.map((count) => ({ label: count, value: count }))}
               onValueChange={(count) => void choose({ previews: Number(count) })}
-            />
+            />,
             <SettingsSelect
+              key="updates"
               label={T.updates}
               hint={updatesHint(saved.value.updates)}
               value={saved.value.updates}
               options={UPDATES}
               onValueChange={chooseUpdates}
-            />
-          </>
+            />,
+          ]
         ) : (
           <SettingsRow label={T.unread} hint={T.unreadHint}>
             <Button size="small" label={T.reload} onPress={reload} theme={theme} />

@@ -1362,14 +1362,14 @@ test("B41: a settings document from before the weekly update is valid and has it
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
   const file = join(h.dir, "data", "box-updates.json");
-  const since = () => (JSON.parse(readFileSync(file, "utf8")) as { weekly: { since: string | null } }).weekly.since;
+  const done = () => (JSON.parse(readFileSync(file, "utf8")) as { weekly: { done: string | null } }).weekly.done;
   h.setBoxSettings({ previews: 1, updates: "weekly" });
-  await until(() => existsSync(file) && since() !== null, "the setting was taken up");
+  await until(() => existsSync(file) && done() !== null, "the setting was taken up");
   const { weekly } = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.equal(weekly?.last, null);
   assert.equal(new Date(weekly!.next).getDay(), 0);
   h.setBoxSettings({ previews: 1 });
-  await until(() => since() === null, "it is off again");
+  await until(() => done() === null, "it is off again");
   await stop();
 });
 

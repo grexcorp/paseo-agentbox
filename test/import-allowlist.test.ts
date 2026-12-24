@@ -814,6 +814,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BoxUpdateFailure",
       "BoxUpdateInput",
       "BoxUpdatesView",
+      "WEEKLY_AFTER_START_MS",
+      "WEEKLY_HOUR",
       "WeeklyLast",
     ],
     zod: ["z"],

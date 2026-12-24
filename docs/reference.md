@@ -82,7 +82,7 @@ while something typed in it is not saved. A test's result holds only for the set
 of them drops it.
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in [Claude
-accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so has the boxes' setting
+accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so have the boxes' settings
 (`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
 missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents
 from starting) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what

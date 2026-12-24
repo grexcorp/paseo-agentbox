@@ -9,7 +9,13 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import type { BoxSettings } from "../shared/box-settings";
-import type { BoxNotUpdatable, BoxUpdateAnswer, WeeklyLast } from "../shared/box-updates";
+import {
+  WEEKLY_AFTER_START_MS,
+  WEEKLY_HOUR,
+  type BoxNotUpdatable,
+  type BoxUpdateAnswer,
+  type WeeklyLast,
+} from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
 import { quoted, SUMMARY_TEXTS, titleCase } from "./ui-texts";
@@ -42,6 +48,13 @@ type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
 
 /** What an update takes away: the dialogs of Set Up Again, Update and Update All say it alike. */
 const GOES = { label: "Goes", value: "Programs you installed in the box" };
+
+/** The same of all boxes, with what stays and the disk space: the dialogs of Update All and of the weekly update. */
+const ALL_ANEW = [
+  { label: "Disk space", value: "A few GB more until every box is updated" },
+  { label: "Stays", value: "Your files, your chats and the preview addresses" },
+  { label: "Goes", value: "Programs you installed in the boxes" },
+];
 
 /** A refused update call, by the daemon's reason, or `error` when the call itself failed. */
 export type UpdateRefusalReason = Extract<BoxUpdateAnswer, { ok: false }>["reason"] | "error";
@@ -204,14 +217,15 @@ export const BOX_TEXTS = {
     /** Turning it on asks first, as it downloads and builds every week from then on. */
     weeklyDialog: {
       title: "Update Boxes Every Week",
-      text: "Every Sunday at 3:00 in this computer's time zone, a new box image is built and each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
+      text: `Every Sunday at ${WEEKLY_HOUR}:00 in this computer's time zone, a new box image is built and each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.`,
       facts: [
         { label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` },
         { ...LOADS, label: "Downloads every week" },
-        { label: "Disk space", value: "A few GB more until every box is updated" },
-        { label: "Stays", value: "Your files, your chats and the preview addresses" },
-        { label: "Goes", value: "Programs you installed in the boxes" },
-        { label: "If Paseo was off", value: "One run follows, 10 minutes after its next start at the earliest" },
+        ...ALL_ANEW,
+        {
+          label: "If Paseo was off",
+          value: `One run follows, ${WEEKLY_AFTER_START_MS / 60_000} minutes after its next start at the earliest`,
+        },
       ],
       confirm: "Update Weekly",
       working: "Saving…",
@@ -282,13 +296,7 @@ export const BOX_TEXTS = {
     open: "Update All…",
     dialog: "Update All Boxes",
     what: "One new box image is built with current tools, then each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
-    facts: [
-      { label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` },
-      LOADS,
-      { label: "Disk space", value: "A few GB more until every box is updated" },
-      { label: "Stays", value: "Your files, your chats and the preview addresses" },
-      { label: "Goes", value: "Programs you installed in the boxes" },
-    ],
+    facts: [{ label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` }, LOADS, ...ALL_ANEW],
     confirm: "Update All",
     starting: "Starting…",
     building: "Building the box image",
