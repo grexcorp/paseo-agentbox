@@ -225,8 +225,7 @@ runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the contain
 starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
 is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
 job holds the box then, it is refused with that sentence. A signal or a lost parent meanwhile ends it without a
-session. No start goes in without its session file: when a job dropped it, having met it still empty, the starter writes
-it and reads the job file again. The hook, which has 10 seconds, never waits. A file names a live process only while a process with its pid and start time runs, read by the
+session. The hook, which has 10 seconds, never waits. A file names a live process only while a process with its pid and start time runs, read by the
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
 defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
 job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.

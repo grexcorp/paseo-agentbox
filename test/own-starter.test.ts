@@ -261,9 +261,7 @@ test("OS2: while Set Up Again swaps the box a start says so once and waits with 
   await until(() => s.stderr() === said, "it says that it waits");
   assert.deepEqual(b.runs(), [], "no Podman while the box is swapped");
   assert.equal(sessions(b).length, 1, "it holds the box shared while it waits");
-  // The job's look may have met the file while it was still empty and removed it: the start holds the box all the same.
   const [mine] = sessions(b);
-  rmSync(join(b.state, "sessions", mine!));
   writeFileSync(join(b.dir, "podman-exec-hold"), "");
   rmSync(join(b.state, "job"));
   await until(() => b.runs().some(({ argv: a }) => a[0] === "exec"), "it goes in");

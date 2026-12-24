@@ -807,7 +807,8 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   // Create Box and Start take nothing alone.
   assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
   // A session whose process is gone, or whose pid a live process of another start time has now (a starter killed
-  // hard, its pid used again), or a file without a start time: each file goes, and the job runs.
+  // hard, its pid used again), or a file without a start time: each stays, as only a starter and its watcher remove
+  // their file, and the job runs.
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
   rmSync(join(sessions, String(process.pid)));
   for (const [name, content] of [
@@ -821,9 +822,26 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
     w.podmanRuns();
     assert.equal((await w.act({ action: "stop", name: "web" })).state, "done", content);
     assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]], content);
-    assert.deepEqual(readdirSync(sessions), ["777"], content);
+    assert.deepEqual(readdirSync(sessions).sort(), [name, "777"].sort(), content);
+    assert.equal(readFileSync(join(sessions, name), "utf8"), content);
     rmSync(join(sessions, "777"), { recursive: true });
+    rmSync(join(sessions, name));
   }
+  // One a crash left, whose pid another process has now, keeps no job from the box, however often: only Delete with data
+  // removes it, with the whole folder.
+  const left = join(sessions, String(process.pid));
+  writeFileSync(left, `${process.pid} 1`);
+  for (const request of [
+    { action: "renew", name: "web" },
+    { action: "stop", name: "web" },
+    { action: "renew", name: "web" },
+    { action: "rm", name: "web", data: false },
+  ]) {
+    assert.equal((await w.act(request)).state, "done", JSON.stringify(request));
+    assert.equal(readFileSync(left, "utf8"), `${process.pid} 1`, JSON.stringify(request));
+  }
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(sessions));
 });
 
 /** This test's own process as an own starter that holds the box `name`; the returned call ends that session. */
@@ -914,7 +932,7 @@ test("B32: what an ended session leaves in the box for a moment, as a background
   assert.deepEqual(steps(w).slice(0, 5), ["build", "ps", "top", "top", "stop"]);
 });
 
-test("B32: the session file of a starter that was killed stays while its box is not swapped, as the starter's watcher ends the session only while it is there", async () => {
+test("B32: no job removes the session file of a starter that was killed, as the starter's watcher ends the session only while it is there", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -926,7 +944,7 @@ test("B32: the session file of a starter that was killed stays while its box is 
   assert.deepEqual(readdirSync(sessions), ["4194305"]);
   rmSync(join(w.run, "podman-top"));
   assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
-  assert.deepEqual(readdirSync(sessions), [], "gone with the old container");
+  assert.deepEqual(readdirSync(sessions), ["4194305"]);
 });
 
 test("B32: Set Up Again holds the box while it swaps the container: the job file names the daemon by pid and start time and says that a start may wait; it goes with the job", async (t) => {

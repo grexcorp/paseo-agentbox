@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CREATE_MISSING, CREATING_FILE } from "../shared/box-record";
 import type { BoxOutcome } from "./built-in-boxes";
@@ -16,10 +16,10 @@ import { errorCode, logLine, outside } from "./log-text";
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap, waits until the job file is gone. Before it goes in it looks that its session file is still there, else writes it and
- * reads `job` again, as a job may have dropped a file it met empty. A file whose process is
- * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
- * process's); a stale session file is removed once a job ended done (`dropGone`).
+ * refused or, at a swap, waits with its session file there until the job file is gone. A file whose process is gone
+ * counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's). A
+ * session file is removed only by whom it belongs to, the starter or its watcher, and by *Delete* with data with the
+ * whole folder: one that a crash of both left stays until then, or until a starter of its pid writes it anew.
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
@@ -83,39 +83,29 @@ function ownHolder(): string {
   return own;
 }
 
-/** The session files of the box whose state folder is `state`, each with whether a live session holds the box by it. */
-async function sessionFiles(state: string): Promise<{ file: string; live: boolean }[]> {
+/**
+ * Whether a live session holds the box whose state folder is `state`. It removes no file: a starter may be between the
+ * open and the write of its own, and the watcher of one that was killed ends the session only while its file is there.
+ */
+async function inUse(state: string): Promise<boolean> {
   let names: string[];
   try {
     names = await readdir(join(state, SESSIONS_FOLDER));
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return [];
+    if ((error as { code?: unknown }).code === "ENOENT") return false;
     throw error;
   }
-  return Promise.all(
-    names.map(async (name) => {
-      const file = join(state, SESSIONS_FOLDER, name);
-      // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
-      // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
-      const content = /^[1-9][0-9]*$/.test(name)
-        ? await readFile(file, "utf8").catch((error: unknown) => {
-            if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
-            throw error;
-          })
-        : "";
-      return { file, live: content.startsWith(`${name} `) && holds(content) };
-    }),
-  );
-}
-
-/**
- * Drops the files of sessions that are gone: only once a job on the box ended done, which ended whatever ran in it.
- * Before that the watcher of a starter that was killed needs its file to end the session. A starter whose file was
- * still empty here writes it again. Never throws.
- */
-async function dropGone(state: string): Promise<void> {
-  const files = await sessionFiles(state).catch(() => []);
-  for (const { file, live } of files) if (!live) await unlink(file).catch(() => undefined);
+  for (const name of names) {
+    // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
+    // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
+    if (!/^[1-9][0-9]*$/.test(name)) continue;
+    const content = await readFile(join(state, SESSIONS_FOLDER, name), "utf8").catch((error: unknown) => {
+      if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
+      throw error;
+    });
+    if (content.startsWith(`${name} `) && holds(content)) return true;
+  }
+  return false;
 }
 
 /** How a job ends whose box's lock could not be taken. */
@@ -131,7 +121,7 @@ const noLock = (error: unknown): BoxOutcome => ({
  */
 export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
   try {
-    return (await sessionFiles(state)).some(({ live }) => live) ? { kind: "inUse" } : null;
+    return (await inUse(state)) ? { kind: "inUse" } : null;
   } catch (error) {
     return noLock(error);
   }
@@ -156,11 +146,7 @@ export async function aloneOnBox(
     return noLock(error);
   }
   try {
-    const held = await sessionHolds(state);
-    if (held !== null) return held;
-    const ended = await work();
-    if (ended.kind === "done") await dropGone(state);
-    return ended;
+    return (await sessionHolds(state)) ?? (await work());
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
   }
