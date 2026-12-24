@@ -3,7 +3,16 @@ import { boxCommandEnv, ProgramAnswer, type BoxCommand, type RunLimits } from ".
 import type { BoxImage } from "./boxes";
 import { agentToolsConfig } from "../shared/paseo-config.mjs";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
-import type { AgentToolsConfig, ProviderFact, Refused, SetupFacts, StartFacts } from "./setup-checklist";
+import type {
+  AgentToolsConfig,
+  Late,
+  PodmanInfo,
+  ProviderFact,
+  Refused,
+  SetupFacts,
+  StartFacts,
+  StartRead,
+} from "./setup-checklist";
 import { SharedRead } from "./shared-read";
 import type { PaseoCalls } from "./stop";
 import { logLine, type LogText } from "./log-text";
@@ -11,7 +20,7 @@ import { logLine, type LogText } from "./log-text";
 /*
  * The setup checklist's readers (S5, "Setup checklist"): they fill `SetupFacts` from the host, Paseo and the plugin's
  * own state, and change nothing; only the checklist (`SetupChecklist` in server/setup-checklist.ts) reads through them.
- * `startFacts` reads only what the lines that close starts need, as each start of the launch hooks asks; `facts` reads
+ * `startRead` reads only what the lines that close starts need, as each start of the launch hooks asks; `facts` reads
  * everything for the tab. Every read that fails is a fact of its own ("could not be
  * read"), never a throw.
  */
@@ -95,34 +104,49 @@ export interface SetupReaderOptions {
 
 export type HostFacts = Pick<SetupFacts, "podman" | "image">;
 
+/** The image while Podman has not said anything of it yet. */
+const IMAGE_LATE: HostFacts["image"] = Object.freeze({
+  present: null,
+  building: false,
+  askFirst: false,
+  buildable: "late",
+});
+
 /** Reads the checklist's facts; never throws. */
 export class SetupReader {
   private readonly hostRead: SharedRead<HostFacts>;
   /** The last host read whose lines close no start, with when it was read. */
   private open: { facts: HostFacts; at: number } | null = null;
+  /** What the host read under way has answered so far. */
+  private arrived: Partial<HostFacts["podman"]> & { image?: HostFacts["image"] } = {};
 
   constructor(private readonly options: SetupReaderOptions) {
     this.hostRead = new SharedRead(() => this.readHost());
   }
 
   /**
-   * The facts of the lines that may close every start (`startLines`); Podman and the image as last read while that
+   * Reads the facts of the lines that may close every start (`startLines`); Podman and the image as last read while that
    * read closes nothing and is fresh, or read anew with `fresh` (the tab, so a build shows at once).
    */
-  async startFacts(paseo: PaseoCalls, fresh = false): Promise<StartFacts> {
-    const [providers, agentTools, host, boxMode] = await Promise.all([
-      readProviders(paseo),
-      readAgentTools(paseo),
-      this.hostFacts(fresh),
-      this.options.boxModeOn(),
-    ]);
-    return { providers, inBoxMode: this.options.inBoxMode(), agentTools, ...host, boxMode };
+  startRead(paseo: PaseoCalls, fresh = false): StartRead {
+    let others: Omit<StartFacts, keyof HostFacts> | null = null;
+    const rest = Promise.all([readProviders(paseo), readAgentTools(paseo), this.options.boxModeOn()]).then(
+      ([providers, agentTools, boxMode]) =>
+        (others = { providers, inBoxMode: this.options.inBoxMode(), agentTools, boxMode }),
+    );
+    return {
+      facts: Promise.all([rest, this.hostFacts(fresh)]).then(([known, host]) => ({ ...known, ...host })),
+      soFar: () => {
+        const { onPath, info = "late", image = IMAGE_LATE } = this.arrived;
+        return others === null || onPath === undefined ? null : { ...others, podman: { onPath, info }, image };
+      },
+    };
   }
 
   /** Every fact of the checklist, for the tab. */
   async facts(paseo: PaseoCalls): Promise<SetupFacts> {
     const [start, groups, git, boxMode] = await Promise.all([
-      this.startFacts(paseo, true),
+      this.startRead(paseo, true).facts,
       (this.options.groups ?? daemonGroups)().catch(() => null),
       this.git(),
       this.options.boxMode(paseo),
@@ -141,29 +165,38 @@ export class SetupReader {
 
   private async readHost(): Promise<HostFacts> {
     const at = this.options.now();
+    const arrived: SetupReader["arrived"] = {};
+    this.arrived = arrived;
     const onPath = await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH).catch(() => false);
-    const [info, line, buildable] = await Promise.all([
-      onPath ? this.podmanInfo() : Promise.resolve(null),
-      this.options.image.read().catch(() => null),
-      // The list's read of an own Containerfile (cached), never the full read a build makes.
-      this.options.image.buildable().catch(() => false),
+    arrived.onPath = onPath;
+    const [info, image] = await Promise.all([
+      (onPath ? this.podmanInfo() : Promise.resolve(null)).then((info) => (arrived.info = info)),
+      this.image().then((image) => (arrived.image = image)),
     ]);
-    const facts: HostFacts = {
-      podman: { onPath, info },
-      image: {
-        present: line?.present ?? null,
-        building: line?.job?.state === "running",
-        askFirst: line?.askFirst === true,
-        buildable,
-      },
-    };
+    const facts: HostFacts = { podman: { onPath, info }, image };
     this.open = this.options.hostCloses(facts) ? null : { facts, at };
     return facts;
   }
 
-  private async podmanInfo() {
+  private async image(): Promise<HostFacts["image"]> {
+    const { image } = this.options;
+    const [line, buildable] = await Promise.all([
+      image.read().catch(() => null),
+      // The list's read of an own Containerfile (cached), never the full read a build makes.
+      image.buildable().catch(() => false),
+    ]);
+    return {
+      present: line?.present ?? null,
+      building: line?.job?.state === "running",
+      askFirst: line?.askFirst === true,
+      buildable,
+    };
+  }
+
+  private async podmanInfo(): Promise<PodmanInfo | Refused | Late | null> {
     const result = await this.options.command.podman(PODMAN_INFO_ARGV, PODMAN_INFO_LIMITS).catch(() => null);
     if (result === null) return null;
+    if (!result.ok && result.kind === "timeout") return "late";
     return ProgramAnswer.ofRun(result).read({
       refused: (reason) => this.refused(logLine`setup check: podman info: ${reason}`),
       failed: () => null,

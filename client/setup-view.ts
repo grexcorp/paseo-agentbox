@@ -294,7 +294,8 @@ function stepsOf(
   sent: SetupSent,
   others: readonly SetupStepView[] = [],
 ): SetupStepView[] {
-  const podman = open.some((line) => line.check === "podman");
+  // A Podman that is only late keeps nothing: what the image says beside it is a reason of its own (B238).
+  const podman = open.some((line) => line.check === "podman" && line.reason !== "podmanLate");
   const found = [
     ...others.map((view) => ({ weight: 1, view })),
     ...open

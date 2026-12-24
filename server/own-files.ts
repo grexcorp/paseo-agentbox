@@ -102,13 +102,18 @@ export class OwnFiles {
 
   /**
    * The Containerfile for the box list, read at most every `OWN_LIST_CACHE_MS` in box mode, where each read starts a
-   * helper container; outside box mode as `read`. Never throws.
+   * helper container; outside box mode as `read`. A read Podman only did not end in time is not kept: the next one asks
+   * anew (B238). Never throws.
    */
   listContainerfile(): Promise<OwnRead | null> {
     if (this.options.profile.kind === "host") return this.read("containerfile");
     const now = this.now();
     if (this.listed === null || now - this.listed.at >= OWN_LIST_CACHE_MS) {
-      this.listed = { at: now, read: this.read("containerfile", undefined, LIST_READ_TIMEOUT_MS) };
+      const listed = { at: now, read: this.read("containerfile", undefined, LIST_READ_TIMEOUT_MS) };
+      this.listed = listed;
+      void listed.read.then((read) => {
+        if (read?.ok === false && read.run?.kind === "timeout" && this.listed === listed) this.listed = null;
+      });
     }
     return this.listed.read;
   }

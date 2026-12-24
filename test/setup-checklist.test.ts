@@ -2,7 +2,7 @@
 // and the report; plus the test that each check names an anchor the page "Recommended hardening" has.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
@@ -25,6 +25,7 @@ import {
   BOX_MODE_ROOTS_VAR,
   HARDENING_NEXT_URL,
   LEAST_PODMAN,
+  PODMAN_LATE,
   SETUP_ANCHORS,
   SETUP_CHECKS,
   BUILD_IMAGE_FIRST,
@@ -38,7 +39,7 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { groupNames, providerFacts } from "../server/setup-facts";
+import { groupNames, HOST_FACTS_MS, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
@@ -48,7 +49,9 @@ import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
 import { tempDir } from "./temp-dir";
-import { BoxCommand, ProgramAnswer, type ProgramExit } from "../server/box-command";
+import { BoxCommand, ProgramAnswer, type ProgramExit, type RunResult } from "../server/box-command";
+import { BoxImage } from "../server/box-image";
+import { DataFolder } from "../server/data-dir";
 import { BoxModeSetup } from "../server/box-mode-setup";
 import { logLine, outside } from "../server/log-text";
 import { hostProfile } from "../server/host-profile";
@@ -102,7 +105,10 @@ function checklistOf(
 ) {
   const read = typeof facts === "function" ? facts : () => facts;
   return new SetupChecklist({
-    reader: { facts: async () => read(), startFacts: async () => startOf(read()) },
+    reader: {
+      facts: async () => read(),
+      startRead: () => ({ facts: Promise.resolve(startOf(read())), soFar: () => null }),
+    },
     boxMode: {
       start: async (_paseo, offered) => {
         options.offered?.(offered(read().boxMode));
@@ -1072,6 +1078,241 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     logs.some((line) => line.includes(bin) && line.includes("is writable by group or others")),
     logs.join(" | "),
   );
+});
+
+/** A run Podman did not answer within its limit. */
+const LATE: RunResult = { ok: false, kind: "timeout", reason: logLine`timeout` };
+const exit = (code: number, stdout = ""): RunResult => ({ ok: true, code, stdout, stderr: "" });
+const infoOf = (rootless: boolean) =>
+  exit(0, JSON.stringify({ host: { security: { rootless } }, version: { Version: "5.4.2" } }));
+
+/**
+ * The real checklist, its readers and the box image over a Podman whose answers a test sets, on a manual clock, with an
+ * own Containerfile that a container of the plugin's image reads, as in box mode. All answers are good at first; the
+ * user agreed to the image build with `agreed`. `start` runs the gate of one start of `ms` past the last read's time,
+ * moving the clock only while an answer is one still to come (a promise).
+ */
+function answeringHost({ agreed = false } = {}) {
+  const OWN = "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}\n";
+  const bin = tempDir("av-late-bin-");
+  writeFileSync(join(bin, "podman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const daemonEnv = { PATH: bin, HOME: bin };
+  const manual = manualClock();
+  const lifetime = new Lifetime({ clock: manual.clock });
+  const logs: string[] = [];
+  const log = (line: string) => void logs.push(line);
+  type Answer = RunResult | Promise<RunResult>;
+  const answers: { info: Answer; exists: Answer; file: string | RunResult; providers: () => string } = {
+    info: infoOf(true),
+    exists: exit(0),
+    file: OWN,
+    providers: () => "unavailable",
+  };
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime });
+  command.podman = async (argv) => {
+    if (argv[0] === "info") return answers.info;
+    if (argv[0] === "image") return answers.exists;
+    return exit(0, agreed ? "localhost/paseo-agentbox-box\n" : "");
+  };
+  const read = async () => {
+    const { file } = answers;
+    if (typeof file === "string") return { ok: true as const, path: "/etc/own", text: file };
+    return { ok: false as const, path: "/etc/own", detail: outside("no"), run: file.ok ? null : file };
+  };
+  const image = new BoxImage({
+    command,
+    data: new DataFolder(tempDir("av-late-data-"), lifetime),
+    own: {
+      read,
+      listContainerfile: read,
+      named: () => true,
+      forgetList: () => undefined,
+      readInImage: true,
+    },
+    log,
+    now: manual.clock.now,
+  });
+  const checklist = SetupChecklist.onHost({
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    command,
+    image,
+    consent: image.consent,
+    connection: () => ({
+      infisical: { configured: true, failed: false, answered: true },
+      proxy: { configured: true, failed: false, caReady: true },
+      blockOnFailure: false,
+    }),
+    now: manual.clock.now,
+    log,
+    lifetime,
+    groups: async () => ["agent"],
+  });
+  const paseo = {
+    config: { get: async () => ({ config: { providers: { claude: { paseoTools: { enabled: false } } } } }) },
+    providers: {
+      snapshot: async () => ({
+        entries: [
+          { provider: "claude", launchWrap: true },
+          { provider: "copilot", launchWrap: true, status: answers.providers() },
+        ],
+      }),
+    },
+  } as unknown as PaseoCalls;
+  /** What a start hears: null when the gate lets it through. */
+  const start = async (ms = 10_000): Promise<string | null> => {
+    manual.advance(HOST_FACTS_MS);
+    let heard: string | null | undefined;
+    // A start's own time, as the launch hooks have it (`HOOK_BUDGET_MS` in server/plugin.ts).
+    const limit = lifetime.deadline(ms);
+    void checklist.gate("agent.open.before", limit, paseo).then(
+      () => (heard = null),
+      (error: unknown) => (heard = (error as Error).message),
+    );
+    const waits = answers.info instanceof Promise || answers.exists instanceof Promise;
+    await until(
+      () => {
+        if (heard === undefined && waits && manual.dueIn().length > 0) manual.advance(100);
+        return heard !== undefined;
+      },
+      "the gate settled",
+      { timeoutMs: 20_000, everyMs: 1 },
+    );
+    limit.release();
+    return heard!;
+  };
+  const line = async (check: SetupLine["check"]) => light(await checklist.lines(paseo), check);
+  /** An answer that comes `ms` from now on the manual clock. */
+  const after = (ms: number, answer: RunResult) =>
+    new Promise<RunResult>((resolve) => void manual.clock.timer(ms, () => resolve(answer)));
+  return { answers, start, line, after, logs, bin, OWN };
+}
+
+/** An answer that never comes. */
+const NEVER = new Promise<RunResult>(() => undefined);
+
+test("B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman isn't answering, also when the start's own time ends first; the next start asks anew", async () => {
+  for (const [name, late] of Object.entries({
+    file: { file: LATE },
+    info: { info: LATE },
+    all: { info: LATE, exists: LATE, file: LATE },
+    "info hangs": { info: NEVER },
+    "image hangs": { exists: NEVER },
+    "both hang": { info: NEVER, exists: NEVER },
+  }))
+    for (const known of [false, true]) {
+      const w = answeringHost();
+      const good = { ...w.answers };
+      if (known) assert.equal(await w.start(), null, "the first check is good");
+      Object.assign(w.answers, late);
+      assert.equal(await w.start(), PODMAN_LATE, `${name}: ${w.logs.join(" | ")}`);
+      const [line] = w.logs;
+      assert.match(line!, /^agent\.open\.before: Podman did not answer in time, nothing starts: .*\(podmanLate\)/);
+      assert.equal(w.logs.length, 1);
+      if (name.includes("hang")) continue;
+      Object.assign(w.answers, good);
+      assert.equal(await w.start(), null, `${name}: the next start`);
+    }
+});
+
+test("B238: a late Podman beside a provider still loading says that Podman isn't answering, not that the setup is open", async () => {
+  for (const info of [NEVER, LATE]) {
+    // Loading at the first snapshot, not installed at the next; or loading all the time.
+    for (const later of ["unavailable", "loading"]) {
+      const w = answeringHost();
+      let asked = 0;
+      Object.assign(w.answers, { info, providers: () => (asked++ === 0 ? "loading" : later) });
+      assert.equal(await w.start(), PODMAN_LATE, w.logs.join(" | "));
+    }
+  }
+});
+
+test("B238: what is known to be wrong goes before a late answer, also while Podman still hangs", async () => {
+  const refused: RunResult = { ok: false, kind: "refused", reason: logLine`refused` };
+  const failed: RunResult = { ok: false, kind: "signal", reason: logLine`signal` };
+  for (const wrong of [
+    { info: infoOf(false), file: LATE },
+    { info: infoOf(false), exists: NEVER },
+    { info: refused, file: LATE },
+    { info: refused, exists: NEVER },
+    { info: failed, file: LATE },
+    { info: exit(125), exists: NEVER },
+    { info: LATE, file: exit(1) },
+    { info: NEVER, file: exit(1) },
+    // Not there, and the user never agreed to its build.
+    { info: LATE, exists: exit(1) },
+    { info: NEVER, exists: exit(1) },
+    { info: LATE, providers: () => "ready" },
+    { info: NEVER, providers: () => "ready" },
+    // A failure of another reason than the time beside a late one.
+    { exists: exit(125), file: LATE },
+  ]) {
+    const w = answeringHost();
+    assert.equal(await w.start(), null);
+    Object.assign(w.answers, wrong);
+    assert.equal(await w.start(), SETUP_NOT_COMPLETE, `${JSON.stringify(wrong)}: ${w.logs.join(" | ")}`);
+  }
+});
+
+test("B238: whatever Podman answers, a start goes on only with an answered podman info and an image that is there or can be built", async () => {
+  const refused: RunResult = { ok: false, kind: "refused", reason: logLine`refused` };
+  const w = answeringHost({ agreed: true });
+  const { OWN } = w;
+  const infos: RunResult[] = [infoOf(true), infoOf(false), LATE, refused, exit(125)];
+  const images: RunResult[] = [exit(0), exit(1), exit(125), LATE, refused];
+  const files: (string | RunResult)[] = [OWN, LATE, exit(1), refused];
+  for (const info of infos)
+    for (const image of images)
+      for (const file of files) {
+        const good = info === infos[0];
+        const missing = image.ok && image.code === 1;
+        Object.assign(w.answers, { info, exists: image, file });
+        const heard = await w.start();
+        const answered = JSON.stringify({ info, exists: image, file });
+        assert.equal(heard === null, good && (file === OWN || missing), `${answered}: ${heard}`);
+      }
+});
+
+test("B238: a Podman that goes from the PATH while it is asked, or comes anew and is late, starts nothing", async () => {
+  const w = answeringHost();
+  assert.equal(await w.start(), null);
+  const info = w.after(HOST_FACTS_MS + 1_000, LATE);
+  void info.then(() => rmSync(join(w.bin, "podman")));
+  w.answers.info = info;
+  assert.equal(await w.start(), PODMAN_LATE);
+  assert.equal(await w.start(), SETUP_NOT_COMPLETE, "gone");
+  writeFileSync(join(w.bin, "podman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  w.answers.info = LATE;
+  assert.equal(await w.start(), PODMAN_LATE, "another Podman, which has not said yet how it runs");
+});
+
+test("B238: a caller with more time than a hook waits for a slow Podman and goes on", async () => {
+  const w = answeringHost();
+  // As a git command of the app, which has 110 s (server/app-git.ts).
+  w.answers.info = w.after(HOST_FACTS_MS + 9_000, infoOf(true));
+  assert.equal(await w.start(110_000), null, w.logs.join(" | "));
+});
+
+test("B238: while podman info is late, an image nothing is known of is late too, never one to build; what is known of it stays", async () => {
+  const late = { onPath: true, info: "late" as const };
+  const unknown = { present: null, askFirst: false, building: false, buildable: true };
+  for (const [image, light, reason] of [
+    [unknown, "red", "podmanLate"],
+    [{ ...unknown, building: true }, "yellow", "imageBuilding"],
+    [{ ...unknown, present: true }, "green", "imageReady"],
+    [{ ...unknown, present: false }, "yellow", "imageMissing"],
+    [{ ...unknown, buildable: false }, "red", "imageNotBuildable"],
+  ] as const)
+    assert.deepEqual(await judged("image", { podman: late, image }), { light, reason });
+});
+
+test("B238: a late answer is a red line in the tab that closes starts", async () => {
+  const w = answeringHost();
+  Object.assign(w.answers, { info: LATE, file: LATE });
+  for (const check of ["podman", "image"] as const)
+    assert.deepEqual(await w.line(check), { check, light: "red", reason: "podmanLate", closes: true });
+  w.answers.file = exit(1);
+  assert.equal((await w.line("image"))?.reason, "imageNotBuildable");
 });
 
 /** Every run box mode's line asks of a host program, each told by one of its arguments. */
