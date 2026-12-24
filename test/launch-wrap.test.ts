@@ -72,7 +72,8 @@ import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders"
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
-import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { PODMAN_LATE, SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { HOST_FACTS_MS } from "../server/setup-facts";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { tempDir } from "./temp-dir";
 
@@ -247,7 +248,7 @@ test("B239: when Podman goes from the PATH after a good check, no hook starts an
   // A Podman of the test's own, so it can go: the checklist still holds its good answer (`HOST_FACTS_MS`).
   const folder = tempDir("av-podman-gone-");
   for (const program of ["podman", "git"]) copyFileSync(join(podmanFolder(), program), join(folder, program));
-  const { host, launches, run, logs, sessions } = launchesIn(t, { env: { PATH: `${folder}:${PATH}` } });
+  const { host, launches, run, logs, sessions } = launchesIn(t, { env: { PATH: `${folder}:${PATH}` }, now: () => 0 });
   assert.ok((await run("terminal.create.before", terminal({ workspaceId: null }))).wrap, "with Podman a start goes on");
   rmSync(join(folder, "podman"));
   const refused = (error: Error) => error.message === BUILT_IN_REFUSED.podman;
@@ -269,6 +270,22 @@ test("B239: when Podman goes from the PATH after a good check, no hook starts an
   );
   limit.release();
   assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that went well", async (t) => {
+  let at = 0;
+  const known = launchesIn(t, { now: () => at });
+  assert.ok((await known.run("terminal.create.before", terminal())).wrap);
+  const unknown = launchesIn(t);
+  const before = known.sessions.length;
+  for (const { boxes } of [known, unknown])
+    boxes.command.podman = async () => ({ ok: false, kind: "timeout", reason: logLine`timeout` });
+  for (const [hook, request] of STARTS) {
+    at += HOST_FACTS_MS;
+    for (const { run } of [known, unknown])
+      await assert.rejects(run(hook, request), (error: Error) => error.message === PODMAN_LATE, label(hook, request));
+  }
+  assert.deepEqual([known.sessions.length, unknown.sessions.length], [before, 0]);
 });
 
 test("LW2: a preparation that does not end within the hook's bound refuses the start", async () => {
@@ -451,12 +468,15 @@ function launchesIn(
     env = {},
     settings = {},
     netGuard = true,
+    now = Date.now,
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
     settings?: Record<string, unknown>;
     /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
     netGuard?: boolean;
+    /** The checklist's clock, for how long its last read of Podman holds. */
+    now?: () => number;
   } = {},
 ) {
   const host = createHost();
@@ -484,7 +504,7 @@ function launchesIn(
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
     }),
-    now: Date.now,
+    now,
     log,
     lifetime,
     netGuardPaths,

@@ -145,6 +145,8 @@ export const SETUP_SENTENCES = Object.freeze({
   podmanReady: "Podman runs rootless in a version that builds the box image.",
   podmanMissing: "Podman isn't on the daemon's PATH.",
   podmanUnreadable: "Podman didn't say how it runs (podman info).",
+  /** The Podman or image line while Podman did not answer in time (B238): it closes starts, but nothing is known to be wrong. */
+  podmanLate: "Podman isn't answering right now, most often because this computer is busy.",
   podmanNotRootless: "Podman runs as root: boxes need rootless Podman.",
   podmanOld: `Podman is older than ${LEAST_PODMAN.join(".")}, which the image build needs.`,
   /**
@@ -291,6 +293,11 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   podmanReady: NO_STEP,
   podmanMissing: { title: "Install Podman", why: "It isn't on the daemon's PATH", act: "docs" },
   podmanUnreadable: noAnswer(SETUP_SENTENCES.podmanUnreadable),
+  podmanLate: {
+    title: "Podman is slow to answer",
+    why: "This computer may be busy, try again in a minute",
+    act: "again",
+  },
   podmanNotRootless: { title: "Run Podman without root", why: "Boxes need rootless Podman", act: "docs" },
   podmanOld: {
     title: "Update Podman",
@@ -515,6 +522,10 @@ export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup t
 /** What a start hears while only the image's first build, which waits for the user, closes starts (invariant B38). */
 export const BUILD_IMAGE_FIRST =
   "Agentbox: the box image isn't built yet, so nothing starts. Open the Boxes tab and press Build Image: it says what is downloaded and asks first.";
+
+/** What a start hears while all that closes starts is that Podman did not answer in time (B238). */
+export const PODMAN_LATE =
+  "Agentbox: Podman isn't answering right now, most often because this computer is busy, so nothing starts. Try again in a minute.";
 
 /** Each light's word in the report, for a line that does not close starts. */
 export const SETUP_LIGHT_WORDS = Object.freeze({

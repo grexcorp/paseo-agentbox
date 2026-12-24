@@ -40,6 +40,12 @@ setup check too. While the only line that closes is a provider still loading in 
 on (`agentToolsLoading`), the start reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` and goes on
 once Paseo finds it not installed; still loading then, it is refused and the log names `agentTools
 (agentToolsLoading)`. An Infisical URL the plugin refuses counts as not set up in the tab.
+Podman's answers that did not come in time (`podman info`; in box mode the helper container that reads an own
+Containerfile) are red and close every start too, with a reason of their own (`podmanLate`, B238). While that is all
+that closes, also when the hook's bound ends while only Podman's answers are missing, and also beside a provider still
+loading, the hook throws `PODMAN_LATE` and the log gets `<hook>: Podman did not answer in time, nothing starts: …`.
+Anything known to be wrong goes before it, with the sentence above. A start never goes on with an earlier answer in
+place of a late one, and a late one that closes is not kept: the next start asks anew, or joins the read still under way.
 
 **Test:**
 
@@ -52,12 +58,25 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
   "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
-  it" (`test/launch-wrap.test.ts`)
+  it", "B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that
+  went well" (`test/launch-wrap.test.ts`)
+- "B238 box mode: a read of the own Containerfile that Podman did not end in time is not kept for the list"
+  (`test/own-files.test.ts`)
+- "B238: beside a Podman that is late the tab says that starts are closed and hides no other reason"
+  (`test/boxes.view.test.ts`)
 - "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", "LW2: while a
   provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot
   start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the wait closes
   the start, and the log names loading", "LW2: a start another line closes is refused at once, without waiting for a
-  provider still loading", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
+  provider still loading", "B238: while Podman does not answer in time every start is refused, also after a good check,
+  and hears that Podman isn't answering, also when the start's own time ends first; the next start asks anew", "B238: a
+  late Podman beside a provider still loading says that Podman isn't answering, not that the setup is open", "B238: what
+  is known to be wrong goes before a late answer, also while Podman still hangs", "B238: whatever Podman answers, a start
+  goes on only with an answered podman info and an image that is there or can be built", "B238: a Podman that goes from
+  the PATH while it is asked, or comes anew and is late, starts nothing", "B238: a caller with more time than a hook waits
+  for a slow Podman and goes on", "B238: while podman info is late, an image
+  nothing is known of is late too, never one to build; what is known of it stays", "B238: a late answer is a red line in
+  the tab that closes starts", "B151: with every provider off or its program not found, Paseo can wrap is red and says what
   to install, but closes no start", "B151: a wrap missing, a provider list unread and another provider in box mode still
   close every start" (`test/setup-checklist.test.ts`)
 

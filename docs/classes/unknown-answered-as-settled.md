@@ -16,8 +16,13 @@ as one from before the apply, and a lasting failure ends the reading again only 
 A refresh of the service list waits past its read's own time limit, and one still without an answer then says so beside
 the list from before (`catalogRpc` in `server/plugin.ts`).
 
+An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
+never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
+
 **Covered by:**
 
+- LW2: "B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman
+  isn't answering, also when the start's own time ends first; the next start asks anew" (`test/setup-checklist.test.ts`)
 - SC6: "right after a start with the job here and a listen target, setting the token waits for the first bind and
   stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
 - the request model (`test/sb-request.model.test.ts`), which sets the token right at each start
