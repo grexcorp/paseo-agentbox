@@ -527,7 +527,7 @@ agreed (B38), through *Set Up Again* (B30) and through the making of a box while
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
-log line names the runner's reason, or the exit code with the step, Podman's reason and the last lines printed (LG4). The boxes answer's `image` is null
+log line names the runner's reason, or the exit code with the step and Podman's reason (LG4). The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null), `askFirst` (B38) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for

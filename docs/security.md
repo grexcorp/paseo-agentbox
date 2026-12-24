@@ -222,8 +222,9 @@ daemon's password can send `rm` with `data: true` to the action RPC directly, an
 <a id="box-output"></a>
 
 The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the
-box list. The daemon log gets why a call failed: Podman's own reason, for an image build also the last lines the failed
-step printed, all short and with what looks like a secret replaced by `***` (invariant LG4). The one place where a box's
+box list. The daemon log gets why a call failed: Podman's own reason, for the build of the
+plugin's own image also the last lines printed, all short and with what looks like a secret replaced by `***`; never what
+the commands of your own Containerfile print (invariant LG4). The one place where a box's
 own words get out: in box mode, what Git and a repository's
 hooks print in the box when the app fetches, pulls or pushes goes to the app, and the error of a failed background fetch
 as one line to the daemon log, the session token taken out ([Paseo's own Git](#box-mode-paseos-own-git)).

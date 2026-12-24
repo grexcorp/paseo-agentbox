@@ -489,9 +489,9 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   variable, the path and why, never the file's text. Claude Code's file must be a JSON object: Claude Code does not
   start with one it cannot read. Codex's file is not checked. Codex's `/etc/codex/managed_config.toml` is not offered: a
   user can change those defaults during a run.
-- **When a build fails**, the daemon log names the step (its number and instruction, not its text), Podman's reason and
-  the last lines the step printed. What looks like a secret is replaced by `***` there, but a value of no known form is
-  not recognized: let no command in the file print one.
+- **When a build fails**, the daemon log names the step (its number and instruction, not its text), its exit
+  code and Podman's reason. What your commands print is never logged, as it may hold a secret: to see it, run the build by
+  hand.
 - **The Containerfile** must begin with the first two lines of this example (blank lines and comments before them are
   fine); what follows is yours:
 

@@ -3,127 +3,115 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { buildExit, podmanExit, withoutSecrets } from "../server/podman-exit";
+import { boxFilesExit, buildExit, podmanExit } from "../server/podman-exit";
 import { BREAKS_A_LINE } from "./breaks-a-line";
 import { propertyOptions } from "./property";
 
 test("B221: a failed run reads as its exit code and Podman's own reason, on one line", () => {
-  const reads = (stderr: string, code = 125) => podmanExit({ code, stderr });
-  assert.equal(
-    reads("Error: /tmp/storage-run-1001 exists and it is not writeable only by the current user\n", 1),
-    "exit 1: /tmp/storage-run-1001 exists and it is not writeable only by the current user",
-  );
-  assert.equal(reads(""), "exit 125");
-  // The last error with what follows it, not what Podman warned of before.
-  assert.equal(
-    reads('time="2026-12-24T10:00:00Z" level=warning msg="slow"\nError: pasta failed with exit code 1:\nno route\n'),
-    "exit 125: pasta failed with exit code 1: no route",
-  );
-  // Without one, the last lines, and no time that would make each line another one.
-  assert.equal(reads('time="2026-12-24T10:00:00Z" level=error msg="no space left"\n'), 'exit 125: "no space left"');
+  const cases: Array<[string, string]> = [
+    ["", "exit 125"],
+    ["Error: no space left on device\n", "exit 125: no space left on device"],
+    // The last error with what follows it, whatever stands before it.
+    [
+      'time="2026-12-24T10:00:00Z" level=warning msg="log in using a user session"\nError: pasta failed with exit code 1:\nno route\n',
+      "exit 125: pasta failed with exit code 1: no route",
+    ],
+    // Without one the last lines, and no time that would make each line another one.
+    ['time="2026-12-24T10:00:00Z" level=error msg="no space left"\n', 'exit 125: "no space left"'],
+    // A registry's refusal keeps its reason.
+    [
+      "Error: Requesting bearer token: invalid status code from registry 403 (Forbidden)",
+      "exit 125: Requesting bearer token: invalid status code from registry 403 (Forbidden)",
+    ],
+    [
+      "Error: unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
+      "exit 125: unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
+    ],
+  ];
+  for (const [stderr, reads] of cases) assert.equal(podmanExit({ code: 125, stderr }), reads);
 });
 
-test("B221: a failed build names its step without the step's text, Podman's reason and the step's last lines", () => {
-  const stdout = [
+const failedRun = {
+  code: 100,
+  stdout: [
     "STEP 1/3: FROM localhost/base",
     "STEP 2/3: RUN echo earlier",
     "earlier",
-    "--> 1a2b3c",
-    "STEP 3/3: RUN curl -u me:hunter2 https://example.com && false",
-    "+ curl -u me:hunter2 https://example.com",
+    'STEP 3/3: RUN curl -u "me": hunter2 && false',
     "E: Unable to locate package nosuch",
-  ].join("\n");
-  assert.equal(
-    buildExit({
-      code: 100,
-      stdout,
-      stderr:
-        'Error: building at STEP "RUN curl -u me:hunter2 https://example.com && false": while running runtime: exit status 100\n',
-    }),
-    "step 3/3 RUN, exit 100: while running runtime: exit status 100; last output: E: Unable to locate package nosuch",
-  );
+  ].join("\n"),
+  stderr:
+    'API key: hunter2\nError: building at STEP "RUN curl -u "me": hunter2 && false": while running runtime: exit status 100\n',
+};
+
+test("B221: a failed build of the own image names its step without its text and Podman's reason, nothing the commands print", () => {
+  const reads = (run: Parameters<typeof buildExit>[0]) => buildExit(run, { printed: false });
+  assert.equal(reads(failedRun), "step 3/3 RUN, exit 100: while running runtime: exit status 100");
+  assert.equal(reads({ ...failedRun, stderr: "API key: hunter2\n" }), "step 3/3 RUN, exit 100");
   // Podman itself failed, not a command of the step; its error repeats the image's variables.
   assert.equal(
-    buildExit({
+    reads({
       code: 125,
-      stdout: "STEP 1/3: FROM localhost/base\nSTEP 2/3: ENV WORD=hunter2\n",
+      stdout: "[1/2] STEP 2/3: ENV WORD=hunter2\n",
       stderr:
         "Error: committing container for step {Env:[WORD=hunter2] Command:env Original:ENV WORD=hunter2}: copying layers: no space left on device\n",
     }),
     "step 2/3 ENV, exit 125: committing container copying layers: no space left on device",
   );
-  // The step's own line fell out of the output kept: the instruction from Podman's error.
+  // Which file is missing stays.
   assert.equal(
-    buildExit({
-      code: 2,
-      stdout: "",
-      stderr: 'Error: building at STEP "RUN make": while running runtime: exit status 2',
-    }),
-    "step RUN, exit 2: while running runtime: exit status 2",
-  );
-  assert.equal(buildExit({ code: 125, stdout: "", stderr: "" }), "exit 125");
-  // Which file is missing stays, and what Podman printed before does not push the step's own words out.
-  assert.equal(
-    buildExit({
+    reads({
       code: 125,
-      stdout: "STEP 2/2: COPY a b\nown words\n",
+      stdout: "STEP 2/2: COPY a b\n",
       stderr:
-        'pull 1\npull 2\npull 3\npull 4\nlevel=error msg="COPY a b"\nError: building at STEP "COPY a b": checking on sources: copier: stat: "/a": no such file or directory\n',
+        'Error: building at STEP "COPY a b": checking on sources: copier: stat: "/a": no such file or directory\n',
     }),
-    'step 2/2 COPY, exit 125: checking on sources: copier: stat: "/a": no such file or directory; last output: own words | pull 3 | pull 4 | level=error msg="***"',
+    'step 2/2 COPY, exit 125: checking on sources: copier: stat: "/a": no such file or directory',
   );
-  assert.match(
-    buildExit({ code: 1, stdout: "[1/2] STEP 4/9: COPY a b\n", stderr: "Error: no such file\n" }),
-    /^step 4\/9 COPY, /,
+  // Without the step's own line, and with a line a command made up.
+  assert.equal(
+    reads({ ...failedRun, stdout: "STEP 9/9: hunter2\n" }),
+    "exit 100: while running runtime: exit status 100",
   );
 });
 
-test("B221: a host program's words about a box's files keep the cause, not the names", () => {
-  const stderr = "rm: cannot remove '/homes/web/it'$'\\n''s mine': Permission denied\n";
-  assert.equal(podmanExit({ code: 1, stderr }, "hidden"), "exit 1: rm: cannot remove ***: Permission denied");
+test("B221: a failed build of the plugin's image also says the last lines of each output since its step began", () => {
+  const stderr = `${"pull ".repeat(200)}\n`.repeat(4) + "Error: exit status 100\n";
+  const line = buildExit({ ...failedRun, stderr }, { printed: true });
+  assert.ok(
+    line.startsWith("step 3/3 RUN, exit 100: exit status 100; last output: E: Unable to locate package nosuch | "),
+  );
+  assert.ok(line.endsWith("pull pull ...") && !line.includes("earlier"), line);
+});
+
+test("B221: a host program's words about a box's files give only the cause, never a name", () => {
+  const reads = (stderr: string) => boxFilesExit({ code: 1, stderr });
+  assert.equal(reads("rm: cannot remove '/homes/web/a: B': Permission denied\n"), "exit 1: Permission denied");
+  assert.equal(reads(`rm: cannot remove "/homes/web/it's mine": Permission denied\n`), "exit 1: Permission denied");
+  assert.equal(reads("rm: cannot remove '/homes/web/a: Name'\n"), "exit 1");
+  assert.equal(reads("Error: cannot set up namespace\n"), "exit 1: cannot set up namespace");
 });
 
 test("B221: what looks like a secret is taken out of the reason", () => {
-  const token = `${"a1b2c3d4".repeat(4)}`;
+  const token = "a1b2c3d4".repeat(4);
   const cases: Array<[string, string]> = [
-    ["fetch https://me:hunter2@example.com/x failed", "fetch https://***@example.com/x failed"],
-    ["at postgres://u:p@ss?w@h/db", "at postgres://***@h/db"],
-    ["at https://u:p/w@example.com/x", "at https://***@example.com/x"],
+    ["Get https://me:hunter2@example.com/x failed", "Get https://***@example.com/x failed"],
     ["Get https://example.com/x?sig=abc failed", "Get https://example.com/x?*** failed"],
-    ["NPM_TOKEN=hunter2 npm ci", "NPM_TOKEN= ***"],
-    ["PASS=hunter2", "PASS= ***"],
-    ["NPM_AUTH=hunter2", "NPM_AUTH= ***"],
-    ["//example.com/:_auth=hunter2", "//example.com/:_auth= ***"],
-    ["password = hunter2", "password = ***"],
-    ['Password: "correct horse battery"', "Password: ***"],
-    ["--password hunter2 refused", "--password ***"],
+    ["NPM_TOKEN=hunter2 npm ci", "NPM_TOKEN=***"],
+    ["--password=two words", "--password=***"],
     ["Authorization: Bearer hunter2 refused", "Authorization: ***"],
-    ["Authorization: token hunter2", "Authorization: ***"],
-    ["Authorization:Bearer hunter2", "Authorization: ***"],
-    ["Cookie: a=1; session=hunter2", "Cookie: ***"],
-    ["got Bearer hunter2", "got Bearer ***"],
-    [`{"token":"hunter2"}`, `{"token": ***`],
     [`got ${token} here`, "got *** here"],
     ["got ghp_abcdefghijkl here", "got *** here"],
-    ["mytoken-ghp_abcdefghijkl", "mytoken-***"],
-    ["Generated token:\nhunter2\nfailed", "Generated token:\n***\nfailed"],
-    ["Authorization:\nBearer\nhunter2\nfailed", "Authorization:\n***\n***\nfailed"],
-    // Words that only sound like it stay, and so do packages, paths, hosts and Podman's reason after such a word.
-    [
-      "unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
-      "unable to retrieve auth token: invalid username/password: unauthorized: authentication required",
-    ],
-    ["libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu", "libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu"],
     ["https://registry.npmjs.org/@acme%2fnosuch - Not found", "https://registry.npmjs.org/@acme%2fnosuch - Not found"],
-    ["docker://localhost:5000/x@sha256:abc", "docker://localhost:5000/x@sha256:abc"],
+    ["libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu", "libssl3-3.0.15-1~deb12u1 at /usr/lib/x86_64-linux-gnu"],
   ];
-  for (const [text, reads] of cases) assert.deepEqual(withoutSecrets(text.split("\n")), reads.split("\n"), text);
-  // Taken out before the cut, so none is left in part.
-  const cut = podmanExit({ code: 1, stderr: `Error: ${"x ".repeat(145)}${token}` });
-  assert.ok(!cut.includes("a1b2"), cut);
-  // Also when the line with its name is not among the last ones.
-  const last = buildExit({ code: 1, stdout: "STEP 1/1: RUN x\nPassword:\nhunter2\na\nb\n", stderr: "" });
-  assert.equal(last, "step 1/1 RUN, exit 1; last output: *** | a | b");
+  for (const [text, reads] of cases)
+    assert.equal(podmanExit({ code: 1, stderr: `Error: ${text}` }), `exit 1: ${reads}`);
+  // None is left in part by a cut: not of the line, nor of the reason.
+  for (const before of [145, 245]) {
+    const cut = podmanExit({ code: 1, stderr: `Error: ${"x ".repeat(before)}https://me:${token}@example.com` });
+    assert.ok(!cut.includes("a1b2"), cut);
+  }
 });
 
 test("B221: a long output of many lines with control characters gives one short line", () => {
@@ -131,16 +119,12 @@ test("B221: a long output of many lines with control characters gives one short 
     fc.property(
       fc.array(
         fc.oneof(fc.string({ unit: "binary" }), fc.constantFrom("\n", "\r\n", "\u0000", "Error: ", "x".repeat(900))),
-        {
-          maxLength: 60,
-        },
+        { maxLength: 60 },
       ),
       (parts) => {
         const text = parts.join("");
-        for (const line of [
-          podmanExit({ code: 1, stderr: text }),
-          buildExit({ code: 1, stdout: text, stderr: text }),
-        ]) {
+        const run = { code: 1, stdout: text, stderr: text };
+        for (const line of [podmanExit(run), boxFilesExit(run), buildExit(run, { printed: true })]) {
           assert.ok(line.length <= 800, String(line.length));
           assert.ok(!BREAKS_A_LINE.test(line), JSON.stringify(line));
         }

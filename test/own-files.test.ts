@@ -255,7 +255,7 @@ test("B28 B76: an own build that fails ends with its own fixed reason, Podman's 
   const job = await w.build();
   assert.deepEqual([job?.state, job?.reason], ["failed", OWN_BUILD_FAILED]);
   assert.deepEqual(w.logs, [
-    `box image: build: failed (own image: step 3/4 RUN, exit 125: while running runtime: exit status 125; last output: Token: *** | ${MARKER} | ${MARKER})`,
+    `box image: build: failed (own image: step 3/4 RUN, exit 125: while running runtime: exit status 125)`,
   ]);
   assert.ok(!JSON.stringify(job).includes(MARKER));
 });

@@ -137,7 +137,7 @@ export type FreshImage =
  * host comes only from the tab's dialog (`build`, invariant B38); a box's own (`fresh`) runs once the user agreed. The
  * dialog's is answered at once; the job runs on and shows in the boxes answer. Podman's
  * output is never read into a job or an answer: a failure is one of `IMAGE_JOB_FAILURES`, and the log line names the
- * runner's reason, or the exit code with the step and the end of the output (`buildExit`).
+ * runner's reason, or the exit code with the step and Podman's reason (`buildExit`).
  */
 export class BoxImage {
   /** The latest build; `image` is the one it made boxes start from, once it is done. */
@@ -513,7 +513,7 @@ export class BoxImage {
       const failure = result.kind === "tooMuchOutput" ? failed : FAILURES[result.kind];
       return { failure, detail: detail(result.reason) };
     }
-    if (result.code !== 0) return { failure: failed, detail: detail(buildExit(result)) };
+    if (result.code !== 0) return { failure: failed, detail: detail(buildExit(result, { printed: own === null })) };
     return { failure: null, detail: outside("") };
   }
 }

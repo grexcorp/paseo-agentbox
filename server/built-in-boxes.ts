@@ -63,7 +63,7 @@ import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from ".
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
-import { podmanExit, type PodmanExit } from "./podman-exit";
+import { boxFilesExit, podmanExit, type PodmanExit } from "./podman-exit";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
 import { OWN_FILES, OwnFiles } from "./own-files";
 import { ProjectRules } from "./project-rules";
@@ -296,7 +296,7 @@ const NAMES_BOX_FILES: ReadonlySet<PodmanStep> = new Set(["chown", "removeHome"]
 const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
   kind: "refused",
   step,
-  why: podmanExit(run, NAMES_BOX_FILES.has(step) ? "hidden" : "kept"),
+  why: NAMES_BOX_FILES.has(step) ? boxFilesExit(run) : podmanExit(run),
 });
 const done = (): BoxOutcome => ({ kind: "done" });
 /** A run that gave no exit code, as an action's outcome. */
