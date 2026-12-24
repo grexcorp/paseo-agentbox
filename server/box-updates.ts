@@ -173,6 +173,8 @@ export class BoxUpdates {
   /** Whether the queue goes on (`begin`), a look is under way, and another one is to follow it. */
   private open = false;
   private wentOn = false;
+  /** Whether the next look is set. */
+  private next = false;
   private looking = false;
   private again = false;
   /** What the queue does by itself now, for `settled`. */
@@ -197,8 +199,8 @@ export class BoxUpdates {
   async begin(): Promise<void> {
     if (this.open) return;
     this.open = true;
-    this.registration.every(UPDATE_LOOK_MS, () => this.tick());
     if (await this.load()) this.goOn();
+    else this.lookLater();
   }
 
   /** Does what `input` asks for, or says why not. Never waits for a build or a box. Never throws. */
@@ -398,10 +400,20 @@ export class BoxUpdates {
     await this.writes;
   }
 
+  /** Has the next look come in `UPDATE_LOOK_MS`, while there is something to do: a box, a write or the first read. */
+  private lookLater(): void {
+    if (this.next || (this.loaded && !this.unsaved && this.due().length === 0)) return;
+    this.next = true;
+    this.registration.later(UPDATE_LOOK_MS, () => {
+      this.next = false;
+      this.tick();
+    });
+  }
+
   private tick(): void {
     void this.track(
       this.load().then((there) => {
-        if (!there) return;
+        if (!there) return this.lookLater();
         this.save();
         this.look();
       }),
@@ -449,6 +461,7 @@ export class BoxUpdates {
           }
         } finally {
           this.looking = false;
+          this.lookLater();
         }
       })(),
     );
@@ -548,7 +561,9 @@ export class BoxUpdates {
     this.writes = this.writes.then(async () => {
       if (!this.unsaved) return;
       this.unsaved = false;
-      if (!(await this.write(this.state))) this.unsaved = true;
+      if (await this.write(this.state)) return;
+      this.unsaved = true;
+      this.lookLater();
     });
   }
 

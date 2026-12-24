@@ -43,6 +43,8 @@ function host(names: readonly string[]) {
     /** The newest image, each build makes the next. */
     image: 0,
     builds: 0,
+    /** How often an image was asked for, each a build or one joined. */
+    asks: 0,
     swaps: [] as string[],
     /** The boxes swapped while in use: never any. */
     broken: [] as string[],
@@ -83,8 +85,9 @@ async function plugin(h: Host) {
   });
   let building: Promise<FreshImage> | null = null;
   const stopped: FreshImage = { ok: false, failure: "stopped with the plugin" };
-  const fresh = (): Promise<FreshImage> =>
-    (building ??= (async (): Promise<FreshImage> => {
+  const fresh = (): Promise<FreshImage> => {
+    h.asks++;
+    return (building ??= (async (): Promise<FreshImage> => {
       h.builds++;
       await h.buildGate;
       if (p.dead) return stopped;
@@ -92,6 +95,7 @@ async function plugin(h: Host) {
       h.image++;
       return { ok: true, image: String(h.image) };
     })().finally(() => (building = null)));
+  };
   let swapping = 0;
   const renew = async (name: string, _ms: number, from: string): Promise<BoxOutcome> => {
     const held = await sessionHolds(h.state(name));
@@ -193,6 +197,8 @@ async function plugin(h: Host) {
     view,
     ask: (input: BoxUpdateInput) => updates.ask(input),
     /** The next look, or `ms` of them, and what follows. */
+    /** How many timers of the queue wait to fire. */
+    timers: () => time.pending(),
     pass: async (ms = UPDATE_LOOK_MS) => {
       time.advance(ms);
       await quiet();
@@ -222,7 +228,11 @@ test("B40: Update All builds once and updates every box nothing runs in, two at 
   const used = ["box-0", "box-7", "box-40"];
   for (const name of used) assert.ok(h.use(name));
   const p = await plugin(h);
+  const held = gate();
+  h.swapGate = held.shut;
   assert.deepEqual(await p.ask(all), { ok: true });
+  await until(() => h.mostAtOnce === 2, "two boxes are being swapped");
+  held.open();
   await p.quiet();
   let { run, waiting } = await p.view();
   assert.equal(h.builds, 1);
@@ -246,6 +256,8 @@ test("B40: Update All builds once and updates every box nothing runs in, two at 
   assert.deepEqual([h.builds, h.swaps.length, waiting], [1, 41, []]);
   assert.deepEqual([run?.phase, run?.updated, run?.waiting], ["done", 41, 0]);
   assert.ok(run?.endedAt);
+  await p.pass();
+  assert.equal(p.timers(), 0, "with nothing to wait for no look is set");
   assert.deepEqual(h.broken, []);
 });
 
@@ -397,8 +409,14 @@ test("B40: a run whose image went meanwhile and can't be built again ends once a
   await p.quiet();
   h.image = 0;
   h.buildFails = true;
+  const held = gate();
+  h.buildGate = held.shut;
+  const before = h.asks;
   for (const name of many(6)) h.leave(name);
-  await p.pass();
+  const passed = p.pass();
+  await until(() => h.asks === before + 2, "both boxes wait for the one build");
+  held.open();
+  await passed;
   const { run, waiting, failures } = await p.view();
   assert.deepEqual([run?.phase, waiting, failures, h.swaps], ["failed", [], [], []]);
   assert.equal(h.builds, 2);
@@ -656,7 +674,7 @@ async function podmanHost() {
   );
   await p.boxes.settled();
   await p.boxes.goOnUpdating();
-  return { p, start, run, file: join(root, "data", UPDATES_FILE) };
+  return { p, start, run, web, file: join(root, "data", UPDATES_FILE) };
 }
 
 test("B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from the one new image", async () => {
@@ -689,19 +707,23 @@ test("B40: with Podman's stand-in, a box in use is updated once its session ende
 });
 
 test("B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made again", async () => {
-  const { p: before, start, file } = await podmanHost();
-  assert.deepEqual(
-    before.boxes.act({ action: "rm", name: "web" }, async () => []),
-    { ok: true },
-  );
-  await before.boxes.settled();
-  before.lifetime.begin();
-  // As when the daemon ended before the queue was written.
-  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
-  writeFileSync(file, JSON.stringify({ run: null, clicks, failures: [] }));
-  const p = start();
-  await p.boxes.goOnUpdating();
-  await p.boxes.settled();
-  const { boxes, updates, jobs } = await p.boxes.answer();
-  assert.deepEqual([boxes, updates?.waiting, updates?.failures, jobs], [[], [], [], []]);
+  for (const data of [false, true]) {
+    const { p: before, start, file, web, run } = await podmanHost();
+    assert.deepEqual(
+      before.boxes.act({ action: "rm", name: "web", data }, async () => []),
+      { ok: true },
+    );
+    await before.boxes.settled();
+    before.lifetime.begin();
+    rmSync(web, { recursive: true });
+    // As when the daemon ended before the queue was written.
+    const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+    writeFileSync(file, JSON.stringify({ run: null, clicks, failures: [] }));
+    writeFileSync(join(run, "podman-image-created"), "1");
+    const p = start();
+    await p.boxes.goOnUpdating();
+    await p.boxes.settled();
+    const { boxes, updates, jobs, image } = await p.boxes.answer();
+    assert.deepEqual([boxes, updates?.waiting, updates?.failures, jobs, image?.job], [[], [], [], [], null], `${data}`);
+  }
 });

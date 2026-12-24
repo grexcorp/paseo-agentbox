@@ -306,6 +306,12 @@ const historyTaken: Failed = {
 };
 /** A container of the box's name is there already, as an action's outcome. */
 const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
+/** An update of a box without a container (B40), as an action's outcome. */
+const noContainer: Failed = {
+  kind: "failed",
+  failure: "noContainer",
+  reason: outside("the box has no container"),
+};
 /** What lies at the place of the box's home is a link or a file, as an action's outcome. */
 const homeNoFolder: Failed = { kind: "failed", failure: "cannotStart", reason: outside("the box home is no folder") };
 /** Why a home without a record is no project's (`BuiltInBoxes.ofProject`), for the log. */
@@ -1231,7 +1237,7 @@ export class BuiltInBoxes {
    * takes now; `imageBuildFailed` (or the build's other end) with the box left as it was; 1 when Podman refused a later
    * step. The box is held alone only from the built image on (`aloneOnBox`), and a start waits for that; `inUse` for a
    * session at the begin or then, or for a program without one. With `makes` false (an update, B40) a box without a
-   * container gets none: `noContainer`, decided with the box held alone, so a deleted box never comes back. Never throws.
+   * container gets none: `noContainer`, looked for first and decided with the box held alone, so a deleted box never comes back. Never throws.
    */
   async renew(name: string, timeoutMs: number, from: RenewImage = "build", makes: boolean = true): Promise<BoxOutcome> {
     const held = await sessionHolds(boxStateFolder(this.options.data, name));
@@ -1257,6 +1263,14 @@ export class BuiltInBoxes {
     left: Deadline,
     lease: BoxLease,
   ): Promise<BoxOutcome> {
+    if (!makes) {
+      // First of all, so a deleted box is told from one whose record, folder or image fails; the lock's look decides.
+      const ended = await this.settle(name, left);
+      if (ended !== null && typeof ended !== "string") return ended;
+      const now = await this.containers(name, left);
+      if ("kind" in now) return now;
+      if (now.box === null) return noContainer;
+    }
     if (!(await this.hasRecord(name))) return noFolder("the box has no record");
     // One cut off before comes to its end first; the record is read after it, as that may write it back.
     const settled = await this.settle(name, left);
@@ -1341,8 +1355,7 @@ export class BuiltInBoxes {
 
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
-    if (now.box === null && !from.makes)
-      return { kind: "failed", failure: "noContainer", reason: outside("the box has no container") };
+    if (now.box === null && !from.makes) return noContainer;
     const used = await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {

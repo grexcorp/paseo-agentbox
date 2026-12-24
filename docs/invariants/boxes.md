@@ -1393,7 +1393,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
 (`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
 (B32): no button and no file updates a box something runs in.
 
-- **Waiting.** Every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
+- **Waiting.** While a box waits, every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the

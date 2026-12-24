@@ -1301,6 +1301,10 @@ test("B40: the update RPC takes only its four requests, and the plugin's start g
   mkdirSync(join(kept, "boxes", "web"), { recursive: true });
   const record = { port: 47100, project: join(dir, "web"), worktrees: null };
   writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify(record));
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
   const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
   writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
   const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates;
@@ -1333,6 +1337,10 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
   mkdirSync(join(kept, "boxes", "web"), { recursive: true });
   const record = { port: 47100, project: join(dir, "web"), worktrees: null };
   writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify(record));
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
   const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
   writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
   const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates!;
