@@ -291,12 +291,15 @@ export type BoxOutcome =
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
-/** The steps in which a host program goes through a box's files, whose names are the box's to choose. */
-const NAMES_BOX_FILES: ReadonlySet<PodmanStep> = new Set(["chown", "removeHome"]);
+/** Why `step` was refused, for the log; a step through a box's files names none of them (`boxFilesExit`). */
+function whyRefused(step: PodmanStep, run: PodmanExit): LogText {
+  if (step === "rm") return boxFilesExit(run, { own: false });
+  return step === "chown" || step === "removeHome" ? boxFilesExit(run, { own: true }) : podmanExit(run);
+}
 const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
   kind: "refused",
   step,
-  why: NAMES_BOX_FILES.has(step) ? boxFilesExit(run) : podmanExit(run),
+  why: whyRefused(step, run),
 });
 const done = (): BoxOutcome => ({ kind: "done" });
 /** A run that gave no exit code, as an action's outcome. */

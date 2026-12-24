@@ -27,22 +27,25 @@ export function podmanExit({ code, stderr }: PodmanExit): LogText {
   return withReason(code, podmanError(all)?.text ?? all.slice(-LINES).map(shown).join(" "));
 }
 
-/** The cause at the end of a host program's error line: the system's words, no path and no quote. */
-const CAUSE = /: ([A-Z][A-Za-z ,()-]{0,80})$/;
+/** The cause at the end of an error line: the system's words, no path and no quote. */
+const CAUSE = /: ([A-Za-z][A-Za-z ,()-]{0,80})$/;
 
 /**
- * The same for a run of a host program over a box's files (`podman unshare rm`), whose names are the box's to choose: when
- * Podman gave no reason of its own, only the cause at the end of the program's last line, such as `Permission denied`.
+ * The same for a run that goes through a box's files, whose names are the box's to choose: only the cause at the end of
+ * the last line, such as `Permission denied`. With `own` Podman's own reason comes first, as it names none of them where
+ * a host program does the work (`podman unshare rm`).
  */
-export function boxFilesExit({ code, stderr }: PodmanExit): LogText {
+export function boxFilesExit({ code, stderr }: PodmanExit, { own }: { own: boolean }): LogText {
   const all = lines(stderr);
-  return withReason(code, podmanError(all)?.text ?? CAUSE.exec((all.at(-1) ?? "").slice(-LINE_MAX))?.[1] ?? "");
+  const error = own ? podmanError(all)?.text : undefined;
+  return withReason(code, error ?? CAUSE.exec((all.at(-1) ?? "").slice(-LINE_MAX))?.[1] ?? "");
 }
 
 /**
- * The same for an image build, with the step it failed at (`step 3/7 RUN`). With `printed` also the last lines printed
- * since it began, of the standard output first and then of the error output: only for the plugin's own Containerfile,
- * which is public.
+ * The same for an image build, with the step it failed at (`step 3/7 RUN`). With `printed`, only for the plugin's own
+ * Containerfile, which is public, also the last lines printed since it began, of the standard output first and then of
+ * the error output. Without it Podman's reason is told from what a command printed: by the words only Podman puts
+ * before a step (`stepError`), or by no command having run yet.
  */
 export function buildExit(
   { code, stdout, stderr }: PodmanExit & { stdout: string },
@@ -52,7 +55,8 @@ export function buildExit(
   const at = out.findLastIndex((line) => STEP.test(line));
   const [, number, instruction, rest = ""] = STEP.exec(out[at] ?? "") ?? [];
   const all = lines(stderr);
-  const error = podmanError(all, instruction === undefined ? undefined : `${instruction}${rest}`);
+  const step = instruction === undefined ? undefined : `${instruction}${rest}`;
+  const error = printed || noCommandYet(out) ? podmanError(all, step) : stepError(all, step);
   const end = withReason(code, error?.text ?? "");
   const where = instruction === undefined ? end : logLine`step ${outside(`${number} ${instruction}`)}, ${end}`;
   if (!printed) return where;
@@ -80,12 +84,27 @@ const lines = (text: string): string[] =>
 
 const ERROR = "Error: ";
 
-/** Podman's last `Error:` with the lines after it, without a step's text, and where it is; undefined when it gave none. */
+/** Podman's last `Error:` with what follows it, without a step's text, and the line it is on; undefined for none. */
 function podmanError(all: readonly string[], step?: string): { text: string; at: number } | undefined {
   const at = all.findLastIndex((line) => line.startsWith(ERROR));
   if (at < 0) return undefined;
-  const [first = "", ...more] = all.slice(at, at + LINES);
-  return { text: [first.slice(ERROR.length), ...more].map((line) => shown(withoutStep(line, step))).join(" "), at };
+  // Joined before the step's text goes, as that can have lines of its own (a heredoc).
+  return { text: shown(withoutStep(all.slice(at).join(" ").slice(ERROR.length), step)), at };
+}
+
+/** What Podman says of a failed step, also behind words of a command that ended without a line break. */
+function stepError(all: readonly string[], step?: string): { text: string; at: number } | undefined {
+  const text = all.join(" ");
+  const from = Math.max(...STEP_ERRORS.map((begin) => text.lastIndexOf(begin)));
+  if (from < 0) return undefined;
+  return { text: shown(withoutStep(text.slice(from + ERROR.length), step)), at: all.length };
+}
+const STEP_ERRORS = [`${ERROR}building at STEP "`, `${ERROR}committing container for step {`];
+
+/** Whether a build's output `out`, kept from its first step on, holds no `RUN`. */
+function noCommandYet(out: readonly string[]): boolean {
+  if (out.length > 0 && !/^(?:\[1\/\d{1,4}\] )?STEP 1\b/.test(out[0]!)) return false;
+  return !out.some((line) => /^run$/i.test(STEP.exec(line)?.[2] ?? ""));
 }
 
 /** Where Podman's errors repeat a step: its text, or all of it with the image's variables. */

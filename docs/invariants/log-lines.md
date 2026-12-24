@@ -119,12 +119,13 @@ A build's line also names the step it failed at by its number and instruction, n
 repeats, with the image's variables).
 Only for the plugin's own Containerfile, which is public, it also has the last 3 lines of each output since that step
 began, at most 200 characters of each; what the commands of the host's own Containerfile print is never logged.
-The error output of a program in a box (`podman exec`) is never read, and of a host program over a box's files
-(`podman unshare`) only the cause at the end of its last line is logged, never a name.
+There Podman's reason counts only behind the words it puts before a step (`stepError`), or while no `RUN` has begun.
+The error output of a program in a box (`podman exec`) is never read, and of a step that goes through a box's files
+(`podman unshare`, `podman rm`) only the cause at the end of the last line is logged, never a name.
 Each line is cut to 500 characters, after a whole word, before a few patterns replace what looks like a secret by `***`:
 a URL's user, password and query, an `Authorization` header's value, what follows `token=` and the like, and the forms
 tokens have.
-The helper containers that read or copy a host file, the removal of old images and the look whether builds are allowed
+The helper containers that read a host file or copy a project's rules, the removal of old images and the look whether builds are allowed
 log only the exit code.
 None of this reaches an answer: the app keeps its fixed texts.
 

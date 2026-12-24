@@ -58,6 +58,36 @@ test("B221: a failed build of the own image names its step without its text and 
     }),
     "step 2/3 ENV, exit 125: committing container copying layers: no space left on device",
   );
+  // A command's own `Error:` is none of Podman's, also where Podman's follows it on the same line or there is none.
+  const run = { code: 1, stdout: "STEP 2/2: RUN ./x\n" };
+  const own = "Error: login failed, password is hunter2\n  at foo (hunter3)\nretrying...";
+  assert.equal(
+    reads({ ...run, stderr: `${own}Error: building at STEP "RUN ./x": while running runtime: exit status 1\n` }),
+    "step 2/2 RUN, exit 1: while running runtime: exit status 1",
+  );
+  assert.equal(reads({ ...run, stderr: own }), "step 2/2 RUN, exit 1");
+  // Also when the output kept no longer reaches back to the command.
+  assert.equal(reads({ code: 1, stdout: "STEP 3/3: COPY a b\n", stderr: own }), "step 3/3 COPY, exit 1");
+  // Before any command ran each error is Podman's.
+  assert.equal(
+    reads({
+      code: 125,
+      stdout: "STEP 1/2: FROM localhost/base\n",
+      stderr: "Error: creating build container: no space\n",
+    }),
+    "step 1/2 FROM, exit 125: creating build container: no space",
+  );
+  assert.equal(reads({ code: 125, stdout: "", stderr: "Error: unable to connect\n" }), "exit 125: unable to connect");
+  // A heredoc's lines are the step's text.
+  assert.equal(
+    reads({
+      code: 125,
+      stdout: "STEP 2/2: COPY <<EOF /x (line1...)\n",
+      stderr:
+        "Error: committing container for step {Heredocs:[{Content:line1\npw hunter2\nEOF}]}: copying layers: no space\n",
+    }),
+    "step 2/2 COPY, exit 125: committing container copying layers: no space",
+  );
   // Which file is missing stays.
   assert.equal(
     reads({
@@ -85,11 +115,19 @@ test("B221: a failed build of the plugin's image also says the last lines of eac
 });
 
 test("B221: a host program's words about a box's files give only the cause, never a name", () => {
-  const reads = (stderr: string) => boxFilesExit({ code: 1, stderr });
+  const reads = (stderr: string, own = true) => boxFilesExit({ code: 1, stderr }, { own });
   assert.equal(reads("rm: cannot remove '/homes/web/a: B': Permission denied\n"), "exit 1: Permission denied");
   assert.equal(reads(`rm: cannot remove "/homes/web/it's mine": Permission denied\n`), "exit 1: Permission denied");
   assert.equal(reads("rm: cannot remove '/homes/web/a: Name'\n"), "exit 1");
   assert.equal(reads("Error: cannot set up namespace\n"), "exit 1: cannot set up namespace");
+  // Podman's own removal of a container names the files itself.
+  assert.equal(
+    reads(
+      "Error: removing container ab: 1 error occurred:\n\t* unlinkat /s/diff/home/my-file: permission denied\n",
+      false,
+    ),
+    "exit 1: permission denied",
+  );
 });
 
 test("B221: what looks like a secret is taken out of the reason", () => {
@@ -124,7 +162,7 @@ test("B221: a long output of many lines with control characters gives one short 
       (parts) => {
         const text = parts.join("");
         const run = { code: 1, stdout: text, stderr: text };
-        for (const line of [podmanExit(run), boxFilesExit(run), buildExit(run, { printed: true })]) {
+        for (const line of [podmanExit(run), boxFilesExit(run, { own: true }), buildExit(run, { printed: true })]) {
           assert.ok(line.length <= 800, String(line.length));
           assert.ok(!BREAKS_A_LINE.test(line), JSON.stringify(line));
         }
