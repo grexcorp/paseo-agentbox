@@ -12,25 +12,25 @@ import {
   SHARED_HISTORY_NAME,
   type BoxAction,
   type BoxJobAction,
-  type BoxActionAnswer,
   type BoxActionInput,
   type BoxJob,
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
 import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
-import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
+import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
-import { yearClock } from "./clock";
-import { count } from "./count";
+import { dayClock, yearClock } from "./clock";
+import { count, listOf } from "./count";
 import type { Known } from "./known";
-import type { RowLine } from "./list";
+import type { LeadTone, RowLine } from "./list";
 import {
   boxLine,
   boxListState,
@@ -38,10 +38,12 @@ import {
   boxRuns,
   boxStateFact,
   boxStates,
-  boxUpdate,
   jobEnded,
+  runUnderWay,
   underWayNames,
+  updatesMove,
   type BoxesRead,
+  type BoxUpdate,
 } from "./box-state";
 
 /*
@@ -65,11 +67,14 @@ function request(input: BoxActionInput): TabRequest | null {
   return boxActionPlan(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
 }
 
-/** A refused action call, kept by the screen per box name until the next action from that row. */
-export interface CallRefusal {
+/** In `TabState`'s maps by box name, the entry for all boxes (*Update All* and its waiting); no box has this name. */
+export const ALL_BOXES = "";
+
+/** A refused call, kept by the screen per box name until the next one from that row. */
+export interface CallRefusal<Reason = CallRefusalReason | UpdateRefusalReason> {
   /** Tells refusals apart, so closing one does not close the next. */
   id: number;
-  reason: CallRefusalReason;
+  reason: Reason;
   /** Only when the call itself failed: its error, said in the opened row ("Last error"). */
   details: string | null;
 }
@@ -78,7 +83,9 @@ export interface CallRefusal {
 export interface TabState {
   /** Actions sent whose job the boxes answer does not show yet, by box name. */
   pending: ReadonlyMap<string, BoxAction>;
-  /** The latest refused call per box name. */
+  /** What was asked of the updates and is not answered yet, by box name (`ALL_BOXES` for all). */
+  asked: ReadonlyMap<string, BoxUpdateInput["ask"]>;
+  /** The latest refused call per box name (`ALL_BOXES` for all). */
   refusals: ReadonlyMap<string, CallRefusal>;
   /** The preview that did not open last, per box name until the next press there; its number tells it from the next. */
   unopened: ReadonlyMap<string, number>;
@@ -88,25 +95,32 @@ export interface TabState {
 
 export const NO_TAB_STATE: TabState = {
   pending: new Map(),
+  asked: new Map(),
   refusals: new Map(),
   unopened: new Map(),
   dismissed: new Set(),
 };
 
-/** The refusal an action call's answer (or its error) stands for, or null when the job started. */
-export function refusalOf(result: BoxActionAnswer | Error, id: number): CallRefusal | null {
+/** The refusal a call's answer (or its error) stands for, or null when it did what it was asked for. */
+export function refusalOf<Reason extends CallRefusal["reason"] = never>(
+  result: { ok: true } | { ok: false; reason: Reason } | Error,
+  id: number,
+): CallRefusal<Reason | "error"> | null {
   if (result instanceof Error) return { id, reason: "error", details: result.message };
   return result.ok ? null : { id, reason: result.reason, details: null };
 }
 
-/** How often the list is read: every 2 s while a job runs or its end is not in the list yet, else every minute. */
+/**
+ * How often the list is read: every 2 s while a job runs, its end is not in the list yet or an update moves
+ * (`updatesMove`), else every minute.
+ */
 export const POLL_FAST_MS = 2_000;
 export const POLL_MS = 60_000;
 
 export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
-  if (answer.value.image?.job?.state === "running") return POLL_FAST_MS;
+  if (answer.value.image?.job?.state === "running" || updatesMove(answer.value.updates)) return POLL_FAST_MS;
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 
@@ -122,7 +136,11 @@ export interface RowNotice {
 export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
-  | { kind: "setUp" | "delete"; name: string }
+  | { kind: "setUp" | "delete" | "update"; name: string }
+  /** *Update All*'s dialog. */
+  | { kind: "updateAll" }
+  /** Asks the updates for something that takes no dialog: to end the waiting of a box or of all. */
+  | { kind: "ask"; input: BoxUpdateInput }
   | { kind: "create"; project: string; home: HomeWithoutRecord }
   | { kind: "move"; group: string; title: string }
   /** The image's build dialog, which a new box's button opens while the user was not asked yet (B38). */
@@ -148,13 +166,24 @@ export interface BoxRow {
   name: string | null;
   /** The box's state with its dot (`boxLine`), that it can be updated (`boxUpdate`), or why there is no box. */
   line: RowLine;
-  /** What comes next for the box: Create Box, Start, its preview, or Stop while it runs without a network. */
+  /** What comes next for the box: Create Box, Update, Start, its preview, or Stop while it runs without a network. */
   button: RowButton | null;
   notices: RowNotice[];
   /** In the opened row: only what the row does not say already. */
   facts: Array<{ label: string; value: string }>;
   /** In the opened row: what else can be done with the box. */
   buttons: RowButton[];
+}
+
+/** *Update All* in a row of its own above the boxes: how far it is, what became of the last one, or why it did not start. */
+export interface RunRow {
+  tone: LeadTone | null;
+  title: string;
+  line: RowLine;
+  button: RowButton | null;
+  notices: RowNotice[];
+  /** In the opened row; it opens nothing while there are none. */
+  facts: Array<{ label: string; value: string }>;
 }
 
 /** A row that is no box: what the list says of itself (no projects yet, groups not readable, entries left out). */
@@ -216,6 +245,10 @@ export interface BoxesView {
   others: BoxRow[];
   /** The rows of `projects` and `others`, each once, in sections; never empty. */
   sections: BoxSection[];
+  /** *Update All* under way or just over; null while there is nothing to say of it. */
+  run: RunRow | null;
+  /** The press at the list's head that updates all boxes; null while it could change nothing: a run is under way, or no box. */
+  updateAll: RowButton | null;
   pollMs: number;
 }
 
@@ -257,7 +290,10 @@ interface Activity {
  * What a job that failed for a reason with a way out of its own says: why, and what to do, so the opened row needs no
  * reason apart; null for every other one.
  */
-function knownFailure(name: string, { action, reason, port }: BoxJob): string | null {
+function knownFailure(
+  name: string,
+  { action, reason, port }: Pick<BoxJob, "action" | "reason"> & { port?: number },
+): string | null {
   switch (reason) {
     case OTHER_PROJECTS_DATA:
       return BOX_TEXTS.otherProjectsData(called(name));
@@ -283,6 +319,22 @@ function knownFailure(name: string, { action, reason, port }: BoxJob): string | 
   }
 }
 
+const isActionRefusal = (reason: CallRefusal["reason"]): reason is CallRefusalReason => reason in BOX_TEXTS.refusals;
+
+/** What a refused call says under the row of `name` (`ALL_BOXES`: of all). */
+function refused(name: string, { id, reason }: CallRefusal): RowNotice {
+  const says = isActionRefusal(reason) ? BOX_TEXTS.refusals[reason] : BOX_TEXTS.updateRefusals[reason];
+  return { key: `call:${name}:${id}`, tone: "danger", text: says(called(name)) };
+}
+
+/** What a box's failed update says under its row; when it was and the fixed reason stand in the opened row. */
+function updateFailed(name: string, { reason, port, at }: BoxUpdateFailure): RowNotice {
+  const text =
+    knownFailure(name, { action: "update", reason, port }) ??
+    BOX_TEXTS.couldNot(BOX_TEXTS.verbs.update, called(name), true);
+  return { key: `update:${name}:${at}`, tone: "danger", text };
+}
+
 function activityOf(
   name: string,
   read: BoxesRead,
@@ -296,8 +348,7 @@ function activityOf(
   let error: string | null = null;
   const refusal = tab.refusals.get(name);
   if (refusal) {
-    const text = BOX_TEXTS.refusals[refusal.reason](called(name));
-    notices.push({ key: `call:${name}:${refusal.id}`, tone: "danger", text });
+    notices.push(refused(name, refusal));
     error = refusal.details;
   }
   const job = read.jobs.get(name);
@@ -312,6 +363,8 @@ function activityOf(
       if (known === null) error ??= job.reason;
     }
   }
+  const update = box === null ? null : read.update(box);
+  if (update?.kind === "failed") notices.push(updateFailed(name, update.failure));
   const unopened = tab.unopened.get(name);
   if (unopened !== undefined)
     notices.push({ key: `preview:${name}:${unopened}`, tone: "danger", text: BOX_TEXTS.previewFailed });
@@ -388,6 +441,25 @@ function plainRow({ move, rootPath, ...base }: RowBase, line: RowLine): BoxRow {
   };
 }
 
+/** What the opened row says of the box's updates (`known`: the plugin can read what waits); null where it is up to date. */
+function updateFact(update: BoxUpdate, known: boolean): string | null {
+  if (update.kind === "current") return null;
+  if (update.kind === "waiting") return BOX_TEXTS.updateWaitsFor[update.for ?? "turn"];
+  if (update.kind === "failed")
+    return BOX_TEXTS.updateFailedAt(dayClock(Date.parse(update.failure.at)), update.failure.reason);
+  return known ? BOX_TEXTS.updateHow : BOX_TEXTS.updateUnknown;
+}
+
+/** A box's updates for its row: how it is with them, and whether this tab just asked to end its waiting. */
+interface RowUpdate {
+  update: BoxUpdate;
+  /** Whether the plugin can read what waits; while it can't, no update is offered, as it could only fail. */
+  known: boolean;
+  ending: boolean;
+}
+
+const UP_TO_DATE: RowUpdate = { update: { kind: "current" }, known: false, ending: false };
+
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
 function boxRow(
   base: RowBase,
@@ -400,9 +472,9 @@ function boxRow(
   asked = false,
   askFirst = false,
   previewsSet: number | null = null,
+  { update, known, ending }: RowUpdate = UP_TO_DATE,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
-  const update = box !== null && boxUpdate(box);
   const running = box !== null && boxRuns(box);
   const addresses = (box === null ? [] : previewsOf(box)).flatMap((value) => safePreview(value, previewBase) ?? []);
   const reported = box === null ? null : boxStateFact(box);
@@ -412,16 +484,40 @@ function boxRow(
     label: BOX_TEXTS.previewNth(index + 2),
     act: { kind: "preview", name, link },
   }));
-  const button = nextButton(base, name, box, busy, preview, home, asked, askFirst);
+  const waits = update.kind === "waiting";
   const plain = plainRow(base, {
     state: boxLine(box, busy),
-    look: update ? BOX_TEXTS.updateAvailable : null,
-    text: hint,
+    look:
+      update.kind === "failed"
+        ? BOX_TEXTS.updateFailed
+        : update.kind === "available"
+          ? BOX_TEXTS.updateAvailable
+          : null,
+    text: waits ? [BOX_TEXTS.updateWaits, ...(hint === null ? [] : [hint])].join(" · ") : hint,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
   const free = (act: RowAct) => (busy === null ? act : null);
+  const updates: RowButton = {
+    label: BOX_TEXTS.update,
+    // Where the image has to be built and the user never agreed to that, an update could only fail (B38).
+    act: free(askFirst ? { kind: "image" } : { kind: "update", name }),
+  };
+  const canUpdate = box !== null && acts && known && !waits;
+  // The row's own button while there is one to get, but for a box without a network, which has to be stopped first.
+  const updateNext =
+    canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");
+  const next = nextButton(base, name, box, busy, preview, home, asked, askFirst);
+  const button = updateNext ? updates : next;
+  const stopWaiting: RowButton = {
+    label: BOX_TEXTS.stopWaiting,
+    act:
+      ending || update.kind !== "waiting" || update.for === null
+        ? null
+        : { kind: "ask", input: { ask: "stopWaiting", name } },
+  };
   const setUp: RowButton = { label: BOX_TEXTS.setUp, act: free({ kind: "setUp", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
+  const updateSays = updateFact(update, known);
   const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
   return {
     ...plain,
@@ -431,7 +527,7 @@ function boxRow(
     facts: [
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
-      ...(update ? [{ label: BOX_TEXTS.facts.update, value: BOX_TEXTS.updateHow }] : []),
+      ...(updateSays === null ? [] : [{ label: BOX_TEXTS.facts.update, value: updateSays }]),
       ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
       ...(previewsSet === null || addresses.length === 0 || addresses.length === previewsSet
         ? []
@@ -440,8 +536,10 @@ function boxRow(
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
     buttons: [
+      ...(updateNext && next !== null ? [next] : []),
       ...further,
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
+      ...(waits && acts ? [stopWaiting] : canUpdate && !updateNext ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
       ...plain.buttons,
       // The shared box is never deleted: other projects need it.
@@ -556,6 +654,90 @@ function saidFirst(projects: readonly TabProject[], groups: GroupsState): SaidRo
   ];
 }
 
+/** How long the row of an *Update All* that is through stays; one whose build failed stays until the next begins. */
+export const RUN_SHOWN_MS = 24 * 60 * 60_000;
+
+/** *Update All* in its row, from the updates of the list read at `checkedAt` and what this tab asked; null while there is nothing to say. */
+function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState): RunRow | null {
+  const T = BOX_TEXTS.updateAll;
+  const asked = tab.asked.get(ALL_BOXES);
+  const refusal = tab.refusals.get(ALL_BOXES);
+  const row = (patch: Partial<RunRow>): RunRow => {
+    const { facts = [], notices = [] } = patch;
+    const details = refusal?.details ?? null;
+    return {
+      tone: null,
+      title: T.title,
+      line: { text: T.refused },
+      button: null,
+      ...patch,
+      notices: [...notices, ...(refusal === undefined ? [] : [refused(ALL_BOXES, refusal)])].filter(
+        ({ key }) => !tab.dismissed.has(key),
+      ),
+      facts: details === null ? facts : [...facts, { label: BOX_TEXTS.facts.error, value: details }],
+    };
+  };
+  if (updates === null) return row({ tone: "warning", title: T.unread, line: { text: T.unreadHint } });
+  const { run, waiting } = updates;
+  if (asked === "updateAll" && !runUnderWay(run)) return row({ line: { state: { word: T.starting, dot: "busy" } } });
+  const button: RowButton = {
+    label: BOX_TEXTS.stopWaiting,
+    act: asked === undefined ? { kind: "ask", input: { ask: "stopWaitingAll" } } : null,
+  };
+  const skipped = (run?.skipped ?? []).map(({ name, why }) => `${called(name)} (${T.skippedFor[why]})`);
+  const facts = skipped.length === 0 ? [] : [{ label: T.skipped, value: listOf(skipped) }];
+  if (runUnderWay(run)) {
+    const stop = run.waiting > 0 ? button : null;
+    if (run.phase === "build")
+      return row({
+        line: { state: { word: T.building, dot: "busy" }, text: T.follow(run.waiting) },
+        button: stop,
+        facts,
+      });
+    const progress = T.progress(run);
+    const inUse = waiting.flatMap((box) => (box.for === "use" ? [called(box.name)] : []));
+    // Nothing spins while all that is left is to wait until boxes are free, which may take days.
+    const moves = run.updating > 0 || updatesMove(updates);
+    return row({
+      line: moves ? { state: { word: progress, dot: "busy" } } : { text: progress },
+      button: stop,
+      facts: [...(inUse.length === 0 ? [] : [{ label: T.inUse, value: listOf(inUse) }]), ...facts],
+    });
+  }
+  if (run?.phase === "failed") {
+    const { reason, updated, failed } = run;
+    const at = run.endedAt ?? run.startedAt;
+    const why =
+      reason === BUILD_NOT_ALLOWED ? T.notAllowed : `${buildFailure(reason)} ${T.untouched(updated + failed > 0)}`;
+    return row({
+      tone: "danger",
+      line: { text: T.buildFailed(dayClock(Date.parse(at))) },
+      notices: [{ key: `run:${at}`, tone: "danger", text: why }],
+      facts: [...(reason === null ? [] : [{ label: BOX_TEXTS.facts.error, value: reason }]), ...facts],
+    });
+  }
+  const ended = run === null || run.endedAt === null || run.total === 0 ? null : Date.parse(run.endedAt);
+  if (run !== null && ended !== null && Date.parse(checkedAt) - ended < RUN_SHOWN_MS)
+    return row({ line: { text: T.ended(T.progress(run), dayClock(ended)) }, facts });
+  return refusal === undefined || tab.dismissed.has(refused(ALL_BOXES, refusal).key) ? null : row({});
+}
+
+/** Why *Update All*'s image build failed, in plain words. */
+function buildFailure(reason: NonNullable<BoxUpdatesView["run"]>["reason"]): string {
+  const says: Partial<Record<string, string>> = BOX_TEXTS.image.failed;
+  return (reason === null ? undefined : says[reason]) ?? BOX_TEXTS.updateAll.failed;
+}
+
+/** The press that updates all boxes (`BoxesView.updateAll`). */
+function updateAllButton({ available, boxes, updates, image }: BoxesResult, tab: TabState): RowButton | null {
+  if (!available || boxes.length === 0 || updates === null) return null;
+  if (runUnderWay(updates.run) || tab.asked.has(ALL_BOXES)) return null;
+  return {
+    label: BOX_TEXTS.updateAll.open,
+    act: image?.askFirst === true ? { kind: "image" } : { kind: "updateAll" },
+  };
+}
+
 export function boxesView(
   projects: readonly TabProject[],
   answer: Known<BoxesResult>,
@@ -601,9 +783,15 @@ export function boxesView(
     projects: rows,
     others,
     sections: sectionsOf(rows, others, saved, groups.collapsed, saidFirst(projects, groups), left),
+    run:
+      answer.state === "read" && answer.value.available
+        ? runRow(answer.value.updates, answer.value.checkedAt, tab)
+        : null,
+    updateAll: answer.state === "read" ? updateAllButton(answer.value, tab) : null,
     pollMs: pollMs(answer, tab),
   });
-  const states = boxStates(projects, answer, tab.pending);
+  const asked = new Set([...tab.asked].flatMap(([name, ask]) => (ask === "update" ? [name] : [])));
+  const states = boxStates(projects, answer, tab.pending, asked);
   if (answer.state !== "read" || states.state !== "read") {
     // The setup says why a list can't be read and the section's head that it is read; a row only what it does not know.
     const line: RowLine = { text: states.state === "reading" ? BOX_TEXTS.checking : BOX_TEXTS.unread };
@@ -616,6 +804,15 @@ export function boxesView(
   const list = answer.value;
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
+  const askFirst = list.image?.askFirst === true;
+  const updateOf = (box: Box | null): RowUpdate =>
+    box === null
+      ? UP_TO_DATE
+      : {
+          update: read.update(box),
+          known: list.updates !== null,
+          ending: tab.asked.get(box.name) === "stopWaiting" || tab.asked.get(ALL_BOXES) === "stopWaitingAll",
+        };
   const homes = new Map(list.homesWithoutRecord.map((home) => [home.name, home]));
   const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
     const base = projectBase(projects[index]!);
@@ -630,8 +827,9 @@ export function boxesView(
       list.previewBase,
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
-      list.image?.askFirst === true,
+      askFirst,
       previewsSet,
+      updateOf(box),
     );
   });
   const others = read.others.map((box) =>
@@ -644,8 +842,9 @@ export function boxesView(
       list.previewBase,
       null,
       false,
-      false,
+      askFirst,
       previewsSet,
+      updateOf(box),
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
@@ -667,14 +866,32 @@ export function boxesView(
   return finish(rows, others, list.skipped === 0 ? [] : [left]);
 }
 
-/** A dialog that asks to confirm one request: Set Up Again. */
-export interface ConfirmDialog {
+/** A dialog that says what happens and what more there is to know, a line each, before its verb is pressed. */
+interface TellingDialog {
   title: string;
   text: string;
   /** What it takes, what stays and what goes, a line each. */
   facts: ReadonlyArray<{ label: string; value: string }>;
   confirm: string;
+}
+
+/** A dialog that asks to confirm one request: Set Up Again. */
+export interface ConfirmDialog extends TellingDialog {
   request: TabRequest;
+}
+
+/** The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40). */
+export function updateDialog(name: string | null): TellingDialog & { input: BoxUpdateInput } {
+  const T = BOX_TEXTS.updateAll;
+  if (name === null)
+    return { title: T.dialog, text: T.what, facts: T.facts, confirm: T.confirm, input: { ask: "updateAll" } };
+  return {
+    title: BOX_TEXTS.updateTitle(called(name)),
+    text: BOX_TEXTS.updateWhat,
+    facts: BOX_TEXTS.updateFacts,
+    confirm: BOX_TEXTS.updateConfirm,
+    input: { ask: "update", name },
+  };
 }
 
 /**

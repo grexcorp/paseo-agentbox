@@ -12,10 +12,18 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { messageOf } from "../shared/one-line";
-import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc, type HomeWithoutRecord } from "../shared/rpc";
+import {
+  boxActionRpc,
+  boxImageBuildRpc,
+  boxModeSetupRpc,
+  boxUpdateRpc,
+  statusRpc,
+  type HomeWithoutRecord,
+} from "../shared/rpc";
 import {
   clearGroupsDialog,
   draftsOver,
@@ -29,8 +37,9 @@ import {
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
-import { BOX_TEXTS } from "./boxes-texts";
+import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
+  ALL_BOXES,
   boxesView,
   claudeProjectView,
   createDialog,
@@ -40,6 +49,7 @@ import {
   openPreview,
   refusalOf,
   setUpDialog,
+  updateDialog,
   vaultView,
   type BoxRow,
   type BoxSection,
@@ -48,6 +58,8 @@ import {
   type PreviewLink,
   type RowAct,
   type RowButton,
+  type RowNotice,
+  type RunRow,
   type SaidRow,
   type TabRequest,
   type TabState,
@@ -58,7 +70,7 @@ import { mutedTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
-import { List, RowMore, Section, type ListRow, type RowAction } from "./list";
+import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
@@ -103,7 +115,7 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "move" | "image" | "clearGroups" }>
+  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "update" | "updateAll" | "move" | "image" | "clearGroups" }>
   | { kind: "groups" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
@@ -116,10 +128,14 @@ const BOXES_TAB_KEYS = [BOXES_KEY, SETUP_KEY, STATUS_KEY, CLAUDE_STATUS_KEY];
 const ROW_BUTTONS = [
   { label: BOX_TEXTS.start },
   { label: BOX_TEXTS.stop },
+  { label: BOX_TEXTS.update },
   { label: BOX_TEXTS.create },
   { label: BOX_TEXTS.createAsk },
   { label: BOX_TEXTS.preview, outside: true },
 ];
+
+/** The mark of *Update All*, at the list's head and in its row. */
+const UPDATE_ICON = "CircleArrowUp";
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
   const next = new Map(map);
@@ -131,6 +147,7 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
+  const askUpdates = useRpc(boxUpdateRpc);
   const buildImage = useRpc(boxImageBuildRpc);
   const setUpBoxMode = useRpc(boxModeSetupRpc);
   /** The setup's own requests: whether a call is under way, so its row says so until an answer does, and its refusal. */
@@ -204,6 +221,29 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
+  /** The one place the updates are asked for something (B40): of one box, or of all (`ALL_BOXES`). */
+  async function ask(input: BoxUpdateInput) {
+    const of = "name" in input ? input.name : ALL_BOXES;
+    setTab((t) => ({
+      ...t,
+      asked: withEntry(t.asked, of, input.ask),
+      refusals: withEntry<string, CallRefusal>(t.refusals, of, null),
+    }));
+    let result: BoxUpdateAnswer | Error;
+    try {
+      result = await askUpdates(input);
+    } catch (error) {
+      result = error instanceof Error ? error : new Error(String(error));
+    }
+    const refusal = refusalOf(result, ++calls.current);
+    // What was asked for is in the next read; until it is, the row says that it was asked.
+    if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+    setTab((t) => ({
+      ...t,
+      asked: withEntry<string, BoxUpdateInput["ask"]>(t.asked, of, null),
+      refusals: withEntry<string, CallRefusal>(t.refusals, of, refusal),
+    }));
+  }
   /** Opens a box's preview; one that did not open says so under its row until the next press there. */
   async function showPreview(name: string, link: PreviewLink) {
     const note = (failed: number | null) => setTab((t) => ({ ...t, unopened: withEntry(t.unopened, name, failed) }));
@@ -220,7 +260,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   /** The one place the image build is sent: only from the build dialog's confirm. */
   async function sendBuild() {
     noteAsked("build", true);
-    let refusal: CallRefusal | null;
+    let refusal: CallRefusal<CallRefusalReason> | null;
     try {
       refusal = refusalOf(await buildImage({}), ++calls.current);
     } catch (error) {
@@ -281,6 +321,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   /** What a press on a button of a row does. */
   const press = (does: RowAct) => {
     if (does.kind === "send") return void send(does.request);
+    if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
     return setDialog(does);
@@ -291,12 +332,31 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     disabled: does === null,
     onPress: () => (does === null ? undefined : press(does)),
   });
+  const notesOf = (notices: readonly RowNotice[]) =>
+    notices.map((notice) => ({ ...notice, onDismiss: () => dismiss(notice.key) }));
   const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
     key,
     ...(tone === null ? {} : { lead: { tone } }),
     title,
     line,
     action: button === null ? null : actionOf(button),
+  });
+  const runRow = ({ tone, title, line, button, notices, facts }: RunRow): ListRow => ({
+    key: "run",
+    lead: tone === null ? { icon: UPDATE_ICON } : { tone },
+    title,
+    line,
+    action: button === null ? null : actionOf(button),
+    notes: notesOf(notices),
+    ...(facts.length === 0
+      ? {}
+      : {
+          more: (
+            <RowMore actions={[]} theme={theme}>
+              <Facts facts={facts} theme={theme} />
+            </RowMore>
+          ),
+        }),
   });
   const boxRow = (row: BoxRow): ListRow => ({
     key: row.key,
@@ -305,12 +365,21 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     title: row.title,
     line: row.line,
     action: row.button === null ? null : actionOf(row.button),
-    notes: row.notices.map((notice) => ({ ...notice, onDismiss: () => dismiss(notice.key) })),
+    notes: notesOf(row.notices),
     ...(row.projectId === null && row.facts.length + row.buttons.length === 0
       ? {}
       : { more: <Opened row={row} actions={row.buttons.map(actionOf)} {...shared} /> }),
   });
   const head = readAgainHead(again);
+  const { updateAll } = view;
+  const updateHead: HeadAction | null =
+    updateAll === null
+      ? null
+      : {
+          label: updateAll.label,
+          icon: UPDATE_ICON,
+          onPress: () => (updateAll.act === null ? undefined : press(updateAll.act)),
+        };
   const foldOf = (section: BoxSection) => {
     const { id } = section;
     if (id === null) return null;
@@ -330,11 +399,17 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   );
   const boxesPart = (
     <Fragment key="boxes">
+      {view.run === null ? null : (
+        <Section title={BOX_TEXTS.updateAll.section} theme={theme}>
+          <List rows={[runRow(view.run)]} room={ROW_BUTTONS} lines="strong" theme={theme} />
+        </Section>
+      )}
       {view.sections.map((section, index) => (
         <Section
           key={section.id ?? section.title}
           title={section.title}
           action={index === 0 ? head : null}
+          before={index === 0 ? updateHead : null}
           fold={foldOf(section)}
           theme={theme}
         >
@@ -365,6 +440,14 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {dialog?.kind === "setUp" ? (
         <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+      ) : null}
+      {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
+        <UpdateModal
+          name={dialog.kind === "update" ? dialog.name : null}
+          theme={theme}
+          close={close}
+          ask={(input) => void ask(input)}
+        />
       ) : null}
       {dialog?.kind === "delete" ? (
         <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
@@ -510,6 +593,33 @@ function SetUpModal({ name, theme, close, send }: ModalProps & { name: string })
       <DialogButtons
         confirm={dialog.confirm}
         onConfirm={() => (close(), send(dialog.request))}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** *Update* of a box (`name`) or *Update All* (null): what happens, then Cancel or the verb; asks for what it said. */
+function UpdateModal({
+  name,
+  theme,
+  close,
+  ask,
+}: {
+  name: string | null;
+  theme: PluginTheme;
+  close(): void;
+  ask(input: BoxUpdateInput): void;
+}) {
+  const dialog = updateDialog(name);
+  return (
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        onConfirm={() => (close(), ask(dialog.input))}
         close={close}
         theme={theme}
       />

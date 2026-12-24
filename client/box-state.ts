@@ -1,11 +1,12 @@
 import type { BoxAction, BoxJob, BoxJobAction } from "../shared/box-actions";
+import type { BoxUpdateFailure, BoxUpdatesView } from "../shared/box-updates";
 import { boxesForProjects, boxNameOf, type Box } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Known, KnownState } from "./known";
 
 /*
- * A box's one state: its dot and its word, and whether its image is old (`boxUpdate`), decided here from the box list
+ * A box's one state: its dot and its word, and how it is with its updates (`BoxUpdate`), decided here from the box list
  * (and the actions this tab sent) and nowhere else. The Boxes tab's rows (`boxesView`) and the Connections tab's
  * projects (`connectionsModel`, its list and map) take it from here, so a box shows the same dot and word on both tabs,
  * also while the list loads (being read on both) or can't be read (unreadable on both).
@@ -26,6 +27,16 @@ export type ProjectBox = {
   box: Box | null;
 } & ({ line: BoxLine; hint: null } | { line: null; hint: string });
 
+/**
+ * How a box is with its updates (B40): it waits for one, and for what (null: asked just now, not in the list yet); its
+ * last one failed; one is there; or it is up to date.
+ */
+export type BoxUpdate =
+  | { kind: "waiting"; for: BoxUpdatesView["waiting"][number]["for"] | null }
+  | { kind: "failed"; failure: BoxUpdateFailure }
+  | { kind: "available" }
+  | { kind: "current" };
+
 /** The box list as each box's state. */
 export interface BoxesRead {
   /** In the projects' order. */
@@ -36,6 +47,8 @@ export interface BoxesRead {
   jobs: ReadonlyMap<string, BoxJob>;
   /** The action under way at a box name: its job (`jobs`) while under way, else one this tab sent; null when none is. */
   busy: (name: string) => BoxJobAction | null;
+  /** How a box is with its updates. */
+  update: (box: Box) => BoxUpdate;
   /** When the list was read, as the server wrote it. */
   checkedAt: string;
 }
@@ -44,6 +57,7 @@ export interface BoxesRead {
 export type Pending = ReadonlyMap<string, BoxAction>;
 
 const NO_PENDING: Pending = new Map();
+const NONE_ASKED: ReadonlySet<string> = new Set();
 
 /** Whether a job is under way as the list read at `checkedAt` sees it: until a read that began after it ended. */
 function underWay(job: BoxJob, checkedAt: string): boolean {
@@ -71,12 +85,39 @@ export function boxNoNetwork(box: Box): boolean {
   return boxRuns(box) && box.noNetwork === true;
 }
 
+/** Whether *Update All* is under way: it builds its image or has boxes left. */
+export function runUnderWay(
+  run: BoxUpdatesView["run"],
+): run is NonNullable<BoxUpdatesView["run"]> & { phase: "build" | "swap" } {
+  return run !== null && (run.phase === "build" || run.phase === "swap");
+}
+
+/** Whether an update moves by itself right now; a box that waits until nothing runs in it does not. */
+export function updatesMove(updates: BoxUpdatesView | null): boolean {
+  if (updates === null) return false;
+  return updates.run?.phase === "build" || updates.waiting.some((waiting) => waiting.for !== "use");
+}
+
 /**
- * Whether a box runs an older image than this plugin version builds: its row's line and what the opened row says to do
- * both come from here, so neither reads the box list's field on its own.
+ * How each box is with its updates: its row's line, its button and what the opened row says all come from here. A box
+ * that waits again after a failure waits; one being updated is up to date as far as its row says more than that.
+ * `asked`: the boxes this tab just asked to update.
  */
-export function boxUpdate(box: Box): boolean {
-  return !box.imageCurrent;
+function updateStates(
+  updates: BoxUpdatesView | null,
+  busy: BoxesRead["busy"],
+  asked: ReadonlySet<string>,
+): BoxesRead["update"] {
+  const waiting = new Map(updates?.waiting.map((entry) => [entry.name, entry.for]));
+  const failures = new Map(updates?.failures.map((failure) => [failure.name, failure]));
+  return ({ name, imageCurrent }) => {
+    if (busy(name) === "update") return { kind: "current" };
+    const waits = waiting.get(name) ?? null;
+    if (waits !== null || asked.has(name)) return { kind: "waiting", for: waits };
+    const failure = failures.get(name);
+    if (failure !== undefined) return { kind: "failed", failure };
+    return { kind: imageCurrent ? "current" : "available" };
+  };
 }
 
 /** The states Podman reports that the row's own word says as well: a box that runs, and one that was stopped or never ran. */
@@ -114,17 +155,18 @@ export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
 }
 
 /**
- * Each box's state from the box list and the actions this tab sent: being read while the list loads, unreadable when
- * it can't be read or the host has no box overview.
+ * Each box's state from the box list, the actions this tab sent and the boxes it asked to update: being read while the
+ * list loads, unreadable when it can't be read or the host has no box overview.
  */
 export function boxStates(
   projects: ReadonlyArray<{ id: string; rootPath: string }>,
   answer: Known<BoxesResult>,
   pending: Pending = NO_PENDING,
+  asked: ReadonlySet<string> = NONE_ASKED,
 ): Known<BoxesRead> {
   if (answer.state === "reading") return { state: "reading" };
   if (answer.state === "failed" || !answer.value.available) return { state: "failed" };
-  const { boxes, jobs, checkedAt } = answer.value;
+  const { boxes, jobs, updates, checkedAt } = answer.value;
   // One map, not a walk per box.
   const byName = new Map<string, BoxJob>();
   for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
@@ -144,5 +186,9 @@ export function boxStates(
     const line = boxLine(box, busy(name));
     return line === null ? { name, box, line: null, hint: BOX_TEXTS.noBox } : { name, box, line, hint: null };
   });
-  return { state: "read", value: { projects: states, others: overview.unmatched, jobs: byName, busy, checkedAt } };
+  const update = updateStates(updates, busy, asked);
+  return {
+    state: "read",
+    value: { projects: states, others: overview.unmatched, jobs: byName, busy, update, checkedAt },
+  };
 }
