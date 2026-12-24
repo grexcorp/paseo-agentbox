@@ -235,20 +235,14 @@ export class BoxUpdates {
     return answer;
   }
 
-  /** Those of the boxes `names` that can't be updated, each with why. */
-  private async cannot(names: readonly string[]): Promise<Run["skipped"]> {
-    const checked = await Promise.all(
-      names.map(async (name) => ({ name, why: await this.options.builtIn.notUpdatable(name) })),
-    );
-    return checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }]));
-  }
-
   private async updateAll(): Promise<BoxUpdateAnswer> {
     if (underWay(this.state.run)) return { ok: true };
     const list = await this.options.source.read();
     if (!list.available) return { ok: false, reason: "noList" };
-    const skipped = await this.cannot(list.boxes.map(({ name }) => name));
-    const boxes = list.boxes.map(({ name }) => name).filter((name) => !skipped.some((box) => box.name === name));
+    const checked = await Promise.all(
+      list.boxes.map(async ({ name }) => ({ name, why: await this.options.builtIn.notUpdatable(name) })),
+    );
+    const boxes = checked.filter(({ why }) => why === null).map(({ name }) => name);
     if (boxes.length === 0) return { ok: false, reason: "noBoxes" };
     const run: Run = {
       id: randomUUID(),
@@ -257,7 +251,7 @@ export class BoxUpdates {
       startedAt: this.time(),
       endedAt: null,
       boxes: new Map(boxes.map((name) => [name, "waiting"])),
-      skipped,
+      skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),
     };
     const answer = await this.asked((state) => {
       if (underWay(state.run)) return state;
@@ -363,12 +357,8 @@ export class BoxUpdates {
     return { ...allLeft(run), phase: "failed", reason, endedAt: this.time() };
   }
 
-  /**
-   * The updates as the boxes answer gives them, for the boxes `names` of its list; null while the file can't be read, so
-   * what waits is not known.
-   */
-  async answer(names: readonly string[]): Promise<BoxUpdatesView | null> {
-    const cannot = await this.cannot(names);
+  /** The updates as the boxes answer gives them; null while the file can't be read, so what waits is not known. */
+  async answer(): Promise<BoxUpdatesView | null> {
     if (!(await this.load())) return null;
     const { run, clicks, failures } = this.state;
     const waiting: BoxUpdatesView["waiting"] = [];
@@ -377,7 +367,7 @@ export class BoxUpdates {
     };
     for (const name of clicks.keys()) add(name, false);
     if (underWay(run)) for (const name of this.waitingIn(run)) add(name, run.phase === "build");
-    return { run: run === null ? null : this.runView(run), waiting, cannot, failures: [...failures.values()] };
+    return { run: run === null ? null : this.runView(run), waiting, failures: [...failures.values()] };
   }
 
   /** What the box `name` waits for, once there is an image for it. */

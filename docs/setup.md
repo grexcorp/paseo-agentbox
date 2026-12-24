@@ -413,8 +413,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
-  can't be updated: its opened row says why instead of offering it, and *Update All* passes it over and names it. The
-  exact rules: invariant B40.
+  can't be updated; *Update All* passes it over and names it. The exact rules: invariant B40.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
 

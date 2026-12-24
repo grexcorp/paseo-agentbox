@@ -1369,7 +1369,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
-      updates: { run: null, waiting: [], cannot: [], failures: [] },
+      updates: { run: null, waiting: [], failures: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

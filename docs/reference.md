@@ -312,7 +312,7 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, why it can't be done, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
@@ -379,8 +379,8 @@ instead, never a clear.
   minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused. `updates` is what waits for an update, what can't be updated, the last *Update All* and each box's
-  failed update (every field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them.
+  Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
+  field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them.
 - `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes

@@ -225,8 +225,6 @@ export const BOX_TEXTS = {
   },
   /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
   endingWait: "Ending the wait…",
-  /** In the opened row of a box that can't be updated as it is now. */
-  updateCannot: (why: BoxNotUpdatable) => `Can't be done: ${NOT_UPDATABLE[why]}`,
   /** While the plugin can't read which boxes wait. */
   updateUnknown: "Can't be done now: which boxes wait can't be read",
   update: "Update…",

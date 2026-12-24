@@ -462,8 +462,6 @@ function updateFacts(update: BoxUpdate, known: boolean): BoxRow["facts"] {
       return last.map(({ value }) => ({ label, value }));
     case "waiting":
       return [{ label, value: BOX_TEXTS.updateWaitsFor[update.for ?? "turn"] }, ...last];
-    case "cannot":
-      return [{ label, value: BOX_TEXTS.updateCannot(update.why) }, ...last];
     case "available":
       return [{ label, value: known ? BOX_TEXTS.updateHow : BOX_TEXTS.updateUnknown }, ...last];
   }
@@ -521,7 +519,7 @@ function boxRow(
     // Where the image has to be built and the user never agreed to that, an update could only fail (B38).
     act: free(askFirst ? { kind: "image" } : { kind: "update", name }),
   };
-  const canUpdate = box !== null && acts && known && !waits && update.kind !== "cannot";
+  const canUpdate = box !== null && acts && known && !waits;
   // The row's own button while there is one to get, but for a box without a network, which has to be stopped first.
   const updateNext =
     canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");

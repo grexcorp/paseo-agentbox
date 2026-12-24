@@ -183,7 +183,7 @@ async function plugin(h: Host) {
     } while (running().length > 0);
   };
   const view = async () => {
-    const answer = await updates.answer([...h.boxes.keys()]);
+    const answer = await updates.answer();
     assert.ok(answer);
     return boxUpdatesSchema.parse(answer);
   };
@@ -287,10 +287,8 @@ test("B40: Update All names the boxes it can't update, and starts nothing when t
   const p = await plugin(h);
   await p.ask(all);
   await p.quiet();
-  const { run, cannot } = await p.view();
+  const { run } = await p.view();
   assert.deepEqual([run?.total, run?.updated, run?.skipped], [1, 1, [{ name: "b", why: "noProjectFolder" }]]);
-  // The app knows them before any click, as they are now.
-  assert.deepEqual(cannot, [{ name: "b", why: "noProjectFolder" }]);
   h.noFolder.add("a");
   assert.deepEqual(await p.ask(all), { ok: false, reason: "noBoxes" });
   assert.equal(h.builds, 1);
@@ -573,13 +571,13 @@ test("B40: a file that is no queue is none, with a log line; one that can't be r
   const h = host(["a"]);
   writeFileSync(join(h.dir, UPDATES_FILE), "{");
   let p = await plugin(h);
-  assert.deepEqual(await p.view(), { run: null, waiting: [], cannot: [], failures: [] });
+  assert.deepEqual(await p.view(), { run: null, waiting: [], failures: [] });
   assert.deepEqual(p.logs, ["box updates: the queue's file is not one, so no box waits any more"]);
   p.end();
   rmSync(join(h.dir, UPDATES_FILE));
   mkdirSync(join(h.dir, UPDATES_FILE));
   p = await plugin(h);
-  assert.equal(await p.updates.answer([]), null);
+  assert.equal(await p.updates.answer(), null);
   assert.deepEqual(await p.ask(all), { ok: false, reason: "notSaved" });
   assert.equal(h.builds, 0);
 });

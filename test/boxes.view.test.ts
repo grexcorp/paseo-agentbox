@@ -141,7 +141,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     image: null,
     attachmentsOld: [],
     homesWithoutRecord: [],
-    updates: { run: null, waiting: [], cannot: [], failures: [] },
+    updates: { run: null, waiting: [], failures: [] },
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -1048,10 +1048,6 @@ const anyUpdates: fc.Arbitrary<BoxUpdatesView | null> = fc.option(
       fc.record({ name: fc.constantFrom(...NAMES), for: fc.constantFrom("build", "use", "turn", "settings") }),
       { maxLength: 4, selector: (w) => w.name },
     ),
-    cannot: fc.uniqueArray(fc.record({ name: fc.constantFrom(...NAMES), why: fc.constantFrom(...BOX_NOT_UPDATABLE) }), {
-      maxLength: 2,
-      selector: (c) => c.name,
-    }),
     failures: fc.uniqueArray(
       fc.record({ name: fc.constantFrom(...NAMES), reason: fc.constantFrom(...BOX_JOB_FAILURES), at }),
       { maxLength: 4, selector: (f) => f.name },
@@ -1089,15 +1085,14 @@ test("one state of a box's updates: its row's line, its buttons and its opened r
         for (const r of [...view.projects, ...view.others]) {
           const ending = r.line.state?.word === BOX_TEXTS.endingWait;
           const waits = ending || (r.line.text ?? "").startsWith(BOX_TEXTS.updateWaits);
-          const cannot = fact(r, BOX_TEXTS.facts.update)[0]?.startsWith("Can't be done: ") === true;
           const said = [r.line.look === BOX_TEXTS.updateAvailable, r.line.look === BOX_TEXTS.updateFailed, waits];
           assert.ok(said.filter(Boolean).length <= 1, r.key);
-          assert.equal(said.some(Boolean) || cannot, fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
+          assert.equal(said.some(Boolean), fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
           const words = [...(r.button === null ? [] : [r.button]), ...r.buttons].map((b) => b.label);
           // A box that waits can only stop waiting, no other can; nothing is offered while it isn't known what waits.
           assert.equal(words.includes(BOX_TEXTS.stopWaiting), waits, r.key);
           assert.ok(!(waits && words.includes(BOX_TEXTS.update)), r.key);
-          if (updates === null || cannot) assert.ok(!words.includes(BOX_TEXTS.update), r.key);
+          if (updates === null) assert.ok(!words.includes(BOX_TEXTS.update), r.key);
         }
       },
     ),
@@ -1153,7 +1148,7 @@ test("B40: every call of the updates the tab can send is one the daemon takes, f
   );
 });
 
-const NO_RUN: BoxUpdatesView = { run: null, waiting: [], cannot: [], failures: [] };
+const NO_RUN: BoxUpdatesView = { run: null, waiting: [], failures: [] };
 const updatesOf = (patch: Partial<BoxUpdatesView>) => ({ updates: { ...NO_RUN, ...patch } });
 const runOf = (patch: Partial<NonNullable<BoxUpdatesView["run"]>>): NonNullable<BoxUpdatesView["run"]> => ({
   phase: "swap",
@@ -1218,29 +1213,6 @@ test("B40: a box that waits says so quietly and, opened, for what; its waiting c
     assert.equal(r.buttons.find((b) => b.label === "Stop Waiting")?.act, null);
     assert.deepEqual(r.line, { state: { word: "Ending the wait…", dot: "busy" }, look: null, text: null });
   }
-});
-
-test("B40: a box that can't be updated is offered no update, and its opened row says why", () => {
-  for (const why of BOX_NOT_UPDATABLE) {
-    const list = answer([box("web-shop", { imageCurrent: false })], updatesOf({ cannot: [{ name: "web-shop", why }] }));
-    const r = row(boxesView(PROJECTS, list), "Web shop");
-    assert.deepEqual([r.line.look, r.button], [null, null], why);
-    assert.ok(!r.buttons.some((b) => b.label === "Update…"), why);
-    assert.deepEqual(fact(r, "Update"), [`Can't be done: ${BOX_TEXTS.updateAll.skippedFor[why]}`]);
-  }
-});
-
-test("B40: an update that failed after the list was read is under way until the next read, so no box shows as gone in its swap", () => {
-  const failed = (at: string) => updatesOf({ failures: [{ name: "web-shop", reason: "timed out" as const, at }] });
-  // Read while the old container was put aside: the list has no box, and the failure came after that read.
-  const during = answer([], failed(iso(CHECKED + 1)));
-  const r = row(boxesView(PROJECTS, during), "Web shop");
-  assert.deepEqual([r.line.state, r.notices], [{ word: BOX_TEXTS.underWay.update, dot: "busy" }, []]);
-  assert.equal(r.button?.act ?? null, null);
-  assert.equal(pollMs(during, NO_TAB_STATE), 2_000);
-  const after = answer([box("web-shop")], failed(iso(CHECKED - 1)));
-  assert.equal(row(boxesView(PROJECTS, after), "Web shop").line.look, "Update failed");
-  assert.equal(pollMs(after, NO_TAB_STATE), 60_000);
 });
 
 test("B40: while a box is updated its row's button is Update, which can't be pressed, and it stands there only once", () => {

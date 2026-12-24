@@ -631,7 +631,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useQueryClient",
     ],
     react: ["createContext", "useCallback", "useContext", "useEffect", "useRef", "useState", "useSyncExternalStore"],
-    "shared/box-updates.ts": ["BoxNotUpdatable", "BoxUpdateFailure", "BoxUpdatesView"],
+    "shared/box-updates.ts": ["BoxUpdateFailure", "BoxUpdatesView"],
     zod: ["z"],
     "client/box-state.ts": ["Pending"],
     "client/boxes-texts.ts": ["BOX_TEXTS"],
