@@ -1,4 +1,5 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,8 +9,9 @@ import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxSource } from "./box-source";
+import { BoxUpdates } from "./box-updates";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
-import type { CaFile } from "./ca-file";
+import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
@@ -64,7 +66,7 @@ export interface BoxesOptions {
   /** The runs' deadlines; its stop kills the runs under way and keeps new ones from starting. */
   lifetime: Registrar;
   /** The CA file whose certificates a new box gets: the one launches get now, null for none. */
-  caFile: () => Promise<CaFile | null>;
+  caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
@@ -130,6 +132,7 @@ export class Boxes {
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
   private readonly actions: BoxActions;
+  private readonly updates: BoxUpdates;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -161,6 +164,18 @@ export class Boxes {
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
+      ended: (job, outcome) => this.updates.ended(job, outcome),
+      ...timing,
+    });
+    this.updates = new BoxUpdates({
+      actions: this.actions,
+      image: this.image,
+      source: this.source,
+      builtIn: this.builtIn,
+      stateFolder: (name) => boxStateFolder(data, name),
+      data,
+      lifetime,
+      log,
       ...timing,
     });
   }
@@ -189,7 +204,9 @@ export class Boxes {
           : box,
       ),
     );
-    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld, homesWithoutRecord };
+    // With the jobs in one step, so a box is never shown as waiting beside its running update.
+    const updates = await this.updates.answer();
+    return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld, homesWithoutRecord, updates };
   }
 
   /**
@@ -198,6 +215,16 @@ export class Boxes {
    */
   act(input: unknown, projects: () => Promise<readonly ProjectFolder[]>): BoxActionAnswer {
     return this.actions.start(input, projects);
+  }
+
+  /** *Update*, *Update All* or the end of waiting, or why not (`BoxUpdates.ask`); what follows comes with the answer. */
+  update(input: BoxUpdateInput): Promise<BoxUpdateAnswer> {
+    return this.updates.ask(input);
+  }
+
+  /** Once new boxes get the plugin's settings: goes on with the updates that wait; again, it does nothing. Never throws. */
+  goOnUpdating(): Promise<void> {
+    return this.updates.begin();
   }
 
   /**
@@ -211,7 +238,10 @@ export class Boxes {
 
   /** Resolves once every action, image build and swap being ended (`settleSwaps`) is through (the tests wait on it). */
   async settled(): Promise<void> {
+    await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
+    // What the ended actions left to the queue; boxes it updates next are not waited for.
+    await this.updates.settled();
     // Last: an ended action has the old images go.
     await this.image.settled();
   }

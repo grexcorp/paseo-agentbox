@@ -707,8 +707,10 @@ A button keeps its word while what it does is under way and only cannot be press
 with a spinner in the dot's place, so nothing jumps. What became of it stands under the row until it is dismissed
 (`RowNote`).
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
-again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
-chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
+again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for
+both; a second press for the whole section stands left of it (`before`: *Update All…* in Boxes), and where the two
+break into lines, what a finger hits of them does not overlap; so the chevron of a section that folds away stands
+right after its title, as in Paseo's sidebar.
 What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first, but
 open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
@@ -729,6 +731,8 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
+- In `test/visuals.test.ts`: "L26: where the presses of a section's head break into lines, what a finger hits of two of
+  them does not overlap"
 - In `test/import-allowlist.test.ts`: "L12: the import allowlist keeps a button's, a choice's and a pill's colours, a
   button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form"
 - In `test/boxes.view.test.ts`: "a row has at most one button, for what comes next: Create Box where the box is missing,

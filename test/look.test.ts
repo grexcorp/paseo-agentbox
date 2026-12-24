@@ -660,7 +660,8 @@ test("L2: Boxes says how old it is and reads it again once, in the head of its f
   assert.deepEqual(initializers(boxes, "head").map(printed), ["readAgainHead(again)"]);
   assert.deepEqual(
     jsxIn(boxes, "Section").map((section) => section.attributes.get("action")),
-    ["index === 0 ? head : null"],
+    // Update All's own section, above the list while there is something to say of it, has none.
+    [undefined, "index === 0 ? head : null"],
   );
   const source = parseSource("client/boxes-screen.tsx", readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8"));
   assert.deepEqual(

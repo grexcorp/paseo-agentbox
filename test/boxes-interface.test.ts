@@ -4,9 +4,11 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
+import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
+import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
@@ -25,7 +27,7 @@ import {
 } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import { boxActionRpc, boxesRpc } from "../shared/rpc";
+import { boxActionRpc, boxesRpc, boxUpdateRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import {
   builtInBoxesFor,
@@ -185,8 +187,10 @@ async function oneReadMs(): Promise<number> {
 }
 
 /** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
-function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
-  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+function startPlugin(daemonEnv: NodeJS.ProcessEnv, settingsUnread = false, settings: Record<string, unknown> = {}) {
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "", ...settings });
+  if (settingsUnread) h.fail["settings.read"] = true;
+  const time = manualClock();
   const logs: string[] = [];
   // On a manual clock that never moves: the upkeep never runs, and the stop waits for its owners (the box runs it
   // kills) with no time limit, so an RPC under way at the stop ends by the stop, not by its budget.
@@ -195,9 +199,9 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
     daemonEnv,
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
-    time: manualClock().clock,
+    time: time.clock,
   });
-  return { h, stop, logs };
+  return { h, stop, logs, advance: time.advance };
 }
 
 /** The boxes answer once no job runs. */
@@ -1290,6 +1294,102 @@ test("B8: a read after a stop starts no program", async () => {
   assert.deepEqual(logs, ["box list: stopped with the plugin"]);
 });
 
+test("B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(fullEnv(dir));
+  // As an earlier plugin left it: a box that waits, whose project folder is gone meanwhile.
+  const kept = join(h.dir, "data");
+  mkdirSync(join(kept, "boxes", "web"), { recursive: true });
+  const record = { port: 47100, project: join(dir, "web"), worktrees: null };
+  writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify(record));
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
+  const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates;
+  await until(async () => (await updates())?.failures.length === 1, "the box that waited had its try");
+  const { waiting, failures } = (await updates())!;
+  assert.deepEqual([waiting, failures.map(({ name, reason }) => [name, reason])], [[], [["web", "no project folder"]]]);
+
+  const ask = async (input: unknown) => boxUpdateRpc.output.parse(await h.rpc("agentbox.boxes.update", input));
+  assert.deepEqual(await ask({ ask: "update", name: "web" }), { ok: false, reason: "noProjectFolder" });
+  assert.deepEqual(await ask({ ask: "update", name: "api" }), { ok: false, reason: "noRecord" });
+  assert.deepEqual(await ask({ ask: "updateAll" }), { ok: false, reason: "noBoxes" });
+  assert.deepEqual(await ask({ ask: "stopWaiting", name: "web" }), { ok: true });
+  assert.deepEqual(await ask({ ask: "stopWaitingAll" }), { ok: true });
+  for (const bad of [
+    {},
+    { ask: "renew" },
+    { ask: "update" },
+    { ask: "update", name: "../x" },
+    { ask: "updateAll", name: "web" },
+  ])
+    assert.equal(boxUpdateRpc.input.safeParse(bad).success, false, JSON.stringify(bad));
+  assert.ok(logs.includes("box action: update web: failed (the project folder is not there)"), logs.join("\n"));
+  await stop();
+});
+
+test("B40: while the settings can't be read a box that waits is not updated, as it would lose the proxy's CA", async () => {
+  const dir = runDir();
+  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), true);
+  const kept = join(h.dir, "data");
+  mkdirSync(join(kept, "boxes", "web"), { recursive: true });
+  const record = { port: 47100, project: join(dir, "web"), worktrees: null };
+  writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify(record));
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
+  const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates!;
+  await until(() => logs.some((line) => line.startsWith("could not read the settings")), "the settings read failed");
+  const { waiting, failures } = await updates();
+  assert.deepEqual([waiting, failures], [[{ name: "web", for: "settings" }], []]);
+  h.fail["settings.read"] = false;
+  advance(SETTINGS_RETRY_MS);
+  // Its project folder is gone, so its try ends at once.
+  await until(async () => (await updates()).failures.length === 1, "the box had its try once the settings were read");
+  await stop();
+});
+
+test("B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, { proxyUrl: "http://127.0.0.1:9", caFile: "" });
+  const kept = join(h.dir, "data");
+  const project = join(dir, "web");
+  for (const folder of [project, join(kept, "boxes", "web", "home")]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(kept, "boxes", "web", "box.json"), JSON.stringify({ port: 47100, project, worktrees: null }));
+  const mounts = [{ Type: "bind", Source: join(kept, "proxy-ca.pem"), Destination: join(kept, "proxy-ca.pem") }];
+  const before = `${JSON.stringify({ name: containerName("web"), state: "running", mounts })}\n`;
+  writeFileSync(join(dir, "podman-containers"), before);
+  const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+  writeFileSync(join(kept, "box-updates.json"), JSON.stringify({ run: null, clicks, failures: [] }));
+  const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates!;
+  await until(() => logs.some((line) => line.startsWith("box action: update web")), "the box had its try");
+  const { waiting, failures } = await updates();
+  assert.deepEqual([waiting, failures], [[{ name: "web", for: "ca" }], []]);
+  assert.equal(readFileSync(join(dir, "podman-containers"), "utf8"), before);
+
+  const own = join(dir, "own-ca.pem");
+  copyFileSync(join(import.meta.dirname, "fixtures", "ca-a.pem"), own);
+  h.setSettings({ caFile: own });
+  await until(async () => {
+    advance(UPDATE_LOOK_MS);
+    return (await updates()).waiting.length === 0;
+  }, "the box is updated");
+  // The clock stands from here on, so no deadline of the job passes.
+  await until(() => logs.includes("box action: update web: done"), "the update ended");
+  const { waiting: rest, failures: failed } = await updates();
+  assert.deepEqual([rest, failed], [[], []]);
+  assert.match(readFileSync(join(dir, "podman-containers"), "utf8"), /box-proxy-ca\.pem/);
+  await stop();
+});
+
 test("boxes rpc: without Podman on the PATH, no box list and no log line", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agentbox.boxes", {});
@@ -1305,6 +1405,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
+      updates: { run: null, waiting: [], failures: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

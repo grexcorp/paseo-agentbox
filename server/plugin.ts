@@ -10,6 +10,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  boxUpdateRpc,
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
@@ -41,7 +42,7 @@ import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from ".
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import type { CaFile } from "./ca-file";
+import type { CaFileNow } from "./ca-file";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { EnteredValueError, runConnectionTest, type ConnectionTestDeps, withEntered } from "./connection-test";
@@ -674,8 +675,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
             throw error;
           });
           await bindPair(state.status === "ready" ? (state.values as Settings) : null);
-          if (state.status === "ready") await apply(state.values as Settings, retry);
-          else log(logLine`the settings document is invalid; fix it in the plugin settings`);
+          if (state.status === "ready") {
+            await apply(state.values as Settings, retry);
+            // Only from here on a box gets the CA launches get: a box that waits for an update waits for that too.
+            void boxes.goOnUpdating();
+          } else log(logLine`the settings document is invalid; fix it in the plugin settings`);
           // Only now every read of this turn has answered.
           retries.readEnded(false);
         })
@@ -755,10 +759,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /** The same for a new box, with whether the plugin fetched it itself. */
-  async function boxCaFile(): Promise<CaFile | null> {
+  async function boxCaFile(): Promise<CaFileNow> {
     const s = connection?.settings;
-    const path = s ? await caFileFor(s) : "";
-    return path === "" ? null : { path, fetched: !s?.caFile };
+    if (!s) return "missing";
+    const path = await caFileFor(s);
+    if (path === "") return s.proxyUrl ? "missing" : null;
+    return { path, fetched: !s.caFile };
   }
 
   /** A start that comes once the stop has begun is refused, so none runs unwrapped. */
@@ -986,6 +992,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // The app's background fetch holds its box as a chat does, but nobody sees one to close.
     await appGit?.endBackground(input.name);
     return boxes.act(input, () => projectFolders(paseo));
+  });
+
+  // Never waits for a build or a box; what waits comes with the boxes answer.
+  host.handle(boxUpdateRpc, async (input) => {
+    // As for an action: the app's background fetch is not to keep the box waiting.
+    if (input.ask === "update") await appGit?.endBackground(input.name);
+    return boxes.update(input);
   });
 
   // Answers at once; the build's progress comes with the boxes answer's image line.

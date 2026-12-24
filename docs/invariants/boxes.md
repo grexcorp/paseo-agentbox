@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -236,7 +236,7 @@ The action call answers at once (well before a slow program ends) with `ok` or `
 A box has at most one job under way and at most 4 run at once: a request for a box with a job under way is `busy`, any
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
-it.
+it; of the updates that ended only those that ended `done`, as the answer's `updates` says the rest (B40).
 
 **Test:**
 
@@ -295,8 +295,8 @@ can't be pressed, and neither can any in the opened row; no preview) from the mo
 read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
 reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
-While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
-minute.
+While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
+is read every 2 seconds, else every minute.
 A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
@@ -1383,3 +1383,96 @@ is not busy (B9). An opened row says when the box has another number than is set
   opened row's each further one", "B197: a box with another number of previews than set says so in its opened row; one
   without a preview, or while the setting is not read, says nothing", "B197: a further preview port that is taken names
   the other way out, a lower number; the first one does not" (`test/boxes.view.test.ts`)
+
+### B40
+
+*Update* of a box and *Update All* go through one queue (`server/box-updates.ts`), asked for through
+`agentbox.boxes.update`. An update is *Set Up Again* (B30) with another image: a click's takes the image that is there
+while it is younger than `RECENT_IMAGE_MS`, else a new build; *Update All* builds exactly once, then each of its boxes
+takes the image that is there, also one that waits for days. The queue starts each update as a job of its box
+(`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
+(B32): no button and no file updates a box something runs in.
+
+- **Waiting.** While a box waits, every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
+  Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
+  then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
+- **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
+  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one is under way starts nothing.
+- **The boxes of a run** are those of the list at the click, the shared box and boxes without a project too. One without a
+  record or whose project folder is gone is passed over and named (`skipped`).
+- **Kept in `box-updates.json`:** what waits, how far the run is, and each box's failed update. What the user asks for
+  counts once it is written, and is refused (`notSaved`) when that fails; what happened to a box counts at once and is
+  written again at each look, and at the plugin's stop, until that works. A file that can't be read is not written over
+  and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
+- **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
+  are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
+  only once the settings were read and applied, so a new box gets the CA launches get.
+- **The proxy's CA** is never taken from a box by an update. While launches are to get one and none can be had (the proxy
+  was never reached at this address, or the CA file is gone or can't be used), a box whose container mounts it (`mountsCa`)
+  stays as it is and waits (`ca`), without a failure: looked at before a build, and again with the box held alone. No
+  such box is tried again until there is a CA (`BuiltInBoxes.caReady`, asked at each look without Podman). A box
+  without the CA is updated, and so is every box once the settings name neither a proxy nor a CA file. *Set Up Again* goes
+  on without the CA, as someone chose it.
+- **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
+  is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
+  reason, and no further box is touched.
+- **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
+  leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
+  (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
+  queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
+- **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
+  or the last one failed (but for a box without a network, which is stopped first), else in the opened row. How a box
+  is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
+  only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
+  row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
+  build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
+  offered, and the tab says that it isn't known. *Update All* is offered only while it can start something; its row
+  spins only while something of the run moves by itself, and the list is then read every 2 s, not while all that is
+  left is to wait for boxes in use, for the proxy's CA, or for the settings (`settings`) while the queue is on hold.
+  The row counts and names the run's boxes alone; without a run it ends the waiting of several clicks at once. It
+  stays while the box list can't be read.
+
+**Test:**
+
+- "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
+  another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
+  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: what
+  waits outlives a restart: the box in use is updated once it is free, without another build", "B40: a restart during the
+  build begins the run anew with a build, and no box was touched before", "B40: a restart during the swap goes on with the
+  boxes that are left, and the one cut off is no failure", "B40: a box that fails doesn't hold up the others; its reason
+  and time stay over a restart, are not tried again by themselves, and go with the next success", "B40: a build that fails
+  stands once at the run, also after a restart, and no box is touched", "B40: a run whose image went meanwhile and can't be
+  built again ends once at the run, not at each box", "B40: waiting ends for one box and for all, and those boxes stay as
+  they are", "B40: a deleted box leaves the queue, and a new one of its name inherits neither its waiting nor its failure",
+  "B40: a delete that ends halfway is not followed by an update of the box, and its reason stays", "B40: a queue that could
+  not be read at the start goes on once it can be, also with a run cut off in its build",
+  "B40: the user's own actions go on during a run: a job stays free, and a box with another job is updated after it", "B40:
+  a program without a session is asked for seldom, not at every look, and the box follows once it ended", "B40: a click
+  that can't be written is refused and changes nothing; what happened to a box is written once that works again", "B40: a
+  file that is no queue is none, with a log line; one that can't be read is not written over", "B40: an update is no action
+  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
+  waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
+  the one new image", "B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made
+  again", "B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on",
+  "B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on",
+  "B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA" (`test/box-updates.test.ts`)
+- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", "B40: while the
+  settings can't be read a box that waits is not updated, as it would lose the proxy's CA",
+  "B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one"
+  (`test/boxes-interface.test.ts`)
+- in `test/box-mode/set-up-again.test.ts` (B30's test with a real Podman): what `mountsCa` reads, over the socket too
+- "B40: a box with an update has Update as its row's one button and what it had before in the opened row; without one
+  Update stands there", "B40: a box that waits says so quietly and, opened, for what; its waiting can be ended, and a
+  press shows at once", "B40: a box's failed update stays in its row's line, says why under it until closed, and when and
+  why in the opened row, also while it waits again", "B40: while a box is updated its row's button is Update, which
+  can't be pressed, and it stands there only once", "B40: the waiting of several boxes ends at once also without a
+  run, beside what became of the last one", "B40: the row of Update All stays while the box list can't be read, as its
+  answer still says how far it is", "B40: Update All stands at the list's head while it can start something: with a
+  box, what waits known and no run under way", "B40: Update All's row says how far it is in one sentence, spins
+  only while something moves, and ends the waiting of all", "B40: what became of Update All stands for a day; a failed
+  build says once why, until the next run; unknown updates say so", "B40: a refused update says why where it was asked
+  for, until closed: at its box, or in a row of Update All's own", "B40: the list is read fast while an update moves by
+  itself, else at its usual pace, also while a box in use waits", "B40: the dialogs of Update and Update All say how long
+  it takes, what stays and goes, and that work is never cut off; Update All's also what is downloaded and the disk
+  space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
+  All ask first" (`test/boxes.view.test.ts`)

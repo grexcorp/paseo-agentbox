@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
@@ -149,6 +149,7 @@ export interface HeadAction {
 export function Section({
   title,
   action = null,
+  before = null,
   fold = null,
   info = null,
   reading = null,
@@ -157,6 +158,8 @@ export function Section({
 }: {
   title: string;
   action?: HeadAction | null;
+  /** A second press for the whole section, left of `action`, such as updating every box of the list. */
+  before?: HeadAction | null;
   fold?: { open: boolean; onToggle(): void } | null;
   info?: HeadInfo | null;
   /** While it is read for the first time: the grey rows in its card's place. */
@@ -176,6 +179,7 @@ export function Section({
     minHeight: TARGET[sizing],
     marginVertical: (scale.px(ROW.chevron) - TARGET[sizing]) / 2,
   } as const;
+  const heads = [before, action].filter((head) => head !== null);
   // Beside an info sign the title is as wide as its words, so the sign follows them.
   const flexGrow = info === null ? 1 : 0;
   const name =
@@ -237,29 +241,24 @@ export function Section({
             </Pressable>
           </View>
         )}
-        {action === null ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={action.said === undefined ? action.label : `${action.label}. ${action.said}`}
-            accessibilityState={{ disabled: action.busy === true, busy: action.busy === true }}
-            disabled={action.busy === true}
-            onPress={action.onPress}
-            style={({ pressed }) => ({
-              ...target,
+        {heads.length === 0 ? null : (
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              flexShrink: 1,
+              justifyContent: "flex-end",
+              columnGap: SPACE.l,
+              // Where they break into lines, what a finger hits of one ends where that of the next begins.
+              rowGap: TARGET[sizing] - scale.px(ROW.chevron),
               marginLeft: "auto",
               marginRight: ROW_PADDING + 1,
-              opacity: pressed ? 0.6 : 1,
-            })}
+            }}
           >
-            <Text style={words}>{action.said ?? action.label}</Text>
-            <View style={{ width: scale.px(ROW.chevron), alignItems: "center" }}>
-              {action.busy === true ? (
-                <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />
-              ) : (
-                <Icon name={action.icon} size={scale.px(ROW.chevron)} color={quiet} />
-              )}
-            </View>
-          </Pressable>
+            {heads.map((head) => (
+              <HeadPress key={head.label} action={head} words={words} target={target} theme={theme} />
+            ))}
+          </View>
         )}
       </View>
       {info === null ? null : (
@@ -269,6 +268,40 @@ export function Section({
       )}
       {fold === null ? body : <SoftPart open={fold.open}>{body}</SoftPart>}
     </View>
+  );
+}
+
+/** One press at the right end of a section's head (`HeadAction`): its words, then its icon. */
+function HeadPress({
+  action,
+  words,
+  target,
+  theme,
+}: {
+  action: HeadAction;
+  words: TextStyle;
+  target: ViewStyle;
+  theme: PluginTheme;
+}) {
+  const icon = typeScale(theme.fontSize).px(ROW.chevron);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={action.said === undefined ? action.label : `${action.label}. ${action.said}`}
+      accessibilityState={{ disabled: action.busy === true, busy: action.busy === true }}
+      disabled={action.busy === true}
+      onPress={action.onPress}
+      style={({ pressed }) => ({ ...target, opacity: pressed ? 0.6 : 1 })}
+    >
+      <Text style={words}>{action.said ?? action.label}</Text>
+      <View style={{ width: icon, alignItems: "center" }}>
+        {action.busy === true ? (
+          <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />
+        ) : (
+          <Icon name={action.icon} size={icon} color={quietTextColor(theme.colors)} />
+        )}
+      </View>
+    </Pressable>
   );
 }
 

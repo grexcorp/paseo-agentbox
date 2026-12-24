@@ -35,7 +35,7 @@ list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`,
 last connection test in `client/connection-state.ts`, the setup lines in `client/setup-view.ts` (and
 `client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field
 anywhere else, however it is written.
-Five more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
+Five more things have one source each: how a box is with its updates (one is there, it waits, the last one failed) is `BoxUpdate` in `client/box-state.ts`, which
 the row's line (*Update available*) and the opened row both take; the switch Messages between projects is the phase's
 `messagesOn` (`phaseView`), which the switch and its line, the checklist, the tile, the threads' note, the Connections
 sheet and the route module (a route's Off, the listener's comparison) take, so no two of them disagree; whether messages
@@ -81,7 +81,8 @@ whose pill says At limit or Not working, or one that needs a look while another 
   raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside
   the thing's state module is refused, however the field is read; other fields and look-alikes pass"
   (`test/import-allowlist.test.ts`)
-- "one image state per box: its row's line and its opened row say the same, for every box, job and action sent", "one
+- "one state of a box's updates: its row's line, its buttons and its opened row say the same, for every box, job,
+  answer and call sent", "one
   state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step says
   why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the daemon
   judged it"

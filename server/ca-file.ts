@@ -3,6 +3,11 @@ import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { logLine, outside, type LogText } from "./log-text";
 
+/** The CA the plugin fetched from the proxy, in its data folder (`ProxyCaStore`). */
+export const PROXY_CA_FILE = "proxy-ca.pem";
+/** The copy of the CA's certificates in the plugin's data folder that boxes outside box mode mount. */
+export const BOX_CA_FILE = "box-proxy-ca.pem";
+
 /** The CA file launches get now. */
 export interface CaFile {
   /** The path the launches' variables name. */
@@ -10,6 +15,9 @@ export interface CaFile {
   /** The plugin fetched it from the proxy into its own data folder; else a setting names it, which every app can change. */
   fetched: boolean;
 }
+
+/** The CA file launches get now; `missing` while there is to be one and none can be had; null when there is to be none. */
+export type CaFileNow = CaFile | "missing" | null;
 
 /** The certificates of a CA file as PEM text written anew, or why there are none: a sentence's end, never its content. */
 type Certificates = { ok: true; pem: string } | { ok: false; why: LogText };

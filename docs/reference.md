@@ -191,6 +191,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
   ([Setup](setup.md#built-in-boxes)).
+- `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
+  failed update, so a restart goes on with them.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-waiting.json` and `claude-model-checks.json`: the usage checks of the Claude accounts,
   the agents moved or waiting and the switch log, without any text of an agent and without a token
@@ -285,7 +287,14 @@ box mode its check *Box mode* is yellow while the host's files are older than th
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
 boxes no project's folder names (the box `none` as *Shared box*, used by what starts without a project), left out
 while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
-there reads it again.
+there reads it again; left of it stands *Update All…* while there is a box and no such run is under way
+([Setup](setup.md#update-boxes)).
+
+While *Update All* is under way a section *Updates* stands above the boxes, with one row: that the image is built, then how
+far it is (*12 of 41 updated, 3 waiting*), *Stop Waiting*, and opened which boxes are in use and which can't be
+updated. It stays there while the box list can't be read, and it also stands there while several boxes wait without
+such a run.
+Once it is through, the row says for a day how it ended; one whose image build failed says why until the next begins.
 
 The tab's text follows Paseo's Interface size (Settings > Appearance), as the other tabs of the plugin do: its
 buttons, marks, icons and the dialogs' text fields grow with it, its paddings and gaps stay. Paseo before 0.21 gives no
@@ -296,17 +305,19 @@ Some parts that open and close move softly (a quarter of a second); which places
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name after the icon of a box). Under the name stands one quiet line: the box's state with its dot (*Running*, *Stopped*,
 *No network*, *Not working* when Podman reports the box as `dead`, or with a spinner what a job under way does, such as
-*Stopping…*), and *Update available* while the box runs an older image. A project without a box says *No box yet*, or why
+*Stopping…*), then *Update available* while the box runs an older image, *Waiting to update* while its update waits, or
+*Update failed* until one succeeds. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
-At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Start*
+At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, each preview address, that the box has another number of them than set now, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Stop*, *Set Up Again…*, *Move to Group…* and *Delete
-Box…*, the last three behind a dialog each. The shared box is never offered for deletion. The delete dialog's option
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
+Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
 
@@ -314,7 +325,7 @@ An action answers at once; the row's line then shows the job under way, its butt
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
 [Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
 replaces it or ten minutes have passed: *in use* (a chat, a terminal or another program runs in the box), a refusal, or a failure; where
-the sentence does not name the cause, the opened row does (*Last error*). A call the daemon refuses (the box busy, too
+the sentence does not name the cause, the opened row does (*Last error*). A failed update's sentence comes back when the tab is opened anew, until one succeeds. A call the daemon refuses (the box busy, too
 many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the
 error ("The plugin stopped") in the opened row.
@@ -365,10 +376,11 @@ instead, never a clear.
 
 - `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
   field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
-  minutes ([how long and how many](setup.md#boxes)). A job's `state` is
+  minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused.
+  Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
+  field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them.
 - `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
@@ -379,6 +391,11 @@ instead, never a clear.
   `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
   begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
 
+- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
+  name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
+  box waits already or an *Update All* is under way, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notSaved` (the plugin
+  could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
 - `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;
   it changes nothing.

@@ -147,13 +147,14 @@ The *Boxes* tab shows each project of the host with its box: the box named like 
 (`/srv/projects/shop` has the box `shop`), its state, whether its image is current and its preview addresses, next to
 the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
 and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
-called `none`, nothing starts until you rename the folder. The tab's buttons create, set up again, stop, start and
+called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start and
 delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
 `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
-one of its actions runs, and when you press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
+one of its actions runs or an update goes on, but not while all that is left only waits, and when you
+press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
 never named by a setting:
 
 - with fixed arguments and no shell, in the folder `/`, as the daemon user;
@@ -279,7 +280,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   delete it and the plugin's images to be asked again (invariant B38).
 - **A box is up to date** when it runs the present image of this plugin version,
   `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
-  shows *Update available* until it is set up again. With an own Containerfile (below) it is the own image of
+  shows *Update available* until it is [updated](#update-boxes). With an own Containerfile (below) it is the own image of
   its text now.
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
@@ -398,6 +399,23 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   afterwards. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
+
+- <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex and your own
+  Containerfile. It does what *Set Up Again* does, with two differences: it takes the image that is there while that is
+  younger than a day (`RECENT_IMAGE_MS`) and builds one only else, and a box in use isn't refused but waits, and is updated
+  by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates every box
+  the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above the list says
+  how far it is, and the tab's other buttons work as always. That row also ends the waiting of several boxes you
+  updated one by one.
+  Nothing that runs is ever ended for an update: a box waits as long as an agent, a terminal, a service or another
+  program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
+  waiting of one box, or in the row above the list that of all; those boxes stay as they are.
+  An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays as it is
+  and waits, and its opened row says so. *Set Up Again* goes on without it.
+  A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
+  while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
+  once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
+  can't be updated; *Update All* passes it over and names it. The exact rules: invariant B40.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
 
@@ -1271,7 +1289,7 @@ as `BOX_MODE_FILES_VERSION`. A box mode whose starter hands on none, as one set 
   daemon runs. The plugin itself is Paseo's: it may have the new version already, the message says so, and the next
   `update` goes on from there. After a power loss the next `update` or `off` puts everything back first.
 - When the network guard's script changed, `update` ends with the `sudo` command that loads it. When a new image comes
-  with the version, the *Boxes* tab offers *Set Up Again*.
+  with the version, the *Boxes* tab offers [*Update…*](#update-boxes).
 
 `off` still goes back to before `on`, also to the plugin of that time.
 

@@ -1,0 +1,859 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import fc from "fast-check";
+import { BoxActions } from "../server/box-actions";
+import type { BoxCommand } from "../server/box-command";
+import type { FreshImage } from "../server/box-image";
+import { aloneOnBox, JOB_FILE, sessionHolds, SESSIONS_FOLDER } from "../server/box-lock";
+import type { BoxSource } from "../server/box-source";
+import { BoxUpdates, UPDATE_LOOK_MS, UPDATE_TRY_AGAIN_MS, UPDATES_FILE } from "../server/box-updates";
+import { Boxes, boxStateFolder } from "../server/boxes";
+import type { BoxOutcome, BuiltInBoxes } from "../server/built-in-boxes";
+import { BOX_CA_FILE, type CaFileNow } from "../server/ca-file";
+import { DataFolder } from "../server/data-dir";
+import { hostProfile } from "../server/host-profile";
+import { Lifetime } from "../server/lifetime";
+import { holderOf } from "../server/lock-reader.mjs";
+import { outside } from "../server/log-text";
+import { containerName } from "../server/podman-boxes";
+import { BUILD_FAILED, boxActionPlan, PODMAN_STEP_REFUSED } from "../shared/box-actions";
+import { BOX_IMAGE } from "../server/box-image";
+import { boxUpdatesSchema, type BoxUpdateInput } from "../shared/box-updates";
+import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
+import { until } from "./harness";
+import { manualClock } from "./manual-clock";
+import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
+
+/*
+ * Invariant B40: *Update* and *Update All*. The queue (`server/box-updates.ts`) with the real jobs (`BoxActions`), the
+ * real lock (`server/box-lock.ts`) and a real data folder; only what Podman does is a stand-in here: a build, and a swap
+ * that notes when the box was in use. The last test runs all of it with the Podman stand-in.
+ */
+
+const params = propertyOptions({ seed: 20261224, numRuns: 60 });
+
+/** The host, which outlives the plugin: its boxes with the image each runs, their sessions, and the data folder. */
+function host(names: readonly string[]) {
+  const dir = tempDir("av-box-updates-");
+  const boxes = new Map(names.map((name) => [name, 0]));
+  const h = {
+    dir,
+    boxes,
+    /** The newest image, each build makes the next. */
+    image: 0,
+    builds: 0,
+    /** How often an image was asked for, each a build or one joined. */
+    asks: 0,
+    swaps: [] as string[],
+    /** The boxes swapped while in use: never any. */
+    broken: [] as string[],
+    /** Boxes in which a program without a session runs. */
+    byHand: new Set<string>(),
+    noFolder: new Set<string>(),
+    failing: new Map<string, BoxOutcome>(),
+    /** Whether the proxy's CA can be had, the boxes that have it, and how often an update wanted it in vain. */
+    ca: true,
+    withCa: new Set<string>(),
+    noCa: 0,
+    buildFails: false,
+    /** Holds each build, or each swap, until opened. */
+    buildGate: Promise.resolve(),
+    swapGate: Promise.resolve(),
+    mostAtOnce: 0,
+    state: (name: string) => join(dir, "boxes", name),
+    session: (name: string) => join(dir, "boxes", name, SESSIONS_FOLDER, String(process.pid)),
+    /** A start in the box, as the own starter does it: its file first, then the look for a job; false when it has to wait. */
+    use(name: string): boolean {
+      mkdirSync(join(h.state(name), SESSIONS_FOLDER), { recursive: true });
+      writeFileSync(h.session(name), holderOf(process.pid)!);
+      if (!existsSync(join(h.state(name), JOB_FILE))) return true;
+      rmSync(h.session(name));
+      return false;
+    },
+    leave: (name: string) => rmSync(h.session(name), { force: true }),
+    file: () => JSON.parse(readFileSync(join(dir, UPDATES_FILE), "utf8")) as Record<string, unknown>,
+  };
+  return h;
+}
+type Host = ReturnType<typeof host>;
+
+/** The plugin started on `h`. */
+async function plugin(h: Host) {
+  const time = manualClock();
+  const lifetime = new Lifetime({ clock: time.clock });
+  const logs: string[] = [];
+  const p = { diskFull: false, dead: false };
+  const data = new DataFolder(h.dir, {
+    land: (write) => (p.dead || p.diskFull ? Promise.reject(new Error("no write")) : lifetime.land(write)),
+  });
+  let building: Promise<FreshImage> | null = null;
+  const stopped: FreshImage = { ok: false, failure: "stopped with the plugin" };
+  const fresh = (): Promise<FreshImage> => {
+    h.asks++;
+    return (building ??= (async (): Promise<FreshImage> => {
+      h.builds++;
+      await h.buildGate;
+      if (p.dead) return stopped;
+      if (h.buildFails) return { ok: false, failure: BUILD_FAILED };
+      h.image++;
+      return { ok: true, image: String(h.image) };
+    })().finally(() => (building = null)));
+  };
+  let swapping = 0;
+  const renew = async (name: string, _ms: number, from: string): Promise<BoxOutcome> => {
+    const held = await sessionHolds(h.state(name));
+    if (held !== null) return held;
+    if (!h.boxes.has(name)) return { kind: "failed", failure: "noContainer", reason: outside("no container") };
+    if (!h.ca && h.withCa.has(name)) {
+      h.noCa++;
+      return { kind: "failed", failure: "noCa", reason: outside("no CA") };
+    }
+    if (from === "build" || h.image === 0) {
+      const built = await fresh();
+      if (!built.ok)
+        return { kind: "failed", failure: "imageBuildFailed", reason: outside("image build"), build: true };
+    }
+    return aloneOnBox(
+      h.state(name),
+      async () => {
+        if (h.byHand.has(name)) return { kind: "inUse" };
+        h.mostAtOnce = Math.max(h.mostAtOnce, ++swapping);
+        const inUse = () => {
+          if (existsSync(h.session(name))) h.broken.push(name);
+        };
+        inUse();
+        await h.swapGate;
+        await new Promise((resolve) => setImmediate(resolve));
+        swapping--;
+        if (p.dead) return { kind: "failed", failure: "stopped", reason: outside("stopped") };
+        const failing = h.failing.get(name);
+        if (failing !== undefined) return failing;
+        h.swaps.push(name);
+        h.boxes.set(name, h.image);
+        return { kind: "done" };
+      },
+      "wait",
+    );
+  };
+  const builtIn = {
+    renew,
+    remove: async (name: string) => {
+      if (h.failing.has(name)) return h.failing.get(name);
+      h.boxes.delete(name);
+      return { kind: "done" };
+    },
+    create: async (name: string) => {
+      h.boxes.set(name, h.image);
+      return { kind: "done" };
+    },
+    alreadyThere: async () => null,
+    caReady: async () => h.ca,
+    notUpdatable: async (name: string) =>
+      !h.boxes.has(name) ? "noRecord" : h.noFolder.has(name) ? "noProjectFolder" : null,
+  } as unknown as BuiltInBoxes;
+  const source = {
+    read: async () => ({ available: true, boxes: [...h.boxes.keys()].map((name) => ({ name })) }),
+  } as unknown as BoxSource;
+  const command = {
+    get stopping() {
+      return p.dead;
+    },
+  } as BoxCommand;
+  const now = () => time.clock.wall().getTime();
+  const log = (line: string) => void logs.push(line);
+  const actions: BoxActions = new BoxActions({
+    command,
+    source,
+    builtIn,
+    stateFolder: h.state,
+    log,
+    now,
+    ended: (job, outcome) => updates.ended(job, outcome),
+  });
+  const updates = new BoxUpdates({
+    actions,
+    image: { fresh },
+    source,
+    builtIn,
+    stateFolder: h.state,
+    data,
+    lifetime,
+    log,
+    now,
+  });
+  const running = () => actions.list().filter(({ state }) => state === "running");
+  /** Until nothing goes on by itself: no look, build, write or job. */
+  const quiet = async () => {
+    do {
+      await updates.settled();
+      await actions.settled();
+      await updates.settled();
+    } while (running().length > 0);
+  };
+  const view = async () => {
+    const answer = await updates.answer();
+    assert.ok(answer);
+    return boxUpdatesSchema.parse(answer);
+  };
+  await updates.begin();
+  return Object.assign(p, {
+    updates,
+    actions,
+    logs,
+    running,
+    quiet,
+    view,
+    ask: (input: BoxUpdateInput) => updates.ask(input),
+    /** The next look, or `ms` of them, and what follows. */
+    /** How many timers of the queue wait to fire. */
+    timers: () => time.pending(),
+    pass: async (ms = UPDATE_LOOK_MS) => {
+      time.advance(ms);
+      await quiet();
+    },
+    /** The daemon ends: nothing of it lands any more. What it held goes on into nothing. */
+    end: () => {
+      p.dead = true;
+      lifetime.begin();
+    },
+  });
+}
+
+/** A gate and what opens it. */
+function gate(): { shut: Promise<void>; open: () => void } {
+  let open = () => {};
+  const shut = new Promise<void>((resolve) => (open = resolve));
+  return { shut, open };
+}
+
+const all = { ask: "updateAll" } as const;
+const one = (name: string) => ({ ask: "update", name }) as const;
+const many = (n: number) => Array.from({ length: n }, (_, i) => `box-${i}`);
+const refusedRun: BoxOutcome = { kind: "refused", step: "run", code: 125 };
+
+test("B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without another build", async () => {
+  const h = host(many(41));
+  const used = ["box-0", "box-7", "box-40"];
+  for (const name of used) assert.ok(h.use(name));
+  const p = await plugin(h);
+  const held = gate();
+  h.swapGate = held.shut;
+  assert.deepEqual(await p.ask(all), { ok: true });
+  await until(() => h.mostAtOnce === 2, "two boxes are being swapped");
+  held.open();
+  await p.quiet();
+  let { run, waiting } = await p.view();
+  assert.equal(h.builds, 1);
+  assert.equal(h.swaps.length, 38);
+  assert.equal(new Set(h.swaps).size, 38);
+  assert.equal(h.mostAtOnce, 2);
+  assert.deepEqual([run?.phase, run?.total, run?.updated, run?.waiting, run?.inUse], ["swap", 41, 38, 3, used]);
+  assert.deepEqual(
+    waiting,
+    used.map((name) => ({ name, for: "use" })),
+  );
+  // A second click meanwhile starts nothing new.
+  assert.deepEqual(await p.ask(all), { ok: true });
+  h.leave("box-7");
+  await p.pass();
+  assert.deepEqual([h.builds, h.swaps.length, h.swaps.at(-1)], [1, 39, "box-7"]);
+  h.leave("box-0");
+  h.leave("box-40");
+  await p.pass();
+  ({ run, waiting } = await p.view());
+  assert.deepEqual([h.builds, h.swaps.length, waiting], [1, 41, []]);
+  assert.deepEqual([run?.phase, run?.updated, run?.waiting], ["done", 41, 0]);
+  assert.ok(run?.endedAt);
+  await p.pass();
+  assert.equal(p.timers(), 0, "with nothing to wait for no look is set");
+  assert.deepEqual(h.broken, []);
+});
+
+test("B40: Update takes one box, also one that is in use waits, and a click on one that waits changes nothing", async () => {
+  const h = host(["a", "b"]);
+  h.image = 1;
+  h.use("a");
+  const p = await plugin(h);
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  assert.deepEqual(await p.ask(one("b")), { ok: true });
+  await p.quiet();
+  assert.deepEqual(h.swaps, ["b"]);
+  assert.deepEqual((await p.view()).waiting, [{ name: "a", for: "use" }]);
+  h.leave("a");
+  await p.pass();
+  assert.deepEqual([h.swaps, (await p.view()).waiting, h.builds], [["b", "a"], [], 0]);
+  // The refused: a box without a record, and one whose project folder is gone.
+  h.noFolder.add("b");
+  assert.deepEqual(await p.ask(one("c")), { ok: false, reason: "noRecord" });
+  assert.deepEqual(await p.ask(one("b")), { ok: false, reason: "noProjectFolder" });
+});
+
+test("B40: Update All names the boxes it can't update, and starts nothing when there is none it can", async () => {
+  const h = host(["a", "b"]);
+  h.noFolder.add("b");
+  const p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  const { run } = await p.view();
+  assert.deepEqual([run?.total, run?.updated, run?.skipped], [1, 1, [{ name: "b", why: "noProjectFolder" }]]);
+  h.noFolder.add("a");
+  assert.deepEqual(await p.ask(all), { ok: false, reason: "noBoxes" });
+  assert.equal(h.builds, 1);
+});
+
+test("B40: what waits outlives a restart: the box in use is updated once it is free, without another build", async () => {
+  const h = host(["a", "b", "c"]);
+  h.use("a");
+  h.use("b");
+  let p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  assert.deepEqual(h.swaps, ["c"]);
+  p.end();
+  p = await plugin(h);
+  await p.quiet();
+  assert.deepEqual(
+    (await p.view()).waiting.map(({ name }) => name),
+    ["a", "b"],
+  );
+  h.leave("a");
+  h.leave("b");
+  await p.pass();
+  assert.deepEqual([h.builds, h.swaps.slice(1).sort()], [1, ["a", "b"]]);
+  assert.equal((await p.view()).run?.phase, "done");
+});
+
+test("B40: a restart during the build begins the run anew with a build, and no box was touched before", async () => {
+  const h = host(["a", "b"]);
+  const held = gate();
+  h.buildGate = held.shut;
+  let p = await plugin(h);
+  await p.ask(all);
+  assert.deepEqual((await p.view()).waiting, [
+    { name: "a", for: "build" },
+    { name: "b", for: "build" },
+  ]);
+  p.end();
+  held.open();
+  await p.quiet();
+  assert.deepEqual([h.swaps, h.image], [[], 0]);
+  p = await plugin(h);
+  await p.quiet();
+  assert.deepEqual([h.builds, h.image, h.swaps.sort()], [2, 1, ["a", "b"]]);
+  assert.equal((await p.view()).run?.phase, "done");
+});
+
+test("B40: a restart during the swap goes on with the boxes that are left, and the one cut off is no failure", async () => {
+  const h = host(many(5));
+  const held = gate();
+  let p = await plugin(h);
+  h.swapGate = held.shut;
+  await p.ask(all);
+  await until(() => p.running().length === 2, "two boxes are being swapped");
+  const { run } = await p.view();
+  assert.deepEqual([run?.updating, run?.waiting], [2, 3]);
+  p.end();
+  held.open();
+  await p.quiet();
+  assert.deepEqual(h.swaps, []);
+  p = await plugin(h);
+  await p.quiet();
+  assert.deepEqual([h.builds, h.swaps.sort()], [1, many(5)]);
+  assert.deepEqual((await p.view()).failures, []);
+});
+
+test("B40: a box that fails doesn't hold up the others; its reason and time stay over a restart, are not tried again by themselves, and go with the next success", async () => {
+  const h = host(["a", "b", "c"]);
+  h.failing.set("a", refusedRun);
+  let p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  const failure = { name: "a", reason: PODMAN_STEP_REFUSED.run, at: "2026-01-01T00:00:00.000Z" };
+  let view = await p.view();
+  assert.deepEqual([h.swaps.sort(), view.failures], [["b", "c"], [failure]]);
+  assert.deepEqual([view.run?.phase, view.run?.updated, view.run?.failed], ["done", 2, 1]);
+  p.end();
+  p = await plugin(h);
+  h.failing.delete("a");
+  await p.pass(3 * UPDATE_TRY_AGAIN_MS);
+  view = await p.view();
+  assert.deepEqual([h.swaps.length, view.failures], [2, [failure]]);
+  await p.ask(one("a"));
+  await p.quiet();
+  view = await p.view();
+  assert.deepEqual([h.swaps.at(-1), view.failures, view.run?.updated, view.run?.failed], ["a", [], 3, 0]);
+  // The job list says nothing of a failed update a second time.
+  h.failing.set("b", refusedRun);
+  await p.ask(one("b"));
+  await p.quiet();
+  assert.ok(!p.actions.list().some(({ name }) => name === "b"));
+  // *Set Up Again* that ends well is a new image too.
+  h.failing.delete("b");
+  assert.deepEqual(p.actions.start({ action: "renew", name: "b" }), { ok: true });
+  await p.quiet();
+  assert.deepEqual((await p.view()).failures, []);
+});
+
+test("B40: a build that fails stands once at the run, also after a restart, and no box is touched", async () => {
+  const h = host(["a", "b"]);
+  h.buildFails = true;
+  let p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  p.end();
+  p = await plugin(h);
+  await p.pass();
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([run?.phase, run?.reason, run?.left, waiting, failures], ["failed", BUILD_FAILED, 2, [], []]);
+  assert.deepEqual([h.swaps, h.builds], [[], 1]);
+});
+
+test("B40: a run whose image went meanwhile and can't be built again ends once at the run, not at each box", async () => {
+  const h = host(many(6));
+  for (const name of many(6)) h.use(name);
+  const p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  h.image = 0;
+  h.buildFails = true;
+  const held = gate();
+  h.buildGate = held.shut;
+  const before = h.asks;
+  for (const name of many(6)) h.leave(name);
+  const passed = p.pass();
+  await until(() => h.asks === before + 2, "both boxes wait for the one build");
+  held.open();
+  await passed;
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([run?.phase, waiting, failures, h.swaps], ["failed", [], [], []]);
+  assert.equal(h.builds, 2);
+});
+
+test("B40: waiting ends for one box and for all, and those boxes stay as they are", async () => {
+  const h = host(["a", "b", "c"]);
+  for (const name of ["a", "b", "c"]) h.use(name);
+  const p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  assert.deepEqual(await p.ask({ ask: "stopWaiting", name: "a" }), { ok: true });
+  assert.deepEqual(
+    (await p.view()).waiting.map(({ name }) => name),
+    ["b", "c"],
+  );
+  // One that waits by a click of its own is not the run's.
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  await p.quiet();
+  const clicked = await p.view();
+  assert.deepEqual([clicked.waiting.length, clicked.run?.waiting, clicked.run?.inUse], [3, 2, ["b", "c"]]);
+  assert.deepEqual(await p.ask({ ask: "stopWaitingAll" }), { ok: true });
+  const { run, waiting } = await p.view();
+  assert.deepEqual([run?.phase, run?.left, waiting], ["done", 3, []]);
+  for (const name of ["a", "b", "c"]) h.leave(name);
+  await p.pass();
+  assert.deepEqual(h.swaps, []);
+});
+
+test("B40: a deleted box leaves the queue, and a new one of its name inherits neither its waiting nor its failure", async () => {
+  const h = host(["a", "b", "c"]);
+  h.noFolder.add("c");
+  h.failing.set("b", refusedRun);
+  h.byHand.add("a");
+  const p = await plugin(h);
+  await p.ask(all);
+  await p.quiet();
+  assert.equal((await p.view()).failures.length, 1);
+  h.failing.clear();
+  for (const name of ["a", "b", "c"]) p.actions.start({ action: "rm", name });
+  await p.quiet();
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([run?.total, run?.skipped, waiting, failures], [0, [], [], []]);
+  for (const name of ["a", "b"]) p.actions.start({ action: "new", name, project: `prj_${name}` });
+  await p.quiet();
+  h.byHand.clear();
+  await p.pass(3 * UPDATE_TRY_AGAIN_MS);
+  assert.deepEqual([h.swaps, (await p.view()).failures], [[], []]);
+});
+
+test("B40: a delete that ends halfway is not followed by an update of the box, and its reason stays", async () => {
+  const h = host(["a", "b"]);
+  h.image = 1;
+  h.byHand.add("a");
+  const p = await plugin(h);
+  await p.ask(one("a"));
+  await p.quiet();
+  h.byHand.clear();
+  h.failing.set("a", { kind: "refused", step: "removeHome", code: 125 });
+  assert.deepEqual(p.actions.start({ action: "rm", name: "a", data: true }), { ok: true });
+  await p.quiet();
+  h.failing.clear();
+  await p.pass();
+  assert.deepEqual([h.swaps, (await p.view()).waiting], [[], []]);
+  assert.deepEqual(
+    p.actions.list().map(({ action, reason }) => [action, reason]),
+    [["rm", PODMAN_STEP_REFUSED.removeHome]],
+  );
+});
+
+test("B40: a queue that could not be read at the start goes on once it can be, also with a run cut off in its build", async () => {
+  const h = host(["a"]);
+  const held = gate();
+  h.buildGate = held.shut;
+  let p = await plugin(h);
+  await p.ask(all);
+  p.end();
+  held.open();
+  await p.quiet();
+  const file = join(h.dir, UPDATES_FILE);
+  const kept = readFileSync(file, "utf8");
+  rmSync(file);
+  mkdirSync(file);
+  p = await plugin(h);
+  await p.pass();
+  assert.equal(h.builds, 1);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, kept);
+  await p.pass();
+  assert.deepEqual([h.builds, h.swaps, (await p.view()).run?.phase], [2, ["a"], "done"]);
+});
+
+test("B40: the user's own actions go on during a run: a job stays free, and a box with another job is updated after it", async () => {
+  const h = host(many(6));
+  const p = await plugin(h);
+  const held = gate();
+  h.swapGate = held.shut;
+  await p.ask(all);
+  await p.ask(one("box-5"));
+  await until(() => p.running().length === 2, "the run has its two");
+  assert.deepEqual(p.actions.start({ action: "rm", name: "box-4" }), { ok: true });
+  assert.deepEqual(p.actions.start({ action: "renew", name: "box-3" }), { ok: true });
+  held.open();
+  await p.quiet();
+  assert.deepEqual([...new Set(h.swaps)].sort(), ["box-0", "box-1", "box-2", "box-3", "box-5"]);
+  assert.equal((await p.view()).run?.phase, "done");
+});
+
+test("B40: a program without a session is asked for seldom, not at every look, and the box follows once it ended", async () => {
+  const h = host(["a"]);
+  h.image = 1;
+  h.byHand.add("a");
+  const p = await plugin(h);
+  await p.ask(one("a"));
+  await p.quiet();
+  await p.pass();
+  const tries = () => p.logs.filter((line) => line === "box action: update a: in use").length;
+  assert.equal(tries(), 2);
+  for (let i = 0; i < 12; i++) await p.pass();
+  assert.equal(tries(), 2);
+  assert.deepEqual((await p.view()).waiting, [{ name: "a", for: "use" }]);
+  h.byHand.clear();
+  await p.pass(UPDATE_TRY_AGAIN_MS);
+  assert.deepEqual(h.swaps, ["a"]);
+});
+
+test("B40: a click that can't be written is refused and changes nothing; what happened to a box is written once that works again", async () => {
+  const h = host(["a", "b"]);
+  h.image = 1;
+  h.use("a");
+  let p = await plugin(h);
+  p.diskFull = true;
+  assert.deepEqual(await p.ask(one("a")), { ok: false, reason: "notSaved" });
+  assert.deepEqual(await p.ask(all), { ok: false, reason: "notSaved" });
+  assert.deepEqual([(await p.view()).waiting, (await p.view()).run, h.builds], [[], null, 0]);
+  p.diskFull = false;
+  await p.ask(one("a"));
+  p.diskFull = true;
+  h.leave("a");
+  await p.pass();
+  assert.deepEqual([h.swaps, (await p.view()).waiting], [["a"], []]);
+  p.diskFull = false;
+  await p.pass();
+  assert.deepEqual(h.file().clicks, []);
+  p.end();
+  p = await plugin(h);
+  await p.quiet();
+  assert.deepEqual(h.swaps, ["a"]);
+});
+
+test("B40: a file that is no queue is none, with a log line; one that can't be read is not written over", async () => {
+  const h = host(["a"]);
+  writeFileSync(join(h.dir, UPDATES_FILE), "{");
+  let p = await plugin(h);
+  assert.deepEqual(await p.view(), { run: null, waiting: [], failures: [] });
+  assert.deepEqual(p.logs, ["box updates: the queue's file is not one, so no box waits any more"]);
+  p.end();
+  rmSync(join(h.dir, UPDATES_FILE));
+  mkdirSync(join(h.dir, UPDATES_FILE));
+  p = await plugin(h);
+  assert.equal(await p.updates.answer(), null);
+  assert.deepEqual(await p.ask(all), { ok: false, reason: "notSaved" });
+  assert.equal(h.builds, 0);
+});
+
+test("B40: an update is no action a request can name", () => {
+  assert.deepEqual(boxActionPlan({ action: "update", name: "a" }), { ok: false });
+});
+
+const names = ["a", "b", "c", "d"];
+const box = fc.constantFrom(...names);
+const step = fc.oneof(
+  { weight: 3, arbitrary: fc.record({ do: fc.constant("use" as const), box }) },
+  { weight: 3, arbitrary: fc.record({ do: fc.constant("leave" as const), box }) },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant("update" as const), box }) },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant("look" as const) }) },
+  { weight: 2, arbitrary: fc.record({ do: fc.constant("turns" as const), n: fc.nat(6) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("updateAll" as const) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("restart" as const) }) },
+);
+
+test("B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that waits has its turn", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { maxLength: 40 }), async (steps) => {
+      const h = host(names);
+      h.image = 1;
+      let p = await plugin(h);
+      /** The swaps each box had when it was last asked for: it gets one more. */
+      const asked = new Map<string, number>();
+      const swapsOf = (name: string) => h.swaps.filter((swapped) => swapped === name).length;
+      for (const s of steps) {
+        if (s.do === "use") h.use(s.box);
+        else if (s.do === "leave") h.leave(s.box);
+        else if (s.do === "update") {
+          const busy = p.running().some(({ name }) => name === s.box);
+          const before = swapsOf(s.box);
+          assert.deepEqual(await p.ask(one(s.box)), { ok: true });
+          if (!busy) asked.set(s.box, before);
+        } else if (s.do === "updateAll") {
+          const idle = !["build", "swap"].includes((await p.view()).run?.phase ?? "");
+          const before = names.map((name) => [name, swapsOf(name)] as const);
+          assert.deepEqual(await p.ask(all), { ok: true });
+          if (idle) for (const [name, n] of before) asked.set(name, n);
+        } else if (s.do === "look") void p.pass();
+        else if (s.do === "turns") for (let i = 0; i < s.n; i++) await new Promise((r) => setImmediate(r));
+        else {
+          p.end();
+          await p.quiet();
+          p = await plugin(h);
+        }
+      }
+      for (const name of names) h.leave(name);
+      await p.quiet();
+      await p.pass();
+      await p.pass();
+      const { run, waiting, failures } = await p.view();
+      assert.deepEqual([h.broken, waiting, failures], [[], [], []]);
+      assert.ok(run === null || run.phase === "done", run?.phase);
+      for (const [name, before] of asked) assert.ok(swapsOf(name) > before, `${name} had its turn`);
+      p.end();
+    }),
+    params,
+  );
+});
+
+test("B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on", async () => {
+  const h = host(["a", "b", "c"]);
+  h.ca = false;
+  h.withCa.add("a").add("b");
+  let p = await plugin(h);
+  assert.deepEqual(await p.ask({ ask: "updateAll" }), { ok: true });
+  await p.quiet();
+  const waits = [
+    { name: "a", for: "ca" },
+    { name: "b", for: "ca" },
+  ];
+  const stays = async () => {
+    const { run, waiting, failures } = await p.view();
+    assert.deepEqual([h.swaps, run?.phase, run?.inUse, waiting, failures], [["c"], "swap", [], waits, []]);
+  };
+  await stays();
+  assert.equal(h.noCa, 2);
+  for (let i = 0; i < 5; i++) await p.pass();
+  await stays();
+  assert.equal(h.noCa, 2, "no box is tried while there is no CA");
+  p.end();
+  p = await plugin(h);
+  await p.quiet();
+  await stays();
+  // A click tries at once and changes nothing; its end leaves the box as it is.
+  assert.deepEqual(await p.ask({ ask: "update", name: "a" }), { ok: true });
+  await p.quiet();
+  await stays();
+  assert.deepEqual(await p.ask({ ask: "stopWaiting", name: "b" }), { ok: true });
+  h.ca = true;
+  await p.pass();
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([h.swaps, run?.phase, waiting, failures], [["c", "a"], "done", [], []]);
+  p.end();
+});
+
+/** A host with the Podman stand-in and the box `web` made on it; `start` starts the plugin's boxes anew. */
+async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null, logs: string[] = []) {
+  const root = tempDir("av-box-updates-podman-");
+  const run = join(root, "run");
+  const home = join(root, "home");
+  const web = join(root, "code", "web");
+  for (const dir of [run, home, web, join(root, "paseo", "uploads")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(run, "podman-ps.json"), "live");
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH: `${podmanFolder()}:${nodeFolder()}`,
+    XDG_RUNTIME_DIR: run,
+    HOME: home,
+    PASEO_HOME: join(root, "paseo"),
+  };
+  const start = () => {
+    const time = manualClock({ wall: Date.now() });
+    const lifetime = new Lifetime({ clock: time.clock });
+    const data = new DataFolder(join(root, "data"), lifetime);
+    const boxes = new Boxes({
+      data,
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      lifetime,
+      caFile,
+      log: (line) => logs.push(line),
+      cgroup: async () => NO_UNIT,
+    });
+    return { boxes, time, lifetime, data };
+  };
+  const p = start();
+  assert.deepEqual(
+    p.boxes.act({ action: "new", name: "web", project: "prj_web" }, async () => [{ id: "prj_web", rootPath: web }]),
+    { ok: true },
+  );
+  await p.boxes.settled();
+  await p.boxes.goOnUpdating();
+  return { p, start, root, run, web, file: join(root, "data", UPDATES_FILE) };
+}
+
+test("B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from the one new image", async () => {
+  const w = await podmanHost();
+  let { p } = w;
+  const { start, run } = w;
+  const sessions = join(boxStateFolder(p.data, "web"), SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  const session = join(sessions, String(process.pid));
+  writeFileSync(session, holderOf(process.pid)!);
+  assert.deepEqual(await p.boxes.update(all), { ok: true });
+  await p.boxes.settled();
+  let answer = await p.boxes.answer();
+  assert.deepEqual(answer.updates?.waiting, [{ name: "web", for: "use" }]);
+  assert.equal(answer.boxes[0]?.imageCurrent, false);
+  p.lifetime.begin();
+  p = start();
+  await p.boxes.goOnUpdating();
+  await p.boxes.settled();
+  assert.equal((await p.boxes.answer()).boxes[0]?.imageCurrent, false);
+  rmSync(session);
+  p.time.advance(UPDATE_LOOK_MS);
+  await p.boxes.settled();
+  answer = await p.boxes.answer();
+  assert.deepEqual([answer.boxes[0]?.imageCurrent, answer.updates?.run?.phase], [true, "done"]);
+  const builds = readFileSync(join(run, "podman-runs"), "utf8")
+    .split("\n")
+    .filter((line) => line.includes('"argv":["build"'));
+  assert.equal(builds.length, 1);
+});
+
+test("B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made again", async () => {
+  for (const data of [false, true]) {
+    const { p: before, start, file, web, run } = await podmanHost();
+    assert.deepEqual(
+      before.boxes.act({ action: "rm", name: "web", data }, async () => []),
+      { ok: true },
+    );
+    await before.boxes.settled();
+    before.lifetime.begin();
+    rmSync(web, { recursive: true });
+    // As when the daemon ended before the queue was written.
+    const clicks = [{ name: "web", since: "2026-01-01T00:00:00.000Z" }];
+    writeFileSync(file, JSON.stringify({ run: null, clicks, failures: [] }));
+    writeFileSync(join(run, "podman-image-created"), "1");
+    const p = start();
+    await p.boxes.goOnUpdating();
+    await p.boxes.settled();
+    const { boxes, updates, jobs, image } = await p.boxes.answer();
+    assert.deepEqual([boxes, updates?.waiting, updates?.failures, jobs, image?.job], [[], [], [], [], null], `${data}`);
+  }
+});
+
+test("B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on", async () => {
+  const own = join(tempDir("av-box-updates-ca-"), "ca.pem");
+  writeFileSync(own, readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8"));
+  const there: CaFileNow = { path: own, fetched: false };
+  let now: CaFileNow = there;
+  const logs: string[] = [];
+  const { p, run } = await podmanHost(async () => now, logs);
+  /** The box's container: which one, and what CA it mounts. */
+  const container = () => {
+    const [box, ...more] = readFileSync(join(run, "podman-containers"), "utf8").trim().split("\n");
+    assert.deepEqual(more, []);
+    const { name, state, image, mounts } = JSON.parse(box ?? "") as Record<string, string> & {
+      mounts: { Source: string; Destination: string }[];
+    };
+    assert.deepEqual([name, state], [containerName("web"), "running"]);
+    return { image, ca: mounts.filter((m) => m.Destination === own).map((m) => m.Source.split("/").at(-1)) };
+  };
+  const builds = () => readFileSync(join(run, "podman-runs"), "utf8").split('"argv":["build"').length - 1;
+  const jobs = () => readFileSync(join(run, "podman-runs"), "utf8").split('"argv":["rename"').length - 1;
+  const updates = async () => {
+    const { updates } = await p.boxes.answer();
+    return [updates?.waiting, updates?.failures];
+  };
+  const waits = [[{ name: "web", for: "ca" }], []];
+  assert.deepEqual(container().ca, [BOX_CA_FILE]);
+  // An old image, so each update would build one.
+  writeFileSync(join(run, "podman-image-created"), "1");
+
+  // None from the start, and an own file that is gone: no build, the box untouched.
+  for (const none of ["missing", { path: `${own}.gone`, fetched: false }] as const) {
+    now = none;
+    assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+    await p.boxes.settled();
+    assert.deepEqual([await updates(), container().ca, builds(), jobs()], [waits, [BOX_CA_FILE], 0, 0]);
+  }
+  // There when the update begins, gone once the image is built.
+  now = there;
+  writeFileSync(join(run, "podman-build"), "gate");
+  p.time.advance(UPDATE_LOOK_MS);
+  await until(() => builds() === 1, "the build runs");
+  now = { path: `${own}.gone`, fetched: false };
+  writeFileSync(join(run, "podman-build-go"), "");
+  await p.boxes.settled();
+  assert.ok(!logs.some((line) => line.includes("the proxy's CA file is not there")), logs.join("\n"));
+  assert.deepEqual([await updates(), container().ca, jobs()], [waits, [BOX_CA_FILE], 0]);
+  // There again.
+  now = there;
+  p.time.advance(UPDATE_LOOK_MS);
+  await p.boxes.settled();
+  assert.deepEqual([await updates(), container().ca, jobs()], [[[], []], [BOX_CA_FILE], 1]);
+
+  // Set Up Again is the user's own choice, and leaves the box without one; from then on an update waits for none.
+  now = "missing";
+  assert.deepEqual(
+    p.boxes.act({ action: "renew", name: "web" }, async () => []),
+    { ok: true },
+  );
+  await p.boxes.settled();
+  assert.deepEqual([container().ca, jobs()], [[], 2]);
+  assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+  await p.boxes.settled();
+  assert.deepEqual([await updates(), container().ca, jobs()], [[[], []], [], 3]);
+});
+
+test("B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA", async () => {
+  const own = join(tempDir("av-box-updates-no-proxy-"), "ca.pem");
+  writeFileSync(own, readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8"));
+  let now: CaFileNow = { path: own, fetched: false };
+  const { p, run } = await podmanHost(async () => now);
+  assert.match(readFileSync(join(run, "podman-containers"), "utf8"), /box-proxy-ca\.pem/);
+  now = null;
+  assert.deepEqual(await p.boxes.update({ ask: "update", name: "web" }), { ok: true });
+  await p.boxes.settled();
+  const { updates } = await p.boxes.answer();
+  assert.deepEqual([updates?.waiting, updates?.failures], [[], []]);
+  assert.doesNotMatch(readFileSync(join(run, "podman-containers"), "utf8"), /proxy-ca\.pem/);
+});

@@ -3,11 +3,12 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
-  type BoxAction,
+  type BoxJobAction,
   type BoxActionAnswer,
   type HomeChoice,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
+import type { BoxNotUpdatable, BoxUpdateAnswer } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
 import { quoted, SUMMARY_TEXTS, titleCase } from "./ui-texts";
@@ -28,8 +29,43 @@ const TRY_AGAIN = "That didn't work. Try again.";
 /** Where the opened row has the technical reason. */
 const TRY_OR_LOOK = "Try again, or open its row to see why.";
 
+/** What an image build downloads: the build dialog and Update All's say it alike. */
+const LOADS = {
+  label: "Downloads",
+  value:
+    "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
+};
+
+/** The boxes of an *Update All*, by how far they are. */
+type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
+
+/** What an update takes away: the dialogs of Set Up Again, Update and Update All say it alike. */
+const GOES = { label: "Goes", value: "Programs you installed in the box" };
+
+/** A refused update call, by the daemon's reason, or `error` when the call itself failed. */
+export type UpdateRefusalReason = Extract<BoxUpdateAnswer, { ok: false }>["reason"] | "error";
 /** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
+
+/** Why a box can't be updated, after what can't be done or after its name. */
+const NOT_UPDATABLE: Record<BoxNotUpdatable, string> = {
+  noRecord: "the plugin has no record of it",
+  noProjectFolder: "its project folder is gone",
+};
+
+/** A refused update call, one sentence; `shared`: of the shared box, which can't be deleted in the tab. */
+const UPDATE_REFUSALS: Record<UpdateRefusalReason, (name: string, shared?: boolean) => string> = {
+  noRecord: (name, shared = false) =>
+    `${quoted(name)} can't be updated: ${NOT_UPDATABLE.noRecord}.${shared ? "" : " Delete it and create it anew."}`,
+  noProjectFolder: (name) => `${quoted(name)} can't be updated: ${NOT_UPDATABLE.noProjectFolder}.`,
+  noList: () => "The boxes couldn't be read, so none was updated. Try again.",
+  noBoxes: () =>
+    "None of the boxes can be updated: their project folders are gone, or the plugin has no record of them.",
+  notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
+  stopping: () => TRY_AGAIN,
+  // As with an action: the opened row has the reason.
+  error: () => `That didn't work. ${TRY_OR_LOOK}`,
+};
 
 export const BOX_TEXTS = {
   noOverview: "No box overview on this host",
@@ -66,11 +102,7 @@ export const BOX_TEXTS = {
     what: "The image boxes start from is built on this computer. Boxes and agents keep running meanwhile.",
     /** What else it means, one line each under `what`. */
     takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
-    loads: {
-      label: "Downloads",
-      value:
-        "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
-    },
+    loads: LOADS,
     /** What agreeing once means for the builds after it (invariant B38). */
     later: {
       label: "From then on",
@@ -122,7 +154,8 @@ export const BOX_TEXTS = {
     stop: "Stopping…",
     start: "Starting…",
     rm: "Deleting…",
-  } satisfies Record<BoxAction, string>,
+    update: "Updating…",
+  } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
   verbs: {
     new: "create",
@@ -130,7 +163,8 @@ export const BOX_TEXTS = {
     stop: "stop",
     start: "start",
     rm: "delete",
-  } satisfies Record<BoxAction, string>,
+    update: "update",
+  } satisfies Record<BoxJobAction, string>,
 
   start: "Start",
   stop: "Stop",
@@ -167,6 +201,8 @@ export const BOX_TEXTS = {
     folder: "Project folder",
     name: "Box name",
     update: "Update",
+    /** Its last update, which failed, where `update` says something else. */
+    updateLast: "Last update",
     previews: "Preview addresses",
     state: "Reported state",
     error: "Last error",
@@ -175,7 +211,82 @@ export const BOX_TEXTS = {
   },
   /** In a box's line while it runs an older image; the opened row says what to do. */
   updateAvailable: "Update available",
-  updateHow: "Choose Set Up Again… to get it",
+  updateHow: "Choose Update… to get it",
+  /** In a box's line after an update that failed, until one succeeds; the opened row says when and why. */
+  updateFailed: "Update failed",
+  updateFailedAt: (time: string, reason: string) => `Failed ${time}: ${reason}`,
+  /** In a box's line while it waits for its update, and in the opened row what it waits for. */
+  updateWaits: "Waiting to update",
+  updateWaitsFor: {
+    build: "Waits until the new box image is built",
+    use: "Waits until nothing runs in the box: an agent, a terminal or a service still does",
+    turn: "Waits for its turn",
+    ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy and its CA file in the Agent Vault tab",
+    settings: "Waits until the plugin's settings can be read",
+  },
+  /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
+  endingWait: "Ending the wait…",
+  /** While the plugin can't read which boxes wait. */
+  updateUnknown: "Can't be done now: which boxes wait can't be read",
+  update: "Update…",
+  stopWaiting: "Stop Waiting",
+  updateTitle: (name: string) => `Update ${quoted(name)}`,
+  updateWhat:
+    "The box is set up fresh from a box image with current tools. If something runs in it, the update waits until it's free.",
+  updateFacts: [
+    { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+    GOES,
+  ],
+  updateConfirm: "Update",
+  /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
+  updateAll: {
+    section: "Updates",
+    /** The title of its row, under `section`. */
+    title: "All boxes",
+    open: "Update All…",
+    dialog: "Update All Boxes",
+    what: "One new box image is built with current tools, then each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
+    facts: [
+      { label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` },
+      LOADS,
+      { label: "Disk space", value: "A few GB more until every box is updated" },
+      { label: "Stays", value: "Your files, your chats and the preview addresses" },
+      { label: "Goes", value: "Programs you installed in the boxes" },
+    ],
+    confirm: "Update All",
+    starting: "Starting…",
+    building: "Building the box image",
+    follow: (n: number) => `${count(n, "box", "boxes")} ${n === 1 ? "follows" : "follow"}`,
+    /** How far it is, in one sentence. */
+    progress: ({ updated, total, waiting, failed, left }: Record<UpdateCount, number>) =>
+      [
+        `${updated} of ${total} updated`,
+        ...(waiting > 0 ? [`${waiting} waiting`] : []),
+        ...(failed > 0 ? [`${failed} failed`] : []),
+        ...(left > 0 ? [`${left} left as ${left === 1 ? "it was" : "they were"}`] : []),
+      ].join(", "),
+    ended: (progress: string, time: string) => `${progress} · ${time}`,
+    buildFailed: (time: string) => `Failed ${time}`,
+    /** After why the build failed. */
+    untouched: (some: boolean) => (some ? "The boxes left stay as they were." : "No box was changed."),
+    /** Why the build failed, where the image's own texts (`image.failed`) have no word for it. */
+    failed: "The box image couldn't be built. The daemon log says why.",
+    notAllowed: "The box image isn't built yet. Press Build Image… in the setup of this tab, then try again.",
+    inUse: "In use",
+    skipped: "Can't be updated",
+    skippedFor: NOT_UPDATABLE,
+    unread: "The updates can't be read",
+    unreadHint: "Which boxes wait to update isn't known right now",
+    refused: "Nothing was started",
+    /** The call itself failed, so what it did isn't known. */
+    lost: "It isn't known whether it started",
+    /** Boxes that wait by a click of their own, without an Update All under way. */
+    waits: (n: number) => `${n} boxes wait to update`,
+    /** The same, after what became of the last Update All. */
+    waitsToo: (n: number) => `${n} waiting`,
+  },
+  updateRefusals: UPDATE_REFUSALS,
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   /** Set Up Again builds the box image anew first. */
@@ -185,7 +296,7 @@ export const BOX_TEXTS = {
   setUpFacts: [
     { label: "Takes", value: BUILD_TAKES },
     { label: "Stays", value: "Your files, your chats and the preview address" },
-    { label: "Goes", value: "Programs you installed in the box" },
+    GOES,
   ],
 
   /** A refused action call, one sentence. */

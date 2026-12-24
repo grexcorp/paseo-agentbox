@@ -12,6 +12,9 @@ import { BOX_NAME_PATTERN } from "./boxes";
 /** The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). */
 export const BOX_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
+/** What a job on a box does: such an action, or an update, which only the queue of updates starts (`shared/box-updates.ts`). */
+export const BOX_JOB_ACTIONS = [...BOX_ACTIONS, "update"] as const;
+export type BoxJobAction = (typeof BOX_JOB_ACTIONS)[number];
 
 export { NO_BOX };
 
@@ -217,6 +220,11 @@ export const PODMAN_STEP_REFUSED = {
 /** A step of Podman a built-in box action runs (`PODMAN_STEP_REFUSED`). */
 export type PodmanStep = keyof typeof PODMAN_STEP_REFUSED;
 
+/** An update found no container of the box, deleted meanwhile (B40); the queue forgets the box, so the tab never shows it. */
+export const NO_CONTAINER = "the box is gone";
+/** An update would have taken the proxy's CA from the box (B40); the queue has it wait, so the tab never shows this. */
+export const NO_CA = "no CA for the box";
+
 /** Why a job failed or was refused otherwise than in use: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
   "timed out",
@@ -226,6 +234,8 @@ export const BOX_JOB_FAILURES = [
   STOPPED_WITH_PLUGIN,
   /** Built-in way: the project is gone, its last folder is not the box name, or its folder is not one a box takes. */
   "no project folder",
+  NO_CONTAINER,
+  NO_CA,
   /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
   BUILD_FAILED,
   /** Built-in way: the image is missing and the user never agreed to its build (B38). */
@@ -247,7 +257,7 @@ export const BOX_JOB_FAILURES = [
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
 export const boxJobSchema = z.object({
-  action: z.enum(BOX_ACTIONS),
+  action: z.enum(BOX_JOB_ACTIONS),
   name: z.string().regex(BOX_NAME_PATTERN),
   data: z.boolean(),
   state: z.enum(BOX_JOB_STATES),

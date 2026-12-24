@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaAnswer } from "../shared/rpc";
+import { PROXY_CA_FILE } from "./ca-file";
 import type { DataFolder, FileWrite } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
@@ -172,7 +173,7 @@ export class ProxyCaStore {
     /** The proxy URL launches use now; a fetch that ends after a change is dropped. */
     private readonly currentProxy: () => string | null = () => null,
   ) {
-    this.pemPath = join(folder.dir, "proxy-ca.pem");
+    this.pemPath = join(folder.dir, PROXY_CA_FILE);
     this.statePath = join(folder.dir, "proxy-ca.json");
     owners.own("write", () => this.idle());
   }

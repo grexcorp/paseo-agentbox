@@ -232,7 +232,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line why; the
      step's one button does it. Where it is done in another tab, the whole row leads there.
    - **Section heads:** the title and its count at the left; at the right what a press does for the whole section, such
-     as how old it is and reading it again.
+     as how old it is and reading it again; where there is a second one (*Update All…*), it stands left of that.
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
      wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
      (red). Paseo's `SettingsAction` stands only in a card without a button of the plugin's own (L13).
