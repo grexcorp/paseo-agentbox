@@ -44,7 +44,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   # The test files without a cost check, several at once, in parts of about six minutes (one job took 11 to 14). Each
-  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here.
+  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here
+  # and change the parts of the job stress with it.
   test-others-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -289,7 +290,7 @@ jobs:
           TAG: ${{ matrix.tag }}
         run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch and the start variables failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
 
-  # The whole suite in rounds, each with a new seed: CONTRIBUTING.md (top) says why and where the seed comes from;
+  # The whole suite in rounds, with new seeds: CONTRIBUTING.md (top) says why and where the seed comes from;
   # docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure. The number of rounds is
   # set here and only here: one on each push to main, so a red round shows a few minutes after the merge, and five
   # every night, when nobody waits for it. Each round runs in the parts of `npm test` that test-others-part and
