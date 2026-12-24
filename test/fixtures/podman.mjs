@@ -81,8 +81,9 @@ if (args[0] === "info") {
   process.exit(0);
 }
 // The images as Podman keeps them: each line of podman-images is one built then, and only the last line of a name still
-// has it. `podman-foreign` holds further ones, a JSON array of `{ Id, Names, Created }`; `rmi` notes what it removed in
-// podman-removed. `images` with `--format=json`, `ps` without a filter, `rmi` and the first container of an image
+// has it. `ps` with `--format=json` lists `podman-containers`, with a filter `label=` those whose `labels` have that one.
+// `podman-foreign` holds further ones, a JSON array of `{ Id, Names, Created }`; `rmi` notes what it removed in
+// podman-removed. `images` with `--format=json`, such a `ps`, `rmi` and the first container of an image
 // (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs: `after` is how many of those came before.
 const imageId = (line) => createHash("sha256").update(line).digest("hex");
 const hostImages = () => {
@@ -111,8 +112,17 @@ if (args[0] === "images" && args.includes("--format=json")) {
 }
 if (args[0] === "ps" && args.includes("--format=json")) {
   upkeep();
-  const used = (read("podman-containers") ?? "").split("\n").filter(Boolean);
-  process.stdout.write(JSON.stringify(used.map((line) => ({ ImageID: JSON.parse(line).image ?? "" }))));
+  const label = args.find((a) => a.startsWith("label="))?.slice("label=".length);
+  const listed = (read("podman-containers") ?? "")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter(({ labels }) => label === undefined || Object.hasOwn(labels ?? {}, label));
+  process.stdout.write(
+    JSON.stringify(
+      listed.map(({ id, image, state, created }) => ({ Id: id, ImageID: image ?? "", State: state, Created: created })),
+    ),
+  );
   process.exit(0);
 }
 if (args[0] === "rmi") {
@@ -250,7 +260,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.stderr.write(`${refuses} ${MARKER}\n`);
   process.exitCode = 126;
 } else if (args[0] === "rm" && containers().some((c) => c.id === args.at(-1))) {
-  keep((list) => list.filter((c) => c.id !== args.at(-1)));
+  // Without `--force` Podman removes none that runs (exit 2).
+  if (!args.includes("--force") && containers().find((c) => c.id === args.at(-1)).state === "running")
+    process.exitCode = 2;
+  else keep((list) => list.filter((c) => c.id !== args.at(-1)));
 } else if (args[0] === "ps") {
   const behavior = (read("podman-ps") ?? "").trim();
   if (behavior === "fail") process.exitCode = 125;

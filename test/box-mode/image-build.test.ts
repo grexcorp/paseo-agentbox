@@ -1,12 +1,12 @@
 // Invariant B28 with a real rootless Podman: a build has the owners of the image's files rewritten before it counts as
 // done, so the first box finds that done; a second build makes the box out of date by its image's id; and the old image
-// goes once no box uses it, a foreign one without a name never. Podman runs on a storage of this test's own, as other
+// goes once no box uses it, a foreign one without a name never, also when a helper container Podman never started keeps it. Podman runs on a storage of this test's own, as other
 // test files use the plugin's image name at the same time, and builds a small stand-in for the plugin's Containerfile.
 // Fails, never skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
 import { BOX_IMAGE, BoxImage } from "../../server/box-image";
@@ -15,8 +15,9 @@ import { boxStateFolder, BuiltInBoxes } from "../../server/built-in-boxes";
 import { DataFolder } from "../../server/data-dir";
 import { hostProfile } from "../../server/host-profile";
 import { Lifetime } from "../../server/lifetime";
-import { containerName } from "../../server/podman-boxes";
+import { containerName, HELPER_LABEL, podmanOwnReadArgv } from "../../server/podman-boxes";
 import { NO_UNIT } from "../box-fixtures";
+import { until } from "../harness";
 import { tempDir } from "../temp-dir";
 import { BOX_IMAGE_BASE, sh, testPreviewPort } from "./daemon";
 
@@ -24,6 +25,7 @@ const NAMES = [`b214-a-${process.pid}`, `b214-b-${process.pid}`] as const;
 const LIMIT_MS = 180_000;
 let base = "";
 let podman = "";
+const started: ChildProcess[] = [];
 
 before(() => {
   base = tempDir("b214-");
@@ -51,6 +53,7 @@ exec /usr/bin/podman --root "${join(base, "storage")}" --runroot "${join(base, "
 });
 
 after(() => {
+  for (const child of started) child.kill("SIGKILL");
   if (podman !== "") spawnSync(podman, ["rm", "--force", "--time=0", "--ignore", ...NAMES.map(containerName)]);
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
 });
@@ -138,6 +141,111 @@ test("B214 with a real Podman: a build leaves nothing to rewrite for the first b
     logs.filter((line) => line.includes("could not be removed")),
     [],
   );
+});
+
+test("B235 with a real Podman over its socket: a helper whose call ended before Podman made its container stays, never started; a later clean-up removes it and the old image, not a running or a foreign container", async () => {
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH: `${join(base, "bin")}:/usr/bin:/bin`,
+    LANG: "C.UTF-8",
+    HOME: join(base, "home"),
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+  };
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  const data = new DataFolder(join(base, "data-left"), { land: (write) => write() });
+  const logs: string[] = [];
+  let ahead = 0;
+  const image = new BoxImage({ command, data, log: (line) => logs.push(line), now: () => Date.now() + ahead });
+  const build = async () => {
+    assert.deepEqual(image.build(), { ok: true });
+    await image.settled();
+    assert.equal(image.job()?.state, "done", logs.join("\n"));
+    return sh(podman, ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
+  };
+  const first = await build();
+
+  const socket = join(base, "podman.sock");
+  const service = spawn(podman, ["system", "service", "--time=0", `unix://${socket}`], { stdio: "ignore" });
+  started.push(service);
+  await until(() => existsSync(socket), "the Podman service's socket", { timeoutMs: 30_000, everyMs: 100 });
+
+  // Podman is busy: its lock on the containers is held here, so the service waits with the container it is asked for.
+  const lock = join(base, "storage", "overlay-containers", "containers.lock");
+  const holder = spawn(
+    "/usr/bin/python3",
+    [
+      "-c",
+      "import fcntl, sys, time\nf = open(sys.argv[1], 'r+')\nfcntl.lockf(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(600)",
+      lock,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  started.push(holder);
+  let held = "";
+  holder.stdout.on("data", (chunk: Buffer) => (held += chunk.toString()));
+  await until(() => held.includes("held"), "the lock is held", { timeoutMs: 30_000 });
+  const own = join(base, "own-containerfile");
+  writeFileSync(own, "ARG BOX_IMAGE\n");
+  const client = spawn("/usr/bin/podman", [...podmanOwnReadArgv(own, 64 * 1024)], {
+    env: { ...daemonEnv, CONTAINER_HOST: `unix://${socket}` },
+    stdio: "ignore",
+  });
+  started.push(client);
+  const inode = `:${statSync(lock).ino} `;
+  await until(
+    () =>
+      readFileSync("/proc/locks", "utf8")
+        .split("\n")
+        .some((line) => line.includes("->") && line.includes(inode)),
+    "the service waits for the lock",
+    { timeoutMs: 60_000 },
+  );
+  // The call's time is over, as the plugin's runner ends it.
+  client.kill("SIGKILL");
+  await until(() => client.signalCode !== null, "the client ended");
+  holder.kill("SIGKILL");
+  const helpers = () =>
+    JSON.parse(sh(podman, ["ps", "--all", `--filter=label=${HELPER_LABEL}`, "--format=json"])) as Array<{
+      Id: string;
+      State: string;
+      ImageID: string;
+    }>;
+  await until(() => helpers().length === 1, "the helper's container", { timeoutMs: 60_000, everyMs: 200 });
+  const [left] = helpers();
+  assert.deepEqual([left!.State, left!.ImageID], ["created", first]);
+
+  // One set up but not started, a running one, and a foreign one that never started.
+  const make = (...args: string[]) => sh(podman, [...args, "--network=none", BOX_IMAGE, "sleep", "infinity"]).trim();
+  const initialized = make("create", `--label=${HELPER_LABEL}`);
+  sh(podman, ["init", initialized]);
+  const second = await build();
+  assert.ok(
+    second !== first && spawnSync(podman, ["image", "exists", first]).status === 0,
+    "a new one keeps its image",
+  );
+  assert.deepEqual(
+    helpers()
+      .map(({ Id }) => Id)
+      .sort(),
+    [left!.Id, initialized].sort(),
+  );
+  const running = make("run", "--detach", `--label=${HELPER_LABEL}`);
+  const foreign = make("create");
+
+  ahead = 2 * 60 * 60_000;
+  image.tidy();
+  await image.settled();
+  assert.deepEqual(
+    helpers().map(({ Id }) => Id),
+    [running],
+    logs.join("\n"),
+  );
+  assert.equal(spawnSync(podman, ["container", "exists", foreign]).status, 0);
+  assert.equal(spawnSync(podman, ["image", "exists", first]).status, 1, "the old image is gone");
+  assert.deepEqual(
+    logs.filter((line) => line.includes("could not be removed")),
+    [],
+  );
+  sh(podman, ["rm", "--force", "--time=0", running, foreign]);
 });
 
 test("B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text", async () => {

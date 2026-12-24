@@ -5,6 +5,16 @@
 - **The daemon log says why Podman failed.** When the box list, an image build or an action of a box fails, its line has
   Podman's own reason beside the exit code, and for a build the step it failed at. For your own Containerfile the step and
   the exit code are all, as the output may hold a secret.
+- **Old box images also go when Podman was busy.** With an own Containerfile, proxy CA or agent rules in box mode, short
+  helper containers could stay behind that never started and kept an old image of over 1 GB. The plugin now removes its
+  own ones that are older than an hour whenever it cleans up old images.
+
+### Good to know
+
+- **Helper containers an earlier prerelease left behind** in box mode are not recognized; remove them once by hand.
+  `podman ps --all --no-trunc --filter status=created --filter status=initialized` lists containers that never started:
+  the plugin's have an image `localhost/paseo-agentbox-box` and a command that begins with `-c`. Remove each with
+  `podman rm <id>`; the old images then go with the next clean-up.
 
 ## 1.0.0-rc.2
 
