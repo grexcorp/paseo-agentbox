@@ -206,7 +206,7 @@ export const BOX_TEXTS = {
   stopWaiting: "Stop Waiting",
   updateTitle: (name: string) => `Update ${quoted(name)}`,
   updateWhat:
-    "The box is set up fresh from a box image with current tools. If something runs in it, the update waits until nothing does.",
+    "The box is set up fresh from a box image with current tools. If it is in use, the update waits until it's free.",
   updateFacts: [
     { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
     { label: "Stays", value: "Your files, your chats and the preview address" },
@@ -219,11 +219,11 @@ export const BOX_TEXTS = {
     title: "Update All",
     open: "Update All…",
     dialog: "Update All Boxes",
-    what: "One new box image is built with current tools, then each box is set up fresh from it. A box something runs in waits until nothing does, so no work is cut off.",
+    what: "One new box image is built with current tools, then each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
     facts: [
-      { label: "Takes", value: `${BUILD_TAKES} for the image, then seconds for each box` },
+      { label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` },
       LOADS,
-      { label: "Disk space", value: "A few GB, and the old image's go once every box is updated" },
+      { label: "Disk space", value: "A few GB more until every box is updated" },
       { label: "Stays", value: "Your files, your chats and the preview addresses" },
       { label: "Goes", value: "Programs you installed in the boxes" },
     ],

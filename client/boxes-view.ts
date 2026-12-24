@@ -164,7 +164,7 @@ export interface BoxRow {
   title: string;
   /** The box name the row acts on; null when there is none to act on. */
   name: string | null;
-  /** The box's state with its dot (`boxLine`), that it can be updated (`boxUpdate`), or why there is no box. */
+  /** The box's state with its dot (`boxLine`), how it is with its updates (`BoxUpdate`), or why there is no box. */
   line: RowLine;
   /** What comes next for the box: Create Box, Update, Start, its preview, or Stop while it runs without a network. */
   button: RowButton | null;

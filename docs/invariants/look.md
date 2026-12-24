@@ -707,7 +707,8 @@ A button keeps its word while what it does is under way and only cannot be press
 with a spinner in the dot's place, so nothing jumps. What became of it stands under the row until it is dismissed
 (`RowNote`).
 A section's head is as quiet as Paseo's own. What a press does for the whole section (`HeadAction`, such as reading it
-again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; so the
+again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for both; a second press
+for the whole section stands left of it (`before`: *Update All…* in Boxes); so the
 chevron of a section that folds away stands right after its title, as in Paseo's sidebar.
 What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first, but
 open where there is nothing else to show yet (the steps to a first schedule).

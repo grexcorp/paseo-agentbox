@@ -2137,7 +2137,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  *   with the box list's store client/box-list.ts).
  * - account: the checks of each account and of each model, and whether a check found numbers and why not
  *   (client/claude-account.ts).
- * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
+ * - a box's image: whether it is current (client/box-state.ts, `BoxUpdate`), B4.
  * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`), B3.
  * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
  * - the setup lines, Podman and the image among them (client/setup-view.ts, which turns them red while the box

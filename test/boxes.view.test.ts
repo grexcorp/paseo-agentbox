@@ -1091,7 +1091,25 @@ test("one state of a box's updates: its row's line, its buttons and its opened r
           assert.equal(words.includes(BOX_TEXTS.stopWaiting), waits, r.key);
           assert.ok(!(waits && words.includes(BOX_TEXTS.update)), r.key);
           if (updates === null) assert.ok(!words.includes(BOX_TEXTS.update), r.key);
-          // No row offers the same twice.
+        }
+      },
+    ),
+    params,
+  );
+});
+
+test("no row offers the same twice: the word of its button is not in the opened row too, for every box, job and action sent", () => {
+  fc.assert(
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      anyUpdates,
+      (projects, boxes, jobs, state, updates) => {
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[], updates }), state);
+        for (const r of [...view.projects, ...view.others]) {
+          const words = [...(r.button === null ? [] : [r.button]), ...r.buttons].map((b) => b.label);
           assert.equal(new Set(words).size, words.length, `${r.key}: ${words.join(", ")}`);
         }
       },
@@ -1341,7 +1359,7 @@ test("B40: the dialogs of Update and Update All say how long it takes, what stay
     one.facts.map((f) => f.label),
     ["Takes", "Stays", "Goes"],
   );
-  assert.match(one.text, /waits until nothing does/);
+  assert.match(one.text, /waits until it's free/);
   assert.equal(updateDialog(NO_BOX).title, "Update “Shared box”");
   const all = updateDialog(null);
   assert.deepEqual([all.title, all.confirm, all.input], ["Update All Boxes", "Update All", { ask: "updateAll" }]);
