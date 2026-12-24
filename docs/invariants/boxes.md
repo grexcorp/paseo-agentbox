@@ -295,8 +295,8 @@ can't be pressed, and neither can any in the opened row; no preview) from the mo
 read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
 reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
-While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
-minute.
+While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
+is read every 2 seconds, else every minute.
 A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
@@ -1414,14 +1414,18 @@ takes the image that is there, also one that waits for days. The queue starts ea
   leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
-- **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update or the last
-  one failed (but for a box without a network, which is stopped first), else in the opened row. How a box is with its
-  updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can only stop
-  waiting, and a failure is shown until an update succeeds. *Update* and *Update All* ask in a dialog first, as programs installed in a
-  box go; before the first agreed build (B38) they open the build dialog instead. While the plugin can't read what waits
-  (`updates` null) no update is offered, and the tab says that it isn't known. *Update All* is offered only while it can
-  start something; its row spins only while something moves by itself, and the list is then read every 2 s, not while all
-  that is left is to wait for boxes in use.
+- **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
+  or the last one failed (but for a box without a network, which is stopped first), else in the opened row. How a box is
+  with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can only
+  stop waiting, and one that can't be updated (`cannot`) says why and is offered no update. A failure is shown until an
+  update succeeds, while the box waits again only in its opened row; one that ended after the list was read is still
+  under way (B19), as the list may show the box in its swap. *Update* and *Update All* ask in a dialog first, as
+  programs installed in a box go; before the first agreed build (B38) they open the build dialog instead. While the
+  plugin can't read what waits (`updates` null) no update is offered, and the tab says that it isn't known. *Update All*
+  is offered only while it can start something; its row spins only while something of the run moves by itself, and the
+  list is then read every 2 s, not while all that is left is to wait for boxes in use, or for the settings (`settings`)
+  while the queue is on hold. The row counts and names the run's boxes alone; without a run it ends the waiting of
+  several clicks at once. It stays while the box list can't be read.
 
 **Test:**
 
@@ -1451,7 +1455,11 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - "B40: a box with an update has Update as its row's one button and what it had before in the opened row; without one
   Update stands there", "B40: a box that waits says so quietly and, opened, for what; its waiting can be ended, and a
   press shows at once", "B40: a box's failed update stays in its row's line, says why under it until closed, and when and
-  why in the opened row; waiting again it waits", "B40: Update All stands at the list's head while it can start something:
+  why in the opened row, also while it waits again", "B40: a box that can't be updated is offered no update, and its opened
+  row says why", "B40: an update that failed after the list was read is under way until the next read, so no box shows as
+  gone in its swap", "B40: while a box is updated its row's button is Update, which can't be pressed, and it stands there
+  only once", "B40: the waiting of several boxes ends at once also without a run, beside what became of the last one", "B40:
+  the row of Update All stays while the box list can't be read, as its answer still says how far it is", "B40: Update All stands at the list's head while it can start something:
   with a box, what waits known and no run under way", "B40: Update All's row says how far it is in one sentence, spins
   only while something moves, and ends the waiting of all", "B40: what became of Update All stands for a day; a failed
   build says once why, until the next run; unknown updates say so", "B40: a refused update says why where it was asked

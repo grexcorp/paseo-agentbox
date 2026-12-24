@@ -1346,7 +1346,7 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
   const updates = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).updates!;
   await until(() => logs.some((line) => line.startsWith("could not read the settings")), "the settings read failed");
   const { waiting, failures } = await updates();
-  assert.deepEqual([waiting, failures], [[{ name: "web", for: "turn" }], []]);
+  assert.deepEqual([waiting, failures], [[{ name: "web", for: "settings" }], []]);
   h.fail["settings.read"] = false;
   advance(SETTINGS_RETRY_MS);
   // Its project folder is gone, so its try ends at once.
@@ -1369,7 +1369,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
-      updates: { run: null, waiting: [], failures: [] },
+      updates: { run: null, waiting: [], cannot: [], failures: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

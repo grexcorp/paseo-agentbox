@@ -153,7 +153,8 @@ delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-i
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
-one of its actions runs or an update goes on, and when you press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
+one of its actions runs or an update goes on, but not while boxes only wait until nothing runs in them, and when you
+press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
 never named by a setting:
 
 - with fixed arguments and no shell, in the folder `/`, as the daemon user;
@@ -404,13 +405,15 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   younger than a day (`RECENT_IMAGE_MS`) and builds one only else, and a box in use isn't refused but waits, and is updated
   by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates every box
   the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above the list says
-  how far it is, and the tab's other buttons work as always.
+  how far it is, and the tab's other buttons work as always. That row also ends the waiting of several boxes you
+  updated one by one.
   Nothing that runs is ever ended for an update: a box waits as long as an agent, a terminal, a service or another
   program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
   waiting of one box, or in the row above the list that of all; those boxes stay as they are.
-  A box whose update failed goes on with its old container, says *Update failed* until one succeeds, and isn't tried again
-  by itself. If the image can't be built, the row above the list says why once, and the boxes left stay as they were. A box
-  the plugin has no record of, or whose project folder is gone, can't be updated; *Update All* passes it over and names it. The
+  A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
+  while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
+  once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
+  can't be updated: its opened row says why instead of offering it, and *Update All* passes it over and names it. The
   exact rules: invariant B40.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
@@ -1285,7 +1288,7 @@ as `BOX_MODE_FILES_VERSION`. A box mode whose starter hands on none, as one set 
   daemon runs. The plugin itself is Paseo's: it may have the new version already, the message says so, and the next
   `update` goes on from there. After a power loss the next `update` or `off` puts everything back first.
 - When the network guard's script changed, `update` ends with the `sudo` command that loads it. When a new image comes
-  with the version, the *Boxes* tab offers *Set Up Again*.
+  with the version, the *Boxes* tab offers [*Update…*](#update-boxes).
 
 `off` still goes back to before `on`, also to the plugin of that time.
 

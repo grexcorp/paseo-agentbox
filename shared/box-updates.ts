@@ -51,7 +51,7 @@ export const boxUpdateFailureSchema = z.object({
 });
 export type BoxUpdateFailure = z.output<typeof boxUpdateFailureSchema>;
 
-/** A box *Update All* passed over, and why. */
+/** A box that can't be updated, and why. */
 export const boxSkippedSchema = z.object({ name: nameSchema, why: z.enum(BOX_NOT_UPDATABLE) });
 
 /**
@@ -84,14 +84,20 @@ export const boxUpdatesSchema = z.object({
       left: count,
       waiting: count,
       updating: count,
+      /** Of those waiting, the ones something runs in. */
+      inUse: z.array(nameSchema),
+      /** The boxes *Update All* passed over. */
       skipped: z.array(boxSkippedSchema),
     })
     .nullable(),
   /**
    * The boxes that wait, by a click or in the run: for the run's image (`build`), until nothing runs in the box any more
-   * (`use`: an agent, a terminal, a service or another program), or for their turn (`turn`).
+   * (`use`: an agent, a terminal, a service or another program), for their turn (`turn`), or, while the queue is on hold,
+   * until the plugin's settings were read and applied (`settings`).
    */
-  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build"]) })),
+  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build", "settings"]) })),
+  /** The boxes of the list that can't be updated as they are now: the app offers them no update. */
+  cannot: z.array(boxSkippedSchema),
   /** Each box's failed update, until one succeeds. */
   failures: z.array(boxUpdateFailureSchema),
 });

@@ -674,10 +674,16 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
   const section = functionIn("client/list.tsx", "Section");
   const line = returnedJsx(section)[0]!.elements[0]!;
   assert.equal(objectOf(line.values.get("style")).get("zIndex"), "1");
-  // What folds it (`name`), its info sign and what it does stand in it.
-  assert.equal(jsxIn(section, "Pressable").length, 3);
-  assert.equal(jsxIn(line.node, "Pressable").length, 2);
+  // What folds it (`name`), its info sign and what it does (`HeadPress`) stand in it.
+  assert.equal(jsxIn(section, "Pressable").length, 2);
+  assert.equal(jsxIn(line.node, "Pressable").length, 1);
   assert.match(printed(line.node), /\{name\}/);
+  const does = jsxIn(section, "HeadPress");
+  assert.deepEqual([does.length, jsxIn(line.node, "HeadPress").length], [1, 1]);
+  assert.equal(does[0]!.values.get("target")?.getText(), "target");
+  const [press, ...more] = jsxIn(functionIn("client/list.tsx", "HeadPress"), "Pressable");
+  assert.equal(more.length, 0);
+  assert.match(printed(press!.node), /\.\.\.target\b/);
   const [target] = initializers(section, "target");
   assert.ok(target !== undefined && ts.isAsExpression(target));
   const room = objectOf(target.expression);
@@ -685,6 +691,21 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
     [room.get("minHeight"), room.get("marginVertical")],
     ["TARGET[sizing]", "(scale.px(ROW.chevron) - TARGET[sizing]) / 2"],
   );
+});
+
+test("L26: where the presses of a section's head break into lines, what a finger hits of two of them does not overlap", () => {
+  const section = functionIn("client/list.tsx", "Section");
+  const [presses] = jsxIn(section, "View").filter(
+    (view) =>
+      printed(view.node).startsWith("<View") &&
+      /heads\.map/.test(printed(view.node)) &&
+      objectOf(view.values.get("style")).has("columnGap"),
+  );
+  assert.ok(presses !== undefined, "the row of the head's presses was found");
+  const style = objectOf(presses.values.get("style"));
+  assert.equal(style.get("flexWrap"), '"wrap"');
+  // All of the room each has beyond its line, above and below: its negative margins (`target`, L13).
+  assert.equal(style.get("rowGap"), "TARGET[sizing] - scale.px(ROW.chevron)");
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Update a box with one press, or all of them.** *Update…* in a box's row renews everything in it, and *Update All…* at
+- **Update one box, or all of them at once.** *Update…* in a box's row renews everything in it, and *Update All…* at
   the head of the list does it for every box from one new image. Your work is never cut off: a box in use waits, also over a
   restart of Paseo, and is updated once nothing runs in it. The *Boxes* tab says how far it is, what waits and why an
   update failed.

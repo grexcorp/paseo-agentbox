@@ -47,6 +47,26 @@ export type UpdateRefusalReason = Extract<BoxUpdateAnswer, { ok: false }>["reaso
 /** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
 
+/** Why a box can't be updated, after what can't be done or after its name. */
+const NOT_UPDATABLE: Record<BoxNotUpdatable, string> = {
+  noRecord: "the plugin has no record of it",
+  noProjectFolder: "its project folder is gone",
+};
+
+/** A refused update call, one sentence; `shared`: of the shared box, which can't be deleted in the tab. */
+const UPDATE_REFUSALS: Record<UpdateRefusalReason, (name: string, shared?: boolean) => string> = {
+  noRecord: (name, shared = false) =>
+    `${quoted(name)} can't be updated: ${NOT_UPDATABLE.noRecord}.${shared ? "" : " Delete it and create it anew."}`,
+  noProjectFolder: (name) => `${quoted(name)} can't be updated: ${NOT_UPDATABLE.noProjectFolder}.`,
+  noList: () => "The boxes couldn't be read, so none was updated. Try again.",
+  noBoxes: () =>
+    "None of the boxes can be updated: their project folders are gone, or the plugin has no record of them.",
+  notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
+  stopping: () => TRY_AGAIN,
+  // As with an action: the opened row has the reason.
+  error: () => `That didn't work. ${TRY_OR_LOOK}`,
+};
+
 export const BOX_TEXTS = {
   noOverview: "No box overview on this host",
   /**
@@ -181,6 +201,8 @@ export const BOX_TEXTS = {
     folder: "Project folder",
     name: "Box name",
     update: "Update",
+    /** Its last update, which failed, where `update` says something else. */
+    updateLast: "Last update",
     previews: "Preview addresses",
     state: "Reported state",
     error: "Last error",
@@ -198,15 +220,20 @@ export const BOX_TEXTS = {
   updateWaitsFor: {
     build: "Waits until the new box image is built",
     use: "Waits until nothing runs in the box: an agent, a terminal or a service still does",
-    turn: "Its turn comes next",
+    turn: "Waits for its turn",
+    settings: "Waits until the plugin's settings can be read",
   },
+  /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
+  endingWait: "Ending the wait…",
+  /** In the opened row of a box that can't be updated as it is now. */
+  updateCannot: (why: BoxNotUpdatable) => `Can't be done: ${NOT_UPDATABLE[why]}`,
   /** While the plugin can't read which boxes wait. */
   updateUnknown: "Can't be done now: which boxes wait can't be read",
   update: "Update…",
   stopWaiting: "Stop Waiting",
   updateTitle: (name: string) => `Update ${quoted(name)}`,
   updateWhat:
-    "The box is set up fresh from a box image with current tools. If it is in use, the update waits until it's free.",
+    "The box is set up fresh from a box image with current tools. If something runs in it, the update waits until it's free.",
   updateFacts: [
     { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
     { label: "Stays", value: "Your files, your chats and the preview address" },
@@ -216,7 +243,8 @@ export const BOX_TEXTS = {
   /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
   updateAll: {
     section: "Updates",
-    title: "Update All",
+    /** The title of its row, under `section`. */
+    title: "All boxes",
     open: "Update All…",
     dialog: "Update All Boxes",
     what: "One new box image is built with current tools, then each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
@@ -248,27 +276,18 @@ export const BOX_TEXTS = {
     notAllowed: "The box image isn't built yet. Press Build Image… in the setup of this tab, then try again.",
     inUse: "In use",
     skipped: "Can't be updated",
-    skippedFor: {
-      noRecord: "the plugin has no record of it",
-      noProjectFolder: "its project folder is gone",
-    } satisfies Record<BoxNotUpdatable, string>,
+    skippedFor: NOT_UPDATABLE,
     unread: "The updates can't be read",
     unreadHint: "Which boxes wait to update isn't known right now",
     refused: "Nothing was started",
+    /** The call itself failed, so what it did isn't known. */
+    lost: "It isn't known whether it started",
+    /** Boxes that wait by a click of their own, without an Update All under way. */
+    waits: (n: number) => `${n} boxes wait to update`,
+    /** The same, after what became of the last Update All. */
+    waitsToo: (n: number) => `${n} waiting`,
   },
-  /** A refused update call, one sentence. */
-  updateRefusals: {
-    noRecord: (name) =>
-      `${quoted(name)} can't be updated: the plugin has no record of it. Delete it and create it anew.`,
-    noProjectFolder: (name) => `${quoted(name)} can't be updated: its project folder is gone.`,
-    noList: () => "The boxes couldn't be read, so none was updated. Try again.",
-    noBoxes: () =>
-      "None of the boxes can be updated: their project folders are gone, or the plugin has no record of them.",
-    notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
-    stopping: () => TRY_AGAIN,
-    // As with an action: the opened row has the reason.
-    error: () => `That didn't work. ${TRY_OR_LOOK}`,
-  } satisfies Record<UpdateRefusalReason, (name: string) => string>,
+  updateRefusals: UPDATE_REFUSALS,
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   /** Set Up Again builds the box image anew first. */

@@ -249,6 +249,8 @@ export function Section({
               flexShrink: 1,
               justifyContent: "flex-end",
               columnGap: SPACE.l,
+              // Where they break into lines, what a finger hits of one ends where that of the next begins.
+              rowGap: TARGET[sizing] - scale.px(ROW.chevron),
               marginLeft: "auto",
               marginRight: ROW_PADDING + 1,
             }}

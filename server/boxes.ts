@@ -205,7 +205,7 @@ export class Boxes {
       ),
     );
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
-    const updates = await this.updates.answer();
+    const updates = await this.updates.answer(boxes.map(({ name }) => name));
     return { ...list, boxes, jobs: this.actions.list(), starter, image, attachmentsOld, homesWithoutRecord, updates };
   }
 

@@ -236,8 +236,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       result = error instanceof Error ? error : new Error(String(error));
     }
     const refusal = refusalOf(result, ++calls.current);
-    // What was asked for is in the next read; until it is, the row says that it was asked.
-    if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+    // What was asked for is in the next read; until it is, the row says that it was asked. Also after a refusal or an
+    // error: the plugin may have taken it all the same, and the list then says so.
+    await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
     setTab((t) => ({
       ...t,
       asked: withEntry<string, BoxUpdateInput["ask"]>(t.asked, of, null),

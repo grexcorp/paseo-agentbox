@@ -1,5 +1,5 @@
 import type { BoxAction, BoxJob, BoxJobAction } from "../shared/box-actions";
-import type { BoxUpdateFailure, BoxUpdatesView } from "../shared/box-updates";
+import type { BoxNotUpdatable, BoxUpdateFailure, BoxUpdatesView } from "../shared/box-updates";
 import { boxesForProjects, boxNameOf, type Box } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -28,14 +28,17 @@ export type ProjectBox = {
 } & ({ line: BoxLine; hint: null } | { line: null; hint: string });
 
 /**
- * How a box is with its updates (B40): it waits for one, and for what (null: asked just now, not in the list yet); its
- * last one failed; one is there; or it is up to date.
+ * How a box is with its updates (B40): it waits for one, and for what (null: asked just now, not in the list yet); it
+ * can't be updated as it is now; its last one failed; one is there; or it is up to date. Whichever it is, `failure` is
+ * its last update's, until one succeeds.
  */
-export type BoxUpdate =
+export type BoxUpdate = { failure: BoxUpdateFailure | null } & (
   | { kind: "waiting"; for: BoxUpdatesView["waiting"][number]["for"] | null }
+  | { kind: "cannot"; why: BoxNotUpdatable }
   | { kind: "failed"; failure: BoxUpdateFailure }
   | { kind: "available" }
-  | { kind: "current" };
+  | { kind: "current" }
+);
 
 /** The box list as each box's state. */
 export interface BoxesRead {
@@ -59,15 +62,22 @@ export type Pending = ReadonlyMap<string, BoxAction>;
 const NO_PENDING: Pending = new Map();
 const NONE_ASKED: ReadonlySet<string> = new Set();
 
-/** Whether a job is under way as the list read at `checkedAt` sees it: until a read that began after it ended. */
+/** Whether what ended at `at` is still under way as the list read at `checkedAt` sees it: until a read that began after. */
+const notReadSince = (at: string, checkedAt: string): boolean => Date.parse(at) >= Date.parse(checkedAt);
+
+/** Whether a job is under way as the list read at `checkedAt` sees it. */
 function underWay(job: BoxJob, checkedAt: string): boolean {
-  if (job.state === "running" || job.endedAt === null) return true;
-  return Date.parse(job.endedAt) >= Date.parse(checkedAt);
+  return job.state === "running" || job.endedAt === null || notReadSince(job.endedAt, checkedAt);
+}
+
+/** The updates that failed and are still under way as the list sees them: they are no job in it any more. */
+function failedSince({ updates, checkedAt }: BoxesResult): string[] {
+  return (updates?.failures ?? []).flatMap(({ name, at }) => (notReadSince(at, checkedAt) ? [name] : []));
 }
 
 /** The names with a job under way in the list. */
 export function underWayNames(list: BoxesResult): string[] {
-  return list.jobs.filter((job) => underWay(job, list.checkedAt)).map((job) => job.name);
+  return [...list.jobs.filter((job) => underWay(job, list.checkedAt)).map((job) => job.name), ...failedSince(list)];
 }
 
 /** How a job ended, for its notice; null while it runs. */
@@ -92,10 +102,33 @@ export function runUnderWay(
   return run !== null && (run.phase === "build" || run.phase === "swap");
 }
 
-/** Whether an update moves by itself right now; a box that waits until nothing runs in it does not. */
+/**
+ * Whether an update moves by itself right now: not while boxes only wait until nothing runs in them, or while the queue
+ * is on hold.
+ */
 export function updatesMove(updates: BoxUpdatesView | null): boolean {
   if (updates === null) return false;
-  return updates.run?.phase === "build" || updates.waiting.some((waiting) => waiting.for !== "use");
+  return updates.run?.phase === "build" || updates.waiting.some(({ for: what }) => what === "turn" || what === "build");
+}
+
+/** Whether *Update All* moves by itself right now, whatever the boxes do that wait by a click of their own. */
+export function runMoves({ run, waiting }: BoxUpdatesView): boolean {
+  if (!runUnderWay(run)) return false;
+  if (run.phase === "build" || run.updating > 0) return true;
+  return run.waiting > run.inUse.length && !waiting.some(({ for: what }) => what === "settings");
+}
+
+/** The updates of an answer, and when the server read them. */
+interface UpdatesRead {
+  updates: BoxUpdatesView | null;
+  checkedAt: string;
+}
+
+/** The updates of an answer, also of one without a box list; null while there is no answer. */
+export function updatesRead(answer: Known<BoxesResult>): UpdatesRead | null {
+  if (answer.state !== "read") return null;
+  const { updates, checkedAt } = answer.value;
+  return { updates, checkedAt };
 }
 
 /**
@@ -109,14 +142,17 @@ function updateStates(
   asked: ReadonlySet<string>,
 ): BoxesRead["update"] {
   const waiting = new Map(updates?.waiting.map((entry) => [entry.name, entry.for]));
+  const cannot = new Map(updates?.cannot.map((entry) => [entry.name, entry.why]));
   const failures = new Map(updates?.failures.map((failure) => [failure.name, failure]));
   return ({ name, imageCurrent }) => {
-    if (busy(name) === "update") return { kind: "current" };
+    const failure = failures.get(name) ?? null;
+    if (busy(name) === "update") return { kind: "current", failure };
     const waits = waiting.get(name) ?? null;
-    if (waits !== null || asked.has(name)) return { kind: "waiting", for: waits };
-    const failure = failures.get(name);
-    if (failure !== undefined) return { kind: "failed", failure };
-    return { kind: imageCurrent ? "current" : "available" };
+    if (waits !== null || asked.has(name)) return { kind: "waiting", for: waits, failure };
+    const why = cannot.get(name);
+    if (why !== undefined) return { kind: "cannot", why, failure };
+    if (failure !== null) return { kind: "failed", failure };
+    return { kind: imageCurrent ? "current" : "available", failure };
   };
 }
 
@@ -167,12 +203,14 @@ export function boxStates(
   if (answer.state === "reading") return { state: "reading" };
   if (answer.state === "failed" || !answer.value.available) return { state: "failed" };
   const { boxes, jobs, updates, checkedAt } = answer.value;
+  const failed = new Set(failedSince(answer.value));
   // One map, not a walk per box.
   const byName = new Map<string, BoxJob>();
   for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
   const busy = (name: string): BoxJobAction | null => {
     const job = byName.get(name);
     if (job && underWay(job, checkedAt)) return job.action;
+    if (failed.has(name)) return "update";
     return pending.get(name) ?? null;
   };
   const overview = boxesForProjects(projects, boxes);
