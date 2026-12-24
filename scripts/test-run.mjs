@@ -3,7 +3,7 @@
 // test/linear-cost.ts), one at a time and with no other file beside them, so a busy neighbour (a file that builds a
 // whole TypeScript program) does not slow the work a cost check times (docs/classes/more-than-linear-work.md). The
 // second run runs also when the first fails, so one run shows every failure. A caller may run one of the two alone
-// (`HALVES`): CI runs each in a job of its own.
+// (`HALVES`): CI runs each in jobs of its own, the first in several parts side by side (scripts/test-parts.mjs).
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

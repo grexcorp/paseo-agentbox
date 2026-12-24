@@ -16,10 +16,10 @@ permissions:
   contents: read
 
 jobs:
-  # `npm run check` (package.json) in three jobs side by side, each part in exactly one: the short parts together
+  # `npm run check` (package.json) in jobs side by side, each part in exactly one: the short parts together
   # (each under half a minute on the runner, about what a job's setup costs), each half of `npm test`
-  # (scripts/test-run.mjs) alone. In quick-checks every part runs also when one before it fails, so one run shows each
-  # failure.
+  # (scripts/test-run.mjs) alone, the longer one in parts. In quick-checks every part runs also when one before it
+  # fails, so one run shows each failure.
   quick-checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -43,11 +43,16 @@ jobs:
       - run: npm run smoke
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
-  # The test files without a cost check, several at once.
-  test-others:
+  # The test files without a cost check, several at once, in parts of about six minutes (one job took 11 to 14). Each
+  # file is in exactly one part (scripts/test-parts.mjs). For more parts, add a number here.
+  test-others-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +62,22 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - run: npm test -- --half=others
+      - run: npm test -- --half=others --part=${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The required check of the parts above, so the ruleset names one check however many parts there are. It runs also
+  # when a part failed (`always()`): skipped, it would count as passed.
+  test-others:
+    if: always() && github.event_name != 'schedule'
+    needs: test-others-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.test-others-part.result }}
+        run: |
+          echo "test-others-part: $RESULT"
+          test "$RESULT" = success
 
   # The test files with a cost check, one at a time, on a runner of their own so no other job's work is beside them.
   test-costs:
