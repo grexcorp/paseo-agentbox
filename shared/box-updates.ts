@@ -58,7 +58,7 @@ export const boxSkippedSchema = z.object({ name: nameSchema, why: z.enum(BOX_NOT
  * Where *Update All* is: `build` its one image build, `swap` the boxes one after another (also while some only wait),
  * `done` no box waits any more, `failed` the build failed and no further box is touched.
  */
-export const UPDATE_RUN_PHASES = ["build", "swap", "done", "failed"] as const;
+export const UPDATE_RUN_PHASES = ["done", "failed", "build", "swap"] as const;
 
 const count = z.number().int().nonnegative();
 
@@ -91,7 +91,7 @@ export const boxUpdatesSchema = z.object({
    * The boxes that wait, by a click or in the run: for the run's image (`build`), until nothing runs in the box any more
    * (`use`: an agent, a terminal, a service or another program), or for their turn (`turn`).
    */
-  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["build", "use", "turn"]) })),
+  waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build"]) })),
   /** Each box's failed update, until one succeeds. */
   failures: z.array(boxUpdateFailureSchema),
 });

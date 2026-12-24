@@ -20,7 +20,7 @@ no container where there is none, so what was kept too long never brings a delet
 
 **Covered by:**
 
-- B40 (`test/box-updates.test.ts`): "a deleted box leaves the queue, and a new one of its name inherits neither its
+- B40 (`test/box-updates.test.ts`): "B40: a deleted box leaves the queue, and a new one of its name inherits neither its
   waiting nor its failure".
 - B29 (`test/box-ownership.test.ts`): random orders of *Create Box*, *Delete Box* with and without data and starts,
   for project folders of one name or one chat history name; no project gets another's home, history link or port.
