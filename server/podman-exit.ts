@@ -110,8 +110,8 @@ function withoutStep(line: string, step: string | undefined): string {
 /** `line` as the log may show it: cut after a whole word, so no secret is left in part, then without secrets. */
 function shown(line: string): string {
   if (line.length <= LINE_MAX) return withoutSecrets(line);
-  const kept = line.slice(0, LINE_MAX);
-  return `${withoutSecrets(kept.slice(0, kept.search(/\s\S*$/) + 1))}...`;
+  const whole = line.slice(0, LINE_MAX).split(/\s/).slice(0, -1).join(" ");
+  return whole === "" ? "..." : `${withoutSecrets(whole)} ...`;
 }
 
 /** What looks like a secret, each with what stands for it; applied in turn to a line of at most `LINE_MAX`. */
