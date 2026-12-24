@@ -92,8 +92,10 @@ async function diagnosis(): Promise<string> {
     .then((answer) => JSON.stringify(answer).slice(0, 2000))
     .catch((error: unknown) => `no setup answer: ${String(error)}`);
   const containers = spawnSync("podman", ["ps", "--all", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" });
+  // What runs in the project's box: what keeps it in use without a session (B32).
+  const top = spawnSync("podman", ["top", CONTAINER, "pid", "ppid", "etime", "args"], { encoding: "utf8" });
   // One line: the job's annotation of a failing test shows only its message's first line.
-  return `the plugin logged: ${pluginLog()} || the setup tab: ${setup} || the boxes tab: ${boxes} || podman ps: ${containers.stdout}${containers.stderr}`.replace(
+  return `in the box: ${top.stdout}${top.stderr} || the plugin logged: ${pluginLog()} || the setup tab: ${setup} || the boxes tab: ${boxes} || podman ps: ${containers.stdout}${containers.stderr}`.replace(
     /\n/g,
     " | ",
   );
