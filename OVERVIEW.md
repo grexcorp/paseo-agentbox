@@ -49,11 +49,11 @@ systems are untested. Without Podman no agent, terminal or command starts.
    Code or Codex once per box, in a terminal of the project.
 
 What the image build downloads: a Node base system from Docker Hub, Git and other packages from Debian's servers, and
-Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. Your
-confirmation is saved: from then on the plugin builds a missing image by itself, also a later version's, from the same
-sources. Without it the plugin builds nothing by itself, also when an image is there already. After the confirmation the plugin also asks the npm
-registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is the
-newest, so the tab can say *Update available*. It sends only the names of the two packages.
+Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. Your confirmation is saved:
+from then on the plugin builds a missing image by itself, also a later version's, from the same sources. Without it the
+plugin builds nothing by itself, also when an image is there already. After the confirmation the plugin also asks the
+npm registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is
+the newest, so the tab can say *Update available*. It sends only the names of the two packages.
 *Update boxes automatically* in the *Boxes* tab, off by default, downloads and builds a new image every week and updates
 your boxes from it.
 
@@ -80,9 +80,9 @@ The plugin never updates itself or Paseo on its own. These actions load them fro
 
 - **The plugin's update in Paseo** loads the new `paseo-agentbox`. It changes none of box mode's files on your computer.
 - **`setup.sh update`**, box mode's update in a terminal, loads `paseo-agentbox` from npm, replaces box mode's files on
-  your computer and has Paseo's CLI update the plugin, which loads it once more. When
-  the new version has another patch and the saved files don't fit the installed Paseo, it also loads that same version
-  of `@getpaseo/cli` with its packages and patches it.
+  your computer and has Paseo's CLI update the plugin, which loads it once more. When the new version has another patch
+  and the saved files don't fit the installed Paseo, it also loads that same version of `@getpaseo/cli` with its
+  packages and patches it.
 - **Paseo's own update button** goes, in box mode, to a small updater the setup installs, as Paseo can't change its own
   files there. It loads the new `@getpaseo/cli` with its packages from npm, whose install scripts run as you, patches it
   and only then puts it in place of the old one. When the patch doesn't fit, nothing changes. Without box mode the

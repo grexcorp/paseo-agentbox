@@ -217,7 +217,7 @@ start ([Security](security.md#the-own-starter)), the host's time zone
 holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
 does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
 creation's when it builds the image); a terminal shows that the box is being created. Before you agreed to the image
-build ([below](#image-build-allowed)), it creates and builds nothing: the start is refused and names *Build Image*. A start without
+build ([below](#image-build-allowed)), while the image is missing, it creates and builds nothing: the start is refused and names *Build Image*. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then, once
 you agreed, and a start in a workspace that belongs to no project is refused.

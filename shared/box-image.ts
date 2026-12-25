@@ -41,7 +41,7 @@ export type ImageJob = z.output<typeof imageJobSchema>;
  * The image line of the boxes answer, only in built-in mode with Podman on the PATH: `present` whether the image boxes
  * start from exists (null when Podman could not say), `own` whether that is the image of the host's own Containerfile
  * built on the plugin's, `askFirst` whether the user has yet to agree to builds on this host, so only the build dialog
- * builds, whether or not the image is there (invariant B38), `job` the latest build since the plugin started.
+ * builds, whether or not the image is there (false while `present` is null, invariant B38), `job` the latest build since the plugin started.
  */
 export const boxImageSchema = z.object({
   present: z.boolean().nullable(),
