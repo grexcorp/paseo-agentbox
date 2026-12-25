@@ -121,4 +121,6 @@ What is loaded for the box image, and when, stands under *Setup* above.
 Please [report a security hole privately](https://github.com/grexcorp/paseo-agentbox/security/advisories/new), not in an issue.
 
 This plugin was developed with the help of AI coding agents and has had no independent review or security audit. It is a
-community plugin, not affiliated with or endorsed by Infisical or Paseo.
+community plugin, not affiliated with or endorsed by Infisical or Paseo. It is also not affiliated with
+[Agentbox](https://agentbox.ac) ([savannahfeder/agentbox](https://github.com/savannahfeder/agentbox)), a separate project
+with the same name.
