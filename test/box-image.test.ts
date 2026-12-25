@@ -196,7 +196,7 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
     time: manualClock().clock,
   });
   const read = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
-  assert.deepEqual((await read()).image, { present: false, own: false, askFirst: "again", job: null });
+  assert.deepEqual((await read()).image, { present: false, own: false, askFirst: false, job: null });
   assert.deepEqual(await h.rpc("agentbox.boxes.image.build", {}), { ok: true });
   await until(async () => (await read()).image?.job?.state === "done", "the build is done");
   assert.equal((await read()).image?.present, true);

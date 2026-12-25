@@ -1631,7 +1631,6 @@ test("LW2: with block on failure the setup tab says Infisical closes starts only
 test("LW3: in built-in mode the setup tab reads Podman and the image anew at each read, so a build that ended shows at once", async (t) => {
   const run = tempDir("av-lw-run-");
   const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
-  agreeToBuilds(join(h.dir, "data"));
   const image = async () => (await setupAnswer(h)).find((l) => l.check === "image")?.reason;
   assert.equal(await image(), "imageMissing");
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);

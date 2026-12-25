@@ -1324,7 +1324,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "STOPPED_WITH_PLUGIN",
       "boxActionPlan",
     ],
-    "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
+    "shared/box-image.ts": [
+      "BoxImageLine",
+      "BuildAsk",
+      "IMAGE_BUILD_TIMEOUT_MS",
+      "IMAGE_BUILD_USUALLY",
+      "ImageJobFailure",
+    ],
     "shared/box-record.ts": ["BOX_NAME_PATTERN", "MORE_PREVIEW_PORTS", "NO_BOX", "PREVIEWS_MAX"],
     "shared/box-settings.ts": ["BoxSettings", "DEFAULT_BOX_SETTINGS", "boxSettingsDefinition"],
     "shared/box-groups.ts": [

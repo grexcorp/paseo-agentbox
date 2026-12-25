@@ -504,6 +504,7 @@ test("B191: the button notes the agreement to the image build before the setup s
   const refused = readyHost();
   delete refused.env[BOX_MODE_ROOTS_VAR];
   const no = start(t, refused).h;
+  rmSync(join(no.dir, "data", BUILD_CONSENT_FILE));
   assert.deepEqual(await press(no), { ok: false, reason: "unavailable" });
   assert.equal(existsSync(join(no.dir, "data", BUILD_CONSENT_FILE)), false);
 
@@ -511,6 +512,7 @@ test("B191: the button notes the agreement to the image build before the setup s
   // The setup copies the data folder as soon as it runs: the stand-in ends well only when the note is there then.
   const { h } = start(t, host);
   const note = join(h.dir, "data", BUILD_CONSENT_FILE);
+  rmSync(note);
   const stub = join(host.bin, "systemd-run");
   const check = `[ "$2" = --pipe ] || [ -f "${note}" ] || exit 1`;
   writeFileSync(stub, readFileSync(stub, "utf8").replace("\n", `\n${check}\n`));

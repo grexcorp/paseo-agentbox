@@ -10,6 +10,7 @@ import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { NEWEST_TOOLS_FILE, TOOL_PACKAGES, TOOLS_ANSWER_MS, TOOLS_ASK_MS } from "../server/newest-tools";
 import { boxesView } from "../client/boxes-view";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { agreeToBuilds, NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { createHarness, npmAsked, until } from "./harness";
 import { createPlugin } from "../server/plugin";
@@ -400,6 +401,7 @@ test("B42: the plugin asks npm itself, at the build the user agreed to and not b
   mkdirSync(run);
   writeFileSync(join(run, "podman-images"), "");
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  rmSync(join(h.dir, "data", BUILD_CONSENT_FILE));
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: { PATH: `${podmanFolder()}:${nodeFolder()}`, XDG_RUNTIME_DIR: run, HOME: root },

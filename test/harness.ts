@@ -14,7 +14,7 @@ import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { TOOL_PACKAGES } from "../server/newest-tools";
 import { BOUND_PASSED } from "../server/stop";
 import { hostProfile, type HostProfile } from "../server/host-profile";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 import { tempDir } from "./temp-dir";
@@ -141,6 +141,8 @@ function agentOn(host: Host, id: string, from: Record<string, any> = {}): FakeAg
 export function createHarness(initial: Partial<Settings>, claudeInitial: Partial<ClaudeSettings> = {}) {
   const host = createHost();
   const dir = host.dir;
+  // The plugin's data folder in most tests; one on what comes before the agreement takes its note away.
+  agreeToBuilds(join(dir, "data"));
   writeFileSync(join(dir, "client-id"), CLIENT_ID + "\n", { mode: 0o600 });
   writeFileSync(join(dir, "client-secret"), CLIENT_SECRET + "\n", { mode: 0o600 });
   const vault = settingsDefinition.id;
