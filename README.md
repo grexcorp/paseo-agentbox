@@ -29,6 +29,8 @@ session instead of your token.
 
 > **Early days:** This is a very young project, and 1.0.0 is its first release. Expect bugs and rough edges. If something
 > breaks or is unclear, please [open an issue](https://github.com/grexcorp/paseo-agentbox/issues/new), every report helps.
+> Found a security hole? Please [report it privately](https://github.com/grexcorp/paseo-agentbox/security/advisories/new), not in
+> an issue.
 
 > **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
