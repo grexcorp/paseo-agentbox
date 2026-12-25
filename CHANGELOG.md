@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1
+
+- **Nothing is downloaded for the box image before you confirm it.** A box image that was already on the computer counted
+  as your agreement to build new ones, so creating a box could download software without asking. Now only the dialog of
+  *Build Image…* or *Set Up Box Mode…* counts, and your confirmation is saved. Until then *Update…*, *Update All…* and
+  *Set Up Again…* open that dialog first ([Setup](docs/setup.md#image-build-allowed)).
+- **The overview says more about box mode and updates:** how box mode patches Paseo and how to undo it, and which update
+  actions load Agentbox and Paseo's CLI from npm.
+- **Security holes can be reported privately**, through
+  [GitHub's form](https://github.com/grexcorp/paseo-agentbox/security/advisories/new).
+
+Update with `paseo plugin update agentbox`; in box mode run `~/.local/lib/paseo-box/box-mode/setup.sh update` instead
+([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available*, as each version has its own box
+image, and go on as they are until you update them.
+
 ## 1.0.0
 
 The first stable version of *Agentbox*, a [Paseo](https://paseo.sh) plugin. Coding agents install packages, run code and
