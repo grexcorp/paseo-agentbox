@@ -30,7 +30,8 @@ Sessions are renewed while they are in use, and revoked when you change what the
 
 *Box mode* is an optional step up. Without it an agent can leave something in its project, such as a program in its Git
 configuration, that Paseo then runs on your computer, outside the box. With it such a program is refused or runs only in
-a box, and the boxes no longer reach your computer's own network addresses.
+a box, and the boxes no longer reach your computer's own network addresses. For that it changes files of Paseo itself
+(*What box mode changes in Paseo* below).
 
 [The guide](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md) explains the parts with pictures
 and says which of them fit you.
@@ -48,8 +49,10 @@ systems are untested. Without Podman no agent, terminal or command starts.
    Code or Codex once per box, in a terminal of the project.
 
 What the image build downloads: a Node base system from Docker Hub, Git and other packages from Debian's servers, and
-Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. The image of a later
-version of the plugin is built from the same sources without asking again. From then on the plugin also asks the npm
+Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. Your
+confirmation is saved: from then on the plugin builds a missing image by itself, also a later version's, from the same
+sources. Without it the plugin builds nothing by itself, also when an image is there already; whoever comes from 1.0.0
+is asked once, and the boxes there keep starting meanwhile. After the confirmation the plugin also asks the npm
 registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is the
 newest, so the tab can say *Update available*. It sends only the names of the two packages.
 *Update boxes automatically* in the *Boxes* tab, off by default, downloads and builds a new image every week and updates
@@ -58,6 +61,35 @@ your boxes from it.
 For services you also need an Infisical Agent Vault project with a running proxy; for several Claude accounts, a gateway
 of your own that holds their logins. Every step:
 [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
+
+## What box mode changes in Paseo
+
+Box mode runs only a patched Paseo. Its setup, which you start in the *Boxes* tab or in a terminal, edits six files of
+the installed `@getpaseo/server`, on your computer only: terminals, the setup and teardown commands of worktrees and
+port scripts then start only behind a plugin's wrapper, which puts them in a box, and are refused without one. Paseo's
+terminal worker then runs only from a copy the boxes can't change. Without box mode Paseo's files stay as they are.
+
+- The patch ships with the plugin as readable code
+  ([`apply-patch.mjs`](https://github.com/grexcorp/paseo-agentbox/blob/main/box-mode/apply-patch.mjs)). It writes
+  nothing when it doesn't fit the installed Paseo exactly, and box mode starts no Paseo without it.
+- The setup keeps the files as they were, and `setup.sh off` puts them back. Once Paseo was updated they no longer fit:
+  `off` then changes nothing and asks you to install Paseo anew first.
+
+## Updates from npm
+
+Each of these runs only when you start it:
+
+- **The plugin's update in Paseo** loads the new `paseo-agentbox`. It changes none of box mode's files on your computer.
+- **`setup.sh update`**, box mode's update in a terminal, loads `paseo-agentbox` from npm, replaces box mode's files on
+  your computer and has Paseo's CLI update the plugin, which loads it once more. When
+  the new version has another patch and the saved files don't fit the installed Paseo, it also loads that same version
+  of `@getpaseo/cli` with its packages and patches it.
+- **Paseo's own update button** goes, in box mode, to a small updater the setup installs, as Paseo can't change its own
+  files there. It loads the new `@getpaseo/cli` with its packages from npm, whose install scripts run as you, patches it
+  and only then puts it in place of the old one. When the patch doesn't fit, nothing changes. Without box mode the
+  button is Paseo's alone.
+
+What is loaded for the box image, and when, stands under *Setup* above.
 
 ## Access and data
 
