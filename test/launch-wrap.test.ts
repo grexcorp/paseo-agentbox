@@ -66,7 +66,6 @@ import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
 import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
-import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED } from "../server/box-lock";
 import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
@@ -1139,7 +1138,6 @@ test("LW3 B150: after a failed image build a start without a project is refused,
 
 test("B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is built or made; once agreed, starts build as before", async (t) => {
   const runtime = tempDir("av-lw-ask-");
-  writeFileSync(join(runtime, "podman-never-built"), "");
   const { host, run, boxes, data, logs } = launchesIn(t, {
     box: false,
     agreed: false,
@@ -1179,28 +1177,18 @@ test("B191: before the user agreed to the image build every start is refused wit
   assert.equal(podmanStarts(runtime, "build"), 2);
 });
 
-test("B240: on a host from 1.0.0, whose image and note are no agreement, the boxes there start on; a project without one is sent to Build Image, and one confirm is enough", async (t) => {
-  const runtime = tempDir("av-lw-again-");
-  writeFileSync(join(runtime, "podman-images"), "localhost/paseo-agentbox-box:0.9.0\n");
-  const { host, run, boxes, data, logs } = launchesIn(t, { agreed: false, env: { XDG_RUNTIME_DIR: runtime } });
-  writeFileSync(join(data, BUILD_CONSENT_FILE), '{"agreedAt":"2026-12-24T10:00:00.000Z"}\n');
-  const folder = join(tempDir("av-lw-again-project-"), "b");
+test("B240: with an image there but no agreement a project's first box is made from it, and nothing is built", async (t) => {
+  const runtime = tempDir("av-lw-there-");
+  writeFileSync(join(runtime, "podman-images"), `${BOX_IMAGE}\n`);
+  const { host, run, boxes } = launchesIn(t, { box: false, agreed: false, env: { XDG_RUNTIME_DIR: runtime } });
+  const folder = join(tempDir("av-lw-there-project-"), "a");
   mkdirSync(folder);
-  host.workspaces.set("ws-b", workspace("ws-b", "prj-b", "Beta", { cwd: folder }));
-  assert.equal((await boxes.answer()).image?.askFirst, "again");
-  assert.ok((await run("agent.open.before", openRequest())).wrap, logs.join(" | "));
-  const fresh = () => run("agent.open.before", openRequest({ workspaceId: "ws-b", cwd: folder }));
-  await assert.rejects(fresh(), (error: Error) => error.message === BUILD_IMAGE_FIRST);
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
+  assert.equal((await boxes.answer()).image?.askFirst, true);
+  assert.ok((await run("agent.open.before", openRequest({ cwd: folder }))).wrap);
+  await boxes.settled();
+  assert.equal((await boxes.answer()).jobs.find((j) => j.name === "a")?.state, "done");
   assert.equal(podmanStarts(runtime, "build"), 0);
-
-  assert.deepEqual(boxes.buildImage(), { ok: true });
-  await boxes.settled();
-  assert.ok((await fresh()).wrap);
-  await boxes.settled();
-  // As after the plugin's next update: its image is gone, and it is built without asking.
-  writeFileSync(join(runtime, "podman-images"), "");
-  assert.equal((await boxes.answer()).image?.askFirst, false);
-  assert.equal(podmanStarts(runtime, "build"), 1);
 });
 
 test("B191: in box mode the plugin's start and its upkeep build nothing before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral box", async (t) => {
@@ -1211,7 +1199,6 @@ test("B191: in box mode the plugin's start and its upkeep build nothing before t
     string,
   ];
   for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
-  writeFileSync(join(runtime, "podman-never-built"), "");
   const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
   const { launches, boxes, data, logs } = launchesIn(t, { box: false, agreed: false, env });
   const tick = async () => {

@@ -114,11 +114,6 @@ export const BOX_TEXTS = {
     build: "Build Image…",
     title: "Build the Box Image",
     what: "The image boxes start from is built on this computer. Boxes and agents keep running meanwhile.",
-    /** Only where an earlier version built the image (`askFirst` is `again`). */
-    why: {
-      label: "Why you're asked",
-      value: "Agentbox now builds by itself only once you agreed here; 1.0.0 took an image that was there as a yes",
-    },
     /** What else it means, one line each under `what`. */
     takes: { label: "Takes", value: `${BUILD_TAKES}, and a few GB of disk space` },
     loads: LOADS,

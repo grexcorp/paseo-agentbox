@@ -228,18 +228,14 @@ function judgePodman(podman: SetupFacts["podman"]): Judged {
 
 /**
  * The box image: there, being built, missing but buildable (with the build button: yellow, or red while the user has to
- * be asked before the first build of all, B38; where an earlier version built, the boxes there run on, so asking is
- * yellow, also while the image is there), not known as Podman did not say in time (red, B238), or neither (red).
+ * be asked first, B38), not known as Podman did not say in time (red, B238), or neither (red).
  */
 function judgeImage(image: SetupFacts["image"]): Judged {
-  const there = image.present === true;
-  if (there && (image.building || image.askFirst === false)) return green("imageReady");
+  if (image.present === true) return green("imageReady");
   if (image.building) return yellow("imageBuilding");
-  if (there) return yellow("imageAskAgain");
   if (image.buildable === "late") return red("podmanLate");
   if (!image.buildable) return red("imageNotBuildable");
-  if (image.askFirst === "first") return red("imageNotAllowed");
-  return yellow(image.askFirst === "again" ? "imageAskAgain" : "imageMissing");
+  return image.askFirst ? red("imageNotAllowed") : yellow("imageMissing");
 }
 
 /** The connection to Infisical as the service list last went. */

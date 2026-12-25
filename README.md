@@ -29,6 +29,8 @@ session instead of your token.
 
 > **Early days:** This is a very young project, and 1.0.0 is its first release. Expect bugs and rough edges. If something
 > breaks or is unclear, please [open an issue](https://github.com/grexcorp/paseo-agentbox/issues/new), every report helps.
+> Found a security hole? Please [report it privately](https://github.com/grexcorp/paseo-agentbox/security/advisories/new), not in
+> an issue.
 
 > **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
@@ -101,8 +103,8 @@ Then:
    time.
 3. **Build the box image:** press *Build Image…* once, or set up box mode there. The build downloads a Node base system
    from Docker Hub, Git and other packages from Debian, and Claude Code and Codex from npm; it takes a few GB and some
-   minutes. Nothing is downloaded before you confirm. The confirmation is saved, and later versions of the plugin build
-   their image without asking again; coming from 1.0.0, you are asked once more.
+   minutes. Nothing is downloaded before you confirm; later versions of the plugin build their image without asking
+   again.
 4. **Turn off Paseo's agent tools:** *Enable tools* in the host's settings in Paseo. They use one token for all agents
    and know no project boundary, so nothing starts while they are on.
 5. **Press** *Create Box* next to a project, or just start an agent there: the first start creates the box. The

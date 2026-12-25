@@ -158,7 +158,7 @@ export class BoxImage {
   constructor(private readonly options: BoxImageOptions) {
     this.now = options.now ?? wallMs;
     const { command, data, log } = options;
-    this.consent = new BuildConsent({ command, data, log, now: this.now });
+    this.consent = new BuildConsent({ data, log, now: this.now });
     this.store = new BoxImageStore({ command, data, log, now: this.now });
   }
 
@@ -171,9 +171,8 @@ export class BoxImage {
   async read(): Promise<BoxImageLine | null> {
     const line = await this.readLine();
     if (line === null) return null;
-    if (line.job?.state === "running" || (await this.consent.given())) return { ...line, askFirst: false };
-    // A Podman that did not say whether the image is there is not asked for its list too.
-    return { ...line, askFirst: line.present === null ? "again" : await this.consent.ask() };
+    const askFirst = line.present !== null && line.job?.state !== "running" && !(await this.consent.given());
+    return { ...line, askFirst };
   }
 
   private async readLine(): Promise<Omit<BoxImageLine, "askFirst"> | null> {

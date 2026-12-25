@@ -97,7 +97,7 @@ export function systemdRuns(runtimeDir: string): string[] {
 /** Notes in the plugin's data folder that the user agreed to the image build in its dialog (B38), as the plugin does. */
 export function agreeToBuilds(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const note = { agreedAt: "2026-12-25T00:00:00.000Z", by: "dialog" };
+  const note = { agreedAt: "2026-12-25T00:00:00.000Z" };
   writeFileSync(join(dataDir, BUILD_CONSENT_FILE), `${JSON.stringify(note)}\n`, { mode: 0o600 });
 }
 

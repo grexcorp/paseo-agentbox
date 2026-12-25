@@ -161,9 +161,6 @@ export const SETUP_SENTENCES = Object.freeze({
   /** The first build of a host waits for the user (invariant B38); the build dialog says what it downloads. */
   imageNotAllowed:
     "The box image isn't built yet, and no agent starts without it: build it here. That downloads software, so the plugin asks you first.",
-  /** The same where an earlier version built the image without asking for good: the boxes there start on. */
-  imageAskAgain:
-    "The plugin builds box images by itself only once you agreed to the download, and you haven't yet. An image that is there no longer counts as a yes, as it did in 1.0.0. The boxes you have keep starting; whatever needs a new image waits.",
   imageNotBuildable: "The box image is missing and can't be built.",
   /**
    * The Podman and image lines while Podman did not answer the box list: the app says it from the box list, never the
@@ -324,12 +321,6 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   imageNotAllowed: {
     title: "Build the box image",
     why: "It downloads software, so you're asked first",
-    act: "build",
-  },
-  imageAskAgain: {
-    title: "Agree to the box image build",
-    why: "This version asks before it downloads",
-    means: "Your boxes run on, builds wait",
     act: "build",
   },
   imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },
@@ -528,9 +519,9 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
 
-/** What a start hears that needs the image while its build waits for the user (invariant B38). */
+/** What a start hears while only the image's first build, which waits for the user, closes starts (invariant B38). */
 export const BUILD_IMAGE_FIRST =
-  "Agentbox: this needs the box image, which isn't built yet. Open the Boxes tab and press Build Image: it says what is downloaded and asks first.";
+  "Agentbox: the box image isn't built yet, so nothing starts. Open the Boxes tab and press Build Image: it says what is downloaded and asks first.";
 
 /** What a start hears while all that closes starts is that Podman did not answer in time (B238). */
 export const PODMAN_LATE =

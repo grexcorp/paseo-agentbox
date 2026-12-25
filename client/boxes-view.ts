@@ -489,8 +489,8 @@ const NO_ASKS: Asks = { build: false, make: false };
 
 /** A box is made from the image that is there, so only a missing one asks then. */
 function asksOf({ image }: Pick<BoxesResult, "image">): Asks {
-  const build = image !== null && image.askFirst !== false;
-  return { build, make: build && image.present !== true };
+  const build = image?.askFirst === true;
+  return { build, make: build && image?.present !== true };
 }
 
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */

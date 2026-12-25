@@ -20,7 +20,6 @@ import {
   type SetupStepAct,
 } from "../shared/setup-checklist";
 import { DOCS_URL, PLUGIN_VERSION } from "../shared/plugin-version";
-import type { BuildAsk } from "../shared/box-image";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
 import { boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -152,9 +151,6 @@ const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
   "podmanOld",
 ]);
 
-/** The image lines whose step is the build. */
-const TO_BUILD: ReadonlySet<SetupReason> = new Set(["imageMissing", "imageNotAllowed", "imageAskAgain"]);
-
 /** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
 const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
 
@@ -169,7 +165,7 @@ function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent:
   return lines.map((line): SetupLine => {
     const found = line.light === "red" && PODMAN_FOUND.has(line.reason);
     if (unread && LISTED_CHECKS.has(line.check) && !found) return { ...line, light: "red", reason: "noBoxOverview" };
-    if (building && TO_BUILD.has(line.reason))
+    if (building && (line.reason === "imageMissing" || line.reason === "imageNotAllowed"))
       return { ...line, light: "yellow", closes: false, reason: "imageBuilding" };
     if (sent.boxMode && line.check === "boxMode") return { ...line, light: "yellow", reason: "boxModeSettingUp" };
     return line;
@@ -317,7 +313,7 @@ function stepsOf(
 function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, sent: SetupSent): SetupStepView {
   const job = line.check === "image" ? imageJob(list, sent) : null;
   const said =
-    TO_BUILD.has(line.reason) && job !== null && job !== "running"
+    (line.reason === "imageMissing" || line.reason === "imageNotAllowed") && job !== null && job !== "running"
       ? job.failed
       : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
   const link = setupLink(line);
@@ -438,30 +434,22 @@ function restOf(
 function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
   if (list.state !== "read") return [];
   if (boxListState(list) === "none") return [{ check: "podman", closes: false, light: "red", reason: "noBoxOverview" }];
-  const { image } = list.value;
-  if (image === null) return [];
+  if (list.value.image === null || list.value.image.present === true) return [];
   const building = imageJob(list, sent) === "running";
-  if (image.present === true && (building || image.askFirst === false)) return [];
-  if (!building && image.askFirst === "first" && image.present !== true)
+  if (!building && list.value.image.askFirst)
     return [{ check: "image", closes: true, light: "red", reason: "imageNotAllowed" }];
-  const reason: SetupReason = building ? "imageBuilding" : image.askFirst === false ? "imageMissing" : "imageAskAgain";
+  const reason: SetupReason = building ? "imageBuilding" : "imageMissing";
   return [{ check: "image", closes: false, light: "yellow", reason }];
 }
 
 /**
  * The build dialog: what the build does, about how long it takes, what it downloads from where and that the plugin builds
  * by itself from then on (B38), then Cancel or Build Image; with an own
- * Containerfile (`own`) also that it builds this computer's additions on top, and where an earlier version built the
- * image (`ask` is `again`) first why it asks now.
+ * Containerfile (`own`) also that it builds this computer's additions on top.
  */
-export function imageBuildDialog(own = false, ask: BuildAsk = false): Omit<BoxModeDialog, "back"> {
-  const { title, what, why, takes, loads, later, adds, confirm } = BOX_TEXTS.image;
-  return {
-    title,
-    text: what,
-    facts: [...(ask === "again" ? [why] : []), takes, loads, ...(own ? [adds] : []), later],
-    confirm,
-  };
+export function imageBuildDialog(own = false): Omit<BoxModeDialog, "back"> {
+  const { title, what, takes, loads, later, adds, confirm } = BOX_TEXTS.image;
+  return { title, text: what, facts: [takes, loads, ...(own ? [adds] : []), later], confirm };
 }
 
 /** A page of the docs, with or without a place on it. */
