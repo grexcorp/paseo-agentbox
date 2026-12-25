@@ -16,7 +16,8 @@ import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { bundleLoader, compilePackage } from "./paseo-compiler.mjs";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../test/mock-infisical";
-import { nodeFolder, podmanFolder } from "../test/box-fixtures";
+import { defaultDataDir } from "../server/data-dir";
+import { agreeToBuilds, nodeFolder, podmanFolder } from "../test/box-fixtures";
 
 type Handler = (payload: any, context: any) => Promise<any>;
 
@@ -306,6 +307,7 @@ try {
   ];
   // The plugin's data folder and the daemon's environment it reads, kept away from this machine's Paseo.
   process.env.PASEO_HOME = join(folder, "paseo-home");
+  agreeToBuilds(defaultDataDir());
   // Built-in mode, the one mode there is, on the stand-in for Podman (test/fixtures/podman.mjs): each agent starts in
   // its project's box, made on its first start. Its runtime folder and home are the smoke's own, never this machine's.
   process.env.PATH = `${podmanFolder()}:${nodeFolder()}`;

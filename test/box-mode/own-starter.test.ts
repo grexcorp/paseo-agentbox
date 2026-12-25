@@ -18,9 +18,11 @@ import { dirname, join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
 import { BOX_IMAGE } from "../../server/box-image";
+import { defaultDataDir } from "../../server/data-dir";
 import { BOX_LABEL, BOX_USER, containerName, PREVIEW_PORT_LABEL } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { isPreviewPort } from "../../shared/box-record";
+import { agreeToBuilds } from "../box-fixtures";
 import { portFree, freeServicePort, until } from "../harness";
 import { MockInfisical } from "../mock-infisical";
 import {
@@ -166,6 +168,8 @@ before(async () => {
     hostHome,
     config: { pluginsEnabled: true, plugins: { agentbox: { source: "directory", path: plugin } } },
     files: (layout) => {
+      // Set Up Again builds the image anew, which the user agreed to.
+      agreeToBuilds(defaultDataDir({ PASEO_HOME: layout.home }));
       project = join(layout.projects, NAME);
       mkdirSync(project);
       // Its setup is the example of Paseo's docs: it copies an untracked file out of the source checkout.

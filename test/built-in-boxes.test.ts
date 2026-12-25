@@ -83,6 +83,7 @@ import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
+  agreeToBuilds,
   fixtureImageId,
   IN_UNIT,
   NO_UNIT,
@@ -187,6 +188,7 @@ function world(
     cgroup: async () => cgroup,
   });
   const data = new DataFolder(dataDir, { land: (write) => write() }, dataUid);
+  agreeToBuilds(dataDir);
   const image = new BoxImage({
     command,
     data,

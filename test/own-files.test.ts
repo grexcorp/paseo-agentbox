@@ -35,7 +35,7 @@ import {
 } from "../server/podman-boxes";
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
-import { fixtureImageId, nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, fixtureImageId, nodeFolder, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
@@ -99,6 +99,7 @@ function world(
   const logs: string[] = [];
   const log = (m: string) => logs.push(m);
   const data = new DataFolder(dataDir, { land: (write) => write() });
+  agreeToBuilds(dataDir);
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const ownFiles = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
   const image = new BoxImage({ command, data, log, own: ownFiles });

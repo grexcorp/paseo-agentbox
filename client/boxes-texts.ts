@@ -202,7 +202,7 @@ export const BOX_TEXTS = {
     /** Under that setting (B41). */
     weekly: {
       off: "Boxes are updated only when you choose Update… or Update All…",
-      notAllowed: "Waits for the first box image: press Build Image… in the setup of this tab",
+      notAllowed: "Waits for your OK: press Build Image… in the setup of this tab",
       unknown: "When it ran last and runs next isn't known right now",
       next: (time: string) => `Next run ${time}`,
       last: {
@@ -211,7 +211,7 @@ export const BOX_TEXTS = {
         underWay: (time) => `Last run ${time} skipped, one was under way`,
         noList: (time) => `Last run ${time} failed, no box list`,
         noBoxes: (time) => `Last run ${time} found no box to update`,
-        notAllowed: (time) => `Last run ${time} skipped, no box image yet`,
+        notAllowed: (time) => `Last run ${time} skipped without your OK`,
       } satisfies Record<WeeklyLast["result"], (time: string) => string>,
     },
     /** Turning it on asks first, as it downloads and builds every week from then on. */
@@ -318,7 +318,8 @@ export const BOX_TEXTS = {
     untouched: (some: boolean) => (some ? "The boxes left stay as they were." : "No box was changed."),
     /** Why the build failed, where the image's own texts (`image.failed`) have no word for it. */
     failed: "The box image couldn't be built. The daemon log says why.",
-    notAllowed: "The box image isn't built yet. Press Build Image… in the setup of this tab, then try again.",
+    notAllowed:
+      "Building the box image needs your OK first. Press Build Image… in the setup of this tab, then try again.",
     inUse: "In use",
     skipped: "Can't be updated",
     skippedFor: NOT_UPDATABLE,
@@ -383,9 +384,9 @@ export const BOX_TEXTS = {
   /** *Create Box*, or *Set Up Again* in box mode, could not replace a hard link with a copy (B188): the log names the file. */
   linkedFiles: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.`,
-  /** A box needs the image, and the user never agreed to its build (B38); the tab's own button asks first. */
+  /** A box needs the image, and the user has not agreed to its build (B38); the tab's own button asks first. */
   buildNotAllowed: (verb: string, name: string) =>
-    `Couldn't ${verb} ${quoted(name)}: the box image isn't built yet. Press Build Image… in the setup of this tab, then try again.`,
+    `Couldn't ${verb} ${quoted(name)}: building the box image needs your OK first. Press Build Image… in the setup of this tab, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,

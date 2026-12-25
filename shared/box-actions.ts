@@ -238,7 +238,7 @@ export const BOX_JOB_FAILURES = [
   NO_CA,
   /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
   BUILD_FAILED,
-  /** Built-in way: the image is missing and the user never agreed to its build (B38). */
+  /** Built-in way: a build is needed and the user never agreed to one (B38). */
   BUILD_NOT_ALLOWED,
   OWN_CONTAINERFILE_INVALID,
   OWN_BUILD_FAILED,

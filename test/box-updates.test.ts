@@ -22,7 +22,7 @@ import { containerName } from "../server/podman-boxes";
 import { BUILD_FAILED, boxActionPlan, PODMAN_STEP_REFUSED } from "../shared/box-actions";
 import { BOX_IMAGE } from "../server/box-image";
 import { boxWeeklySchema, boxUpdatesSchema, WEEKLY_AFTER_START_MS, type BoxUpdateInput } from "../shared/box-updates";
-import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
@@ -76,9 +76,10 @@ function host(names: readonly string[]) {
       return false;
     },
     leave: (name: string) => rmSync(h.session(name), { force: true }),
-    /** What the setting and the user's agreement to builds say; null while they can't be read. */
+    /** What the setting says; null while it can't be read. */
     weekly: false as boolean | null,
-    agreed: true as boolean | null,
+    /** Whether the user agreed to builds. */
+    agreed: true,
     noList: false,
     file: () => JSON.parse(readFileSync(join(dir, UPDATES_FILE), "utf8")) as Record<string, unknown>,
   };
@@ -737,6 +738,7 @@ async function podmanHost(caFile: () => Promise<CaFileNow> = async () => null, l
     const time = manualClock({ wall: Date.now() });
     const lifetime = new Lifetime({ clock: time.clock });
     const data = new DataFolder(join(root, "data"), lifetime);
+    agreeToBuilds(data.dir);
     const boxes = new Boxes({
       data,
       daemonEnv,
@@ -1109,15 +1111,10 @@ test("B41: Off, a setting that can't be read, and no agreement to builds start n
     await p.pass(7 * DAY);
     assert.equal(h.asks, 0);
     h.weekly = true;
-    // Whether the user agreed is not known: the same.
-    h.agreed = null;
     await p.pass(HOUR);
-    assert.equal(h.asks, 0);
-    h.agreed = true;
-    await p.pass(MINUTE);
     assert.equal(h.asks, 1);
 
-    // Never agreed: that week is passed over and says so, also once the user agrees.
+    // Not agreed: that week is passed over and says so, also once the user agrees.
     h.agreed = false;
     await p.pass(7 * DAY);
     h.agreed = true;

@@ -134,7 +134,7 @@ project`, and no session is made; it never goes into the neutral box. Outside bo
 neutral box, without a session.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
-(`info`, `image exists`, and `images` while the image is missing and no agreement is noted, B38). The tab's starter line: invariant LW4.
+(`info` and `image exists`). The tab's starter line: invariant LW4.
 
 **Test:**
 

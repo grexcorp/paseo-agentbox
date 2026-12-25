@@ -48,7 +48,7 @@ import {
 } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, WRAP_HOOKS, workspace } from "./fake-host";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
 import {
   BUILT_IN_REFUSED,
   NEUTRAL_START_FILE,
@@ -469,6 +469,7 @@ function launchesIn(
     settings = {},
     netGuard = true,
     now = Date.now,
+    agreed = true,
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
@@ -477,6 +478,8 @@ function launchesIn(
     netGuard?: boolean;
     /** The checklist's clock, for how long its last read of Podman holds. */
     now?: () => number;
+    /** Whether the user agreed to the image build (`agreeToBuilds`). */
+    agreed?: boolean;
   } = {},
 ) {
   const host = createHost();
@@ -490,6 +493,7 @@ function launchesIn(
   const lifetime = new Lifetime();
   const data = join(host.dir, "data");
   const folder = new DataFolder(data, lifetime);
+  if (agreed) agreeToBuilds(data);
   const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => null, log });
   t.after(() => boxes.settled());
   const netGuardPaths = netGuardFixture(netGuard);
@@ -1134,8 +1138,11 @@ test("LW3 B150: after a failed image build a start without a project is refused,
 
 test("B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is built or made; once agreed, starts build as before", async (t) => {
   const runtime = tempDir("av-lw-ask-");
-  writeFileSync(join(runtime, "podman-never-built"), "");
-  const { host, run, boxes, data, logs } = launchesIn(t, { box: false, env: { XDG_RUNTIME_DIR: runtime } });
+  const { host, run, boxes, data, logs } = launchesIn(t, {
+    box: false,
+    agreed: false,
+    env: { XDG_RUNTIME_DIR: runtime },
+  });
   const folder = join(tempDir("av-lw-ask-project-"), "a");
   mkdirSync(folder);
   host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
@@ -1170,6 +1177,20 @@ test("B191: before the user agreed to the image build every start is refused wit
   assert.equal(podmanStarts(runtime, "build"), 2);
 });
 
+test("B240: with an image there but no agreement a project's first box is made from it, and nothing is built", async (t) => {
+  const runtime = tempDir("av-lw-there-");
+  writeFileSync(join(runtime, "podman-images"), `${BOX_IMAGE}\n`);
+  const { host, run, boxes } = launchesIn(t, { box: false, agreed: false, env: { XDG_RUNTIME_DIR: runtime } });
+  const folder = join(tempDir("av-lw-there-project-"), "a");
+  mkdirSync(folder);
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
+  assert.equal((await boxes.answer()).image?.askFirst, true);
+  assert.ok((await run("agent.open.before", openRequest({ cwd: folder }))).wrap);
+  await boxes.settled();
+  assert.equal((await boxes.answer()).jobs.find((j) => j.name === "a")?.state, "done");
+  assert.equal(podmanStarts(runtime, "build"), 0);
+});
+
 test("B191: in box mode the plugin's start and its upkeep build nothing before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral box", async (t) => {
   const root = tempDir("av-lw-ask-mode-");
   const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
@@ -1178,9 +1199,8 @@ test("B191: in box mode the plugin's start and its upkeep build nothing before t
     string,
   ];
   for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
-  writeFileSync(join(runtime, "podman-never-built"), "");
   const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
-  const { launches, boxes, data, logs } = launchesIn(t, { box: false, env });
+  const { launches, boxes, data, logs } = launchesIn(t, { box: false, agreed: false, env });
   const tick = async () => {
     await launches.keepNeutral();
     await boxes.settled();

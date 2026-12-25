@@ -52,8 +52,8 @@ export interface BoxWeeklyOptions {
 /**
  * The weekly update (B41): on Sundays at 3:00 by the host's clock it begins *Update All* (`BoxUpdates.updateWeekly`). The
  * mark in the queue's file is the date of the last Sunday dealt with, so each is dealt with once, over restarts and in
- * another time zone too, and however many were missed, one run follows. While the setting, the mark or the user's agreement can't be read nothing
- * begins, and the next look asks again.
+ * another time zone too, and however many were missed, one run follows. While the setting or the mark can't be read nothing
+ * begins, and the next look asks again; without the user's agreement (B38) the week is passed over.
  */
 export class BoxWeekly {
   /** Whether the setting may be another than the mark says: at the start, and once it was saved. */
@@ -130,7 +130,7 @@ export class BoxWeekly {
     if (mark === null) return;
     const begins = this.ready && this.due(mark);
     if (!begins && !this.unread && !(mark.on && this.tooFarAhead(mark))) return;
-    const agreed = begins ? await consent.given() : null;
+    const agreed = begins && (await consent.given());
     // Saved again from here on, it is read once more.
     this.unread = false;
     // Read last, so one turned off meanwhile begins nothing.
@@ -144,6 +144,6 @@ export class BoxWeekly {
       const last = this.lastSunday();
       const done = mark.done === null || this.tooFarAhead(mark) || last > mark.done ? last : mark.done;
       if (!(await updates.noteWeekly({ on, done }))) this.unread = true;
-    } else if (begins && agreed !== null) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
+    } else if (begins) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
   }
 }

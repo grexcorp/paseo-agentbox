@@ -20,7 +20,7 @@ import { transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
 import { profileOf } from "./harness";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
@@ -60,6 +60,7 @@ function world() {
   };
   const logs: string[] = [];
   const data = new DataFolder(join(root, "data"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
   const boxes = new Boxes({
     data,
     daemonEnv,

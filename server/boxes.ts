@@ -324,7 +324,7 @@ export class Boxes {
    */
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();
-    const asks = image?.askFirst === true;
+    const asks = image?.present === false && image.askFirst;
     const failed = this.image.job()?.state === "failed" && image?.present !== true;
     // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing. Only the
     // one boxes start from now counts, not one of an own Containerfile that has been changed back since.
@@ -347,7 +347,7 @@ export class Boxes {
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
-   * check, a missing box whose image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
+   * check, a missing box whose missing image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
    * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
    * names the start in the log.
@@ -397,7 +397,8 @@ export class Boxes {
     const scope = await podmanScope(this.options);
     if (!scope.ok) return { ok: false, refusal: "systemdRun", why: scope.reason };
     // No creation job where it could only end without an image; the neutral start file's starter says it by its mark.
-    if (missing && !start.forFile && mark !== "running" && (await this.image.read())?.askFirst === true)
+    const image = missing && !start.forFile && mark !== "running" ? await this.image.read() : null;
+    if (image?.present === false && image.askFirst)
       return {
         ok: false,
         refusal: "buildNotAllowed",

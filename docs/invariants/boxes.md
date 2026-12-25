@@ -1328,33 +1328,37 @@ What stays open is in docs/security.md, "Box overview and actions".
 
 ### B38
 
-The plugin downloads software for the box image only after the user of the host agreed once (ticket B191). They agree by the
+The plugin downloads software for the box image only after the user of the host agreed once (tickets B191, B240). They agree by the
 confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
 it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
-The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). A box image of any version
-in Podman (`localhost/paseo-agentbox-box`, or the own one built on it) counts as agreed and is noted then. A note that cannot be read or says something else is no
-agreement. While Podman gives no list of its images it is not known: a box's build then ends as `could not start`, with one log line, but no
-start is closed for it, so an update turns nothing off. `setup.sh on` in a terminal is none: it asks nothing and names no
+The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). Nothing else is an agreement: not a box image that is there,
+of whatever version, and not a note that cannot be read or says something else.
+`setup.sh on` in a terminal is none: it asks nothing and names no
 download.
 Before that `BoxImage.fresh`, the one way a box gets a build, ends as `image build not allowed yet` and starts none, so neither a
-start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. While the image is missing then (the image line's `askFirst`), its
+start, *Create Box*, *Set Up Again*, the plugin's start nor its upkeep builds. The image line's `askFirst` says so, whether or not the image is there. While it is missing then, its
 check is red and closes every start (`imageNotAllowed`), and a start refused for it alone hears `BUILD_IMAGE_FIRST`, which leads to *Build Image*; the neutral box's mark
-says the same to the starts without a hook (OS7). *Create Box…* opens the build dialog.
+says the same to the starts without a hook (OS7). *Create Box…* opens the build dialog; an image that is there makes a new box without it.
+*Update…*, *Update All…* and *Set Up Again…* open it in both cases, as they build.
 Afterwards the plugin builds a missing image by itself, also a new version's. A fresh one every week it builds only while
 the weekly update is on, whose own dialog says so (B41).
 
 **Test:**
 
 - "B191: until the user agreed once on this host nothing builds the image but the build dialog, whose confirm is kept in
-  the data folder", "B191: an agreement stands also when the build it was given for fails", "B191: a box image of an
-  earlier version counts as an agreement and is noted, so it holds once that image is gone", "B191: another image, a
-  note that can't be read or says something else are no agreement", "B191: while Podman gives no list of its images nothing
-  is built, but the user is not taken for one who never agreed; the log says it once, and a stop is told as one"
+  the data folder", "B191: an agreement stands also when the build it was given for fails", "B240: a box image that is
+  there, of whatever version, is no agreement: nothing is built until the user confirmed the dialog once", "B191: a note that
+  can't be read or says something else is no agreement", "B191: a build asked for once the plugin stops ends as stopped,
+  not as one the user has to allow"
   (`test/box-image.test.ts`)
 - "B191: before the user agreed to the image build every start is refused with the way to Build Image and nothing is
   built or made; once agreed, starts build as before", "B191: in box mode the plugin's start and its upkeep build nothing
   before the user agreed; the neutral start file says what to do, and after the build the next tick makes the neutral
   box" (`test/launch-wrap.test.ts`)
+- "B240: with an image there but no agreement a project's first box is made from it, and nothing is built"
+  (`test/launch-wrap.test.ts`)
+- "B240: while an image is there but the user was not asked yet, what builds one opens the build dialog first; a new box is
+  made from it at once" (`test/boxes.view.test.ts`)
 - "B191: the image's first build closes starts and sends the user to Build Image; with Podman to be put right first, to
   Setup" (`test/setup-checklist.test.ts`)
 - "B191: the button notes the agreement to the image build before the setup starts, as its dialog says what is
@@ -1513,8 +1517,8 @@ rules.
   done about it, as the harm is one build too many or one week's wait.
 - **At the earliest `WEEKLY_AFTER_START_MS` after the plugin's start**, then looked at every `WEEKLY_LOOK_MS`.
 - **Turned on,** it begins with the next time; those before, or while it was off, are not made up for.
-- **Nothing begins** while the setting can't be read or it isn't known whether the user agreed to builds (B38): it is looked at
-  again. Without that agreement the week is passed over, and the setting says that the first build is missing. Turning it on is not
+- **Nothing begins** while the setting can't be read: it is looked at
+  again. Without the user's agreement to builds (B38) the week is passed over, and the setting says what to press. Turning it on is not
   that agreement.
 - **A run that failed,** also for want of a box list or of a box that can be updated, waits for the next week. While an
   *Update All* is under way, also one that only waits for boxes in use, no second begins, and that week is dealt with.

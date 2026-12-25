@@ -2883,6 +2883,18 @@ test("B191: while the user was not asked yet, the setup's step is the build, and
   assert.match(notice?.text ?? "", /Press Build Image…/);
 });
 
+test("B240: while an image is there but the user was not asked yet, what builds one opens the build dialog first; a new box is made from it at once", () => {
+  const image = { present: true, own: false, askFirst: true, job: null };
+  const list = answer([box("web-shop")], { image, weekly: { last: null, next: iso(CHECKED) } });
+  const view = boxesView(PROJECTS, list);
+  const shop = row(view, "Web shop");
+  for (const label of ["Update…", "Set Up Again…"])
+    assert.deepEqual(shop.buttons.find((button) => button.label === label)?.act, { kind: "image" }, label);
+  assert.deepEqual(view.updateAll?.act, { kind: "image" });
+  assert.equal(row(view, "Research notes").button?.act?.kind, "send");
+  assert.equal(weeklyHint("weekly", list), BOX_TEXTS.settings.weekly.notAllowed);
+});
+
 /** All a dialog says: its sentences, then its facts. */
 const saidBy = (dialog: { text: string; facts: ReadonlyArray<{ label: string; value: string }> }) =>
   [dialog.text, ...dialog.facts.map((fact) => `${fact.label}: ${fact.value}`)].join(" ");

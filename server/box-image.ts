@@ -158,20 +158,20 @@ export class BoxImage {
   constructor(private readonly options: BoxImageOptions) {
     this.now = options.now ?? wallMs;
     const { command, data, log } = options;
-    this.consent = new BuildConsent({ command, data, log, now: this.now });
+    this.consent = new BuildConsent({ data, log, now: this.now });
     this.store = new BoxImageStore({ command, data, log, now: this.now });
   }
 
   /**
    * The image line: null when Podman is not there; else whether the image exists (null when
-   * `podman image exists` gave no plain yes or no), whether the user has to be asked before it is built, and the latest
+   * `podman image exists` gave no plain yes or no), whether the user has to be asked before a build, and the latest
    * build. Never throws; logs nothing, as the box list
    * read alongside logs a Podman the check refuses.
    */
   async read(): Promise<BoxImageLine | null> {
     const line = await this.readLine();
     if (line === null) return null;
-    const askFirst = line.present === false && line.job?.state !== "running" && (await this.consent.given()) === false;
+    const askFirst = line.present !== null && line.job?.state !== "running" && !(await this.consent.given());
     return { ...line, askFirst };
   }
 
@@ -257,7 +257,7 @@ export class BoxImage {
     } finally {
       left.release();
     }
-    return (await this.consent.given()) === true;
+    return this.consent.given();
   }
 
   /**
@@ -404,10 +404,8 @@ export class BoxImage {
     const underWay = () => (this.latest?.job.state === "running" ? this.latest : null);
     const agreed = underWay() !== null || (await this.consent.given());
     // Asked again: the dialog's build may have begun meanwhile.
-    if (agreed !== true && underWay() === null) {
-      if (this.options.command.stopping) return { ok: false, failure: STOPPED_WITH_PLUGIN };
-      return { ok: false, failure: agreed === null ? "could not start" : BUILD_NOT_ALLOWED };
-    }
+    if (!agreed && underWay() === null)
+      return { ok: false, failure: this.options.command.stopping ? STOPPED_WITH_PLUGIN : BUILD_NOT_ALLOWED };
     const running = underWay();
     const latest = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS));
     await latest.done;

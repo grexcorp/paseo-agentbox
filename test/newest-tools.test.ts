@@ -10,7 +10,8 @@ import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { NEWEST_TOOLS_FILE, TOOL_PACKAGES, TOOLS_ANSWER_MS, TOOLS_ASK_MS } from "../server/newest-tools";
 import { boxesView } from "../client/boxes-view";
-import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
+import { agreeToBuilds, NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { createHarness, npmAsked, until } from "./harness";
 import { createPlugin } from "../server/plugin";
 import { manualClock } from "./manual-clock";
@@ -47,7 +48,7 @@ function npm(): Npm {
 }
 
 /** A host with the Podman stand-in; `start` starts the plugin's boxes on it, at `wall`. */
-function host({ ownContainerfile = false } = {}) {
+function host({ ownContainerfile = false, agreed = true } = {}) {
   const root = tempDir("av-newest-tools-");
   const run = join(root, "run");
   const project = (name: string) => join(root, "code", name);
@@ -73,6 +74,7 @@ function host({ ownContainerfile = false } = {}) {
     const time = manualClock({ wall });
     const lifetime = new Lifetime({ clock: time.clock });
     const data = new DataFolder(join(root, "data"), lifetime);
+    if (agreed) agreeToBuilds(data.dir);
     const boxes = new Boxes({
       data,
       daemonEnv,
@@ -153,7 +155,7 @@ test("B42: a newer version at npm shows Update available at every box, without a
 });
 
 test("B42: nothing is asked before the user agreed to the image build, nor while there is no image to compare with", async () => {
-  const { start, n, run, root } = host();
+  const { start, n, run, root } = host({ agreed: false });
   const p = start();
   await p.pass(2 * DAY);
   assert.equal(n.asked.length, 0);
@@ -399,6 +401,7 @@ test("B42: the plugin asks npm itself, at the build the user agreed to and not b
   mkdirSync(run);
   writeFileSync(join(run, "podman-images"), "");
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  rmSync(join(h.dir, "data", BUILD_CONSENT_FILE));
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: { PATH: `${podmanFolder()}:${nodeFolder()}`, XDG_RUNTIME_DIR: run, HOME: root },

@@ -217,7 +217,7 @@ start ([Security](security.md#the-own-starter)), the host's time zone
 holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
 does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
 creation's when it builds the image); a terminal shows that the box is being created. Before you agreed to the image
-build ([below](#image-build-allowed)), it creates and builds nothing: the start is refused and names *Build Image*. A start without
+build ([below](#image-build-allowed)), while the image is missing, it creates and builds nothing: the start is refused and names *Build Image*. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then, once
 you agreed, and a start in a workspace that belongs to no project is refused.
@@ -276,12 +276,13 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes
   them once. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
-  once, nothing is built, no agent, terminal or command starts, and *Create Box…* opens the build dialog. You agree by
+  once, nothing is built. While the image is missing, no agent, terminal or command starts then, and *Create Box…* opens the
+  build dialog; so do *Update…*, *Update All…* and *Set Up Again…*, also while an image is there. You agree by
   confirming *Build Image…*, or *Set Up Box Mode…* in the app, whose dialog names the downloads too. From then on
-  the plugin builds a missing image by itself, also a new version's after an update. A box image of an earlier version on this host
-  counts as agreed. `setup.sh on` in a terminal does not: it asks nothing and names no download, so press
+  the plugin builds a missing image by itself, also a new version's after an update. Nothing else counts as
+  agreed, also not a box image that is there. `setup.sh on` in a terminal does not either: it asks nothing and names no download, so press
   *Build Image…* once after it. The agreement is a file in the [data folder](reference.md#files-the-plugin-keeps);
-  delete it and the plugin's images to be asked again (invariant B38).
+  delete it to be asked again (invariant B38).
 - **A box is up to date** when it runs the present image of this plugin version,
   `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
   shows *Update available* until it is [updated](#update-boxes). With an own Containerfile (below) it is the own image of
@@ -1084,7 +1085,7 @@ until it runs. The setup needs:
 ```
 
 After an `on` in a terminal, press *Build Image…* in the *Boxes* tab once: no agent starts before you agreed to what the
-[box image](#image-build-allowed) downloads, unless you did before or an image is there.
+[box image](#image-build-allowed) downloads, unless you did before.
 
 `update` brings box mode and the plugin to a new version ([Box mode: update](#box-mode-update)).
 

@@ -48,6 +48,7 @@ import type { Deadline } from "../server/deadline";
 import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
+import { agreeToBuilds } from "./box-fixtures";
 import { tempDir } from "./temp-dir";
 import { BoxCommand, ProgramAnswer, type ProgramExit, type RunResult } from "../server/box-command";
 import { BoxImage } from "../server/box-image";
@@ -1112,16 +1113,18 @@ function answeringHost({ agreed = false } = {}) {
   command.podman = async (argv) => {
     if (argv[0] === "info") return answers.info;
     if (argv[0] === "image") return answers.exists;
-    return exit(0, agreed ? "localhost/paseo-agentbox-box\n" : "");
+    return exit(0);
   };
   const read = async () => {
     const { file } = answers;
     if (typeof file === "string") return { ok: true as const, path: "/etc/own", text: file };
     return { ok: false as const, path: "/etc/own", detail: outside("no"), run: file.ok ? null : file };
   };
+  const data = new DataFolder(tempDir("av-late-data-"), lifetime);
+  if (agreed) agreeToBuilds(data.dir);
   const image = new BoxImage({
     command,
-    data: new DataFolder(tempDir("av-late-data-"), lifetime),
+    data,
     own: {
       read,
       listContainerfile: read,
