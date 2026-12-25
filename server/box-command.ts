@@ -81,7 +81,7 @@ export type RunFailure =
   | "linkedFiles"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
-  /** Built-in way: the image is missing and the user never agreed to its build on this host (B38). */
+  /** Built-in way: a build is needed and the user never agreed to one on this host (B38). */
   | "buildNotAllowed"
   /** Built-in way: the host's own Containerfile cannot be used (`server/own-files.ts`): nothing of it built or run. */
   | "ownContainerfile"

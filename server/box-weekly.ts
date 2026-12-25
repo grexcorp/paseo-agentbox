@@ -52,8 +52,8 @@ export interface BoxWeeklyOptions {
 /**
  * The weekly update (B41): on Sundays at 3:00 by the host's clock it begins *Update All* (`BoxUpdates.updateWeekly`). The
  * mark in the queue's file is the date of the last Sunday dealt with, so each is dealt with once, over restarts and in
- * another time zone too, and however many were missed, one run follows. While the setting, the mark or the user's agreement can't be read nothing
- * begins, and the next look asks again.
+ * another time zone too, and however many were missed, one run follows. While the setting or the mark can't be read nothing
+ * begins, and the next look asks again; without the user's agreement (B38) the week is passed over.
  */
 export class BoxWeekly {
   /** Whether the setting may be another than the mark says: at the start, and once it was saved. */

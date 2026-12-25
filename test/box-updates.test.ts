@@ -76,8 +76,9 @@ function host(names: readonly string[]) {
       return false;
     },
     leave: (name: string) => rmSync(h.session(name), { force: true }),
-    /** What the setting and the user's agreement to builds say; null while they can't be read. */
+    /** What the setting says; null while it can't be read. */
     weekly: false as boolean | null,
+    /** Whether the user agreed to builds. */
     agreed: true,
     noList: false,
     file: () => JSON.parse(readFileSync(join(dir, UPDATES_FILE), "utf8")) as Record<string, unknown>,
