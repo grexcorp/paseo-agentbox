@@ -130,7 +130,7 @@ export class BoxWeekly {
     if (mark === null) return;
     const begins = this.ready && this.due(mark);
     if (!begins && !this.unread && !(mark.on && this.tooFarAhead(mark))) return;
-    const agreed = begins ? await consent.given() : null;
+    const agreed = begins && (await consent.given());
     // Saved again from here on, it is read once more.
     this.unread = false;
     // Read last, so one turned off meanwhile begins nothing.
@@ -144,6 +144,6 @@ export class BoxWeekly {
       const last = this.lastSunday();
       const done = mark.done === null || this.tooFarAhead(mark) || last > mark.done ? last : mark.done;
       if (!(await updates.noteWeekly({ on, done }))) this.unread = true;
-    } else if (begins && agreed !== null) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
+    } else if (begins) await updates.updateWeekly(this.lastSunday(), agreed ? null : "notAllowed");
   }
 }

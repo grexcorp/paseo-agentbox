@@ -403,7 +403,7 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
  * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
  * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did. While
- * the image has to be built and the user never agreed to that (`askFirst`), it opens the build dialog (B38).
+ * the image has to be built and the user has not agreed to that (`needsAsk`), it opens the build dialog (B38).
  */
 function nextButton(
   { projectId }: RowBase,
@@ -413,7 +413,7 @@ function nextButton(
   preview: PreviewLink | null,
   home: HomeWithoutRecord | null,
   asked: boolean,
-  askFirst: boolean,
+  needsAsk: boolean,
 ): RowButton | null {
   const stops = box !== null && boxNoNetwork(box);
   if (busy === "new")
@@ -424,7 +424,7 @@ function nextButton(
   if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
   if (busy === "update") return { label: BOX_TEXTS.update, act: null };
   if (busy !== null) return null;
-  if (box === null && projectId !== null && askFirst) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
+  if (box === null && projectId !== null && needsAsk) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
   // The project by its id: the plugin makes the box for exactly this project's folder.
   if (box === null && projectId !== null && home !== null)
     return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
@@ -479,6 +479,20 @@ interface RowUpdate {
 
 const UP_TO_DATE: RowUpdate = { update: { kind: "current", failure: null }, known: false, ending: false };
 
+/** What asks for the user's agreement to the image build first (B38): any `build`, and the `make`ing of a box. */
+interface Asks {
+  build: boolean;
+  make: boolean;
+}
+
+const NO_ASKS: Asks = { build: false, make: false };
+
+/** A box is made from the image that is there, so only a missing one asks then. */
+function asksOf({ image }: Pick<BoxesResult, "image">): Asks {
+  const build = image !== null && image.askFirst !== false;
+  return { build, make: build && image.present !== true };
+}
+
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
 function boxRow(
   base: RowBase,
@@ -489,7 +503,7 @@ function boxRow(
   previewBase: PreviewBase,
   home: HomeWithoutRecord | null = null,
   asked = false,
-  askFirst = false,
+  { build: askBuild, make: askMake }: Asks = NO_ASKS,
   previewsSet: number | null = null,
   { update, known, ending }: RowUpdate = UP_TO_DATE,
 ): BoxRow {
@@ -518,14 +532,14 @@ function boxRow(
   const free = (act: RowAct) => (busy === null ? act : null);
   const updates: RowButton = {
     label: BOX_TEXTS.update,
-    // Where the image has to be built and the user never agreed to that, an update could only fail (B38).
-    act: free(askFirst ? { kind: "image" } : { kind: "update", name }),
+    // While the user has not agreed to builds, an update could only fail (B38).
+    act: free(askBuild ? { kind: "image" } : { kind: "update", name }),
   };
   const canUpdate = box !== null && acts && known && !waits;
   // The row's own button while there is one to get, but for a box without a network, which has to be stopped first.
   const updateNext =
     canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");
-  const next = nextButton(base, name, box, busy, preview, home, asked, askFirst);
+  const next = nextButton(base, name, box, busy, preview, home, asked, askMake);
   const button = updateNext ? updates : next;
   const stopWaiting: RowButton = {
     label: BOX_TEXTS.stopWaiting,
@@ -534,7 +548,10 @@ function boxRow(
         ? null
         : { kind: "ask", input: { ask: "stopWaiting", name } },
   };
-  const setUp: RowButton = { label: BOX_TEXTS.setUp, act: free({ kind: "setUp", name }) };
+  const setUp: RowButton = {
+    label: BOX_TEXTS.setUp,
+    act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
+  };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
   return {
@@ -771,7 +788,7 @@ export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesR
   if (updates === "off") return T.off;
   if (answer.state === "reading") return BOX_TEXTS.checking;
   if (answer.state !== "read" || answer.value.weekly === null) return T.unknown;
-  if (answer.value.image?.askFirst === true) return T.notAllowed;
+  if (asksOf(answer.value).build) return T.notAllowed;
   const { last, next } = answer.value.weekly;
   const follows = T.next(dayClock(Date.parse(next)));
   return last === null ? follows : `${T.last[last.result](dayClock(Date.parse(last.at)))}. ${follows}.`;
@@ -786,7 +803,7 @@ function updateAllButton(
   if (runUnderWay(updates.run) || tab.asked.has(ALL_BOXES)) return null;
   return {
     label: BOX_TEXTS.updateAll.open,
-    act: image?.askFirst === true ? { kind: "image" } : { kind: "updateAll" },
+    act: asksOf({ image }).build ? { kind: "image" } : { kind: "updateAll" },
   };
 }
 
@@ -860,7 +877,7 @@ export function boxesView(
   const list = answer.value;
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
-  const askFirst = list.image?.askFirst === true;
+  const asks = asksOf(list);
   const updateOf = (box: Box | null): RowUpdate =>
     box === null
       ? UP_TO_DATE
@@ -883,7 +900,7 @@ export function boxesView(
       list.previewBase,
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
-      askFirst,
+      asks,
       previewsSet,
       updateOf(box),
     );
@@ -898,7 +915,7 @@ export function boxesView(
       list.previewBase,
       null,
       false,
-      askFirst,
+      asks,
       previewsSet,
       updateOf(box),
     ),

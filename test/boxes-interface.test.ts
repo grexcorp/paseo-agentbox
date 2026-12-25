@@ -32,6 +32,7 @@ import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { boxActionRpc, boxesRpc, boxUpdateRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import {
+  agreeToBuilds,
   builtInBoxesFor,
   IN_UNIT,
   NO_UNIT,
@@ -109,6 +110,7 @@ const container = (box: string, fields: Record<string, unknown> = {}) => ({
 function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
   const logs: string[] = [];
   const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
   const boxes = new Boxes({
     data,
     daemonEnv,

@@ -85,7 +85,7 @@ import {
   type WeeklyLast,
 } from "../shared/box-updates";
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
-import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
+import { type BuildAsk, IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
@@ -1188,7 +1188,7 @@ test("B40: a box with an update has Update as its row's one button and what it h
   // While it isn't known what waits, an update could only fail: none is offered, and the opened row says so.
   assert.deepEqual(of({ imageCurrent: false }, { updates: null }), ["Preview", "Stop", "Set Up Again…", "Delete Box…"]);
   // Before the first agreed build the build dialog comes first (B38).
-  const image = { present: false, own: false, askFirst: true, job: null };
+  const image = { present: false, own: false, askFirst: "first" as const, job: null };
   const first = boxesView(PROJECTS, answer([box("web-shop", { imageCurrent: false })], { image }));
   assert.deepEqual([row(first, "Web shop").button?.act, first.updateAll?.act], [{ kind: "image" }, { kind: "image" }]);
 });
@@ -1366,7 +1366,7 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
   for (const list of [FAILED, answer([], { weekly: null })])
     assert.equal(weeklyHint("weekly", list), BOX_TEXTS.settings.weekly.unknown);
   // Before the user agreed to a build nothing runs, and the setting names the way there.
-  const image = { present: false, own: false, askFirst: true, job: null };
+  const image = { present: false, own: false, askFirst: "first" as const, job: null };
   const asks = answer([], { image, ...weekly(null) });
   assert.match(weeklyHint("weekly", asks), /press Build Image… in the setup/);
   // One quiet line each (L27), with the longest times.
@@ -2763,7 +2763,7 @@ const listed = (
   present: boolean | null,
   job: NonNullable<BoxesResult["image"]>["job"] = null,
   own = false,
-  askFirst = false,
+  askFirst: BuildAsk = false,
 ) => answer([], { image: { present, own, askFirst, job } });
 const imageLine = (light: SetupLine["light"], reason: SetupReason) => setupRead([setupLine("image", light, reason)]);
 const RUNNING = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
@@ -2842,7 +2842,7 @@ test("B28 B150: a failed build says why in plain words by its fixed reason and o
 });
 
 test("B191: while the user was not asked yet, the setup's step is the build, and Create Box opens the build dialog, which says what is downloaded from where and that later builds run by themselves; box mode's dialog says it too", () => {
-  const asks = listed(false, null, false, true);
+  const asks = listed(false, null, false, "first");
   const closed = setupRead([{ ...setupLine("image", "red", "imageNotAllowed"), closes: true }]);
   const said = setupView(closed, asks).steps[0]?.line.text ?? "";
   assert.match(said, /downloads software.*Agents can't start until then/);
@@ -2853,7 +2853,7 @@ test("B191: while the user was not asked yet, the setup's step is the build, and
     startedAt: iso(CHECKED),
     endedAt: iso(CHECKED),
   };
-  const { text } = setupView(closed, listed(false, broken, false, true)).steps[0]?.line ?? {};
+  const { text } = setupView(closed, listed(false, broken, false, "first")).steps[0]?.line ?? {};
   assert.ok(text?.includes(BOX_TEXTS.image.failed["could not start"]), String(text));
   const step = setupView(imageLine("red", "imageNotAllowed"), asks);
   assert.deepEqual([step.steps[0]?.title, step.steps[0]?.button], ["Build the box image", BUILD]);
@@ -2866,7 +2866,7 @@ test("B191: while the user was not asked yet, the setup's step is the build, and
   const view = boxesView(
     PROJECTS,
     answer([], {
-      image: { present: false, own: false, askFirst: true, job: null },
+      image: { present: false, own: false, askFirst: "first" as const, job: null },
       homesWithoutRecord: [keptHome("web-shop")],
     }),
   );
@@ -2881,6 +2881,35 @@ test("B191: while the user was not asked yet, the setup's step is the build, and
   const failed = job("web-shop", { action: "new", state: "failed", reason: BUILD_NOT_ALLOWED });
   const [notice] = row(boxesView(PROJECTS, answer([], { jobs: [failed] })), "Web shop").notices;
   assert.match(notice?.text ?? "", /Press Build Image…/);
+});
+
+test("B240: a user who comes from 1.0.0 is asked in a step of the setup, whose dialog says why; what would build opens that dialog, and a box is made from an image that is there without it", () => {
+  const imageOf = (present: boolean) => ({ present, own: false, askFirst: "again" as const, job: null });
+  const boxes = (present: boolean) => answer([box("web-shop")], { image: imageOf(present) });
+  for (const present of [true, false]) {
+    for (const checks of [imageLine("yellow", "imageAskAgain"), FAILED]) {
+      const { steps } = setupView(checks, boxes(present));
+      const step = steps.find(({ key }) => key === "image");
+      assert.deepEqual(
+        [step?.tone, step?.title, step?.line, step?.button],
+        [
+          "warning",
+          "Agree to the box image build",
+          { text: "This version asks before it downloads. Your boxes run on, builds wait." },
+          BUILD,
+        ],
+      );
+    }
+    const view = boxesView(PROJECTS, boxes(present));
+    const setUp = row(view, "Web shop").buttons.find(({ label }) => label === "Set Up Again…");
+    assert.deepEqual(setUp?.act, { kind: "image" });
+    assert.equal(row(view, "Research notes").button?.act?.kind, present ? "send" : "image");
+    const weekly = { last: null, next: iso(CHECKED) };
+    const list = answer([], { image: imageOf(present), weekly });
+    assert.equal(weeklyHint("weekly", list), BOX_TEXTS.settings.weekly.notAllowed);
+  }
+  assert.match(saidBy(imageBuildDialog(false, "again")), /only once you agreed here; 1\.0\.0 took an image/);
+  for (const ask of [false, "first"] as const) assert.doesNotMatch(saidBy(imageBuildDialog(false, ask)), /1\.0\.0/);
 });
 
 /** All a dialog says: its sentences, then its facts. */
@@ -3669,6 +3698,7 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     createDialog("p-shop", keptHome("web-shop"), null),
     imageBuildDialog(false),
     imageBuildDialog(true),
+    imageBuildDialog(false, "again"),
     boxModeDialog("paseo.service"),
     { title: move.title, text: move.hint },
     { title: edit.title, text: edit.intro },

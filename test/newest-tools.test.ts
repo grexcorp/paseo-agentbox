@@ -10,7 +10,7 @@ import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { NEWEST_TOOLS_FILE, TOOL_PACKAGES, TOOLS_ANSWER_MS, TOOLS_ASK_MS } from "../server/newest-tools";
 import { boxesView } from "../client/boxes-view";
-import { NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { createHarness, npmAsked, until } from "./harness";
 import { createPlugin } from "../server/plugin";
 import { manualClock } from "./manual-clock";
@@ -47,7 +47,7 @@ function npm(): Npm {
 }
 
 /** A host with the Podman stand-in; `start` starts the plugin's boxes on it, at `wall`. */
-function host({ ownContainerfile = false } = {}) {
+function host({ ownContainerfile = false, agreed = true } = {}) {
   const root = tempDir("av-newest-tools-");
   const run = join(root, "run");
   const project = (name: string) => join(root, "code", name);
@@ -73,6 +73,7 @@ function host({ ownContainerfile = false } = {}) {
     const time = manualClock({ wall });
     const lifetime = new Lifetime({ clock: time.clock });
     const data = new DataFolder(join(root, "data"), lifetime);
+    if (agreed) agreeToBuilds(data.dir);
     const boxes = new Boxes({
       data,
       daemonEnv,
@@ -153,7 +154,7 @@ test("B42: a newer version at npm shows Update available at every box, without a
 });
 
 test("B42: nothing is asked before the user agreed to the image build, nor while there is no image to compare with", async () => {
-  const { start, n, run, root } = host();
+  const { start, n, run, root } = host({ agreed: false });
   const p = start();
   await p.pass(2 * DAY);
   assert.equal(n.asked.length, 0);

@@ -318,13 +318,13 @@ export class Boxes {
   }
 
   /**
-   * Whether the missing neutral box is not to be created now: the image is not there, and the user never agreed to its
+   * Whether the missing neutral box is not to be created now: the image is not there, and the user has not agreed to its
    * build (B38), or the last build failed (B150). Before the agreement only the build dialog builds; after a failed build
    * its button, a project's box or a new start of the plugin does, never a start without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
    */
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();
-    const asks = image?.askFirst === true;
+    const asks = image?.present === false && image.askFirst !== false;
     const failed = this.image.job()?.state === "failed" && image?.present !== true;
     // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing. Only the
     // one boxes start from now counts, not one of an own Containerfile that has been changed back since.
@@ -347,7 +347,7 @@ export class Boxes {
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
-   * check, a missing box whose image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
+   * check, a missing box whose missing image the user has not agreed to have built refuses (B38), any other missing one gets the creation job of *Create
    * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
    * names the start in the log.
@@ -397,12 +397,15 @@ export class Boxes {
     const scope = await podmanScope(this.options);
     if (!scope.ok) return { ok: false, refusal: "systemdRun", why: scope.reason };
     // No creation job where it could only end without an image; the neutral start file's starter says it by its mark.
-    if (missing && !start.forFile && mark !== "running" && (await this.image.read())?.askFirst === true)
-      return {
-        ok: false,
-        refusal: "buildNotAllowed",
-        why: logLine`the box ${outside(box)} is not created: the image build is not allowed yet`,
-      };
+    if (missing && !start.forFile && mark !== "running") {
+      const image = await this.image.read();
+      if (image?.present === false && image.askFirst !== false)
+        return {
+          ok: false,
+          refusal: "buildNotAllowed",
+          why: logLine`the box ${outside(box)} is not created: the image build is not allowed yet`,
+        };
+    }
     const held = missing && box === NO_BOX && mark !== "running" && (await this.neutralHeld());
     if (held && !start.forFile)
       return {

@@ -12,6 +12,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxImageLine } from "../shared/box-image";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -475,7 +476,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       {dialog?.kind === "image" ? (
         <ImageModal
           theme={theme}
-          own={answer.state === "read" && answer.value.image?.own === true}
+          image={answer.state === "read" ? answer.value.image : null}
           close={close}
           build={() => void sendBuild()}
         />
@@ -630,8 +631,18 @@ function UpdateModal({
 }
 
 /** The image build: what it does and about how long it takes, then Cancel or Build Image; only its confirm builds. */
-function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boolean; close(): void; build(): void }) {
-  const dialog = imageBuildDialog(own);
+function ImageModal({
+  theme,
+  image,
+  close,
+  build,
+}: {
+  theme: PluginTheme;
+  image: BoxImageLine | null;
+  close(): void;
+  build(): void;
+}) {
+  const dialog = imageBuildDialog(image?.own, image?.askFirst);
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />

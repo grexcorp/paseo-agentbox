@@ -48,6 +48,7 @@ import type { Deadline } from "../server/deadline";
 import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
+import { agreeToBuilds } from "./box-fixtures";
 import { tempDir } from "./temp-dir";
 import { BoxCommand, ProgramAnswer, type ProgramExit, type RunResult } from "../server/box-command";
 import { BoxImage } from "../server/box-image";
@@ -64,7 +65,7 @@ function readyHost(): SetupFacts {
       { id: "codex", enabled: true, launchWrap: true, loading: false },
     ],
     podman: { onPath: true, info: { rootless: true, version: "4.9.3" } },
-    image: { present: true, askFirst: false, building: false, buildable: true },
+    image: { present: true, askFirst: false as const, building: false, buildable: true },
     infisical: { configured: true, failed: false, answered: true },
     proxy: { configured: true, failed: false, caReady: true },
     agentTools: { globalOff: true, providersOff: [] },
@@ -330,25 +331,44 @@ test("a Podman version is compared by its numbers; a text without them is too ol
 });
 
 test("the image: there green; building or missing but buildable yellow; missing and not buildable red", async () => {
-  assert.equal((await imageLine({ present: true, askFirst: false, building: false, buildable: false })).light, "green");
   assert.equal(
-    (await imageLine({ present: false, askFirst: false, building: true, buildable: true })).reason,
+    (await imageLine({ present: true, askFirst: false as const, building: false, buildable: false })).light,
+    "green",
+  );
+  assert.equal(
+    (await imageLine({ present: false, askFirst: false as const, building: true, buildable: true })).reason,
     "imageBuilding",
   );
   assert.equal(
-    (await imageLine({ present: false, askFirst: false, building: false, buildable: true })).reason,
+    (await imageLine({ present: false, askFirst: false as const, building: false, buildable: true })).reason,
     "imageMissing",
   );
   // B191: the user has to be asked first, so nothing starts; a build under way, or none that could run, stands above it.
-  const asks = { present: false, askFirst: true, building: false, buildable: true };
+  const asks = { present: false, askFirst: "first" as const, building: false, buildable: true };
   assert.deepEqual(await imageLine(asks), { light: "red", reason: "imageNotAllowed" });
   assert.equal((await imageLine({ ...asks, building: true })).reason, "imageBuilding");
   assert.equal((await imageLine({ ...asks, buildable: false })).reason, "imageNotBuildable");
-  assert.equal((await imageLine({ present: null, askFirst: false, building: false, buildable: false })).light, "red");
+  assert.equal(
+    (await imageLine({ present: null, askFirst: false as const, building: false, buildable: false })).light,
+    "red",
+  );
+});
+
+test("B240: where an earlier version built the image, the missing agreement asks in yellow, also while the image is there, and closes no start", async () => {
+  for (const present of [true, false, null]) {
+    const image = { present, askFirst: "again" as const, building: false, buildable: true };
+    assert.deepEqual(await imageLine(image), { light: "yellow", reason: "imageAskAgain" });
+    assert.deepEqual(await gateOf({ ...readyHost(), image }), { open: true });
+    const building = await imageLine({ ...image, building: true });
+    assert.equal(building.reason, present === true ? "imageReady" : "imageBuilding");
+  }
 });
 
 test("B191: the image's first build closes starts and sends the user to Build Image; with Podman to be put right first, to Setup", async () => {
-  const facts = { ...readyHost(), image: { present: false, askFirst: true, building: false, buildable: true } };
+  const facts = {
+    ...readyHost(),
+    image: { present: false, askFirst: "first" as const, building: false, buildable: true },
+  };
   assert.deepEqual(await gateOf(facts), { open: false, closing: "image (imageNotAllowed)" });
   const more = await gateOf({ ...facts, podman: { onPath: true, info: { rootless: false, version: "4.9.3" } } });
   assert.ok(
@@ -404,14 +424,17 @@ test("a host without Podman closes starts", async () => {
   assert.deepEqual(light(lines, "podman"), { check: "podman", light: "red", reason: "podmanMissing", closes: true });
   const noImage = await setupLines({
     ...noPodman,
-    image: { present: false, askFirst: false, building: false, buildable: true },
+    image: { present: false, askFirst: false as const, building: false, buildable: true },
   });
   assert.equal(light(noImage, "image")?.reason, "imageNotBuildable", "a missing image with no Podman cannot be built");
   assert.ok(setupCloses(lines));
 });
 
 test("a missing image is not buildable while Podman is not green", async () => {
-  const facts = { ...readyHost(), image: { present: false, askFirst: false, building: false, buildable: true } };
+  const facts = {
+    ...readyHost(),
+    image: { present: false, askFirst: false as const, building: false, buildable: true },
+  };
   assert.equal(light(await setupLines(facts), "image")?.light, "yellow");
   const old = { ...facts, podman: { onPath: true, info: { rootless: true, version: "4.0.0" } } };
   assert.deepEqual(light(await setupLines(old), "image"), {
@@ -443,7 +466,7 @@ const factsArb = fc.record<SetupFacts>({
   }),
   image: fc.record({
     present: fc.option(fc.boolean(), { nil: null }),
-    askFirst: fc.boolean(),
+    askFirst: fc.constantFrom(false as const, "first" as const, "again" as const),
     building: fc.boolean(),
     buildable: fc.boolean(),
   }),
@@ -1011,8 +1034,8 @@ test("B149: a refused program gives Podman, the image, the Git identity and setp
   assert.deepEqual(await podmanLine({ onPath: true, info: "refused" }), { light: "red", reason: "programRefused" });
   const refusedPodman = { ...readyHost(), podman: { onPath: true, info: "refused" as const } };
   for (const image of [
-    { present: null, askFirst: false, building: false, buildable: true },
-    { present: false, askFirst: false, building: false, buildable: false },
+    { present: null, askFirst: false as const, building: false, buildable: true },
+    { present: false, askFirst: false as const, building: false, buildable: false },
   ]) {
     assert.deepEqual(light(await setupLines({ ...refusedPodman, image }), "image"), {
       check: "image",
@@ -1112,16 +1135,18 @@ function answeringHost({ agreed = false } = {}) {
   command.podman = async (argv) => {
     if (argv[0] === "info") return answers.info;
     if (argv[0] === "image") return answers.exists;
-    return exit(0, agreed ? "localhost/paseo-agentbox-box\n" : "");
+    return exit(0);
   };
   const read = async () => {
     const { file } = answers;
     if (typeof file === "string") return { ok: true as const, path: "/etc/own", text: file };
     return { ok: false as const, path: "/etc/own", detail: outside("no"), run: file.ok ? null : file };
   };
+  const data = new DataFolder(tempDir("av-late-data-"), lifetime);
+  if (agreed) agreeToBuilds(data.dir);
   const image = new BoxImage({
     command,
-    data: new DataFolder(tempDir("av-late-data-"), lifetime),
+    data,
     own: {
       read,
       listContainerfile: read,
@@ -1295,7 +1320,7 @@ test("B238: a caller with more time than a hook waits for a slow Podman and goes
 
 test("B238: while podman info is late, an image nothing is known of is late too, never one to build; what is known of it stays", async () => {
   const late = { onPath: true, info: "late" as const };
-  const unknown = { present: null, askFirst: false, building: false, buildable: true };
+  const unknown = { present: null, askFirst: false as const, building: false, buildable: true };
   for (const [image, light, reason] of [
     [unknown, "red", "podmanLate"],
     [{ ...unknown, building: true }, "yellow", "imageBuilding"],

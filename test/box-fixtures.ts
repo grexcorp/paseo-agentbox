@@ -1,10 +1,11 @@
-import { chmodSync, copyFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostProfile } from "../server/host-profile";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BoxCommand } from "../server/box-command";
 import { createHash } from "node:crypto";
 import { BoxImage } from "../server/box-image";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { BuiltInBoxes } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { tempDir } from "./temp-dir";
@@ -93,12 +94,20 @@ export function systemdRuns(runtimeDir: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
 }
 
+/** Notes in the plugin's data folder that the user agreed to the image build in its dialog (B38), as the plugin does. */
+export function agreeToBuilds(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const note = { agreedAt: "2026-12-25T00:00:00.000Z", by: "dialog" };
+  writeFileSync(join(dataDir, BUILD_CONSENT_FILE), `${JSON.stringify(note)}\n`, { mode: 0o600 });
+}
+
 /**
  * The built-in steps (New, Set Up Again, Delete) on `command`, with a data folder of their own, no CA and no log: for
  * jobs whose tests look only at Stop and Start, which run Podman directly.
  */
 export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEnv): BuiltInBoxes {
   const data = new DataFolder(tempDir("av-box-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
   const image = new BoxImage({ command, data, log: () => undefined });
   return new BuiltInBoxes({
     command,

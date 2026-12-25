@@ -278,10 +278,14 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
   once, nothing is built, no agent, terminal or command starts, and *Create Box…* opens the build dialog. You agree by
   confirming *Build Image…*, or *Set Up Box Mode…* in the app, whose dialog names the downloads too. From then on
-  the plugin builds a missing image by itself, also a new version's after an update. A box image of an earlier version on this host
-  counts as agreed. `setup.sh on` in a terminal does not: it asks nothing and names no download, so press
+  the plugin builds a missing image by itself, also a new version's after an update. Nothing else counts as
+  agreed, also not an image that is there. `setup.sh on` in a terminal does not either: it asks nothing and names no download, so press
   *Build Image…* once after it. The agreement is a file in the [data folder](reference.md#files-the-plugin-keeps);
-  delete it and the plugin's images to be asked again (invariant B38).
+  delete it to be asked again (invariant B38).
+  **Coming from 1.0.0** you are asked once: 1.0.0 took an image that was there as a yes, and its file doesn't say whether
+  you confirmed a dialog. The boxes you have keep starting. Until you agree, the setup has the step *Agree to the box image
+  build*, what needs a new image (a new box, *Update*, *Set Up Again*, the weekly update) doesn't run, and
+  the build dialog says why it asks.
 - **A box is up to date** when it runs the present image of this plugin version,
   `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
   shows *Update available* until it is [updated](#update-boxes). With an own Containerfile (below) it is the own image of
@@ -602,7 +606,7 @@ then, in the opened last row) and in the report: most often a folder of the daem
 write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
+what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed) on a computer where the plugin never built one; while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is
@@ -1084,7 +1088,7 @@ until it runs. The setup needs:
 ```
 
 After an `on` in a terminal, press *Build Image…* in the *Boxes* tab once: no agent starts before you agreed to what the
-[box image](#image-build-allowed) downloads, unless you did before or an image is there.
+[box image](#image-build-allowed) downloads, unless you did before; where the plugin built an image before, only new boxes wait.
 
 `update` brings box mode and the plugin to a new version ([Box mode: update](#box-mode-update)).
 

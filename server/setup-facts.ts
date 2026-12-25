@@ -188,7 +188,7 @@ export class SetupReader {
     return {
       present: line?.present ?? null,
       building: line?.job?.state === "running",
-      askFirst: line?.askFirst === true,
+      askFirst: line?.askFirst ?? false,
       buildable,
     };
   }

@@ -38,15 +38,22 @@ export const imageJobSchema = z.object({
 export type ImageJob = z.output<typeof imageJobSchema>;
 
 /**
+ * Whether the user has to be asked before the plugin builds the image by itself (invariant B38): `first` on a host
+ * where it never built, `again` where an earlier version did without a confirmed dialog on record.
+ */
+const buildAskSchema = z.union([z.literal(false), z.enum(["first", "again"])]);
+export type BuildAsk = z.output<typeof buildAskSchema>;
+
+/**
  * The image line of the boxes answer, only in built-in mode with Podman on the PATH: `present` whether the image boxes
  * start from exists (null when Podman could not say), `own` whether that is the image of the host's own Containerfile
- * built on the plugin's, `askFirst` whether it is missing and the user never agreed to its build on this host, so only
- * the build dialog builds it (invariant B38), `job` the latest build since the plugin started.
+ * built on the plugin's, `askFirst` whether the user has yet to agree to builds on this host, so only the build dialog
+ * builds (invariant B38), `job` the latest build since the plugin started.
  */
 export const boxImageSchema = z.object({
   present: z.boolean().nullable(),
   own: z.boolean(),
-  askFirst: z.boolean(),
+  askFirst: buildAskSchema,
   job: imageJobSchema.nullable(),
 });
 export type BoxImageLine = z.output<typeof boxImageSchema>;
