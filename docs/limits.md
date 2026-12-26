@@ -244,6 +244,11 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
   [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
+- A file that shared its content with another one through a hard link is a copy of its own there ([Setup](setup.md#built-in-boxes)),
+  with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set
+  with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
+  others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
+  `cp --preserve=all -- file file.own && mv -f -- file.own file`.
 
 ## Files of a box
 

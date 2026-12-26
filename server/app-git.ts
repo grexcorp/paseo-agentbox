@@ -3,13 +3,14 @@ import { realpath, rename } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { keyCovered } from "../shared/hosts";
 import { appGitForm, type AppGitForm } from "./app-git-form";
-import type { Boxes, ProjectFolder, WrappedRunner } from "./boxes";
+import { projectAt, type Boxes, type ProjectFolder, type WrappedRunner } from "./boxes";
 import type { Deadline } from "./deadline";
 import { SerialQueue } from "./host-lock";
 import type { AppGitReady, Launches, LaunchWorkspace } from "./launches";
 import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { OWN_STARTER_SENTENCES } from "./own-starter";
+import { SharedRead } from "./shared-read";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 
 /*
@@ -26,6 +27,8 @@ export const FETCH_EVERY_MS = 15 * 60_000;
 export const FETCH_PAUSE_MAX_MS = 60 * 60_000;
 /** The longest a call takes, its wait for its turn included: below the 120 s after which Paseo kills a pull or push. */
 export const APP_GIT_MS = 110_000;
+/** The longest a look through all projects' boxes takes: it waits only for Paseo's lists and the boxes' records. */
+export const APP_LOOK_MS = 10_000;
 /**
  * Git's own variables for a call: it never asks for a login, and it speaks English whatever the box's language is, as
  * `failedBecause` reads its text. UTF-8, as the hooks get it too.
@@ -48,6 +51,8 @@ export const APP_GIT_REFUSED = Object.freeze({
   starting:
     "the plugin has just started and doesn't know the projects yet. Try again in a moment; if it stays so, open the Boxes tab first.",
   noProject: "this folder belongs to no project with a box, so nothing was fetched or sent.",
+  noLook:
+    "the project of this folder could not be looked up in time, so nothing was fetched or sent. Try again in a moment.",
   noBox: "this project has no box yet. Press Create Box in the Boxes tab, then try again.",
   late: "Git took too long and was ended. Try again; if it happens again, run it in a terminal of the project.",
   cannotRun: "Git could not be started in the box. The daemon log says why.",
@@ -84,7 +89,7 @@ export interface AppGitOptions {
   /** Where to listen: a path in a folder only the daemon's user reaches. */
   socket: string;
   lifetime: Registrar;
-  boxes: Pick<Boxes, "projectAt" | "missing" | "running" | "command">;
+  boxes: Pick<Boxes, "mounted" | "missing" | "running" | "command">;
   launches: Pick<Launches, "appGit">;
   /** Paseo as last seen, or null before the first hook, RPC or connected app. */
   paseo: () => PaseoCalls | null;
@@ -119,6 +124,21 @@ export class AppGit {
   private readonly turns = new Map<string, Turns>();
   private readonly paces = new Map<string, Pace>();
   private server: Server | null = null;
+
+  /**
+   * The folders of all projects' boxes, read once for the calls that come at the same time, as those of Paseo's round do.
+   * Bounded well below a call's own limit (`APP_LOOK_MS`), as a read that does not end holds up all calls behind it.
+   */
+  private readonly mounted = new SharedRead(async () => {
+    const { boxes, projects } = this.options;
+    const paseo = this.options.paseo();
+    // One queued behind another begins only once that has ended.
+    if (paseo === null || this.lifetime.begun) throw new Error(NOT_MADE);
+    const read = async () => boxes.mounted(await projects(paseo));
+    return this.lifetime.within(APP_LOOK_MS, read(), {
+      reject: () => new RpcError(logLine`Agentbox: ${outside(APP_GIT_REFUSED.noLook)}`),
+    });
+  });
 
   constructor(private readonly options: AppGitOptions) {
     this.lifetime = options.lifetime.own("begin", () => {
@@ -208,7 +228,7 @@ export class AppGit {
 
   /** Finds the project and takes the call's turn there. */
   private async call(cwd: string, form: AppGitForm, limit: Deadline, gone: AbortSignal): Promise<Outcome> {
-    const { boxes, projects } = this.options;
+    const { boxes } = this.options;
     const paseo = this.options.paseo();
     if (paseo === null) return refused(APP_GIT_REFUSED.starting);
     const late = { reject: () => new Error(NOT_MADE) };
@@ -218,9 +238,7 @@ export class AppGit {
     const repo = fetches ? await this.lifetime.wait(boxes.command.repoWithOrigin(real), limit, late) : null;
     if (fetches && repo === null) return { ok: true, answer: EMPTY };
     const at =
-      real === null
-        ? null
-        : await this.lifetime.wait(async () => boxes.projectAt(real, await projects(paseo)), limit, late);
+      real === null ? null : projectAt(real, await this.lifetime.wait(() => this.mounted.latest(), limit, late));
     if (real === null || at === null) return refused(APP_GIT_REFUSED.noProject);
     const turns = this.turnsOf(at.project.id, at.box);
     if (repo !== null) {

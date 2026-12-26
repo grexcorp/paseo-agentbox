@@ -60,6 +60,9 @@ per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do 
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
 too (B10); so does what a list's buttons make room for (`buttonRoom` in `client/list-room.ts`, L26).
+The app's git commands find their project through the folders all projects' boxes mount (`Boxes.mounted` in
+`server/boxes.ts`), which reads each box's record. Commands that come at the same time, as the fetches of Paseo's round do,
+share that read (`AppGit.mounted` in `server/app-git.ts`), never one per command (BM8).
 The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`): `listServices` fails a read past it
 before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
@@ -183,6 +186,8 @@ entry to another):
   rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's row
   and the Connections model's routes (`linearOnLongList`), with "MT7: the rules per pair from one index decide exactly
   as the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+- BM8 in `test/app-git.test.ts`: "git commands that come at the same time share the look through all projects' boxes; each
+  sees one that began after it"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet is made in linear time: each list alone from 1000 to 100000,

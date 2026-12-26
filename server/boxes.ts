@@ -138,6 +138,30 @@ export interface StartInBox {
   forFile: boolean;
 }
 
+/** A folder the box of a project mounts, as the box names it (`folder`), and where it lies, links resolved (`at`). */
+export interface MountedFolder {
+  project: ProjectFolder;
+  box: string;
+  folder: string;
+  at: string;
+}
+
+/**
+ * The project whose box mounts the folder `real` (links resolved), and that folder as its box names it; the deepest one of
+ * `mounted` (`Boxes.mounted`), null for none. Only the folder's own place counts, never what its `.git` says. Pure.
+ */
+export function projectAt(
+  real: string,
+  mounted: readonly MountedFolder[],
+): { project: ProjectFolder; box: string; cwd: string } | null {
+  let found: MountedFolder | null = null;
+  for (const one of mounted) {
+    if (real !== one.at && !inside(real, one.at)) continue;
+    if (found === null || one.at.length > found.at.length) found = one;
+  }
+  return found && { project: found.project, box: found.box, cwd: join(found.folder, real.slice(found.at.length)) };
+}
+
 /** The built-in boxes: one object, made once by the plugin. */
 export class Boxes {
   /** The one runner of Podman; only the setup's host programs get it from here. */
@@ -327,15 +351,11 @@ export class Boxes {
   }
 
   /**
-   * The project of `projects` whose box mounts the folder `real` (links resolved), and that folder as its box names it:
-   * in the project folder, or in the worktrees folder the box's record names. The deepest one, null for none. Only the
-   * folder's own place counts, never what its `.git` says. Never throws.
+   * The folders the boxes of `projects` mount: each project's own, and the worktrees folder its box's record names. Reads
+   * every record; without those that are not there. Never throws.
    */
-  async projectAt(
-    real: string,
-    projects: readonly ProjectFolder[],
-  ): Promise<{ project: ProjectFolder; box: string; cwd: string } | null> {
-    let found: { project: ProjectFolder; box: string; cwd: string; depth: number } | null = null;
+  async mounted(projects: readonly ProjectFolder[]): Promise<MountedFolder[]> {
+    const mounted: MountedFolder[] = [];
     for (const project of projects) {
       const { rootPath } = project;
       const box = boxNameOf(rootPath);
@@ -344,12 +364,10 @@ export class Boxes {
       const worktrees = "notThis" in own ? null : (own.record?.worktrees ?? null);
       for (const folder of [rootPath, worktrees]) {
         const at = folder === null ? null : await realpath(folder).catch(() => null);
-        if (folder === null || at === null || (real !== at && !inside(real, at))) continue;
-        if (found === null || at.length > found.depth)
-          found = { project, box, cwd: join(folder, real.slice(at.length)), depth: at.length };
+        if (folder !== null && at !== null) mounted.push({ project, box, folder, at });
       }
     }
-    return found;
+    return mounted;
   }
 
   /**

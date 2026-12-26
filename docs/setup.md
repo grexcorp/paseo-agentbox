@@ -1050,7 +1050,7 @@ a box, you then no longer write there, and read only what everyone may read. Sto
 
    ```bash
    find ~/projects -type f -links +1 \
-     -exec sh -c 'for f; do cp -p -- "$f" "$f.own" && mv -f -- "$f.own" "$f"; done' sh {} +
+     -exec sh -c 'for f; do cp --preserve=all -- "$f" "$f.own" && mv -f -- "$f.own" "$f"; done' sh {} +
    ```
 
    Afterwards `find ~/projects -type f -links +1` must print nothing.

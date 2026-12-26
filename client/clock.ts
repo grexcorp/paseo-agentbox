@@ -201,6 +201,31 @@ export const timeOfDay = DEVICE.timeOfDay;
 /** A calendar day kept in UTC, in the reader's language, such as "2 Nov 2027": when a Claude token ends. */
 export const utcDay = DEVICE.utcDay;
 
+/** The formats that write the minute of a zone, made once each; null for a zone the device does not know. */
+const minuteFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+function minuteFormatOf(zone: string): Intl.DateTimeFormat | null {
+  const known = minuteFormats.get(zone);
+  if (known !== undefined) return known;
+  let made: Intl.DateTimeFormat | null = null;
+  try {
+    made = new Intl.DateTimeFormat("en-US", { timeZone: zone, minute: "numeric" });
+  } catch {
+    // The name of no zone the device knows.
+  }
+  minuteFormats.set(zone, made);
+  return made;
+}
+
+/**
+ * Whether the clocks of two time zones (IANA names) show the same minute at the instant `at`, as those of zones whole
+ * hours apart do; false where the device does not know one of them.
+ */
+export function sameMinute(zone: string, other: string, at: number): boolean {
+  const [one, two] = [minuteFormatOf(zone), minuteFormatOf(other)];
+  return one !== null && two !== null && one.format(at) === two.format(at);
+}
+
 /** The reader's time zone, as an IANA name ("Europe/Berlin"). */
 export function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
