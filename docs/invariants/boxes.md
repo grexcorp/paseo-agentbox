@@ -726,7 +726,7 @@ The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
 (links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
-`openssl x509 -text`; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
+`openssl x509 -text`, and so is a certificate put out of use with a `#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
 plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
 file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left

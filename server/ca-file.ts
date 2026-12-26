@@ -56,7 +56,8 @@ export async function readCertificates(file: string, maxBytes: number): Promise<
 
 /**
  * The certificates in `text`, each parsed and written anew. Text between them is passed over, as many bundles name each
- * certificate there. A block of another kind, such as a private key, or one that doesn't parse refuses the whole file.
+ * certificate there, and so are lines with a `#` before them, also a block's. A block of another kind, such as a private
+ * key, or one that doesn't parse refuses the whole file.
  */
 function certificatesOf(text: string): Certificates {
   const pems: string[] = [];
@@ -65,7 +66,7 @@ function certificatesOf(text: string): Certificates {
     const line = raw.trim();
     if (block === null) {
       if (line === "-----BEGIN CERTIFICATE-----") block = [line];
-      else if (/-----(?:BEGIN|END)/.test(line)) return no(OTHER);
+      else if (!line.startsWith("#") && /-----(?:BEGIN|END)/.test(line)) return no(OTHER);
       continue;
     }
     block.push(line);

@@ -2401,7 +2401,8 @@ test("B29: of a CA file a box gets only its certificates, written anew, without 
     const w = world(undefined, undefined, boxMode);
     w.project("web");
     const bundle = join(w.root, "bundle.pem");
-    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n# two\n${other}`);
+    const out = CA_PEM.trim().replaceAll(/^/gm, "# ");
+    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n${out}\n# two\n${other}`);
     const { builtIn, logs } = builtInWith(w, bundle);
     assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
     const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
