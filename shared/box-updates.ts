@@ -29,13 +29,15 @@ export const BOX_UPDATE_REFUSALS = [
   "noList",
   /** *Update All*: there is no box that can be updated. */
   "noBoxes",
+  /** *Update All*: one is updating boxes, or waits for the settings, so none was begun. */
+  "underWay",
   /** The queue's file could not be read or written: what waits would not outlive a restart. */
   "notSaved",
   /** The plugin's stop has begun. */
   "stopping",
 ] as const;
 
-/** `ok` also when there was nothing to change: the box waits already, or *Update All* is under way. */
+/** `ok` also when there was nothing to change: the box waits already, or an *Update All* builds its image now. */
 export const boxUpdateAnswerSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true) }),
   z.object({ ok: z.literal(false), reason: z.enum(BOX_UPDATE_REFUSALS) }),
@@ -51,7 +53,7 @@ export const boxUpdateFailureSchema = z.object({
 });
 export type BoxUpdateFailure = z.output<typeof boxUpdateFailureSchema>;
 
-/** A box *Update All* passed over, and why. */
+/** A box that can't be updated, and why: one *Update All* passed over, or one of the list. */
 export const boxSkippedSchema = z.object({ name: nameSchema, why: z.enum(BOX_NOT_UPDATABLE) });
 
 /**
@@ -64,7 +66,7 @@ const count = z.number().int().nonnegative();
 
 /**
  * The updates in the boxes answer. A box being updated right now is a running job (`action` `update` in the answer's
- * `jobs`) and is not in `waiting`.
+ * `jobs`) and is not in `waiting`; one that found its box in use while the answer was put together is in both.
  */
 export const boxUpdatesSchema = z.object({
   /** The *Update All* under way, else the last one; null before the first. */
@@ -96,6 +98,8 @@ export const boxUpdatesSchema = z.object({
    * until the plugin's settings were read and applied (`settings`), also a run that is not built yet.
    */
   waiting: z.array(z.object({ name: nameSchema, for: z.enum(["use", "turn", "build", "ca", "settings"]) })),
+  /** The boxes of the list that can't be updated as they are now: the app offers them no update and says why. */
+  cannot: z.array(boxSkippedSchema),
   /** Each box's failed update, until one succeeds. */
   failures: z.array(boxUpdateFailureSchema),
 });

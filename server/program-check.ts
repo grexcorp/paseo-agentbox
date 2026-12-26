@@ -37,9 +37,12 @@ export const REFUSAL = Object.freeze({
   ownerUnknown: "owner cannot be checked on this system",
 } as const);
 
+/** How the refusal of a part a stat call refused begins (`cannotBeChecked`). */
+export const NOT_CHECKED = "cannot be checked";
+
 /** The refusal of a part a stat call refused, with its error code when that is a plain word. */
 export function cannotBeChecked(code: string): string {
-  return `cannot be checked (${/^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "unknown"})`;
+  return `${NOT_CHECKED} (${/^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "unknown"})`;
 }
 
 /** What is to be started: an absolute path, or a bare name looked up on `pathValue`. */
@@ -145,6 +148,8 @@ const refuse = (path: string, reason: string): Verdict => ({
 const notFound = (code: string): Verdict => ({ ok: false, check: { ok: false, kind: "notFound", code } });
 /** A code that says the part is not there (or a part above it is no folder): nothing there to start. */
 const absent = (code: string) => code === "ENOENT" || code === "ENOTDIR";
+/** Why a part a stat call failed on with `code` can't be taken: it is not there, or it can't be looked at. */
+export const notSeen = (code: string): string => (absent(code) ? "is not there" : cannotBeChecked(code));
 
 /** A part a stat call failed on: not there (a program that cannot start), else a refusal with the code. */
 const partFailed = (path: string, code: string): ProgramCheck =>
@@ -352,7 +357,7 @@ export async function checkFolder(
     return check.ok || check.kind !== "refused" ? no(folder, "is not there") : no(check.path, check.reason);
   }
   const own = await facts.lstat(folder);
-  if (!own.ok) return no(folder, absent(own.code) ? "is not there" : cannotBeChecked(own.code));
+  if (!own.ok) return no(folder, notSeen(own.code));
   if (own.type !== "directory") return no(folder, "is not a folder reached without links");
   if (!ownerOk(own.uid, judge)) return no(folder, REFUSAL.otherUser);
   if ((own.mode & 0o022) !== 0) return no(folder, REFUSAL.writable);

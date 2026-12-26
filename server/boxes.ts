@@ -281,9 +281,10 @@ export class Boxes {
 
   /**
    * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
-   * why. The jobs are read after the list, so an action that ended shows with the list it left.
+   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left.
    */
   async answer(): Promise<BoxesResult> {
+    const { ends } = this.actions;
     const [list, builtIn, image] = await Promise.all([
       this.source.read(),
       podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
@@ -306,8 +307,8 @@ export class Boxes {
     const weekly = await this.weekly.answer();
     const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
-    const updates = await this.updates.answer();
-    const jobs = this.actions.list();
+    const updates = await this.updates.answer(list.boxes.map((box) => box.name));
+    const jobs = this.actions.list(ends);
     const idleStopped = this.idle.answer(list.boxes, list.checkedAt);
     return {
       ...list,
@@ -461,9 +462,8 @@ export class Boxes {
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
    * check, a missing box whose missing image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
-   * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
-   * mode Paseo's attachment folders are as the box mounts them. `hook`
-   * names the start in the log.
+   * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and
+   * Paseo's attachment folders are closed again (`BuiltInBoxes.checkAttachments`). `hook` names the start in the log.
    */
   async prepareStart(hook: string, start: StartInBox): Promise<StartPrepared> {
     const { data, daemonEnv, log } = this.options;
@@ -536,7 +536,7 @@ export class Boxes {
     }
     // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
-    // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
+    // Paseo's attachment folders: a box being created closes them itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
     // The start may start the box, which has its limit of before then.
     this.memory.soon();

@@ -88,10 +88,24 @@ export function systemdRunFolder(): string {
   return folder;
 }
 
+/** The lines a stand-in noted in `file`, none without it. It may be writing the last one: only a line that ended counts. */
+function notedLines(file: string): string[] {
+  if (!existsSync(file)) return [];
+  const text = readFileSync(file, "utf8");
+  return text
+    .slice(0, text.lastIndexOf("\n") + 1)
+    .split("\n")
+    .filter(Boolean);
+}
+
+/** What a stand-in noted in `file`, one JSON value per line that ended; none without the file. */
+export function notes<T>(file: string): T[] {
+  return notedLines(file).map((line) => JSON.parse(line) as T);
+}
+
 /** What the stand-in `systemd-run` was started with, one line per run. */
 export function systemdRuns(runtimeDir: string): string[] {
-  const file = join(runtimeDir, "systemd-runs");
-  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  return notedLines(join(runtimeDir, "systemd-runs"));
 }
 
 /** Notes in the plugin's data folder that the user agreed to the image build in its dialog (B38), as the plugin does. */

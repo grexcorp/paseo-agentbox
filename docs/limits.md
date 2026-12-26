@@ -169,15 +169,16 @@ session with voice active gets the tools anyway (`generalEnabled || voiceActive`
 <a id="attachments"></a>
 
 Paseo keeps the files attached in the app in one folder for all projects. Outside box mode every box mounts `uploads`
-read-only as Paseo made it, so an agent can list and read what was attached in any project, as far as the daemon's umask
-lets others read. In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and
-`paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them
-apart by project (`file-upload/index.js` of `@getpaseo/server`; [Setup: Box mode: built-in
-boxes](setup.md#box-mode-built-in-boxes)). A box lists neither, but two limits stay:
+read-only, and the plugin takes the right to list it from everyone but the daemon's user. Where the file system keeps the
+folder's mode all the same, as some network and FAT ones do, every box can list it, and the daemon log says so at each
+start. A file in it opens in a box as far as the daemon's umask lets others read. In box mode every built-in box
+mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6
+keeps attachments only there and does not keep them apart by project (`file-upload/index.js` of `@getpaseo/server`;
+[Setup: Box mode: built-in boxes](setup.md#box-mode-built-in-boxes)). A box lists none of them, but two limits stay:
 
 1. Paseo never removes old uploads. A path that once stood in a prompt stays readable for every box that knows it.
-2. Images for Codex lie under the sha256 of their content. So a box can check whether an image it already knows was
-   attached anywhere.
+2. In box mode images for Codex lie under the sha256 of their content. So a box can check whether an image it already
+   knows was attached anywhere.
 
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
 run that fell due while box mode was on runs once after `off` ([Setup: Box mode: set up and back](setup.md#box-mode-set-up-and-back)).

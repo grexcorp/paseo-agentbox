@@ -51,7 +51,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    holds it as it is), where `--net-guard-*` say (the neutral start file's) or else at `NET_GUARD_PATHS`; no, or no
  *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
- *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Restart*, *Stop* or *Delete* under
+ *    reads `<state>/job`, and both again when a *Delete* took its file away meanwhile. A job of a live process there (*Set Up Again*, *Restart*, *Stop* or *Delete* under
  *    way, `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again*, a *Restart* and the stop of an idle box it says so once on
  *    its error output and waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
@@ -361,7 +361,7 @@ export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agent
 // Changes here are lost: the plugin writes this file anew when it is not as it should be.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -548,21 +548,30 @@ async function giveUp(key) {
 // 1. The shared lock: the own file first, then the job.
 const mine = join(state, SESSIONS_FOLDER, String(process.pid));
 const me = holderOf(process.pid);
-try {
-  if (me === null) throw new Error("no start time");
-  mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
-  writeFileSync(mine, me, { mode: 0o600 });
-} catch {
-  fail("lock");
+function hold() {
+  try {
+    if (me === null) throw new Error("no start time");
+    mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
+    writeFileSync(mine, me, { mode: 0o600 });
+  } catch {
+    fail("lock");
+  }
 }
+hold();
 leave = () => rmSync(mine, { force: true });
 process.on("exit", () => leave());
-/** The job that holds the box now (\`jobIn\`), or null. */
+/** The job that holds the box now (\`jobIn\`), or null, and then the own file is there. */
 function jobNow() {
-  try {
-    return jobIn(readFileSync(join(state, JOB_FILE), "utf8"));
-  } catch (error) {
-    return error.code === "ENOENT" ? null : fail("lock");
+  for (;;) {
+    let job = null;
+    try {
+      job = jobIn(readFileSync(join(state, JOB_FILE), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") fail("lock");
+    }
+    if (job !== null || existsSync(mine)) return job;
+    // *Delete* with its data removes the session files, then its job file: this one went between the write and the read.
+    hold();
   }
 }
 let job = jobNow();
@@ -1132,8 +1141,9 @@ export class OwnStarter {
 
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, what the boxes check of a
-   * start (`Boxes.prepareStart`: its working folder, Podman, the box's project, the creation of a missing box, in box
-   * mode Paseo's attachment folders), and the starter written, unless it is there as it is today. A start without a project goes into the neutral box
+   * start (`Boxes.prepareStart`: its working folder, Podman, the box's project, the creation of a missing box,
+   * Paseo's attachment folders), and the starter written, unless it is there as it is today. A start without a project
+   * goes into the neutral box
    * (`NO_BOX`), in its home. A missing box gets the creation job of *Create Box*, and the wrap comes once its mark is
    * written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.

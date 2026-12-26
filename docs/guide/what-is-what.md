@@ -33,7 +33,7 @@ Containerfile of your own](../setup.md#built-in-boxes-own-containerfile-and-agen
 
 All boxes are furnished from one *box image*, which is built on your computer, and again for each new version of the
 plugin. What an agent finds in its box: the project, a home of its own for logins and chats, the tools of the box image,
-and the files you attach in Paseo (without box mode also those of other projects). Your own home is not in there. A
+and the files you attach in Paseo. Your own home is not in there. A
 start that belongs to no project uses the *shared box*, which holds none of your projects.
 
 <picture>

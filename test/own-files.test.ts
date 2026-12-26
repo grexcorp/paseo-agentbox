@@ -11,6 +11,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ import {
 } from "../server/podman-boxes";
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
-import { agreeToBuilds, fixtureImageId, nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, fixtureImageId, nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
@@ -103,7 +104,7 @@ function world(
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const ownFiles = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
   const image = new BoxImage({ command, data, log, own: ownFiles });
-  const list = new BoxSource({ command, currentImage: () => image.currentId(), log });
+  const list = new BoxSource({ command, currentImage: (failed) => image.currentId(failed), log });
   const builtIn = new BuiltInBoxes({
     command,
     data,
@@ -141,10 +142,8 @@ function world(
   };
   let seen = 0;
   const podmanRuns = (): string[][] => {
-    const file = join(run, "podman-runs");
-    if (!existsSync(file)) return [];
-    const all = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    const fresh = all.slice(seen).map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+    const all = notes<{ argv: string[] }>(join(run, "podman-runs"));
+    const fresh = all.slice(seen).map(({ argv }) => argv);
     seen = all.length;
     return fresh;
   };
@@ -156,6 +155,7 @@ function world(
   return {
     daemonEnv,
     list,
+    ownFiles,
     root,
     run,
     etc,
@@ -322,11 +322,7 @@ test("B214: an own Containerfile edited while its image is made ready does not c
   const w = world({ containerfile: OWN });
   w.project("web");
   writeFileSync(join(w.run, "podman-ready"), "gate");
-  const upkeep = () => {
-    const file = join(w.run, "podman-upkeep");
-    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
-    return lines.map((line) => JSON.parse(line) as { argv: string[]; after: number });
-  };
+  const upkeep = () => notes<{ argv: string[]; after: number }>(join(w.run, "podman-upkeep"));
   const made = w.act({ action: "new", name: "web", project: "prj_web" });
   await until(() => upkeep().some(({ argv }) => argv.includes("--entrypoint=/bin/true")), "the first container");
   writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, `${OWN}RUN true\n`);
@@ -650,6 +646,102 @@ test("B238 box mode: a read of the own Containerfile that Podman did not end in 
   w.command.podman = podman;
   assert.equal(await w.image.listImage(), ownImageName(OWN));
 });
+
+/** Podman lists one box, on an image that is none of the plugin's. */
+function oneBox(w: ReturnType<typeof world>): void {
+  const container = {
+    Names: [containerName("web")],
+    Labels: { [BOX_LABEL]: "web" },
+    State: "running",
+    ImageID: "f".repeat(64),
+  };
+  writeFileSync(join(w.run, "podman-ps.json"), JSON.stringify([container]));
+}
+
+/** The list while the own Containerfile cannot be read (`why` in the log), then once it was read and is not usable. */
+async function unreadThenUnusable(boxMode: boolean, why: string): Promise<void> {
+  const w = world({ containerfile: OWN }, boxMode);
+  const path = w.files.AGENTBOX_BOX_CONTAINERFILE!;
+  const container = (name: string, id: string) => ({
+    Names: [containerName(name)],
+    Labels: { [BOX_LABEL]: name },
+    State: "running",
+    ImageID: id,
+  });
+  writeFileSync(
+    join(w.run, "podman-ps.json"),
+    JSON.stringify([container("web", fixtureImageId(BOX_IMAGE, 1)), container("api", "f".repeat(64))]),
+  );
+  const list = async () => {
+    w.ownFiles.forgetList();
+    const { available, boxes } = await w.list.read();
+    return available && boxes.map((box) => box.imageCurrent);
+  };
+  chmodSync(path, 0);
+  assert.deepEqual(await list(), [true, true]);
+  assert.deepEqual(await list(), [true, true]);
+  assert.deepEqual(w.logs, [`box list: the box image could not be read (own Containerfile ${path} ${why})`]);
+
+  // Read and not usable is known: no box is up to date.
+  chmodSync(path, 0o644);
+  writeFileSync(path, "FROM scratch\n");
+  assert.deepEqual(await list(), [false, false]);
+  // So is an image that is not there, whatever the file says.
+  chmodSync(path, 0);
+  rmSync(join(w.run, "podman-images"));
+  assert.deepEqual(await list(), [false, false]);
+  assert.equal(w.logs.length, 1, w.logs.join("\n"));
+}
+
+test("B28 B76: an own Containerfile that is not there, or whose folder is closed, makes no box out of date either; one behind a link does", async () => {
+  const w = world({ containerfile: OWN });
+  const path = w.files.AGENTBOX_BOX_CONTAINERFILE!;
+  oneBox(w);
+  const current = async () => (await w.list.read()).boxes.map((box) => box.imageCurrent);
+  assert.deepEqual(await current(), [false], "its image is not the own one's");
+  renameSync(path, `${path}~`);
+  assert.deepEqual(await current(), [true]);
+  symlinkSync(`${path}~`, path);
+  assert.deepEqual(await current(), [false]);
+  rmSync(path);
+  renameSync(`${path}~`, path);
+  chmodSync(w.etc, 0);
+  try {
+    assert.deepEqual(await current(), [true]);
+  } finally {
+    chmodSync(w.etc, 0o755);
+  }
+  assert.deepEqual(
+    w.logs,
+    ["is not there", "cannot be checked (EACCES)"].map(
+      (why) => `box list: the box image could not be read (own Containerfile ${path} ${why})`,
+    ),
+  );
+});
+
+test("B28 B76 box mode: once a build has made the plugin's image, the box list reads the own Containerfile with it, and the log tells of no failed read", async () => {
+  const w = world({ containerfile: OWN }, true);
+  oneBox(w);
+  rmSync(join(w.run, "podman-images"));
+  const current = async () => (await w.list.read()).boxes.map((box) => box.imageCurrent);
+  // Read while the image that reads it is not there, as after an update of the plugin.
+  assert.deepEqual(await current(), [false]);
+  const podman = w.command.podman.bind(w.command);
+  let during: boolean[] = [];
+  w.command.podman = async (argv, limits) => {
+    if (argv[0] === "build" && argv.some((arg) => arg.startsWith("--build-arg="))) during = await current();
+    return podman(argv, limits);
+  };
+  assert.equal((await w.build())?.state, "done");
+  assert.deepEqual(during, [false], "the image with the own additions is still to be made");
+  assert.deepEqual(w.logs, ["box image: build: done"]);
+});
+
+test("B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one that was read and is not usable does", () =>
+  unreadThenUnusable(false, "cannot be read"));
+
+test("B28 B76 box mode: a helper container that cannot read the own Containerfile makes no box out of date, and the log says so once", () =>
+  unreadThenUnusable(true, "the helper container could not read it (exit 1)"));
 
 /*
  * B95: the admin's rules per box (`server/project-rules.ts`, invariant B35): a folder the daemon's environment names

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { BOX_JOB_FAILURES, type BoxJob } from "../shared/box-actions";
+import type { BoxJob } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import {
@@ -38,9 +38,12 @@ export const UPDATE_TRY_AGAIN_MS = 5 * 60_000;
 /** The most boxes of *Update All* updated at once, and with those a click asked for: one job stays free (`BOX_JOB_LIMIT`). */
 export const RUN_UPDATES_AT_ONCE = 2;
 export const UPDATES_AT_ONCE = 3;
+/** How long an answer waits to learn which boxes can't be updated; then it says what was found last. */
+export const CANNOT_WAIT_MS = 1_000;
 
 const runBoxStates = ["waiting", "updated", "failed", "left"] as const;
 type RunBoxState = (typeof runBoxStates)[number];
+type Skipped = z.output<typeof boxSkippedSchema>;
 
 /** An *Update All*: its boxes as they were at the click, each with how far it is. */
 interface Run {
@@ -50,12 +53,18 @@ interface Run {
   startedAt: string;
   endedAt: string | null;
   boxes: ReadonlyMap<string, RunBoxState>;
-  skipped: z.output<typeof boxSkippedSchema>[];
+  skipped: Skipped[];
+  /** While it builds: the boxes that waited before it, each as it did. Without a new image they go on so. */
+  waited: ReadonlyMap<string, Click>;
 }
 
-/** An *Update* of one box that waits; the object tells it from a later click on the same box. */
+/**
+ * An *Update* of one box that waits; the object tells it from a later click on the same box. `there`: it takes the image
+ * that is there, which an *Update All* built for it.
+ */
 interface Click {
   since: string;
+  there: boolean;
 }
 
 /**
@@ -80,45 +89,100 @@ const NEVER_WEEKLY: WeeklyMark = { on: false, done: null, last: null };
 const EMPTY: State = { run: null, clicks: new Map(), failures: new Map(), weekly: NEVER_WEEKLY };
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
-const fileSchema = z.object({
-  run: z
-    .object({
-      id: z.string(),
-      phase: z.enum(UPDATE_RUN_PHASES),
-      reason: z.enum(BOX_JOB_FAILURES).nullable(),
-      startedAt: z.string(),
-      endedAt: z.string().nullable(),
-      boxes: z.array(z.object({ name: nameSchema, state: z.enum(runBoxStates) })),
-      skipped: z.array(boxSkippedSchema),
-    })
-    .nullable(),
-  clicks: z.array(z.object({ name: nameSchema, since: z.string() })),
-  failures: z.array(boxUpdateFailureSchema),
-  /** Not in a file from before the weekly update. */
-  weekly: z
-    .object({ on: z.boolean(), done: z.iso.date().nullable(), last: weeklyLastSchema.nullable() })
-    .default(NEVER_WEEKLY),
-});
+/**
+ * The queue's file. Another version of the plugin may have written it, with a reason or a state this one doesn't know:
+ * that costs at most the entry it stands in, never the waiting of the other boxes. `unknown` is called for each.
+ */
+function fileSchema(unknown: () => void) {
+  const known = <T extends z.ZodType>(schema: T, otherwise: z.output<T>) =>
+    schema.catch(() => {
+      unknown();
+      return otherwise;
+    });
+  const each = <T extends z.ZodType>(entry: T) =>
+    known(
+      z.array(z.unknown()).transform((all) =>
+        all.flatMap((one): z.output<T>[] => {
+          const read = entry.safeParse(one);
+          if (!read.success) unknown();
+          return read.success ? [read.data] : [];
+        }),
+      ),
+      [],
+    );
+  const { reason, port } = boxUpdateFailureSchema.shape;
+  const click = z.object({ name: nameSchema, since: z.string(), there: known(z.boolean().default(false), false) });
+  return z.object({
+    run: known(
+      z
+        .object({
+          id: z.string(),
+          /** Null: not known. */
+          phase: known(z.enum(UPDATE_RUN_PHASES).nullable(), null),
+          reason: known(reason.nullable(), null),
+          startedAt: z.string(),
+          endedAt: z.string().nullable(),
+          boxes: each(z.object({ name: nameSchema, state: known(z.enum(runBoxStates), "left") })),
+          skipped: each(boxSkippedSchema),
+          waited: each(click).default([]),
+        })
+        .nullable(),
+      null,
+    ),
+    clicks: each(click),
+    // One whose reason is not known still says that the box's update failed.
+    failures: each(
+      boxUpdateFailureSchema.extend({ reason: known(reason, "could not start"), port: known(port, undefined) }),
+    ),
+    /** Not in a file from before the weekly update. Not known, it is as if it was never on, so it begins with the next Sunday. */
+    weekly: known(
+      z.object({ on: z.boolean(), done: z.iso.date().nullable(), last: known(weeklyLastSchema.nullable(), null) }),
+      NEVER_WEEKLY,
+    ).default(NEVER_WEEKLY),
+  });
+}
+
+const clickEntries = (clicks: ReadonlyMap<string, Click>) => [...clicks].map(([name, click]) => ({ name, ...click }));
+const clicksOf = (entries: readonly ({ name: string } & Click)[]) =>
+  new Map(entries.map(({ name, ...click }) => [name, click]));
 
 function stateText({ run, clicks, failures, weekly }: State): string {
-  const file: z.input<typeof fileSchema> = {
-    run: run === null ? null : { ...run, boxes: [...run.boxes].map(([name, state]) => ({ name, state })) },
-    clicks: [...clicks].map(([name, { since }]) => ({ name, since })),
+  const file: z.output<ReturnType<typeof fileSchema>> = {
+    run:
+      run === null
+        ? null
+        : {
+            ...run,
+            boxes: [...run.boxes].map(([name, state]) => ({ name, state })),
+            waited: clickEntries(run.waited),
+          },
+    clicks: clickEntries(clicks),
     failures: [...failures.values()],
     weekly,
   };
   return `${JSON.stringify(file)}\n`;
 }
 
-/** The state in the text of its file; throws when it is not one. */
-function parseState(text: string): State {
-  const { run, clicks, failures, weekly } = fileSchema.parse(JSON.parse(text));
-  return {
-    run: run === null ? null : { ...run, boxes: new Map(run.boxes.map(({ name, state }) => [name, state])) },
-    clicks: new Map(clicks.map(({ name, since }) => [name, { since }])),
+/** The state in the text of its file, and whether all of it was understood; throws when the text is no such file. */
+function parseState(text: string): { state: State; whole: boolean } {
+  let whole = true;
+  const { run, clicks, failures, weekly } = fileSchema(() => (whole = false)).parse(JSON.parse(text));
+  const state: State = {
+    run:
+      run === null
+        ? null
+        : {
+            ...run,
+            // One under way begins anew with its build, as after a restart.
+            phase: run.phase ?? (run.endedAt === null ? "build" : "done"),
+            boxes: new Map(run.boxes.map(({ name, state }) => [name, state])),
+            waited: clicksOf(run.waited),
+          },
+    clicks: clicksOf(clicks),
     failures: new Map(failures.map((failure) => [failure.name, failure])),
     weekly,
   };
+  return { state, whole };
 }
 
 const underWay = (run: Run | null): run is Run => run !== null && (run.phase === "build" || run.phase === "swap");
@@ -137,6 +201,10 @@ const allLeft = (run: Run): Run => ({
   ...run,
   boxes: new Map([...run.boxes].map(([name, state]) => [name, state === "waiting" ? "left" : state])),
 });
+
+/** `run` as if the box `name` had not waited before it. */
+const notWaited = (run: Run | null, name: string): Run | null =>
+  run?.waited.has(name) ? { ...run, waited: without(run.waited, name) } : run;
 
 const withBox = (run: Run, name: string, state: RunBoxState): Run => ({
   ...run,
@@ -213,6 +281,9 @@ export class BoxUpdates {
   private next = false;
   private looking = false;
   private again = false;
+  /** The boxes that can't be updated as the last look found them, and the look under way. */
+  private cannot: Skipped[] = [];
+  private checking: Promise<void> | null = null;
   /** What the queue does by itself now, for `settled`. */
   private readonly work = new Set<Promise<unknown>>();
   private readonly registration: Registration;
@@ -260,7 +331,7 @@ export class BoxUpdates {
   private async updateOne(name: string): Promise<BoxUpdateAnswer> {
     const why = await this.options.builtIn.notUpdatable(name);
     if (why !== null) return { ok: false, reason: why };
-    const click: Click = { since: this.time() };
+    const click: Click = { since: this.time(), there: false };
     const answer = await this.asked((state) =>
       state.clicks.has(name) || inRun(state, name)
         ? state
@@ -305,7 +376,10 @@ export class BoxUpdates {
       const kept = await this.asked((state) => noted(state, reason));
       return kept.ok ? { ok: false, reason } : kept;
     };
-    if (underWay(this.state.run)) return this.asked((state) => noted(state, "underWay"));
+    // To a press a run that builds is as good as its own; one further on may be done with some boxes already.
+    const notBegun = (kept: BoxUpdateAnswer): BoxUpdateAnswer =>
+      !kept.ok || weekly !== null || this.state.run?.phase === "build" ? kept : { ok: false, reason: "underWay" };
+    if (this.holdsUp(this.state.run)) return notBegun(await this.asked((state) => noted(state, "underWay")));
     const list = await this.options.source.read();
     if (!list.available) return nothing("noList");
     const checked = await Promise.all(
@@ -321,15 +395,33 @@ export class BoxUpdates {
       endedAt: null,
       boxes: new Map(boxes.map((name) => [name, "waiting"])),
       skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),
+      waited: new Map(),
     };
+    // The run this one takes the place of, decided once: what waits in it waits in this one.
+    const before = this.holdsUp(this.state.run) ? undefined : this.state.run?.id;
     const answer = await this.asked((state) => {
-      if (underWay(state.run)) return noted(state, "underWay");
-      // The run takes a box over that waits by a click.
+      if (underWay(state.run) && state.run.id !== before) return noted(state, "underWay");
+      // The run takes a box over that waits by a click, or in the run before it for that one's image.
+      const waited = new Map(state.clicks);
+      if (underWay(state.run))
+        for (const name of this.waitingIn(state.run)) waited.set(name, { since: state.run.startedAt, there: true });
       const clicks = new Map([...state.clicks].filter(([name]) => !run.boxes.has(name)));
-      return noted({ ...state, run, clicks }, "started");
+      return noted({ ...state, run: { ...run, waited }, clicks }, "started");
     });
+    if (this.state.run?.id !== run.id) return notBegun(answer);
     if (answer.ok) this.build(run.id);
     return answer;
+  }
+
+  /**
+   * Whether `run` keeps another from beginning: while it builds, swaps or waits for the settings. One whose boxes left
+   * only wait for something the queue can't hasten, that nothing runs in them or for the proxy's CA, gives way: a box
+   * always in use would else hold up the updates of all others.
+   */
+  private holdsUp(run: Run | null): boolean {
+    if (!underWay(run)) return false;
+    const moves = (name: string) => this.active.has(name) || this.waitsFor(name) === "turn";
+    return run.phase === "build" || !this.open || this.waitingIn(run).some(moves);
   }
 
   /**
@@ -402,7 +494,7 @@ export class BoxUpdates {
       const ran = counts && (mine === null || mine.run === run.id || run.boxes.get(name) !== "waiting");
       return {
         ...state,
-        run: ran ? withBox(run, name, "updated") : run,
+        run: ran ? withBox(run, name, "updated") : notWaited(run, name),
         clicks: clicked ? without(clicks, name) : clicks,
         failures: without(state.failures, name),
       };
@@ -420,7 +512,8 @@ export class BoxUpdates {
       const failure: BoxUpdateFailure = { name, reason: why, ...(port === undefined ? {} : { port }), at: this.time() };
       return {
         ...state,
-        run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : run,
+        // Not tried again by itself, also when it waited before the run that builds now.
+        run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : notWaited(run, name),
         clicks: mine !== null && clicks.get(name) === mine.click ? without(clicks, name) : clicks,
         failures: new Map(failures).set(name, failure),
       };
@@ -431,9 +524,13 @@ export class BoxUpdates {
     return { ...allLeft(run), phase: "failed", reason, endedAt: this.time() };
   }
 
-  /** The updates as the boxes answer gives them; null while the file can't be read, so what waits is not known. */
-  async answer(): Promise<BoxUpdatesView | null> {
+  /**
+   * The updates as the answer with the boxes `names` gives them; null while the file can't be read, so what waits is not
+   * known.
+   */
+  async answer(names: readonly string[]): Promise<BoxUpdatesView | null> {
     if (!(await this.load())) return null;
+    await this.registration.within(CANNOT_WAIT_MS, this.checkCannot(names), { resolve: undefined });
     const { run, clicks, failures } = this.state;
     const waiting: BoxUpdatesView["waiting"] = [];
     const add = (name: string, build: boolean) => {
@@ -441,7 +538,24 @@ export class BoxUpdates {
     };
     for (const name of clicks.keys()) add(name, false);
     if (underWay(run)) for (const name of this.waitingIn(run)) add(name, run.phase === "build");
-    return { run: run === null ? null : this.runView(run), waiting, failures: [...failures.values()] };
+    const cannot = this.cannot.filter(({ name }) => names.includes(name));
+    return { run: run === null ? null : this.runView(run), waiting, cannot, failures: [...failures.values()] };
+  }
+
+  /**
+   * Looks which of the boxes `names` can't be updated. One look at a time, and in it one box after another: a project
+   * folder on a drive that doesn't answer then holds one look and one thread for files, not each answer.
+   */
+  private checkCannot(names: readonly string[]): Promise<void> {
+    this.checking ??= (async () => {
+      const cannot: Skipped[] = [];
+      for (const name of names) {
+        const why = await this.options.builtIn.notUpdatable(name);
+        if (why !== null) cannot.push({ name, why });
+      }
+      this.cannot = cannot;
+    })().finally(() => (this.checking = null));
+    return this.checking;
   }
 
   /** What the box `name` waits for, once there is an image for it. */
@@ -523,7 +637,12 @@ export class BoxUpdates {
         this.happened((state) => {
           const { run } = state;
           if (run?.id !== id || run.phase !== "build") return state;
-          return { ...state, run: built.ok ? { ...run, phase: "swap" } : this.buildFailed(run, built.failure) };
+          const waited = new Map<string, Click>();
+          if (built.ok) return { ...state, run: { ...run, phase: "swap", waited } };
+          // What waited before the run goes on waiting: a week without a network ends no click, and leaves no finished image.
+          const goOn = [...run.waited].filter(([name]) => run.boxes.get(name) === "waiting");
+          const clicks = new Map([...state.clicks, ...goOn]);
+          return { ...state, clicks, run: { ...this.buildFailed(run, built.failure), waited } };
         });
         this.look();
       }),
@@ -579,7 +698,7 @@ export class BoxUpdates {
     const runs = [...this.active.values()].filter((update) => update.run !== null).length;
     if (this.active.size >= UPDATES_AT_ONCE || (ofRun !== null && runs >= RUN_UPDATES_AT_ONCE)) return;
     // Refused while another job works on the box or no job is free: the next look tries again.
-    if (this.options.actions.update(name, ofRun === null ? "recent" : "there").ok)
+    if (this.options.actions.update(name, ofRun !== null || click?.there === true ? "there" : "recent").ok)
       this.active.set(name, { run: ofRun, click });
   }
 
@@ -688,7 +807,11 @@ export class BoxUpdates {
       return false;
     }
     try {
-      this.state = parseState(text);
+      const { state, whole } = parseState(text);
+      // A run whose waiting boxes were all left out has ended.
+      this.state = this.ending(state);
+      if (!whole)
+        log(logLine`box updates: the queue's file has something this version doesn't know, which is left out`);
     } catch {
       log(logLine`box updates: the queue's file is not one, so no box waits any more`);
       return (this.loaded = true);
