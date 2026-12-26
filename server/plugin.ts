@@ -815,8 +815,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   async function caFileFor(s: Settings): Promise<string> {
     if (s.caFile) return s.caFile;
     // The first fetch after a start or a proxy change may still run; a launch waits for it
-    // (within the hook budget) rather than starting without the CA.
-    if (!proxyCa.pathFor(s.proxyUrl)) {
+    // (within the hook budget) rather than starting without the CA the proxy has now.
+    if (!proxyCa.pathFor(s.proxyUrl) || proxyCa.behind) {
       // Briefly: a hanging proxy must not cost the launch its session.
       await stop.within(CA_WAIT_MS, proxyCa.settled(s.proxyUrl), { resolve: undefined });
     }
@@ -1017,14 +1017,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
     // While the record can't be read, nothing is changed.
     await untrusted.ready();
-    const ref = paseo.workspaces.ref(workspaceId);
-    await ref.setMetadata({ [UNTRUSTED_KEY]: null });
-    await untrusted.delete(workspaceId).catch(async (error: unknown) => {
-      // The mark comes back, as the file may not hold the workspace: it stays blocked, also after a restart. Should that
-      // fail too, only this run of the plugin still knows of it.
-      await ref.setMetadata({ [UNTRUSTED_KEY]: true }).catch(() => undefined);
-      throw error;
-    });
+    // The file may not hold the workspace, as when its write failed at the creation. It does before the metadata's mark
+    // goes: so when the file then can't be written, or the plugin ends in between, a restart still finds the block.
+    if (untrusted.has(workspaceId)) await untrusted.rewrite();
+    await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
+    await untrusted.delete(workspaceId);
     workspaces.delete(workspaceId);
     log(logLine`workspace ${outside(workspaceId)} allowed to get sessions`);
     return { ok: true };

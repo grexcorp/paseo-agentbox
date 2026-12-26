@@ -1,4 +1,4 @@
-import { after, before, beforeEach, mock as testMock, test } from "node:test";
+import { after, before, beforeEach, mock as testMock, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1376,6 +1376,26 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   await again();
 });
 
+/** The workspace of a fork, as Paseo hands it to the hook that follows its creation. */
+const createdFork = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
+
+/** What a write fails with on a full disk. */
+const noSpace = () => Object.assign(new Error("no space"), { code: "ENOSPC" });
+
+/** Has each write of the list of untrusted workspaces wait for `first`, called with the new content; it may fail the write. */
+function beforeUntrustedWrites(t: TestContext, first: (content: string) => Promise<void>) {
+  const write = DataFolder.prototype.writeTogether;
+  return t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    async function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      const list = files.find((f) => f.path.endsWith("untrusted.json"));
+      if (list) await first(list.content);
+      return write.call(this, files);
+    },
+  );
+}
+
 test("a workspace whose allowing could not be written stays blocked, and allowing it again holds after a restart", async (t) => {
   const first = start({ defaultServices: ["test-b"] });
   await until(
@@ -1383,18 +1403,8 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
     "starts get a session",
   );
   first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
-  const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
-  await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
-  const write = DataFolder.prototype.writeTogether;
-  const full = t.mock.method(
-    DataFolder.prototype,
-    "writeTogether",
-    function (this: DataFolder, files: Parameters<typeof write>[0]) {
-      if (files.some((f) => f.path.endsWith("untrusted.json")))
-        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
-      return write.call(this, files);
-    },
-  );
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const full = beforeUntrustedWrites(t, () => Promise.reject(noSpace()));
   const open = async () =>
     sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) }));
   await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
@@ -1426,18 +1436,8 @@ test("a workspace only its metadata marks untrusted stays blocked after a restar
     );
   await starts();
   first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
-  const write = DataFolder.prototype.writeTogether;
-  const full = t.mock.method(
-    DataFolder.prototype,
-    "writeTogether",
-    function (this: DataFolder, files: Parameters<typeof write>[0]) {
-      if (files.some((f) => f.path.endsWith("untrusted.json")))
-        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
-      return write.call(this, files);
-    },
-  );
-  const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
-  await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
+  const full = beforeUntrustedWrites(t, () => Promise.reject(noSpace()));
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
   await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
   await first.stop();
   full.mock.restore();
@@ -1454,6 +1454,78 @@ test("a workspace only its metadata marks untrusted stays blocked after a restar
   await first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
   assert.ok(await openFork(), "allowed");
   await again();
+});
+
+test("a workspace only its metadata marks untrusted stays blocked after a restart when the plugin stops while its allowing can't be written", async (t) => {
+  const first = start({ defaultServices: ["test-b"] });
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const { open, opened } = gate();
+  let writes = 0;
+  const full = beforeUntrustedWrites(t, async () => {
+    // The first is the one at the creation, which leaves the mark in the metadata alone.
+    if (++writes > 1) await opened;
+    throw noSpace();
+  });
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const allowing = assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await until(() => writes > 1, "the allowing is being written");
+  const stopping = first.stop();
+  open();
+  await Promise.all([allowing, stopping]);
+  full.mock.restore();
+
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
+  const session = async (workspaceId: string) =>
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  assert.equal(await session("ws-fork"), undefined, "still blocked");
+  await again();
+});
+
+test("a start gets no session while the workspace's allowing is being written, and none once that failed", async (t) => {
+  const { h, stop } = start({ defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const session = async (workspaceId: string) =>
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  await h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const { open, opened } = gate();
+  let held = false;
+  beforeUntrustedWrites(t, async (content) => {
+    if (content.includes("ws-fork")) return;
+    held = true;
+    await opened;
+    throw noSpace();
+  });
+  const allowing = assert.rejects(h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await until(() => held, "the list without the workspace is being written");
+  assert.equal(await session("ws-fork"), undefined, "not allowed yet");
+  open();
+  await allowing;
+  assert.equal(await session("ws-fork"), undefined, "not allowed, as the app was told");
+  await stop();
+});
+
+test("of two allowings of a workspace at once, one that says it worked allowed it, also when the other could not be written", async (t) => {
+  const { h, stop } = start({ defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const session = async (workspaceId: string) =>
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  await h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  let writes = 0;
+  beforeUntrustedWrites(t, () => (++writes === 1 ? Promise.reject(noSpace()) : Promise.resolve()));
+  const allow = () => h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  const [one, other] = await Promise.allSettled([allow(), allow()]);
+  assert.deepEqual([one.status, other.status], ["rejected", "fulfilled"]);
+  assert.ok(await session("ws-fork"), "allowed");
+  await stop();
 });
 
 test("while the list of untrusted workspaces can't be read, allowing one says so and leaves its metadata as it is, marked or not; once it can be read, it works", async () => {
