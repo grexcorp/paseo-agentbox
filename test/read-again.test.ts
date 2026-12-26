@@ -2,8 +2,6 @@
 // and says how old the oldest of it is; the service list is read anew from Infisical, and only the latest such read counts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
 import { clock } from "../client/clock";
@@ -344,15 +342,6 @@ test("Check Again says that not everything could be read when it never reached t
   assert.equal(await readAgain(client, [CATALOG_KEY], async () => list("anew")), null);
   tab.close();
   client.clear();
-});
-
-test("the answer of a press takes the place of a tab's read in one place only, which looks whether another read began meanwhile", () => {
-  const client = join(import.meta.dirname, "..", "client");
-  const places = readdirSync(client).filter((file) =>
-    readFileSync(join(client, file), "utf8").includes("setQueryData("),
-  );
-  // The other two set what no query of theirs reads by itself.
-  assert.deepEqual(places.sort(), ["connection-state.ts", "overview.tsx", "read-again.ts"]);
 });
 
 test("the service list is asked for again while the plugin still waits for Infisical, whose answer can take longer than the plugin's; not once it is there, failed or can't be read", () => {

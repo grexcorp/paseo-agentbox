@@ -349,3 +349,9 @@ test("SVG stands in one file of the client, the page of the frame behind the Con
   );
   assert.deepEqual(naming, ["connections-frame.tsx"]);
 });
+
+test("the answer of a press takes the place of a tab's read in one place only, which looks whether another read began meanwhile", () => {
+  const places = sourcesIn(["client"]).flatMap(([file, code]) => (code.includes("setQueryData(") ? [file] : []));
+  // The other two set what no query of theirs reads by itself.
+  assert.deepEqual(places.sort(), ["client/connection-state.ts", "client/overview.tsx", "client/read-again.ts"]);
+});

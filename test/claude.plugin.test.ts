@@ -380,8 +380,8 @@ test("C1: once the gateway address changes no check of the one before counts, ge
   const probed: typeof createPlugin = (host, deps) =>
     createPlugin(host, {
       ...deps,
-      claudeProbe: async (url, _signal, model) => {
-        asked.push(`${new URL(url).host}${model ? " with a model" : ""}`);
+      claudeProbe: async (url) => {
+        asked.push(new URL(url).host);
         return { status: 200, headers: {} };
       },
     });

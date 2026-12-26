@@ -88,8 +88,8 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   answered after it is dropped, with its error", "a tab's own read of the service list that began before Check Again does
   not take the place of what that read anew", "a Check Again whose answer comes late takes no place of a list the tab
   read meanwhile, whether that one is there already or still on its way", "the list the plugin still had takes no place
-  of what Check Again read, also when the tab asked for it meanwhile", "the answer of a press takes the place of a tab's
-  read in one place only, which looks whether another read began meanwhile" (`test/read-again.test.ts`)
+  of what Check Again read, also when the tab asked for it meanwhile" (`test/read-again.test.ts`), "the answer of a press takes the place of a tab's
+  read in one place only, which looks whether another read began meanwhile" (`test/client.tree.test.ts`)
 - The Claude accounts settings and checks: "C16: of two changes the one saved last counts, also when the read of the
   earlier one answers after its own" (`test/settings-retry.test.ts`), "C1: a check counts only for the gateway address it
   ran for: with another one set meanwhile, that one is checked and the old answer is dropped", "C1: a dropped
