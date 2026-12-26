@@ -281,8 +281,8 @@ test("B40: Update All builds once and updates every box nothing runs in, two at 
   h.swapGate = held.shut;
   assert.deepEqual(await p.ask(all), { ok: true });
   await until(() => h.mostAtOnce === 2, "two boxes are being swapped");
-  // A second click meanwhile starts nothing new.
-  assert.deepEqual(await p.ask(all), { ok: true });
+  // A second click meanwhile starts nothing new, and says so.
+  assert.deepEqual(await p.ask(all), { ok: false, reason: "underWay" });
   held.open();
   await p.quiet();
   let { run, waiting } = await p.view();
@@ -1148,6 +1148,28 @@ test("B40: when the build of a new Update All fails, the boxes that waited befor
   assert.deepEqual([[...h.boxes.values()], h.asks, (await p.view()).waiting], [[1, 0, 0, 1], 2, []]);
 });
 
+test("B40: a box whose update failed while a new Update All builds is not tried again when that build fails too", async () => {
+  const h = host(["a", "b"]);
+  h.failing.set("a", refusedRun);
+  const [swap, build] = [gate(), gate()];
+  h.swapGate = swap.shut;
+  const p = await plugin(h);
+  await p.ask(one("a"));
+  await until(() => p.running().length > 0, "a is swapped");
+  h.buildGate = build.shut;
+  h.buildFails = true;
+  await p.ask(all);
+  h.swapGate = Promise.resolve();
+  swap.open();
+  await until(async () => (await p.view()).failures.length > 0, "its update failed");
+  h.failing.clear();
+  build.open();
+  await p.quiet();
+  await p.pass();
+  const { run, waiting, failures } = await p.view();
+  assert.deepEqual([run?.phase, waiting, failures.map(({ name }) => name), h.swaps], ["failed", [], ["a"], []]);
+});
+
 test("B229 B40: a click on Update All while the settings are just read builds once", async () => {
   const h = host(many(2));
   const p = await plugin(h, { hold: true });
@@ -1428,20 +1450,23 @@ test("B41: a box in use over two Sundays holds up no other: each week builds ane
     assert.equal(h.swaps.filter((name) => name === "box-0").length, 1);
   }));
 
-test("B41: a week whose build fails takes no box the image it waits for, by a click or in an Update All before it", () =>
+test("B41: a week whose build fails takes no box its wait, by a click or in an Update All before it", () =>
   inUtc(async () => {
-    const h = host(many(2));
-    h.use("box-0");
-    const p = await plugin(h, { wall: WEDNESDAY });
-    await p.set(true);
-    await p.ask(all);
-    await p.quiet();
-    h.buildFails = true;
-    await p.pass(weeklyAfter(p.now()) - p.now() + MINUTE);
-    assert.equal((await p.week()).last?.result, "buildFailed");
-    h.leave("box-0");
-    await p.pass();
-    assert.deepEqual([[...h.boxes.values()], h.asks], [[1, 1], 2]);
+    for (const ask of [one("box-0"), all]) {
+      const h = host(many(2));
+      h.use("box-0");
+      const p = await plugin(h, { wall: WEDNESDAY });
+      await p.set(true);
+      await p.ask(ask);
+      await p.quiet();
+      h.buildFails = true;
+      await p.pass(weeklyAfter(p.now()) - p.now() + MINUTE);
+      assert.deepEqual([(await p.week()).last?.result, h.swaps.includes("box-0")], ["buildFailed", false], ask.ask);
+      h.buildFails = false;
+      h.leave("box-0");
+      await p.pass();
+      assert.deepEqual([h.swaps.at(-1), (await p.view()).waiting], ["box-0", []], ask.ask);
+    }
   }));
 
 test("B41: a run that can't be noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", () =>

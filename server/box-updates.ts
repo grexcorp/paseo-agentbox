@@ -202,6 +202,10 @@ const allLeft = (run: Run): Run => ({
   boxes: new Map([...run.boxes].map(([name, state]) => [name, state === "waiting" ? "left" : state])),
 });
 
+/** `run` as if the box `name` had not waited before it. */
+const notWaited = (run: Run | null, name: string): Run | null =>
+  run?.waited.has(name) ? { ...run, waited: without(run.waited, name) } : run;
+
 const withBox = (run: Run, name: string, state: RunBoxState): Run => ({
   ...run,
   boxes: new Map(run.boxes).set(name, state),
@@ -490,7 +494,7 @@ export class BoxUpdates {
       const ran = counts && (mine === null || mine.run === run.id || run.boxes.get(name) !== "waiting");
       return {
         ...state,
-        run: ran ? withBox(run, name, "updated") : run && { ...run, waited: without(run.waited, name) },
+        run: ran ? withBox(run, name, "updated") : notWaited(run, name),
         clicks: clicked ? without(clicks, name) : clicks,
         failures: without(state.failures, name),
       };
@@ -508,7 +512,8 @@ export class BoxUpdates {
       const failure: BoxUpdateFailure = { name, reason: why, ...(port === undefined ? {} : { port }), at: this.time() };
       return {
         ...state,
-        run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : run,
+        // Not tried again by itself, also when it waited before the run that builds now.
+        run: ofRun && run.boxes.has(name) ? withBox(run, name, "failed") : notWaited(run, name),
         clicks: mine !== null && clicks.get(name) === mine.click ? without(clicks, name) : clicks,
         failures: new Map(failures).set(name, failure),
       };
