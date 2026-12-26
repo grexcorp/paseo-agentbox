@@ -121,7 +121,7 @@ Then only the changed CA's file did not land: launches keep the one they had, an
 - "a CA file its record does not describe is not used after a restart", "a changed CA whose file did not land beside its
   record is told as changed after a restart, also when the record from before could not be brought back or the process
   ended in between", "a launch right after a start that finds only the CA before the changed one waits for the changed
-  one, but not when the proxy doesn't answer" in `test/proxy-ca.test.ts`
+  one, and keeps the one before when the proxy hands out none" in `test/proxy-ca.test.ts`
 
 ### P5
 

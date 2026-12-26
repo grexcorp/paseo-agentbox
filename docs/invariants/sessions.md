@@ -206,8 +206,9 @@ began earlier.
 
 A launch in a workspace marked untrusted gets no session.
 The model covers created and trusted workspaces; the unknown and unreadable cases are examples.
-An *Allow Sessions* that reports a record it can't read or write leaves the workspace blocked, also after a restart: the mark in the metadata goes only once the record holds the workspace, and the record lets go of it last.
+An *Allow Sessions* that reports a record it can't read or write leaves the workspace blocked, also after a restart: the metadata of a workspace the running plugin lists lets go of the mark only once the record holds it, and the record lets go of it last.
 A start while the record is being written without the workspace gets no session either.
+One gap stays: when neither the record nor the metadata could be written as the workspace was made, only the running plugin knows of the block (its log says so), and a restart ends it.
 
 **Tests:**
 

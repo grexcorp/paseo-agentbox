@@ -473,17 +473,13 @@ test("P2: an RPC under way when the stop begins ends before the stop does", asyn
   await h.runHook("workspace.create.after", untrustedFork);
   await settle();
   // Paseo takes its time with the metadata, so allowing the workspace is still under way at the stop.
-  const ref = h.paseo.workspaces.ref;
-  h.paseo.workspaces.ref = (id: string) => ({
-    ...ref(id),
-    setMetadata: async (patch) => {
-      await settle(300);
-      await ref(id).setMetadata(patch);
-    },
-  });
+  const { release, asked } = holdMetadata(h);
   const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
-  await settle(10);
-  await stop();
+  await asked;
+  const stopping = stop();
+  await settle(300);
+  release();
+  await stopping;
   const atStop = files(h.dir);
   const untrustedAtStop = readFileSync(join(h.dir, "data", "untrusted.json"), "utf8");
   assert.deepEqual(await trusting, { ok: true });
@@ -555,22 +551,13 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
   await settle(200);
   await h.runHook("workspace.create.after", untrustedFork);
   await settle();
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const ref = h.paseo.workspaces.ref;
-  h.paseo.workspaces.ref = (id: string) => ({
-    ...ref(id),
-    setMetadata: async (patch) => {
-      await released;
-      await ref(id).setMetadata(patch);
-    },
-  });
+  const { release, asked } = holdMetadata(h);
   // The answer is taken at once: the allowing may be refused while the stop runs, before the stop returns.
   const answer = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).then(
     () => "allowed",
     (error: unknown) => messageOf(error),
   );
-  await settle(10);
+  await asked;
   await stop();
   const atStop = files(h.dir);
   release();
@@ -734,18 +721,21 @@ const ticks = async (n: number) => {
 };
 
 /** Holds Paseo's metadata writes until the test releases them. */
-function holdMetadata(h: ReturnType<typeof createHarness>): () => void {
+function holdMetadata(h: ReturnType<typeof createHarness>): { release: () => void; asked: Promise<void> } {
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
     setMetadata: async (patch) => {
+      ask();
       await released;
       await ref(id).setMetadata(patch);
     },
   });
-  return release;
+  return { release, asked };
 }
 
 test("P3: a credential save under way when the stop ran out of time stores nothing after it", async () => {
@@ -1109,9 +1099,9 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   h.setSettings({ proxyUrl: mock.url, caFile: "" });
   await settle(200);
   // An RPC under way holds the stop, so the CA's write is handed in while the stop waits.
-  const releaseTrust = holdMetadata(h);
+  const { release, asked } = holdMetadata(h);
   const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
-  await settle(10);
+  await asked;
   const stopping = stop();
   await settle(50);
   fetched();
@@ -1120,7 +1110,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   await stopping;
   const atStop = files(h.dir);
   await settle(200);
-  releaseTrust();
+  release();
   await trusting;
   await settle(100);
   assert.deepEqual(files(h.dir), atStop, "no CA written after the stop");
@@ -1134,12 +1124,12 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
     await settle(200);
     await h.runHook("workspace.create.after", untrustedFork);
     await settle();
-    const releaseTrust = holdMetadata(h);
+    const { release, asked } = holdMetadata(h);
     const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
-    await settle(10);
+    await asked;
     const stopping = stop();
     await settle(50);
-    releaseTrust();
+    release();
     await ticks(n);
     end("stop");
     await stopping;

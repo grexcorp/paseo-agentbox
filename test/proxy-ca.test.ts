@@ -130,7 +130,7 @@ test("a launch right after start waits for the first CA fetch", async () => {
   await stop();
 });
 
-test("a launch right after a start that finds only the CA before the changed one waits for the changed one, but not when the proxy doesn't answer", async () => {
+test("a launch right after a start that finds only the CA before the changed one waits for the changed one, and keeps the one before when the proxy hands out none", async () => {
   const one = start();
   await one.open();
   mock.caPem = CA_B;
