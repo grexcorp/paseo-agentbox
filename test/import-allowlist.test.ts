@@ -983,7 +983,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "usedNote",
       "waitingLine",
     ],
-    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "timeOfDay", "utcDay", "yearClock"],
+    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "sameMinute", "timeOfDay", "utcDay", "yearClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": [
       "ButtonKind",
@@ -1507,6 +1507,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "credentialsRpc",
       "deleteCredentialsRpc",
       "proxyCaRpc",
+      "renewRpc",
       "restartRpc",
       "revokeRpc",
       "saveCredentialsRpc",

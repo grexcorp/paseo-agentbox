@@ -42,6 +42,7 @@ export const START_ENV = Object.freeze([
   plugin("AGENT_VAULT_PROXY", "the session's proxy (buildEnv)"),
   plugin("INFISICAL_AGENT_VAULT_URL", "the session's proxy (buildEnv)"),
   plugin("AGENT_VAULT_CA_FILE", "the proxy's CA (buildEnv)"),
+  plugin("AGENTBOX_SERVICES", "the session's services by name, as the instructions say (server/agent-instructions.ts)"),
   plugin("HTTPS_PROXY", "the general proxy (buildEnv)"),
   plugin("HTTP_PROXY", "the general proxy (buildEnv)"),
   plugin("https_proxy", "the general proxy (buildEnv)"),

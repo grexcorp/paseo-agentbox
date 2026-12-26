@@ -50,6 +50,10 @@ import { propertyOptions } from "./property";
  * services (the session is kept then), S7 is checked after every settle, and a run with a stop
  * goes on: S1-lost is checked at the stop, then the plugin starts anew on the same data and the
  * final rounds run as for other runs.
+ *
+ * Since adding a service no longer ends a session, events also add one entry to a project's (random entries seldom hold
+ * all the ones before), and half the runs start with a session in use in each project, so S1-over sees sessions that go
+ * on: with the events alone, few launches got through their box and to a session before the last event.
  */
 
 const params = propertyOptions({ seed: 20261203, numRuns: 400 });
@@ -89,6 +93,7 @@ const configArb: fc.Arbitrary<ModelConfig> = fc.record({
   assignA: entriesArb(1),
   assignB: entriesArb(1),
   defaults: entriesArb(1),
+  inUse: fc.boolean(),
 });
 
 const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
@@ -109,6 +114,14 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
       t: fc.constant("assign" as const),
       project: fc.constantFrom("prj-a", "prj-b", "default"),
       entries: fc.oneof({ weight: 4, arbitrary: entriesArb(1) }, { weight: 1, arbitrary: fc.constant<string[]>([]) }),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      t: fc.constant("add" as const),
+      project: fc.constantFrom("prj-a", "prj-b", "default"),
+      entry: fc.constantFrom(...ENTRY_POOL),
     }),
   },
   {
@@ -212,6 +225,7 @@ const EXAMPLE_CONFIG: ModelConfig = {
   assignA: ["bundle:core"],
   assignB: ["svc-git"],
   defaults: ["svc-git"],
+  inUse: false,
 };
 
 /**
@@ -476,6 +490,33 @@ test("example: an assignment changed and changed back does not revoke a session 
     w.run({ t: "assign", project: "prj-a", entries: ["bundle:core"] }, 2);
     await w.quiet();
     pacer.release(CREATE_ANSWER);
+  });
+  assert.deepEqual(found, []);
+});
+
+test("example: services added in the settings and to a whole bundle in Infisical do not revoke a session", async () => {
+  // prj-a has a session for bundle core; svc-mail is assigned too, then the whole bundle extra, whose svc-api2 has the
+  // host of svc-api, then svc-mail joins bundle core and the panel refreshes. Before the fix, each ended the session.
+  const found = await example(["S1-over", "S2-latest", "S3", "S7"], async (w) => {
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await settleManual(w);
+    w.run({ t: "assign", project: "prj-a", entries: ["bundle:core", "svc-mail"] }, 1);
+    await settleManual(w);
+    w.run({ t: "launch", kind: "agent", ws: "wsA2" }, 2);
+    await settleManual(w);
+    assert.deepEqual(
+      w.sessions.map((s) => s.services.length),
+      [2, 3],
+      "the next launch gets what was added",
+    );
+    w.run({ t: "assign", project: "prj-a", entries: ["bundle:core", "bundle:extra"] }, 3);
+    await settleManual(w);
+    w.run({ t: "catalog", service: "svc-mail", bundle: "core", refresh: true }, 4);
+    await settleManual(w);
+    assert.deepEqual(
+      w.sessions.map((s) => s.revoked),
+      [null, null],
+    );
   });
   assert.deepEqual(found, []);
 });

@@ -4,8 +4,9 @@ import type fc from "fast-check";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import type { Registration } from "../server/lifetime";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
-import { buildEnv } from "../server/env";
-import { expandEntries } from "../shared/assignment";
+import { buildEnv, SERVICES_ENV } from "../server/env";
+import { TICKET_ENV } from "../server/own-starter";
+import { expandEntries, stillAssigned } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
@@ -36,14 +37,15 @@ import { messageOf } from "../shared/one-line";
  *   a stop, it is checked at the stop (excused for the connection in use when the stop's log says
  *   the next start revokes it, or that the sessions of the connection in use at the stop may stay
  *   active until they expire) and again after the plugin was started anew on the same data.
- * - S1-over: a session is not revoked while it fits the assignment and nothing else ends it.
+ * - S1-over: a session is not revoked while every service it holds stays assigned and nothing else ends it: a service
+ *   added, in the settings or to a whole bundle in Infisical, never ends it.
  * - S5-renew: a session past half its lifetime is renewed (or the panel says why not); a launch
  *   that ran out of time mid-way never stops its project from renewing.
  *
  * And, from the final review:
  * - S7: once everything has settled, no active session of the connection in use holds a service
- *   the project's assignment as last saved does not reach with the catalog as the plugin last read
- *   it, unless its revocation failed and the log says so. Checked after every settle.
+ *   taken out of the project's assignment as last saved, with the catalog as the plugin last read
+ *   it (`stillAssigned`), unless its revocation failed and the log says so. Checked after every settle.
  *
  * The plugin runs on the model's clock (`time` events move it and run the plugin's upkeep), with
  * time limits the model decides: a launch or stop marked short runs out of time when the pacer
@@ -69,6 +71,8 @@ export type ModelEvent =
   | { t: "launch"; kind: "agent" | "terminal" | "command"; ws: string; short?: boolean }
   | { t: "revoke"; project: string }
   | { t: "assign"; project: string; entries: string[] }
+  /** One more service or bundle for the project, as a press in the settings adds it. */
+  | { t: "add"; project: string; entry: string }
   /** The project's entries written another way that reaches the same services (`pick` chooses how). */
   | { t: "reexpress"; project: string; pick: number }
   | { t: "proxy"; pick: number; caFile: number; git: boolean; general: boolean }
@@ -91,6 +95,8 @@ export interface ModelConfig {
   assignA: string[];
   assignB: string[];
   defaults: string[];
+  /** Whether each project has a session in use before the first event, which its launches then rarely reach first. */
+  inUse: boolean;
 }
 
 /** Opens a gate when it sees fit. */
@@ -107,8 +113,8 @@ export interface Pacer {
  * - S1-strict: the rest of S1 as written: also sessions under way when the operation began or
  *   asked for while it ran, and operations that began while another one ran.
  * - S1-handout: no launch that starts after the operation completed gets one of those sessions.
- * - S2-latest: once everything has settled, a launch gets the settings as last saved (not part of
- *   S2 as written, which asks only for one consistent snapshot, possibly an old one).
+ * - S2-latest: once everything has settled, a launch gets the settings as last saved, with every service assigned in
+ *   them (not part of S2 as written, which asks only for one consistent snapshot, possibly an old one).
  * - S1-stop: a stop that ran out of time is excused from S1-known and S1-strict (Paseo ends the
  *   plugin then; the next start's check for leftovers revokes what is left), but must say so in
  *   the log when sessions it should end are still active.
@@ -210,6 +216,8 @@ export function describeEvent(e: ModelEvent): string {
       return `panel revoke of ${e.project}`;
     case "assign":
       return `assign ${e.project} = [${e.entries.join(", ")}]`;
+    case "add":
+      return `add ${e.entry} to ${e.project}`;
     case "reexpress":
       return `write the entries of ${e.project} another way with the same services (#${e.pick})`;
     case "proxy":
@@ -351,8 +359,6 @@ export class World {
   readonly catalogs: Array<{ tick: number; services: CatalogEntry[] }> = [];
   readonly untrustedSpans = new Map<string, Array<{ from: number; to: number | null }>>();
   readonly pending = new Set<Promise<unknown>>();
-  /** When a service list reached the plugin. */
-  readonly catalogReads: number[] = [];
   /** Each service list that reached the plugin: when, through which connection, what it held. */
   readonly catalogLists: Array<{ tick: number; api: number; services: CatalogEntry[] }> = [];
   /** The model's clock, in milliseconds, and when it moved. */
@@ -470,6 +476,12 @@ export class World {
         throw new Error("no CA fetch in the model");
       },
       createApi: (s) => this.createApi(s),
+      // The proxy accepts what Infisical holds active, and is asked through a gate of its own.
+      askProxy: async ({ token }) => {
+        await this.pacer.gate("-> the proxy, about a session");
+        const { A, B } = this.mocks;
+        return [...A.activeSessions(), ...B.activeSessions()].some((s) => s.token === token) ? "accepted" : "refused";
+      },
       // The model's clock as the wall clock; its monotonic time and timers are real, so a time limit ends where the
       // model's `timeLimit` ends it, not by a move of the model's clock.
       time: wallAt(() => new Date(this.clock)),
@@ -704,7 +716,6 @@ export class World {
     if (made) made.delivered = this.tick();
     if (kind === "list services" && status === 200) {
       const tick = this.tick();
-      this.catalogReads.push(tick);
       const listed = (JSON.parse(text) as { services: unknown[] }).services
         .map(toCatalogService)
         .filter((x) => x !== null)
@@ -773,6 +784,13 @@ export class World {
         const cur = this.h.settings();
         if (e.project === "default") this.setSettings({ defaultServices: e.entries });
         else this.setSettings({ assignments: { ...cur.assignments, [e.project]: e.entries } });
+        return;
+      }
+      case "add": {
+        const cur = this.h.settings();
+        const entries = e.project === "default" ? cur.defaultServices : assignedServices(cur, e.project);
+        if (entries.includes(e.entry)) return;
+        this.run({ t: "assign", project: e.project, entries: [...entries, e.entry] }, index);
         return;
       }
       case "reexpress": {
@@ -952,7 +970,9 @@ export class World {
     this.track(
       running
         .then((out: { env?: Record<string, string> } | undefined) => {
-          rec.env = out?.env ?? null;
+          // The ticket of an agent's starter is the agent's, whatever the settings say (S13).
+          const { [TICKET_ENV]: _, ...env } = out?.env ?? {};
+          rec.env = out?.env ? env : null;
         })
         .catch((err: unknown) => {
           rec.error = messageOf(err);
@@ -978,6 +998,14 @@ export class World {
     return this.launches
       .filter((l) => l.env && l.env.AGENT_VAULT_PROXY)
       .map((l) => ({ l, s: this.sessionByToken(this.tokenOf(l.env!) ?? "") }));
+  }
+
+  /** The variables a launch with the session `s` gets by `settings`; each of the model runs in a built-in box. */
+  private variables(s: SessionRec, settings: Settings): Record<string, string> {
+    const { proxyUrl, caFile, gitUrls, generalProxy } = settings;
+    const hosts = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
+    const session = { proxyUrl, token: s.token, caFile, gitUrls, generalProxy, hostKeys: hosts };
+    return { ...buildEnv(session, {}, {}, true).env, [SERVICES_ENV]: s.services.join(", ") };
   }
 
   /** The connection a session record names. */
@@ -1100,7 +1128,7 @@ export class World {
 
   /**
    * S7: once everything has settled, no active session of the connection in use holds a service
-   * the assignment as last saved does not reach with the catalog as the plugin last read it through
+   * taken out of the assignment as last saved, with the catalog as the plugin last read it through
    * that connection. Sessions whose answer was lost are left to S1-lost; a session whose revocation
    * failed is excused when the log says so.
    */
@@ -1117,14 +1145,15 @@ export class World {
     for (const s of this.sessions) {
       if (s.conn !== api.k || s.lost || this.endedBy(s, Infinity)) continue;
       if (reported && s.revokeFailed.length > 0) continue;
-      const reach = new Set(expandEntries(assignedServices(latest, s.project), read.services).services);
-      const outside = s.services.filter((n) => !reach.has(n));
+      const entries = assignedServices(latest, s.project);
+      const assigned = stillAssigned(entries, expandEntries(entries, read.services));
+      const outside = s.services.filter((n) => !assigned.has(n));
       if (outside.length > 0) {
         out.push({
           inv: "S7",
           message:
-            `session #${s.n} (${s.project}) is still active and holds ${outside.join(", ")}, which the assignment ` +
-            `[${assignedServices(latest, s.project).join(", ")}] no longer reaches with the catalog read at ${read.tick}`,
+            `session #${s.n} (${s.project}) is still active and holds ${outside.join(", ")}, taken out of the ` +
+            `assignment [${entries.join(", ")}] with the catalog read at ${read.tick}`,
         });
       }
     }
@@ -1132,12 +1161,11 @@ export class World {
   }
 
   /**
-   * S1-over: a session the plugin revoked must not have fitted the assignment all along. Excused
+   * S1-over: a session the plugin revoked must have held a service that was taken away. Excused
    * when an operation that ends it (panel revoke of its project, credential change, stop) began
-   * before the revocation, when settings for another connection were saved, when the catalog changed or was read
-   * between its request and the revocation (a service may have left it), or when some settings
-   * saved from the time the plugin got it until the revocation make its assignment reach other
-   * services with some catalog.
+   * before the revocation and had not ended when the session was asked for, when settings for another connection were saved, or when with some settings
+   * saved from the time the plugin got it until the revocation, and some catalog until then, a service it holds is
+   * no longer assigned (`stillAssigned`). That it lacks a service assigned since is no excuse.
    */
   checkOver(): Violation[] {
     const out: Violation[] = [];
@@ -1147,6 +1175,7 @@ export class World {
       const byOp = this.ops.some(
         (o) =>
           o.start <= at &&
+          (o.end === null || o.end > s.asked) &&
           (o.kind === "revoke" ? o.label.includes(`panel revoke of ${s.project}`) : o.kind !== "connection"),
       );
       // Settings for another connection saved meanwhile: its change revokes everything.
@@ -1155,21 +1184,20 @@ export class World {
         (h) => h.tick > api.made && h.tick <= at && connectionKey(h.values) !== connectionKey(api.settings),
       );
       if (byOp || moved) continue;
-      const span = (t: number) => t > s.asked && t <= at;
-      if (this.catalogs.some((c) => span(c.tick)) || this.catalogReads.some(span)) continue;
       const from = this.historyAt(s.delivered ?? s.created);
       const versions = this.history.slice(from).filter((h, i) => i === 0 || h.tick <= at);
       const catalogs = this.catalogs.filter((c) => c.tick <= at).map((c) => c.services);
-      const wanted = [...s.services].sort().join(",");
-      const fitsAll = versions.every((v) =>
-        catalogs.every(
-          (c) => [...expandEntries(assignedServices(v.values, s.project), c).services].sort().join(",") === wanted,
-        ),
-      );
-      if (fitsAll) {
+      const keptAll = versions.every((v) => {
+        const entries = assignedServices(v.values, s.project);
+        return catalogs.every((c) => {
+          const assigned = stillAssigned(entries, expandEntries(entries, c));
+          return s.services.every((n) => assigned.has(n));
+        });
+      });
+      if (keptAll) {
         out.push({
           inv: "S1-over",
-          message: `session #${s.n} (${s.project} [${s.services.join(", ")}]) was revoked at ${at} although it fitted the assignment all along`,
+          message: `session #${s.n} (${s.project} [${s.services.join(", ")}]) was revoked at ${at} although all it holds stayed assigned`,
         });
       }
     }
@@ -1239,7 +1267,6 @@ export class World {
         continue;
       }
       const key = connectionKey(this.api(s.conn).settings);
-      const keys = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
       let match = false;
       // Any settings saved before the launch ended with the connection's Infisical, project and
       // credential files will do; whether they were the latest is S2-latest.
@@ -1248,20 +1275,7 @@ export class World {
         if (connectionKey(v) !== key) continue;
         let expected: Record<string, string>;
         try {
-          expected = buildEnv(
-            {
-              proxyUrl: v.proxyUrl,
-              token: s.token,
-              caFile: v.caFile,
-              gitUrls: v.gitUrls,
-              generalProxy: v.generalProxy,
-              hostKeys: keys,
-            },
-            {},
-            {},
-            // Each launch of the model runs in a built-in box.
-            true,
-          ).env;
+          expected = this.variables(s, v);
         } catch {
           continue;
         }
@@ -1282,7 +1296,10 @@ export class World {
     return out;
   }
 
-  /** Launches that started once everything had settled get the settings as last saved. */
+  /**
+   * Launches that started once everything had settled get the settings as last saved, and every service assigned in
+   * them. Of a whole bundle, a service it gained since the session was asked for may come with a later launch.
+   */
   checkLatest(probes: LaunchRec[]): Violation[] {
     const out: Violation[] = [];
     const latest = this.history.at(-1)!.values;
@@ -1297,25 +1314,21 @@ export class World {
         });
         continue;
       }
-      const keys = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
-      const expected = buildEnv(
-        {
-          proxyUrl: latest.proxyUrl,
-          token: s.token,
-          caFile: latest.caFile,
-          gitUrls: latest.gitUrls,
-          generalProxy: latest.generalProxy,
-          hostKeys: keys,
-        },
-        {},
-        {},
-        // Each launch of the model runs in a built-in box.
-        true,
-      ).env;
-      if (!sameEnv(expected, l.env!)) {
+      if (!sameEnv(this.variables(s, latest), l.env!)) {
         out.push({
           inv: "S2-latest",
           message: `launch #${l.n} after everything settled got variables of older settings (${shownEnv(l.env!)})`,
+        });
+      }
+      const reads = this.catalogLists.filter((r) => r.api === s.conn);
+      const reach = (list: CatalogEntry[] = []) =>
+        new Set(expandEntries(assignedServices(latest, l.project), list).services);
+      const then = reach(reads.filter((r) => r.tick <= s.asked).at(-1)?.services);
+      const lacks = [...reach(reads.at(-1)?.services)].filter((n) => then.has(n) && !s.services.includes(n));
+      if (lacks.length > 0) {
+        out.push({
+          inv: "S2-latest",
+          message: `launch #${l.n} after everything settled got session #${s.n} without ${lacks.join(", ")}, assigned in the settings`,
         });
       }
     }
@@ -1509,6 +1522,7 @@ export async function runScheduled(
   const world = new World(mocks, { gate: (label) => s.schedule(Promise.resolve(), label) }, config);
   try {
     world.start();
+    if (config.inUse) await world.probe(() => drive(s, world, () => true));
     const stopAt = events.findIndex((e) => e.t === "stop");
     const run = stopAt >= 0 ? events.slice(0, stopAt + 1) : events;
     const sequence = s.scheduleSequence(

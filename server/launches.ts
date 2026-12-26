@@ -1,17 +1,18 @@
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { proxyUrlProblem, type Settings } from "../shared/settings";
-import { agentInstructions, instructionFacts } from "./agent-instructions";
+import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
+import type { AgentProcess, AgentStarts } from "./agent-starts";
 import type { Boxes, ProjectFolder } from "./boxes";
-import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
+import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
-import { buildEnv } from "./env";
+import { buildEnv, SERVICES_ENV, withoutSession } from "./env";
 import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { BUILT_IN_REFUSED, OwnStarter, withClaudeRoute, type FinishWrap } from "./own-starter";
+import { BUILT_IN_REFUSED, OwnStarter, TICKET_ENV, withClaudeRoute, type FinishWrap } from "./own-starter";
 import { runsClaude } from "./paseo-providers";
 import type { Granted as VaultGranted, SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
@@ -92,6 +93,8 @@ export interface LaunchesOptions {
   /** Paseo's projects with their folders. */
   projects: (paseo: PaseoCalls) => Promise<ProjectFolder[]>;
   claude: Pick<ClaudeAccounts, "accountForOpen" | "seen">;
+  /** The later starts of an open agent's process, which Paseo makes without a hook. */
+  agentStarts: Pick<AgentStarts, "hold">;
 }
 
 interface Granted {
@@ -100,9 +103,13 @@ interface Granted {
   projectId: string;
 }
 
-/** The variables a start builds on: in a built-in box without a way to Claude the request brought (invariant OS8). */
-function startEnv(env: Record<string, string>, wrap: FinishWrap): Record<string, string> {
-  return wrap.inBox ? withClaudeRoute(env, null) : env;
+/** What every start of an agent's process shares (`Launches.openAgent`). */
+interface AgentBase {
+  wrap: FinishWrap;
+  /** The variables a session's are added to. */
+  given: Record<string, string>;
+  /** Its Claude account, or null for none; never rejects. */
+  account: Promise<OpenAccount | null>;
 }
 
 /** A git command of the app in its project's box (`Launches.appGit`). */
@@ -145,6 +152,27 @@ export class Launches {
   /** Box mode's neutral start file and box (`OwnStarter.keepNeutral`). */
   keepNeutral(): Promise<void> {
     return this.starter.keepNeutral();
+  }
+
+  /**
+   * The variables a start builds on: never an earlier session's (invariant S12), and in a built-in box without a way to
+   * Claude the request brought (invariant OS8).
+   */
+  private startEnv(given: Record<string, string>, wrap: FinishWrap): Record<string, string> {
+    // A command in a built-in box does not inherit the daemon's variables.
+    const env = withoutSession(given, wrap.inBox ? {} : this.options.daemonEnv);
+    return wrap.inBox ? withClaudeRoute(env, null) : env;
+  }
+
+  /** One line per start: who starts, and with which session, fetched for it or one others have already. */
+  private logStart(who: LogText, session: LiveSession | null): void {
+    const { log, vault } = this.options;
+    if (session) {
+      log(
+        logLine`${who} starts with session ${outside(session.id)} of project ${outside(session.projectId)} (${session.used ? logLine`reused` : logLine`new`})`,
+      );
+      session.used = true;
+    } else if (vault.current()?.vault) log(logLine`${who} starts without a session`);
   }
 
   /** One start of `hook` with its request, within the hook's own bound `deadline`: the request Paseo goes on with. */
@@ -235,7 +263,7 @@ export class Launches {
     if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
       throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
     }
-    return buildEnv(
+    const built = buildEnv(
       {
         proxyUrl: settings.proxyUrl,
         token: session.token,
@@ -249,6 +277,7 @@ export class Launches {
       inBox ? {} : this.options.daemonEnv,
       inBox,
     );
+    return { ...built, env: { ...built.env, [SERVICES_ENV]: servicesValue(session.services) } };
   }
 
   private async openAgent(
@@ -257,25 +286,76 @@ export class Launches {
     deadline: Deadline,
     limit: Deadline,
   ): Promise<PluginHookResult<"agent.open.before">> {
-    const { claude, log, vault } = this.options;
-    // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request, () =>
-      this.agentKind(request.provider),
-    );
-    // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
-    const wrapped = (env: Record<string, string>) => ({ wrap: wrap(env) });
-    const given = startEnv(request.env, wrap);
-    if (request.purpose === "history") return { ...request, env: given, ...wrapped(given) };
-    // The Claude account and the session are decided side by side; neither waits for the other.
-    const [opened, granted] = await Promise.all([
-      claude.accountForOpen(paseo, request).catch((error: unknown) => {
-        log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
-        return null;
+    const { agentStarts, claude, lifetime, log, vault } = this.options;
+    const kind = this.agentKind(request.provider);
+    /** Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens. */
+    const wrapped = async (by: Deadline, within: Deadline) => {
+      const wrap = await this.wrapOf("agent.open.before", by, within, paseo, request, () => kind);
+      return { wrap, given: this.startEnv(request.env, wrap) };
+    };
+    if (request.purpose === "history") {
+      const { wrap, given } = await wrapped(deadline, limit);
+      return { ...request, env: given, wrap: wrap(given) };
+    }
+    /** What every start of the agent's process shares, from the first that is not refused: the open, or a later one. */
+    let base: AgentBase | null = null;
+    const baseOf = async (by: Deadline, within: Deadline): Promise<AgentBase> =>
+      (base ??= {
+        ...(await wrapped(by, within)),
+        account: claude.accountForOpen(paseo, request).catch((error: unknown) => {
+          log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
+          return null;
+        }),
+      });
+    /** The project's session for a start of the agent's process: now at its open (`what`), or later for `by`. */
+    const session = async (
+      { given, wrap }: AgentBase,
+      what: string,
+      within: Deadline,
+      by: AgentProcess | null,
+    ): Promise<Granted | null> => {
+      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone);
+      if (by?.gone.aborted) throw new Error("its process is gone");
+      this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
+      const of = granted && { projectId: granted.projectId, sessionId: granted.session.id };
+      vault.manager.trackAgent(request.agentId, by, of);
+      return granted;
+    };
+    // The account's way through the gateway, beside its name.
+    const variables = async (
+      { account, given, wrap }: AgentBase,
+      of: Granted | null,
+    ): Promise<Record<string, string>> => {
+      const env = of?.env ?? given;
+      const opened = await account;
+      if (!opened) return env;
+      const named = { ...env, [ACCOUNT_ENV]: opened.account };
+      return wrap.inBox ? withClaudeRoute(named, opened.route) : named;
+    };
+    const [opening] = await Promise.allSettled([
+      baseOf(deadline, limit).then(async (start) => {
+        // The Claude account and the session are decided side by side; neither waits for the other.
+        const granted = await session(start, request.reason, limit, null);
+        return { start, granted, env: await variables(start, granted) };
       }),
-      this.grant(paseo, request.workspaceId, given, limit, wrap.inBox),
     ]);
-    if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-    else vault.manager.untrackAgent(request.agentId);
+    // Paseo starts the process again without this hook: its starter then asks for the variables of that moment. Also
+    // after a refused open: once the plugin was loaded again Paseo runs this hook a single time, and a chat whose process
+    // has ended it never reloads, so each of its starts would be refused from then on.
+    const ask = await lifetime.wait(
+      agentStarts.hold({
+        agentId: request.agentId,
+        startsAgain: (await kind) === "claude",
+        variables: async (within, by) => {
+          const start = await baseOf(within, within);
+          return variables(start, await session(start, "its process", within, by));
+        },
+      }),
+      deadline,
+      { resolve: null },
+    );
+    if (opening.status === "rejected") throw opening.reason;
+    const { start, granted, env } = opening.value;
     // The agent gets the instructions for its box, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true
@@ -288,15 +368,16 @@ export class Launches {
             ],
           }
         : {};
-    if (!granted && !opened) return { ...request, env: given, ...wrapped(given), ...instructions };
-    const named = { ...(granted?.env ?? given), ...(opened ? { [ACCOUNT_ENV]: opened.account } : {}) };
-    // The account's way through the gateway, beside its name.
-    const env = wrap.inBox && opened ? withClaudeRoute(named, opened.route) : named;
     try {
-      return { ...request, env, ...wrapped(env), ...instructions };
+      return {
+        ...request,
+        env: ask ? { ...env, [TICKET_ENV]: ask.ticket } : env,
+        wrap: start.wrap(env, ask?.socket),
+        ...instructions,
+      };
     } catch (error) {
-      // Nothing opens: the agent holds no session.
-      vault.manager.untrackAgent(request.agentId);
+      // Nothing opens: this open holds no session.
+      vault.manager.untrackAgent(request.agentId, null);
       throw error;
     }
   }
@@ -331,8 +412,12 @@ export class Launches {
           ? "service"
           : "terminal";
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
-    const given = startEnv(request.env, wrap);
+    const given = this.startEnv(request.env, wrap);
     const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap.inBox);
+    this.logStart(
+      logLine`${"purpose" in request ? logLine`command (${outside(request.purpose)})` : logLine`terminal (${outside(request.source)})`} in workspace ${outside(request.workspaceId ?? "none")}`,
+      granted?.session ?? null,
+    );
     if (!granted) return { ...request, env: given, wrap: wrap(given) };
     const wrapped = wrap(granted.env);
     if (hook === "terminal.create.before")
@@ -451,6 +536,8 @@ export class Launches {
     incoming: Record<string, string>,
     sooner: Deadline,
     inBox: boolean,
+    /** Aborts once the process that asks is gone: then this throws, and says nothing under the project. */
+    gone?: AbortSignal,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
     const { hookBudgetMs, lifetime, log, vault } = this.options;
@@ -493,6 +580,7 @@ export class Launches {
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
+      if (gone?.aborted) throw error;
       if (projectId) vault.manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
       if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);

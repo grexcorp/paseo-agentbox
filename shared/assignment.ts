@@ -175,6 +175,19 @@ export function expandEntries<T extends Listed>(
 }
 
 /**
+ * The services a session in use may go on holding, from what `entries` reach: those, and what was left out only because
+ * a service of another whole bundle has its host. Both bundles are assigned whole then, so nothing was taken away; only
+ * a new session holds the other service. What a service chosen by name put out was taken away by that choice.
+ */
+export function stillAssigned(
+  entries: readonly string[],
+  { services, leftOut }: { services: readonly string[]; leftOut: readonly LeftOut[] },
+): Set<string> {
+  const named = new Set(entries.filter((entry) => !isBundleEntry(entry)));
+  return new Set([...services, ...leftOut.filter((l) => !named.has(l.with)).map((l) => l.service)]);
+}
+
+/**
  * A chosen service on a host key in a run of `Expansion`: when it was chosen (its step, -1 for a single entry, those
  * chosen in the order of their names), its name and its keys, as a set: a service on many hosts holds many keys, and
  * each member that clashes with it asks which of its own keys it holds.

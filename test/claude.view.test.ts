@@ -616,6 +616,7 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
     liveSessions: 1,
     lastError: null,
     restartNeeded: null,
+    behind: null,
     untrusted: false,
   };
   // As the daemon writes them: sentences of any length, which have no room in a quiet line.
@@ -634,9 +635,12 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
       { ...project, lastError: { message: "Infisical answers 403", at } },
       { ...project, liveSessions: 2, dropped: ["x"], conflicts },
       { ...project, liveSessions: 100, session: { ...project.session!, expiresAt: null }, dropped: ["x", "y"] },
-      { ...project, restartNeeded: { agents: 1, terminals: 1, reason: "" } },
-      { ...project, restartNeeded: { agents: 100, terminals: 0, reason: "" } },
-      { ...project, restartNeeded: { agents: 0, terminals: 100, reason: "" } },
+      { ...project, restartNeeded: { agents: 1, waiting: 0, terminals: 1, reason: "" } },
+      { ...project, restartNeeded: { agents: 100, waiting: 100, terminals: 0, reason: "" } },
+      { ...project, restartNeeded: { agents: 100, waiting: 0, terminals: 0, reason: "" } },
+      { ...project, restartNeeded: { agents: 0, waiting: 0, terminals: 100, reason: "" } },
+      { ...project, behind: { agents: 1, terminals: 1, services: ["x"] } },
+      { ...project, behind: { agents: 100, terminals: 0, services: ["x", "y"] } },
     ].map((value) => ({ state: "read", value }) as const),
   ];
   const problems = connectionProblems(DEFAULT_SETTINGS);

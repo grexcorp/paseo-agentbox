@@ -14,6 +14,15 @@
 - A session holds at most 50 services, and an assignment at most 50 entries; a whole bundle counts as one.
 - Whole bundles are matched by name: after renaming a bundle in Infisical, switch it on again under its new name.
 - Assigned services and bundles that are no longer granted are left out of new sessions and listed in the panel.
+- <a id="paseos-reload"></a>Paseo's reload of a chat (its menu, or `paseo agent reload`) reads the whole conversation
+  before it answers. With Paseo 0.22.4 and Claude we measured 1 second for 40 MB, 3 for 120 MB, and 18 to 57 for 420 MB,
+  more on a busy computer; the CLI gives up after 60 seconds, while the reload goes on. So the plugin never reloads a
+  Claude chat to give it another session ([How an agent changes over](reference.md#what-it-does)).
+- The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
+  bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session they were opened with, the log says so, and Paseo's
+  reload gives them another.
+- An agent's instructions name the services it had when its chat was opened. When they change, `AGENTBOX_SERVICES` in its
+  environment names those of its process.
 - A plugin reload or daemon restart ends all sessions. Paseo then reopens running agents before their next
   prompt with a new session; a running step is not interrupted.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
@@ -244,6 +253,11 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
   [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
+- A file that shared its content with another one through a hard link is a copy of its own there ([Setup](setup.md#built-in-boxes)),
+  with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set
+  with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
+  others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
+  `cp --preserve=all -- file file.own && mv -f -- file.own file`.
 
 ## Files of a box
 

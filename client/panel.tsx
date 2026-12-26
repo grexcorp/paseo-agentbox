@@ -4,7 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { messageOf } from "../shared/one-line";
-import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
+import { catalogRpc, renewRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { panelRows, type PanelRow } from "./claude-view";
 import { yearClock } from "./clock";
@@ -127,6 +127,7 @@ function ProjectPanel({
   const getStatus = useRpc(statusRpc);
   const revoke = useRpc(revokeRpc);
   const restart = useRpc(restartRpc);
+  const renew = useRpc(renewRpc);
   const trust = useRpc(trustRpc);
   const [saving, setSaving] = useState(false);
   /** The press under way: the row it was made in, and what that says meanwhile. */
@@ -161,10 +162,16 @@ function ProjectPanel({
     await trust({ workspaceId });
     return { tone: "success", text: "This workspace can get sessions again." };
   };
-  const reopen = async (): Promise<Said> => {
-    const { reloaded, failed } = await restart({ projectId });
+  const reopen = async (which: "ended" | "behind"): Promise<Said> => {
+    const { reloaded, failed } = await restart({ projectId, which });
     if (failed > 0) return { tone: "warning", text: `Reopened ${count(reloaded, "agent")}, ${failed} failed.` };
     return reloaded === 0 ? null : { tone: "success", text: `Reopened ${count(reloaded, "agent")}.` };
+  };
+  const newSession = async (): Promise<Said> => {
+    const { agents } = await renew({ projectId });
+    if (agents === 0) return { tone: "success", text: "Fetched a new session." };
+    const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"}`;
+    return { tone: "success", text: `Fetched a new session. ${change} over once idle.` };
   };
   const revokeAll = async (): Promise<Said> => {
     const { revoked, failed } = await revoke({ projectId });
@@ -177,7 +184,8 @@ function ProjectPanel({
   };
   const acts = {
     trust: () => press("untrusted", "Allowing…", allow),
-    reopen: () => press("restart", "Reopening…", reopen),
+    reopen: () => press("restart", "Reopening…", () => reopen("ended")),
+    update: () => press("behind", "Reopening…", () => reopen("behind")),
   };
 
   // An answer stays shown while it can't be read again; without one the row says why (L25).
@@ -190,6 +198,16 @@ function ProjectPanel({
   const off = saving || work !== null;
   const fetchedAt = catalog.data?.fetchedAt ?? null;
   const sessions: ListRow[] = [
+    {
+      key: "renew",
+      title: "Session in use",
+      line: { text: "Renewing fetches a new one; its agents change over once idle" },
+      action: {
+        label: "Renew",
+        disabled: off || !status.data || status.data.assigned.length === 0,
+        onPress: () => void press("renew", "Renewing…", newSession),
+      },
+    },
     {
       key: "revoke",
       title: "All sessions of this project",
