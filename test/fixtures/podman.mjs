@@ -39,7 +39,8 @@
 // With $XDG_RUNTIME_DIR/podman-stop-gate, a `stop` waits for $XDG_RUNTIME_DIR/podman-stop-go in the same way, and an
 // `exec` with podman-exec-gate for podman-exec-go; the list of the text `live` is read, then waits for podman-ps-go with
 // podman-ps-gate.
-// With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
+// With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126), as one does with
+// pasta's words that publishes a port of $XDG_RUNTIME_DIR/podman-taken-ports, one a line. All leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
 // 1 (125 when `container` is a line of podman-fail); an `rm` of the name takes it out. A `run` of a box that ends 0 adds
@@ -226,7 +227,14 @@ if (sessionMs !== null) {
   if (args[0] !== "exec") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(sessionMs) / 5);
 }
 const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what);
-const refuses = read("podman-run-refuses");
+const takenPort = (read("podman-taken-ports") ?? "")
+  .split("\n")
+  .find((port) => port !== "" && args.includes(`--publish=127.0.0.1:${port}:${port}`));
+const refuses =
+  read("podman-run-refuses") ??
+  (takenPort === undefined
+    ? null
+    : `Error: pasta failed with exit code 1:\nFailed to bind port ${takenPort} (Address already in use) for option (-t 127.0.0.1/${takenPort}-${takenPort}:${takenPort}-${takenPort})`);
 const gated = args[0] === "stop" || args[0] === "exec" || (args[0] === "run" && !args.includes("--rm"));
 if (gated && read(`podman-${args[0]}-gate`) !== null)
   while (!existsSync(join(dir, `podman-${args[0]}-go`)))

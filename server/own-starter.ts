@@ -348,7 +348,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
-  previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last} and ${MORE_PREVIEW_PORTS.first} to ${MORE_PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" or "servicePorts" for it in paseo.json.`,
+  previewPort: `port <port> is kept for the boxes' previews (${MORE_PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last}, and what an older box has), so the service does not start. Start it again, or set another "port" or "servicePorts" for it in paseo.json.`,
   previewUnread: "the box's preview port could not be read, so the service does not start.",
   noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
   noAnswer: "the plugin did not answer, so nothing starts. Send the message again in a moment.",
@@ -766,16 +766,18 @@ const sessionId = randomBytes(8).toString("hex");
 const pidFile = SESSION_PID_PREFIX + sessionId;
 
 // 2c. A service's port, by the labels the box's preview ports stand in: those Podman publishes already, which reaches no
-// 127.0.0.1 in the box. The others of those ranges stay free for the boxes: one is kept for a box also while it has no
-// container, and the next box made takes its port without a look whether it is free.
+// 127.0.0.1 in the box. The others of the new boxes' ranges stay free for the boxes: one is kept for a box also while it
+// has no container. An older box's port lies where Linux finds one for a service without a fixed port (shared/box-record.ts),
+// so only one that a box there has is refused.
 let forward = null;
 if (options.servicePort !== null) {
   const list = spawnSync(podman, LIST, {
     env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: STEP_MS, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
   });
-  let box;
+  let box, boxes;
   try {
-    box = JSON.parse(list.stdout).find(({ Names }) => Names[0] === container);
+    boxes = JSON.parse(list.stdout);
+    box = boxes.find(({ Names }) => Names[0] === container);
   } catch {}
   if (list.status !== 0 || !box) fail("previewUnread");
   const own = box.Labels[PREVIEW_PORT_LABEL];
@@ -783,7 +785,8 @@ if (options.servicePort !== null) {
   if (own === undefined) say("noPreview");
   else if ([own, ...(box.Labels[MORE_PREVIEW_PORTS_LABEL] ?? "").split(",")].includes(String(port))) sessionEnv.HOST = "0.0.0.0";
   else {
-    if (PREVIEW_RANGES.some(({ first, last }) => port >= first && port <= last)) fail("previewPort");
+    const ofBox = ({ Labels }) => Labels[PREVIEW_PORT_LABEL] === String(port);
+    if (PREVIEW_RANGES.some(({ first, last }) => port >= first && port <= last) || boxes.some(ofBox)) fail("previewPort");
     const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process, setInterval);";
     const NOTE_SCRIPT = 'echo $$ > "$1"; shift; exec "$@"';
     // Only while the noted pid is still the helper's.

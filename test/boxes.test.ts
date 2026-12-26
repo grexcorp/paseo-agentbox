@@ -14,7 +14,14 @@ import {
   safePreview,
   type Box,
 } from "../shared/boxes";
-import { isPreviewPort, MORE_PREVIEW_PORTS, previewPorts, PREVIEWS_MAX } from "../shared/box-record";
+import {
+  isPreviewPort,
+  MORE_PREVIEW_PORTS,
+  OLDER_PREVIEW_PORTS,
+  previewPorts,
+  previewSlot,
+  PREVIEWS_MAX,
+} from "../shared/box-record";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 import {
   BOX_LABEL,
@@ -119,6 +126,7 @@ test("B2: an http preview survives only as 127.0.0.1 on a preview port at its ro
   );
   const port = fc.oneof(
     fc.integer({ min: PREVIEW_PORTS.first - 2, max: PREVIEW_PORTS.last + 2 }),
+    fc.integer({ min: OLDER_PREVIEW_PORTS.first - 2, max: OLDER_PREVIEW_PORTS.last + 2 }),
     fc.integer({ min: 0, max: 65535 }),
   );
   const user = fc.constantFrom("", "u@", "u:p@", ":p@", "127.0.0.1@");
@@ -142,44 +150,49 @@ test("B2: an http preview survives only as 127.0.0.1 on a preview port at its ro
     params,
   );
   // Every preview port's address is kept as it is, and is the one previewAddress gives; no other port has one.
-  for (let p = PREVIEW_PORTS.first - 1; p <= PREVIEW_PORTS.last + 1; p++) {
-    const inRange = p >= PREVIEW_PORTS.first && p <= PREVIEW_PORTS.last;
-    assert.equal(
-      safePreview(`http://127.0.0.1:${p}/`, DEFAULT_PREVIEW_BASE),
-      inRange ? `http://127.0.0.1:${p}/` : null,
-      String(p),
-    );
-    assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, p), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
+  for (let p = 27_000; p <= 48_000; p++) {
+    const address = isPreviewPort(p) ? `http://127.0.0.1:${p}/` : null;
+    assert.equal(safePreview(`http://127.0.0.1:${p}/`, DEFAULT_PREVIEW_BASE), address, String(p));
+    assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, p), address, String(p));
   }
   for (const bad of [NaN, 47100.5, -47100, Infinity])
     assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, bad), null, String(bad));
-  assert.deepEqual(PREVIEW_PORTS, { first: 47100, last: 47199 });
-  assert.ok(Object.isFrozen(PREVIEW_PORTS));
+  for (const range of [PREVIEW_PORTS, OLDER_PREVIEW_PORTS, MORE_PREVIEW_PORTS]) assert.ok(Object.isFrozen(range));
 });
 
-test("B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, and each has an address", () => {
+test("B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, also one of the older range beside a new one, and each has an address", () => {
   const owner = new Map<number, number>();
-  for (let first = PREVIEW_PORTS.first; first <= PREVIEW_PORTS.last; first++) {
-    const all = previewPorts(first, PREVIEWS_MAX);
-    assert.equal(all[0], first);
-    for (let count = 1; count <= PREVIEWS_MAX; count++)
-      assert.deepEqual(previewPorts(first, count), all.slice(0, count), "fewer are the same ones");
-    for (const port of all) {
-      assert.ok(!owner.has(port), `${port} is ${owner.get(port)}'s and ${first}'s`);
-      owner.set(port, first);
-      const address = `http://127.0.0.1:${port}/`;
-      assert.deepEqual(
-        [previewAddress(DEFAULT_PREVIEW_BASE, port), safePreview(address, DEFAULT_PREVIEW_BASE)],
-        [address, address],
-      );
+  for (const { first: from, last } of [PREVIEW_PORTS, OLDER_PREVIEW_PORTS])
+    for (let first = from; first <= last; first++) {
+      // Two boxes never have one slot (`BuiltInBoxes.port`), so ports of one slot are no two boxes'.
+      const slot = previewSlot(first);
+      const all = previewPorts(first, PREVIEWS_MAX);
+      assert.equal(all[0], first);
+      for (let count = 1; count <= PREVIEWS_MAX; count++)
+        assert.deepEqual(previewPorts(first, count), all.slice(0, count), "fewer are the same ones");
+      for (const port of all) {
+        assert.equal(owner.get(port) ?? slot, slot, `${port} is of slot ${owner.get(port)} and of ${first}'s`);
+        owner.set(port, slot);
+        const address = `http://127.0.0.1:${port}/`;
+        assert.deepEqual(
+          [previewAddress(DEFAULT_PREVIEW_BASE, port), safePreview(address, DEFAULT_PREVIEW_BASE)],
+          [address, address],
+        );
+      }
     }
-  }
-  // The two ranges hold these ports and no others; the further ones lie below those Linux hands out by itself.
-  assert.equal(owner.size, 500);
+  // The three ranges hold these ports and no others.
+  assert.deepEqual([owner.size, new Set(owner.values()).size], [600, 100]);
   for (let port = 0; port <= 65535; port++) assert.equal(isPreviewPort(port), owner.has(port), String(port));
-  assert.ok(MORE_PREVIEW_PORTS.last < 32768);
   for (const count of [0, 6, 1.5, NaN, -1]) assert.throws(() => previewPorts(47100, count), String(count));
-  for (const port of [27100, 47099, 47200, 47100.5]) assert.throws(() => previewPorts(port, 1), String(port));
+  for (const port of [27100, 27499, 27600, 47099, 47200, 47100.5])
+    assert.throws(() => previewPorts(port, 1), String(port));
+});
+
+test("B231: a new box's preview ports lie below those Linux hands out by itself", () => {
+  // The default of net.ipv4.ip_local_port_range begins there.
+  for (const { last } of [PREVIEW_PORTS, MORE_PREVIEW_PORTS]) assert.ok(last < 32768, String(last));
+  // The starter's sentence names the two as one range (server/own-starter.ts).
+  assert.equal(MORE_PREVIEW_PORTS.last + 1, PREVIEW_PORTS.first);
 });
 
 test("B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has its first one alone", () => {
@@ -232,7 +245,7 @@ test("B2: a kept preview is an https address without credentials or a loopback p
       if (out === null) return;
       const url = new URL(out);
       if (url.protocol === "http:") {
-        assert.match(out, /^http:\/\/127\.0\.0\.1:471\d\d\/$/);
+        assert.equal(out, previewAddress(DEFAULT_PREVIEW_BASE, Number(url.port)));
         assert.equal(safePreview(out, DEFAULT_PREVIEW_BASE), out);
         return;
       }
@@ -325,7 +338,7 @@ test("B2 B91: with a base set, an http preview survives only as exactly <base>:<
   const base = previewBase("http://server-a.example.com");
   assert.ok(base);
   for (let p = PREVIEW_PORTS.first - 1; p <= PREVIEW_PORTS.last + 1; p++) {
-    const inRange = p >= PREVIEW_PORTS.first && p <= PREVIEW_PORTS.last;
+    const inRange = isPreviewPort(p);
     const address = `http://server-a.example.com:${p}/`;
     assert.equal(previewAddress(base, p), inRange ? address : null, String(p));
     assert.equal(safePreview(address, base), inRange ? address : null, String(p));
@@ -391,7 +404,8 @@ const validContainerArb = fc
     port: fc.oneof(
       fc.constant(null),
       fc.integer({ min: PREVIEW_PORTS.first, max: PREVIEW_PORTS.last }),
-      fc.constantFrom("47099", "47200", "047100", " 47100", 47100, "4710a", ""),
+      fc.integer({ min: OLDER_PREVIEW_PORTS.first, max: OLDER_PREVIEW_PORTS.last }),
+      fc.constantFrom("27499", "27600", "47099", "47200", "047100", " 47100", 47100, "4710a", ""),
     ),
     extra: fc.dictionary(fc.constantFrom("Id", "Ports", "Mounts", "Command"), fc.jsonValue()),
   })

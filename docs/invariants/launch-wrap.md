@@ -540,8 +540,12 @@ the starter keep is bounded, for each connection and for the frames that wait fo
 counts more than its data, so many small ones are bounded too.
 A port outside the range, one that is taken and a preview port (`PREVIEW_PORTS`, `MORE_PREVIEW_PORTS`) that is not the box's own start nothing
 in the box, with one sentence that names the port.
-Every preview port is refused, not only those of boxes that are there: one is kept for a box also while it has no
-container, and the next box made takes its ports without a look whether it is free.
+Every port of these two ranges is refused, not only those of boxes that are there: one is kept for a box also while it has no
+container.
+One of `OLDER_PREVIEW_PORTS` is refused only while a container of a box has it: Linux hands these out too, so Paseo may
+choose one for a service without a fixed port (B205).
+The port of an older box without a container is not known here, so a service may hold it when that box is made again; that
+then ends with the port named (B27).
 No port is shared (`SO_REUSEPORT`), taken over or replaced.
 One of the box's own preview ports as the service's `port` gets no listener, as Podman publishes it: the service runs with `HOST`
 as `0.0.0.0`, which that way needs.
@@ -566,7 +570,8 @@ nothing listens in the box.
   helper", "OS12 B160: HTTP and a connection upgraded to WebSocket go through, both ways", "OS12 B160: while the service
   does not listen a connection ends and the port stays; once it listens the next goes through, also on ::1 alone, and
   after its helper was killed", "OS12 B160: a taken port, a preview port not the box's own and an unreadable box list
-  start nothing in the box, and the other listener keeps its connections", "OS12 B160: the box's own preview port is not
+  start nothing in the box, and the other listener keeps its connections", "OS12 B205: a service the system gave a port
+  of the older boxes' range starts as long as no box has it", "OS12 B160: the box's own preview port is not
   forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that
   says so", "OS12 B160: at any end of the starter the port is free, and its connections and its helper are gone; at a
   signal at once, before the session has ended", "OS12 B160: a helper that breaks the frames' rules loses its

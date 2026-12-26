@@ -5,9 +5,9 @@ import { posix } from "node:path";
 import { z } from "zod";
 import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
-import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
+import { CONTAINER_PREFIX, isFirstPreviewPort, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
-import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_SNAPSHOTS_SOURCE } from "./box-snapshots-source";
@@ -306,7 +306,7 @@ export function podmanBuildArgv(folder: string): PodmanArgv {
 /*
  * Creating and removing a built-in box (spec S5, "What `agentbox` sets up when creating a box"), as the steps
  * `server/built-in-boxes.ts` runs. Every option is fixed here; from outside come only the box name (of the box name
- * pattern), the folders the plugin chose and checked (`mountable`), and a port of `PREVIEW_PORTS`.
+ * pattern), the folders the plugin chose and checked (`mountable`), and a box's first preview port (`isFirstPreviewPort`).
  */
 
 /** The box user inside the box, and the box's home there (the image's user 1000 is `node`). */
@@ -1224,13 +1224,13 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
 }
 
 /**
- * The previews of a box's port labels, only as `podmanRunArgv` writes them: `port` a port of `PREVIEW_PORTS`, else none;
+ * The previews of a box's port labels, only as `podmanRunArgv` writes them: `port` a box's first port, else none;
  * `more` the further ones that follow from it, else only the first.
  */
 function previewsOfLabels(port: unknown, more: unknown, base: PreviewBase): string[] {
   if (typeof port !== "string" || !/^[1-9][0-9]{0,4}$/.test(port)) return [];
   const first = Number(port);
-  if (first < PREVIEW_PORTS.first || first > PREVIEW_PORTS.last) return [];
+  if (!isFirstPreviewPort(first)) return [];
   const all = previewPorts(first, PREVIEWS_MAX);
   const count = typeof more === "string" ? more.split(",").length + 1 : 1;
   const ports = more === all.slice(1, count).join(",") ? all.slice(0, count) : [first];

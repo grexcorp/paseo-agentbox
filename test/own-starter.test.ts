@@ -61,7 +61,7 @@ import {
 } from "../server/service-forward.mjs";
 import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
-import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import { MORE_PREVIEW_PORTS, OLDER_PREVIEW_PORTS } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
@@ -1669,9 +1669,9 @@ const boxList = (b: Box, ports: Record<string, number | null>, more: readonly nu
   );
 
 /** A service's start at `port` that runs `command`; in the box it is reached at `inBox`. */
-async function service(inBox: number, command = (file: string) => waiting(file)) {
+async function service(inBox: number, command = (file: string) => waiting(file), at?: number) {
   const b = box();
-  const port = await freeServicePort();
+  const port = at ?? (await freeServicePort());
   boxList(b, { shop: 47_100, other: 47_101 });
   writeFileSync(join(b.dir, "podman-port"), String(inBox));
   Object.assign(b.env, serviceEnv(port));
@@ -1850,8 +1850,10 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
   const unread = `Agentbox: ${OWN_STARTER_SENTENCES.previewUnread}\n`;
   for (const [port, list, sentence] of [
     [taken, { shop: 47_100 }, said("portTaken", taken)],
-    // Another box's, and one no box has a container for: the next box made may get it.
+    // Another box's, also one of the older range, and one no box has a container for: the next box made may get it.
+    [27_501, { shop: 47_100, other: 27_501 }, said("previewPort", 27_501)],
     [47_101, { shop: 47_100, other: 47_101 }, said("previewPort", 47_101)],
+    [PREVIEW_PORTS.first, { shop: 47_100 }, said("previewPort", PREVIEW_PORTS.first)],
     [PREVIEW_PORTS.last, { shop: 47_100 }, said("previewPort", PREVIEW_PORTS.last)],
     // The further ones too (B197), of whichever box they are.
     [MORE_PREVIEW_PORTS.first, { shop: 47_100 }, said("previewPort", MORE_PREVIEW_PORTS.first)],
@@ -1870,6 +1872,20 @@ test("OS12 B160: a taken port, a preview port not the box's own and an unreadabl
   }
   assert.deepEqual(await exchange(taken, Buffer.from("hi")), Buffer.from("hibye"));
   other.close();
+});
+
+test("OS12 B205: a service the system gave a port of the older boxes' range starts as long as no box has it", async () => {
+  let port = OLDER_PREVIEW_PORTS.last;
+  while (!(await portFree(port))) port--;
+  const inBox = echo();
+  const s = await service(await listening(inBox), undefined, port);
+  try {
+    assert.deepEqual(await exchange(port, Buffer.from("hi")), Buffer.from("hibye"));
+  } finally {
+    s.child.kill("SIGTERM");
+    await ended(s.child);
+    inBox.close();
+  }
 });
 
 test("OS12 B160: the box's own preview port is not forwarded, and HOST is 0.0.0.0 there; a box without a preview gets no listener, its variables, and the sentence that says so", async () => {

@@ -36,7 +36,7 @@ JSON to the boxes answer: nothing writes it back to text in between.
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
 characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
 `<base>:<port>/` with the preview base it is checked at (B34, `http://127.0.0.1` by default) and a port of
-`PREVIEW_PORTS` or `MORE_PREVIEW_PORTS` (`shared/box-record.ts`, the one home of the ranges), so no other host (`localhost`, IPv6, `127.0.0.2`),
+`PREVIEW_PORTS`, `OLDER_PREVIEW_PORTS` or `MORE_PREVIEW_PORTS` (`shared/box-record.ts`, the one home of the ranges), so no other host (`localhost`, IPv6, `127.0.0.2`),
 port, path, query, fragment, user name or password gets through; another spelling of that same address (`127.1`,
 `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
 parsing writes it; checking it again keeps it.
@@ -489,13 +489,15 @@ unit go through `systemd-run`, checked alike, with Podman's checked path: OS9); 
 list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
 that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
 state, `imageCurrent` when its image is the present one (B28), as preview `<base>:<port>/` (B34) from the
-label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
+label `paseo-agentbox.preview-port` when it holds a box's first port (B29) written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
-(the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
+(the job and the log line with the port, one of the box's own: the one Podman names, else its first).
+That last one ends a new box's job only after `PORT_TRIES` ports: each refused try's container goes, a log line names both ports,
+and the next port no box has is tried, as nobody knows the address of a box that was never made (B231). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
@@ -514,6 +516,10 @@ without a log line and an action fails as *could not start*.
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, with Podman's reason only in the log"
 - "B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the
   box's own record, and nothing Podman printed reaches job or log"
+- "B231 B27: Create Box makes a new box with the next preview port while another program holds one of its own, also a
+  further one, and leaves nothing of the refused tries"
+- "B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works
+  once that is free"
 - "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
   taken name are not known"
 - "B27 with a real Podman, the host user's and its socket: a taken name and a taken preview port are known by its words,
@@ -687,9 +693,10 @@ missing), and the box start from the image it made; a build that does not end do
 `failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
 limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
 most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
-preview port of 47100 to 47199 (the
-box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
-outside the range counts as none), the home
+preview port (the
+box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, from an earlier version, of `OLDER_PREVIEW_PORTS`;
+else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
+outside both ranges counts as none; a box with a record keeps its port also while another program holds it), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
@@ -808,6 +815,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
+- "B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and
+  while another program holds it, and no new box gets a port that goes with it"
 - "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
   each start, and nothing else changes", "B29: outside box mode a box made before the first file was attached mounts the
   uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
@@ -1414,8 +1423,10 @@ the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up 
 shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
 A further port another program holds at *Set Up Again* leaves the box as it was, with its number of before (B30).
 The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
-follow from it alone. No two boxes share one, the record keeps only the first, and a number that goes down and up
+follow from its slot alone (B29). No two boxes share one, the record keeps only the first, and a number that goes down and up
 gives the same ones back.
+The ports a new box gets lie below those Linux hands out by itself (from 32768), so no service or connection with a port of
+the system's choosing takes one (B231).
 With one preview the argv is B29's, byte for byte. With more, each port is published as B29's is (`127.0.0.1` alone), the label
 `paseo-agentbox.more-preview-ports` names the further ones with a comma between, `PREVIEW_URL` stays the first address and
 `PREVIEW_URLS` holds all with a space between, at the base of B34. `no-preview` (B35) leaves out all of it.
@@ -1425,8 +1436,9 @@ is not busy (B9). An opened row says when the box has another number than is set
 
 **Test:**
 
-- "B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, and each
-  has an address", "B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has
+- "B197 B2: every box's preview ports are its first and the four that follow from it, no two boxes share one, also one of
+  the older range beside a new one, and each has an address", "B231: a new box's preview ports lie below those Linux
+  hands out by itself", "B197 B27: a box's further previews come from its label only as the plugin writes it, else the box has
   its first one alone", "B197 B2: one unsafe further preview skips the box's entry, and the boxes answer refuses it"
   (`test/boxes.test.ts`)
 - "B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and

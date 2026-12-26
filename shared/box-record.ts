@@ -20,20 +20,42 @@ export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX 
  * remove it.
  */
 export const NO_BOX = "none";
-/** The ports a box's preview gets, one of its own per box; its record keeps it. */
-export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
+/**
+ * The ports a new box's preview gets, one of its own per box; its record keeps it. Below the ports Linux hands out by
+ * itself (from 32768), so no service or connection with a port of the system's choosing sits on one.
+ */
+export const PREVIEW_PORTS = Object.freeze({ first: 27500, last: 27599 });
+/**
+ * Those of the boxes an earlier version made, which keep theirs: bookmarks and forwarders name it. Linux hands these out
+ * too, so no new box gets one. The n-th of them has the same further ports as the n-th of `PREVIEW_PORTS` (`previewSlot`).
+ */
+export const OLDER_PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
 /** The most preview addresses one box has (`shared/box-settings.ts`). */
 export const PREVIEWS_MAX = 5;
-/**
- * The ports of a box's further previews: `PREVIEWS_MAX - 1` for each port of `PREVIEW_PORTS`. Below the ports Linux hands
- * out by itself (from 32768), so no service or connection with a port of the system's choosing sits on one.
- */
+/** The ports of a box's further previews: `PREVIEWS_MAX - 1` for each slot (`previewSlot`), right below `PREVIEW_PORTS`. */
 export const MORE_PREVIEW_PORTS = Object.freeze({ first: 27100, last: 27499 });
+
+/** Whether `port` lies within `range`. Pure. */
+const within = (port: number, range: { first: number; last: number }) =>
+  Number.isInteger(port) && port >= range.first && port <= range.last;
+
+/** Whether `port` is one a box can have as its first preview port, the one its record keeps. Pure. */
+export function isFirstPreviewPort(port: number): boolean {
+  return within(port, PREVIEW_PORTS) || within(port, OLDER_PREVIEW_PORTS);
+}
 
 /** Whether `port` is one of the previews' ports, a box's first or a further one. Pure. */
 export function isPreviewPort(port: number): boolean {
-  if (!Number.isInteger(port)) return false;
-  return [PREVIEW_PORTS, MORE_PREVIEW_PORTS].some(({ first, last }) => port >= first && port <= last);
+  return isFirstPreviewPort(port) || within(port, MORE_PREVIEW_PORTS);
+}
+
+/**
+ * The place of a box's first preview port in its range, 0 to 99, which its further ports follow from. No two boxes get the
+ * same one, whichever range their ports are of, so they share no port. Throws for a port that is no box's first. Pure.
+ */
+export function previewSlot(port: number): number {
+  if (!isFirstPreviewPort(port)) throw new Error("not a preview port");
+  return port - (within(port, PREVIEW_PORTS) ? PREVIEW_PORTS : OLDER_PREVIEW_PORTS).first;
 }
 
 /**
@@ -42,10 +64,8 @@ export function isPreviewPort(port: number): boolean {
  * back whenever the number goes down and up again. Throws for a port or a number that is none. Pure.
  */
 export function previewPorts(port: number, count: number): number[] {
-  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last)
-    throw new Error("not a preview port");
   if (!Number.isInteger(count) || count < 1 || count > PREVIEWS_MAX) throw new Error("not a number of previews");
-  const more = MORE_PREVIEW_PORTS.first + (port - PREVIEW_PORTS.first) * (PREVIEWS_MAX - 1);
+  const more = MORE_PREVIEW_PORTS.first + previewSlot(port) * (PREVIEWS_MAX - 1);
   return [port, ...Array.from({ length: count - 1 }, (_, i) => more + i)];
 }
 
@@ -79,9 +99,8 @@ export function parseBoxRecord(text: string, name: string): BoxRecord | null {
   }
   if (typeof raw !== "object" || raw === null) return null;
   const { port, project, worktrees = null } = raw;
-  if (typeof port !== "number" || !Number.isInteger(port)) return null;
+  if (typeof port !== "number" || !isFirstPreviewPort(port)) return null;
   if (typeof project !== "string" && !(project === null && name === NO_BOX)) return null;
-  if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
   // A record from before worktrees were mounted names none.
   if (worktrees !== null && (typeof worktrees !== "string" || project === null)) return null;
   return { port, project, worktrees };

@@ -86,6 +86,7 @@ import {
   STOPPED_WITH_PLUGIN,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
+import { OLDER_PREVIEW_PORTS } from "../shared/box-record";
 import { BOX_NAME_PATTERN, PREVIEW_PORTS } from "../shared/boxes";
 import { boxesRpc } from "../shared/rpc";
 import {
@@ -311,7 +312,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--detach",
       `--name=${containerName("web")}`,
       "--label=paseo-agentbox.box=web",
-      "--label=paseo-agentbox.preview-port=47100",
+      "--label=paseo-agentbox.preview-port=27500",
       "--init",
       "--network=pasta:--map-guest-addr,none,--map-host-loopback,none",
       "--pull=never",
@@ -328,8 +329,8 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "6g",
       "--security-opt",
       `seccomp=${join(w.dataDir, SECCOMP_FILE)}`,
-      "--publish=127.0.0.1:47100:47100",
-      "--env=PREVIEW_URL=http://127.0.0.1:47100",
+      "--publish=127.0.0.1:27500:27500",
+      "--env=PREVIEW_URL=http://127.0.0.1:27500",
       "--env=HOME=/home/node",
       `--volume=${web}:${web}`,
       `--volume=${worktrees}:${worktrees}`,
@@ -374,7 +375,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
   // Paseo's worktrees folder of the project, made by the plugin as it was not there.
   assert.ok(lstatSync(worktrees).isDirectory());
-  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees });
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 27500, project: web, worktrees });
   assert.deepEqual(w.logs, ["box action: new web: done"]);
 });
 
@@ -659,7 +660,7 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   const api = w.project("api");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   await w.act({ action: "new", name: "api", project: "prj_api" });
-  assert.equal(JSON.parse(readFileSync(w.record("api"), "utf8")).port, 47101);
+  assert.equal(JSON.parse(readFileSync(w.record("api"), "utf8")).port, 27501);
   w.podmanRuns();
 
   const job = await w.act({ action: "rm", name: "web", data: true });
@@ -679,7 +680,7 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   const shop = w.project("shop");
   await w.act({ action: "new", name: "shop", project: "prj_shop" });
   assert.deepEqual(JSON.parse(readFileSync(w.record("shop"), "utf8")), {
-    port: 47100,
+    port: 27500,
     project: shop,
     worktrees: join(w.paseoHome, "worktrees", worktreesHash(shop)),
   });
@@ -1411,7 +1412,7 @@ test("B29: Delete Box without data removes only the container; Create Box again 
     runs.find((argv) => argv[0] === "unshare"),
     ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
   );
-  assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:47100:47100"));
+  assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:27500:27500"));
 });
 
 test("B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as another project's box data with nothing run or changed, also in box mode", async () => {
@@ -1704,15 +1705,18 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
 });
 
 const PORT_IN_USE =
-  "Error: pasta failed with exit code 1:\nFailed to bind port 47100 (Address already in use) for option (-t 127.0.0.1/47100-47100:47100-47100)";
+  "Error: pasta failed with exit code 1:\nFailed to bind port 27500 (Address already in use) for option (-t 127.0.0.1/27500-27500:27500-27500)";
 
 test("B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the box's own record, and nothing Podman printed reaches job or log", async () => {
   const w = world();
   w.project("web");
+  // The box has its port from before; a new one would go on to the next (B231).
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "rm", name: "web" });
   writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
   const port = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([port.state, port.reason, port.port], ["failed", PREVIEW_PORT_TAKEN, 47100]);
-  assert.ok(w.logs.includes(`box action: new web: failed (${PREVIEW_PORT_TAKEN}: 47100)`), w.logs.join("\n"));
+  assert.deepEqual([port.state, port.reason, port.port], ["failed", PREVIEW_PORT_TAKEN, 27500]);
+  assert.ok(w.logs.includes(`box action: new web: failed (${PREVIEW_PORT_TAKEN}: 27500)`), w.logs.join("\n"));
   // The refused run's container is gone, so the next try works once the port is free.
   assert.equal(readFileSync(join(w.run, "podman-containers"), "utf8"), "");
   rmSync(join(w.run, "podman-run-refuses"));
@@ -1730,16 +1734,103 @@ test("B27: a run Podman refuses for the box's name or its preview port says so w
 test("B197 B27: a further preview port that is taken is named, the box's first one when Podman names none of its own", async () => {
   const w = world(undefined, undefined, false, { previews: () => 3 });
   w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "rm", name: "web" });
   for (const [said, port] of [
     [27101, 27101],
-    [27103, 47100],
-    [47101, 47100],
+    [27103, 27500],
+    [27501, 27500],
   ] as const) {
-    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE.replaceAll("47100", String(said)));
+    writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE.replaceAll("27500", String(said)));
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, port], String(said));
     assert.equal(boxJobSchema.parse(job).port, port);
   }
+});
+
+/** The first preview port in the record of the box `name`. */
+const portOf = (w: ReturnType<typeof world>, name: string): number =>
+  (JSON.parse(readFileSync(w.record(name), "utf8")) as { port: number }).port;
+
+test("B231 B27: Create Box makes a new box with the next preview port while another program holds one of its own, also a further one, and leaves nothing of the refused tries", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 5 });
+  w.project("web");
+  w.project("api");
+  const held = join(w.run, "podman-taken-ports");
+  // The first port of the first slot, and the last further one of the second.
+  writeFileSync(held, "27500\n27107\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason, job.port], ["done", null, undefined], w.logs.join("\n"));
+  assert.equal(portOf(w, "web"), 27502);
+  const ports = [27502, 27108, 27109, 27110, 27111];
+  assert.deepEqual(
+    previewArgs(w.podmanRuns()).filter((arg) => arg.startsWith("--publish")),
+    ports.map((port) => `--publish=127.0.0.1:${port}:${port}`),
+  );
+  assert.deepEqual(containersOf(w), [[containerName("web"), "running"]]);
+  assert.deepEqual(
+    w.logs.filter((line) => line.includes("preview port")),
+    [
+      "box web: another program holds its preview port 27500, so it gets 27501",
+      "box web: another program holds its preview port 27107, so it gets 27502",
+    ],
+  );
+  // Free again, the lowest goes to the next box.
+  writeFileSync(held, "");
+  await w.act({ action: "new", name: "api", project: "prj_api" });
+  assert.equal(portOf(w, "api"), 27500);
+});
+
+test("B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works once that is free", async () => {
+  const w = world();
+  w.project("web");
+  const held = join(w.run, "podman-taken-ports");
+  writeFileSync(held, Array.from({ length: 100 }, (_, i) => `${PREVIEW_PORTS.first + i}\n`).join(""));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, 27509]);
+  assert.equal(w.podmanRuns().filter(([step, detach]) => step === "run" && detach === "--detach").length, 10);
+  assert.deepEqual([portOf(w, "web"), containersOf(w)], [27509, []]);
+  writeFileSync(held, "27500\n");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.equal(portOf(w, "web"), 27509);
+});
+
+test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and while another program holds it, and no new box gets a port that goes with it", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 5 });
+  for (const name of ["old", "web", "api"]) w.project(name);
+  await w.act({ action: "new", name: "old", project: "prj_old" });
+  // As an earlier version made it.
+  const record = readFileSync(w.record("old"), "utf8").replace("27500", "47101");
+  writeFileSync(w.record("old"), record);
+  const published = () =>
+    previewArgs(w.podmanRuns())
+      .filter((arg) => arg.startsWith("--publish"))
+      .map((arg) => Number(arg.split(":")[1]));
+  const own = [47101, 27104, 27105, 27106, 27107];
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "old" })).state, "done");
+  assert.deepEqual(published(), own);
+  assert.equal((await w.builtIn.renew("old", 60_000, "there", false)).kind, "done", "as an update does");
+  assert.deepEqual(published(), own);
+
+  const all = [...own];
+  for (const [name, first] of [
+    ["web", 27500],
+    ["api", 27502],
+  ] as const) {
+    assert.equal((await w.act({ action: "new", name, project: `prj_${name}` })).state, "done");
+    assert.equal(portOf(w, name), first);
+    all.push(...published());
+  }
+  assert.equal(new Set(all).size, 15, "no two boxes share a port");
+
+  writeFileSync(join(w.run, "podman-taken-ports"), "47101\n");
+  const taken = await w.act({ action: "renew", name: "old" });
+  assert.deepEqual([taken.state, taken.reason, taken.port], ["failed", PREVIEW_PORT_TAKEN, 47101]);
+  await w.act({ action: "rm", name: "old" });
+  const again = await w.act({ action: "new", name: "old", project: "prj_old" });
+  assert.deepEqual([again.state, again.reason, again.port], ["failed", PREVIEW_PORT_TAKEN, 47101]);
+  assert.equal(readFileSync(w.record("old"), "utf8"), record);
 });
 
 /** What the last `podman run` of `runs` gives a box of its previews. */
@@ -1773,11 +1864,11 @@ test("B197: a box gets as many preview addresses as set when it is made or set u
       assert.deepEqual([job.state, job.reason], ["done", null], w.logs.join("\n"));
       return previewArgs(w.podmanRuns());
     };
-    assert.deepEqual(await act({ action: "new", name: "api", project: "prj_api" }), args(47100, []));
+    assert.deepEqual(await act({ action: "new", name: "api", project: "prj_api" }), args(27500, []));
     previews = 5;
     assert.deepEqual(
       await act({ action: "new", name: "web", project: "prj_web" }),
-      args(47101, [27104, 27105, 27106, 27107]),
+      args(27501, [27104, 27105, 27106, 27107]),
     );
     const record = readFileSync(w.record("web"), "utf8");
     for (const [count, more] of [
@@ -1786,13 +1877,13 @@ test("B197: a box gets as many preview addresses as set when it is made or set u
       [3, [27104, 27105]],
     ] as const) {
       previews = count;
-      assert.deepEqual(await act({ action: "renew", name: "web" }), args(47101, [...more]), `${count}`);
+      assert.deepEqual(await act({ action: "renew", name: "web" }), args(27501, [...more]), `${count}`);
       assert.equal(readFileSync(w.record("web"), "utf8"), record, "the record keeps the first port alone");
     }
     // Deleted with its data, all its ports are free again: the next box gets them.
     assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
     w.project("new");
-    assert.deepEqual(await act({ action: "new", name: "new", project: "prj_new" }), args(47101, [27104, 27105]));
+    assert.deepEqual(await act({ action: "new", name: "new", project: "prj_new" }), args(27501, [27104, 27105]));
   }
 });
 
@@ -1823,7 +1914,7 @@ test("B197: the shared box gets as many preview addresses as set, too", async ()
   const w = world(undefined, undefined, false, { previews: () => 2 });
   await w.actions.ensure(NO_BOX, null, async () => []);
   await w.actions.settled();
-  assert.ok(previewArgs(w.podmanRuns()).includes("--env=PREVIEW_URLS=http://127.0.0.1:47100 http://127.0.0.1:27100"));
+  assert.ok(previewArgs(w.podmanRuns()).includes("--env=PREVIEW_URLS=http://127.0.0.1:27500 http://127.0.0.1:27100"));
 });
 
 test("B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a taken name are not known", async () => {
@@ -2410,13 +2501,13 @@ const caCopyRun = (root: string, pem = CA_PEM) => [
 ];
 
 for (const [what, value, url] of [
-  ["a preview base set", "https://box.example.com", "https://box.example.com:47100"],
-  ["an http preview base of a host on the LAN", "http://192.0.2.10", "http://192.0.2.10:47100"],
-  ["no preview base", undefined, "http://127.0.0.1:47100"],
-  ["an empty preview base", "", "http://127.0.0.1:47100"],
-  ["a preview base with a path", "http://box.example.com/preview", "http://127.0.0.1:47100"],
-  ["a preview base with credentials", "https://u:p@box.example.com", "http://127.0.0.1:47100"],
-  ["a preview base of another scheme", "ftp://box.example.com", "http://127.0.0.1:47100"],
+  ["a preview base set", "https://box.example.com", "https://box.example.com:27500"],
+  ["an http preview base of a host on the LAN", "http://192.0.2.10", "http://192.0.2.10:27500"],
+  ["no preview base", undefined, "http://127.0.0.1:27500"],
+  ["an empty preview base", "", "http://127.0.0.1:27500"],
+  ["a preview base with a path", "http://box.example.com/preview", "http://127.0.0.1:27500"],
+  ["a preview base with credentials", "https://u:p@box.example.com", "http://127.0.0.1:27500"],
+  ["a preview base of another scheme", "ftp://box.example.com", "http://127.0.0.1:27500"],
 ] as const) {
   test(`B91: with ${what}, Create Box gives the box PREVIEW_URL ${url} and publishes the port on 127.0.0.1 alone`, async () => {
     const w = world();
@@ -2428,7 +2519,7 @@ for (const [what, value, url] of [
     assert.ok(run);
     assert.deepEqual(
       run.filter((arg) => arg.startsWith("--env=PREVIEW_URL=") || arg.startsWith("--publish")),
-      [`--publish=127.0.0.1:47100:47100`, `--env=PREVIEW_URL=${url}`],
+      [`--publish=127.0.0.1:27500:27500`, `--env=PREVIEW_URL=${url}`],
     );
   });
 }
@@ -2448,7 +2539,7 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   const run = runs[2]!;
   assert.ok(run.includes(`--volume=${web}:${web}`));
   assert.ok(run.includes(`--volume=${home}:/home/node`));
-  assert.ok(run.includes("--publish=127.0.0.1:47100:47100"));
+  assert.ok(run.includes("--publish=127.0.0.1:27500:27500"));
   assert.ok(lstatSync(home).isDirectory());
   assert.equal(
     readFileSync(join(home, ".gitconfig"), "utf8"),
@@ -2458,7 +2549,7 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   const slug = transcriptsSlug(web);
   assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
   // Paseo's worktrees folder lies in Paseo's home by default: box mode mounts none there.
-  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees: null });
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 27500, project: web, worktrees: null });
   assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
   // Rootless Podman finds its configuration below HOME and fails without it: Paseo's home, the daemon's in box mode.
   assert.ok(w.daemonEnv.HOME);
@@ -3408,7 +3499,8 @@ test("B169 box mode: neither choice touches a home while a container of the box 
 test("B169 box mode: a home put aside comes back when no box can be made, and is refused once the home is the project's", async () => {
   const full = world(undefined, undefined, true);
   const { before } = keptHome(full);
-  for (let port = PREVIEW_PORTS.first; port <= PREVIEW_PORTS.last; port++) {
+  for (let slot = 0; slot < 100; slot++) {
+    const port = (slot % 2 === 0 ? PREVIEW_PORTS : OLDER_PREVIEW_PORTS).first + slot;
     mkdirSync(dirname(full.record(`x${port}`)), { recursive: true });
     writeFileSync(full.record(`x${port}`), JSON.stringify({ port, project: `/filler/x${port}`, worktrees: null }));
   }
@@ -3730,7 +3822,7 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   assert.ok(run);
   assert.ok(run.includes(`--volume=${after}:${after}`));
   assert.ok(!run.includes(`--volume=${before}:${before}`));
-  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees: after });
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 27500, project: web, worktrees: after });
 });
 
 test("B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that fails ends it refused", async () => {
@@ -3773,7 +3865,7 @@ test("B30: a Set Up Again whose run Podman refuses, as for a taken preview port,
     const record = readFileSync(w.record("web"), "utf8");
     writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
     const taken = await w.act({ action: "renew", name: "web" });
-    assert.deepEqual([taken.state, taken.reason, taken.port], ["failed", PREVIEW_PORT_TAKEN, 47100]);
+    assert.deepEqual([taken.state, taken.reason, taken.port], ["failed", PREVIEW_PORT_TAKEN, 27500]);
     assertOneBox(w, "web", state, state);
     assert.equal(
       (JSON.parse(readFileSync(join(w.run, "podman-containers"), "utf8")) as { id: string }).id,
@@ -4353,7 +4445,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.caCopy]);
   assert.ok(run.includes("--workdir=/home/node"), run.join(" "));
   assert.ok(run.includes(`--name=${containerName(NO_BOX)}`));
-  assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null, worktrees: null });
+  assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 27500, project: null, worktrees: null });
   assert.ok(!existsSync(join(w.home, ".claude")), "no history link");
   assert.ok(!existsSync(join(w.dataDir, "boxes", NO_BOX, CREATING_FILE)), "the mark goes once the box is made");
 

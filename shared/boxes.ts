@@ -17,9 +17,9 @@ export const MAX_BOXES = 1000;
 export const MAX_PREVIEW_LENGTH = 2048;
 
 /**
- * The preview ports of built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
+ * The preview ports of new built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
  * The daemon hands a box one of them, its further ones follow from it (`previewPorts`), and `safePreview` opens http
- * only on one of either (`isPreviewPort`).
+ * only on a box's (`isPreviewPort`, also those of the boxes an earlier version made).
  */
 export { PREVIEW_PORTS };
 

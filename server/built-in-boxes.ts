@@ -22,6 +22,7 @@ import {
   BOXES_FOLDER,
   parseBoxRecord,
   previewPorts,
+  previewSlot,
   RECORD_FILE,
   type BoxRecord,
 } from "../shared/box-record";
@@ -383,6 +384,16 @@ const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
   reason: logLine`image build: ${outside(failure)}`,
   build: true,
 });
+
+/** What `BuiltInBoxes.port` chose for a box: its first preview port, and the worktrees folder it mounts. */
+interface BoxPlace {
+  port: number;
+  worktrees: string | null;
+}
+/** How many preview ports a new box tries while other programs hold them. */
+const PORT_TRIES = 10;
+/** Whether a box's run ended as another program holds one of its preview ports. */
+const portIsTaken = (ran: BoxOutcome | null): ran is Failed => ran?.kind === "failed" && ran.failure === "portTaken";
 
 /** How a swap ended: the box has a container of its own (the new one, or the old one again), or none. */
 type Swapped = "there" | "gone";
@@ -1155,7 +1166,6 @@ export class BuiltInBoxes {
       if (kept.aside !== null) await data.moveFolder(kept.aside, this.homePath(name)).catch(() => undefined);
       return place;
     }
-    const { port, worktrees } = place;
 
     const home = this.homePath(name);
     // The chats the box had outside box mode come along (`own` as it was before the record was written).
@@ -1193,23 +1203,39 @@ export class BuiltInBoxes {
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
-    const run = await this.runStep(
-      {
-        name,
-        project,
-        worktrees,
-        home,
-        readOnly,
-        port,
-        ...chosen,
-        preview: rules.preview,
-        previewBase: this.previewBase(),
-        seccomp,
-        image,
-      },
-      left,
-    );
-    if (run !== null) return run;
+    const run = ({ port, worktrees }: BoxPlace) =>
+      this.runStep(
+        {
+          name,
+          project,
+          worktrees,
+          home,
+          readOnly,
+          port,
+          ...chosen,
+          preview: rules.preview,
+          previewBase: this.previewBase(),
+          seccomp,
+          image,
+        },
+        left,
+      );
+    let at: BoxPlace = place;
+    let ran = await run(at);
+    // Another program may hold the port of a new box, whose address nobody knows yet: the next one does as well. A box
+    // that had its port keeps it, as bookmarks and forwarders name it.
+    const taken: number[] = [];
+    while (own.record === null && portIsTaken(ran) && taken.length < PORT_TRIES - 1) {
+      taken.push(at.port);
+      const next = await this.port(own, found, taken);
+      if ("kind" in next) break;
+      this.options.log(
+        logLine`box ${outside(name)}: another program holds its preview port ${outside(ran.port)}, so it gets ${outside(next.port)}`,
+      );
+      at = next;
+      ran = await run(at);
+    }
+    if (ran !== null) return ran;
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
     // The box runs: a step after this that fails leaves it to start, never to be created again.
@@ -2215,29 +2241,27 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
-   * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
-   * folder meets another box's or another box's project has its chat history name (`historyFree`), when all ports are
-   * taken or the record cannot be written.
+   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` whose slot (`previewSlot`) no
+   * other box has and none of `taken`, the ports another program holds, written into its record with the project folder
+   * and the worktrees folder it mounts (`claim`). Fails when the project folder meets another box's or another box's
+   * project has its chat history name (`historyFree`), when all ports are taken or the record cannot be written.
    */
-  private async port(
-    box: ProjectBox,
-    found: string | null,
-  ): Promise<{ port: number; worktrees: string | null } | Failed> {
+  private async port(box: ProjectBox, found: string | null, taken: readonly number[] = []): Promise<BoxPlace | Failed> {
     const { name, project } = box;
     const own = box.record;
     const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
     const chosen = this.claim(name, project, found, async (worktrees) => {
       // Checked once more on the one chain that writes records: two creations at once never both take the name.
       if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
-      const used = new Set<number>();
+      const used = new Set(taken.map(previewSlot));
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
         if (other === name) continue;
         const record = await this.record(other);
-        if (record !== null) used.add(record.port);
+        if (record !== null) used.add(previewSlot(record.port));
       }
-      let port: number | null = own !== null && !used.has(own.port) ? own.port : null;
-      for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++) if (!used.has(p)) port = p;
+      let port: number | null = own !== null && !used.has(previewSlot(own.port)) ? own.port : null;
+      for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++)
+        if (!used.has(previewSlot(p))) port = p;
       if (port === null) return full;
       try {
         await this.writeRecord(name, { port, project, worktrees });
