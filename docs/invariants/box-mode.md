@@ -725,7 +725,7 @@ link, no folder or another owner's folder in its place is neither followed nor c
 Before each start behind the own starter (not while the box is being created) the plugin sets a mode other than
 `0300` back, with a log line, and when a folder is not the one the box was set up with (its inode), or the box was set
 up before it mounted them, a log line and the box's row in the tab say to set it up again.
-Outside box mode nothing of this runs.
+Outside box mode a box mounts only `uploads`, without a list for it too (invariant B29).
 In a real box in box mode `ls`, `touch`, `chmod`, `ln -s`, `unshare -r` and an inotify watch on either folder fail, a
 file there is read by its path, and Paseo's own code writes a Codex image into the folder of mode `0300`.
 It holds only with the box's seccomp profile (invariant B31), which allows the box no user namespace of its own, and
@@ -738,8 +738,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
   mode 0300 exactly, the daemon's", "B29 box mode: a link or a file in place of an attachment folder is neither mounted
   nor followed nor changed, one log line each", "B29 box mode: before each start the attachment folders get mode 0300
   back with a log line, and one made anew since the box was set up asks for Set Up Again in the log and the tab",
-  "B29: outside box mode the attachment folders are neither made nor changed nor checked, and no box is asked to be
-  set up again" in `test/built-in-boxes.test.ts`
+  "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
+  each start, and nothing else changes" in `test/built-in-boxes.test.ts`
 - "LW3: in box mode every start in a built-in box sets Paseo's attachment folders back to mode 0300 first, and the tab
   names a box that does not mount them as they are", "LW3: in box mode a start while its box is being created does not
   check the attachment folders, which the creation sets up itself", "LW3: outside box mode the tab names no box to set up again for

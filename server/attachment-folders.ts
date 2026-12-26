@@ -4,7 +4,8 @@ import { logLine, outside, type LogText } from "./log-text";
 import { mountable, type ReadOnlyMount } from "./podman-boxes";
 
 /*
- * Paseo's two folders of attachments in box mode (invariant BM28; docs/security.md, "Box mode: the boundary between daemon and boxes"): `uploads`, where
+ * Paseo's folders of attachments. Outside box mode only `uploads`, which no box can list (`unlistedUploads`, invariant
+ * B29). In box mode both (invariant BM28; docs/security.md, "Box mode: the boundary between daemon and boxes"): `uploads`, where
  * Paseo keeps every file attached in the app and hands an agent its path (`uploads/upload_<UUID>/<name>`), and
  * `paseo-attachments`, where it writes an image for Codex (and for pi and omp with a model without image input) as
  * `<sha256>.<ext>` and hands the agent that path. Every built-in box mounts both read-only on their own paths, each
@@ -127,6 +128,36 @@ export async function checkAttachmentFolders(options: AttachmentFoldersOptions, 
     );
   }
   return ids;
+}
+
+/** What group and others lose on `uploads` outside box mode: the list. */
+const OTHERS_READ = 0o044;
+
+/**
+ * Outside box mode: Paseo's `uploads`, made when it is missing, as a box mounts it, or why none does. A box reads there
+ * as another user than the daemon, so with the list taken from group and others it opens a file only by its path, as in
+ * box mode. Nothing else of the mode changes: the daemon, its owner, still lists it, and what Paseo closed stays closed.
+ * `paseo-attachments` is not mounted: Paseo keeps it at 0700, so no box could read there. Never throws.
+ */
+export async function unlistedUploads(
+  options: AttachmentFoldersOptions,
+  hook: string,
+): Promise<{ folder: string } | { why: LogText }> {
+  const { paseoHome, uid, log } = options;
+  const folder = join(paseoHome, "uploads");
+  let seen = await look(paseoHome, "uploads", uid);
+  if (!seen.ok && seen.why === "missing") {
+    // Paseo makes it only with the first file attached, too late for a box made before.
+    await mkdir(folder, { mode: 0o711 }).catch(() => undefined);
+    seen = await look(paseoHome, "uploads", uid);
+  }
+  if (!seen.ok) return { why: outside(seen.why) };
+  const { mode } = seen;
+  if ((mode & OTHERS_READ) !== 0)
+    await chmod(folder, mode & ~OTHERS_READ).catch(() => {
+      log(logLine`${outside(hook)}: Paseo's uploads folder keeps mode ${octal(mode)}, so every box can list it`);
+    });
+  return { folder };
 }
 
 /** The folders' identities now, changing nothing. Never throws. */

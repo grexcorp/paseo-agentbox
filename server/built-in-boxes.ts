@@ -35,6 +35,7 @@ import {
   attachmentIdsOf,
   checkAttachmentFolders,
   prepareAttachmentFolders,
+  unlistedUploads,
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
@@ -2242,15 +2243,9 @@ export class BuiltInBoxes {
    */
   private async paseoMounts(): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds | null }> {
     if (this.boxMode) return prepareAttachmentFolders(this.attachmentOptions());
-    const folder = join(this.paseoHome(), "uploads");
-    try {
-      const st = await lstat(folder);
-      if (st.isDirectory() && mountable(folder) && (await realpath(folder)) === folder)
-        return { mounts: [{ source: folder, target: folder }], ids: null };
-    } catch {
-      // Not there: no uploads mount.
-    }
-    this.options.log(logLine`box new: no uploads folder to mount`);
+    const uploads = await unlistedUploads(this.attachmentOptions(), "box new");
+    if ("folder" in uploads) return { mounts: [{ source: uploads.folder, target: uploads.folder }], ids: null };
+    this.options.log(logLine`box new: Paseo's uploads folder is ${uploads.why}, no box mounts it`);
     return { mounts: [], ids: null };
   }
 
@@ -2278,10 +2273,14 @@ export class BuiltInBoxes {
   /**
    * Before each start behind the wrap in the box `name`, in box mode: Paseo's attachment folders checked, a mode other
    * than 0300 set back (`checkAttachmentFolders`), and a log line when the box mounts other folders than those there
-   * now, so it is to be set up again. Outside box mode nothing. Never throws.
+   * now, so it is to be set up again. Outside box mode only the list of `uploads` is closed again (`unlistedUploads`).
+   * Never throws.
    */
   async checkAttachments(name: string, hook: string): Promise<void> {
-    if (!this.boxMode) return;
+    if (!this.boxMode) {
+      await unlistedUploads(this.attachmentOptions(), hook);
+      return;
+    }
     const now = await checkAttachmentFolders(this.attachmentOptions(), hook);
     if (sameAttachments(await this.attachmentsOf(name), now)) return;
     this.options.log(
