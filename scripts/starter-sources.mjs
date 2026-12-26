@@ -22,7 +22,7 @@ const MODULES = [
   { module: "start-env", constant: "START_ENV_SOURCE", use: IN_STARTER },
   { module: "service-forward", constant: "SERVICE_FORWARD_SOURCE", use: IN_STARTER },
   { module: "box-files", constant: "BOX_FILES_SOURCE", use: "as a box runs it (`filesProgram`)" },
-  { module: "box-snapshots", constant: "BOX_SNAPSHOTS_SOURCE", use: "as its container runs it (`snapshotsProgram`)" },
+  { module: "box-snapshots", constant: "BOX_SNAPSHOTS_SOURCE", use: "as its container runs it (`SNAPSHOTS_PROGRAM`)" },
 ];
 
 for (const { module, constant, use } of MODULES) {

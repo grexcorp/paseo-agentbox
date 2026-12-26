@@ -139,8 +139,8 @@ Severity:
   request reaches an argument or a log line, a request reaches outside the box or runs as another user than the box's, a link
   is followed, the program in the box starts anything but `tar` with its fixed words, a file is replaced or deleted without the dialog that names it, or a downloaded file is shown or opened by the app.
   For the snapshots of a box (B46): the daemon itself opens, writes or removes a file of a box or of a snapshot, the
-  container has more than the box's own folders, a network or a right, a name or path of a request reaches an argument, or a name of a file a log
-  line, a file is overwritten or removed that is in no snapshot, a project sees or restores another's, or they take more than the limit.
+  container has more than the box's own folders, a network or a right, a request reaches an argument in another form than a snapshot's id or a folder's name
+  (`snapshotGroup`), a name of a file reaches a log line, a file is overwritten or removed that is in no snapshot, a project sees or restores another's, or they take more than the limit.
   For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
   failed read (also behind Details; the services dialog, the Agent Vault tab's own editor, names the hosts and
   ports of the services, and no other address), makes a request other than the box list and the two reads

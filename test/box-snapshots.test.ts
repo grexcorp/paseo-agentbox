@@ -21,6 +21,8 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import fc from "fast-check";
 import { boxSnapshots, type SnapshotRequest } from "../server/box-snapshots.mjs";
+import { BOX_SNAPSHOTS_SOURCE } from "../server/box-snapshots-source";
+import { SNAPSHOTS_PROGRAM } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
@@ -107,6 +109,20 @@ function box() {
     parts: () => readdirSync(join(store, "parts"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()),
   };
 }
+
+test("B46: the program of the snapshots is server/box-snapshots.mjs as it is, imports only Node's own modules, and starts nothing but sync", () => {
+  const source = readFileSync(join(import.meta.dirname, "..", "server", "box-snapshots.mjs"), "utf8");
+  assert.equal(
+    BOX_SNAPSHOTS_SOURCE,
+    source,
+    "server/box-snapshots-source.ts is made again with node scripts/starter-sources.mjs",
+  );
+  assert.ok(SNAPSHOTS_PROGRAM.startsWith(source));
+  const imports = [...source.matchAll(/^} from "(.*)";$|^import .* from "(.*)";$/gm)].map((m) => m[1] ?? m[2]);
+  assert.deepEqual(imports, ["node:crypto", "node:fs", "node:path", "node:zlib"]);
+  assert.doesNotMatch(source, /import\(|require\(|child_process/);
+  assert.deepEqual(SNAPSHOTS_PROGRAM.match(/\bspawnSync\([^)]*\)/g), ['spawnSync("sync", ["-f", store])']);
+});
 
 test("B46: a snapshot brings back what was changed, removed or made since: files with their rights, links and folders", () => {
   const b = box();

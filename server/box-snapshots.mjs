@@ -1,6 +1,6 @@
 // The snapshots of one box (invariant B46): takes one of the box's folders, says what bringing one back would change,
 // brings it back, and keeps their number and size within bounds. It runs as a program of its own in a throwaway
-// container (`snapshotsProgram` in server/podman-boxes.ts) that has the box's folders and the box's store and nothing
+// container (`SNAPSHOTS_PROGRAM` in server/podman-boxes.ts) that has the box's folders and the box's store and nothing
 // else, as the box's user: whatever a link in those folders points to is the container's own, never the host's.
 //
 // The store holds `parts/`, each 1 MB piece of a file once, packed, by its SHA-256; `lists/<id>.gz`, what one snapshot

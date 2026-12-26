@@ -4011,6 +4011,37 @@ test("B30: Set Up Again of a box without its record, or whose project folder is 
   assert.deepEqual(w.podmanRuns(), []);
 });
 
+test("B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link", async () => {
+  const w = world();
+  const web = w.project("web");
+  assert.equal(await w.builtIn.snapshotFolders("web"), null, "without a record");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const { worktrees } = JSON.parse(readFileSync(w.record("web"), "utf8")) as { worktrees: string };
+  const home = w.boxHome("web");
+  assert.deepEqual(await w.builtIn.snapshotFolders("web"), { project: web, worktrees, home });
+  w.podmanRuns();
+
+  /** What the folders are while `folder` is `there` instead of itself: nothing, or a link to what it was. */
+  const instead = async (folder: string, there: "gone" | "link") => {
+    const aside = `${folder}.aside`;
+    renameSync(folder, aside);
+    if (there === "link") symlinkSync(aside, folder);
+    const folders = await w.builtIn.snapshotFolders("web");
+    if (there === "link") rmSync(folder);
+    renameSync(aside, folder);
+    return folders;
+  };
+  for (const there of ["gone", "link"] as const) {
+    assert.deepEqual(await instead(worktrees, there), { project: web, worktrees: null, home }, there);
+    for (const folder of [web, home])
+      assert.equal(typeof (await instead(folder, there)), "string", `${folder} ${there}`);
+  }
+  // A folder of Paseo's config that is another one now is not the box's.
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(w.root, "trees") } }));
+  assert.deepEqual(await w.builtIn.snapshotFolders("web"), { project: web, worktrees: null, home });
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
 test("B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done", async () => {
   const w = world();
   w.project("web");
