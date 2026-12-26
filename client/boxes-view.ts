@@ -573,14 +573,16 @@ function boxRow(
   };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   // Restart stands in the row while it runs, and without a network, as what comes next: once is enough.
-  const states = !(running || busy === "stop")
-    ? []
-    : [
-        sends({ label: BOX_TEXTS.stop }, { action: "stop", name }),
-        boxNoNetwork(box) || busy === "restart"
-          ? null
-          : sends({ label: BOX_TEXTS.restart }, { action: "restart", name }),
-      ].flatMap((one) => (one === null ? [] : [busy === null ? one : { ...one, act: null }]));
+  // Stop stays until its job ends, though the box may not run any more.
+  const states =
+    box === null || !(running || busy === "stop")
+      ? []
+      : [
+          sends({ label: BOX_TEXTS.stop }, { action: "stop", name }),
+          boxNoNetwork(box) || busy === "restart"
+            ? null
+            : sends({ label: BOX_TEXTS.restart }, { action: "restart", name }),
+        ].flatMap((one) => (one === null ? [] : [busy === null ? one : { ...one, act: null }]));
   return {
     ...plain,
     name: acts ? name : null,
