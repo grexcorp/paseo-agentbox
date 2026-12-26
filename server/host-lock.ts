@@ -139,15 +139,20 @@ export class LeaseEndedError extends RpcError {
 /** Runs work one item at a time, in the order it was handed in. */
 export class SerialQueue {
   private tail: Promise<unknown> = Promise.resolve();
+  private pending = 0;
 
   run<T>(work: () => Promise<T> | T): Promise<T> {
+    this.pending++;
     const next = this.tail.then(work);
+    const ended = () => void this.pending--;
     // Without the result, which only the caller gets: the queue outlives it.
-    this.tail = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.tail = next.then(ended, ended);
     return next;
+  }
+
+  /** Whether something handed in still runs or waits for its turn. */
+  get busy(): boolean {
+    return this.pending > 0;
   }
 
   /** Resolves once everything handed in so far has run. */

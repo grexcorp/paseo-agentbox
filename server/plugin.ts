@@ -87,6 +87,11 @@ const HOOK_BUDGET_MS = 10_000;
  */
 const REFRESH_MS = 20_000;
 /**
+ * How long the error of a failed read of the services answers a tab's own read: past the few seconds after which a tab
+ * that was told the read goes on asks again (`askAgainMs` in client/service-list.ts).
+ */
+const FAILED_READ_STANDS_MS = 5_000;
+/**
  * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
  * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
  * Claude account (its settings read, workspace lookup, model lookup and checks); its share leaves
@@ -917,7 +922,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           changes.idle().then(() => connection?.vault?.catalog.refresh()),
           timeout(logLine`Infisical did not answer in time`),
         );
-      else if (connection?.vault)
+      // A read that failed just after this tab was told to ask again is its answer: a new one would last as long, and have
+      // the tab ask for good.
+      else if (connection?.vault && !connection.vault.catalog.failedWithin(FAILED_READ_STANDS_MS))
         await stop.within(
           hookBudget,
           connection.vault.catalog.get(60_000),
@@ -934,8 +941,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const failed = (snap?.error ?? null) !== null;
     const first = (snap?.fetchedAt ?? null) === null;
     // Not known yet, so the app asks again by itself: neither a list nor an error so far, or a read still goes on,
-    // whoever asked for it, whose list or error takes the place of this one's.
-    const waiting = problems.length === 0 && ((first && !failed) || current?.vault?.catalog.busy === true);
+    // whoever asked for it, or a change of the connection, whose list or error takes the place of this one's.
+    const underWay = changes.busy || current?.vault?.catalog.busy === true;
+    const waiting = problems.length === 0 && ((first && !failed) || underWay);
     // Whoever asked for the list anew is not given the one from before as if it were that.
     const late = refresh === true && unanswered && !failed && !first && current?.vault === asked;
     return {

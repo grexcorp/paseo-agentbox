@@ -837,8 +837,18 @@ test("Check Again never passes the list from before off as new: it waits for its
   advance(61_000);
   const again = await (await heldFor(7, 10_000, {})).asked;
   assert.ok(again.error !== null && again.waiting, JSON.stringify(again));
+  // It fails right after that answer: the app, which asks once more 3 seconds later, is told so, and no new read begins
+  // for that, which would last as long and have the app ask for good.
+  gates[6]!();
+  await settle();
+  advance(3_000);
+  const failed = await h.rpc("agentbox.catalog", {});
+  assert.deepEqual([failed.error !== null, failed.waiting, gates.length], [true, false, 7]);
+  advance(3_000);
   failing = false;
-  await ends(7, 1);
+  void h.rpc("agentbox.catalog", {}).catch(() => undefined);
+  await until(() => gates.length === 8, "a tab opened later has it read again");
+  await ends(8, 1);
   const known = await h.rpc("agentbox.catalog", {});
   assert.deepEqual([known.error, known.waiting], [null, false]);
 
@@ -850,7 +860,9 @@ test("Check Again never passes the list from before off as new: it waits for its
   const changing = h.rpc("agentbox.catalog", { refresh: true });
   await new Promise((resolve) => setImmediate(resolve));
   advance(20_000);
-  assert.equal((await changing).error, "Infisical did not answer in time");
+  const overdue = await changing;
+  assert.deepEqual([overdue.error, overdue.waiting], ["Infisical did not answer in time", true]);
+  assert.equal((await h.rpc("agentbox.catalog", {})).waiting, true, "until the change is over");
   holdRevokes = false;
   revokes.forEach((go) => go());
   await stopOnManualClock(stop, advance);

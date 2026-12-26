@@ -167,7 +167,8 @@ export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 /**
  * The Claude accounts' shares of the request budget (`HookShare`), and the bounds the handlers answer within
  * (`HookShare.boundMs`). A message's end of a wait waits for the store's first read of its files; the failed
- * turn's checks take up to `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision, and a
+ * turn's checks take up to `MODEL_LOOKUP_MS` and two checks (`PROBE_TIMEOUT_MS` each) before the decision, more only when
+ * the gateway address changes meanwhile, and a
  * switch's reopening runs after that. Each handler answers within its bound and hands the rest on as work the
  * stop counts (`answerWithin`), so Paseo is held only for the bound: the share of `agent.turn.after` is kept small,
  * as it and the share of the Switchboard part's handler, registered after it, together fill that hook's request
@@ -216,6 +217,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const store = new ClaudeStore(deps.data, log);
   const handle = host.registerSettings(claudeSettingsDefinition);
   let settings: ClaudeSettings = DEFAULT_CLAUDE_SETTINGS;
+  /** Counts the changes of the gateway address, so one that is taken back counts too. */
+  let addresses = 0;
   const inFlight = new Map<string, Promise<Reading | null>>();
   const agents = new Map<string, AgentRecord>();
   /**
@@ -378,10 +381,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       log(logLine`the Claude accounts settings are invalid; fix them in the plugin settings`);
       return false;
     }
-    settings = state.values as ClaudeSettings;
+    const next = state.values as ClaudeSettings;
+    if (next.gatewayUrl !== settings.gatewayUrl) addresses++;
+    settings = next;
     // While no address is set, or none that can be asked, there are no other checks: those of the last one stay.
     const { gatewayUrl } = settings;
-    const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl);
+    const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl, now());
     if (moved) forgetResets();
     await store.keepAccounts(settings.accounts.map((a) => a.name));
     // Nothing is known of the new one's accounts: neither what to show nor where to move an agent to.
@@ -531,19 +536,22 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /**
-   * Whether an agent waits, to go on by itself, for an account of which the checks tell neither that it has room nor until
-   * when it is at its limit, as when they failed since the gateway address changed: no check just after a reset is planned
-   * then (`planResetCheck`).
+   * Whether an agent waits, to go on by itself, for an account it may get of which the checks tell neither that it has room
+   * for it nor until when it is at its limit, as when they failed since the gateway address changed: no check just after a
+   * reset is planned then (`planResetCheck`).
    */
   const waitsUnseen = () =>
     settings.autoSwitch &&
-    Object.keys(store.waiting()).length > 0 &&
-    settings.accounts.some(({ name }) =>
-      [null, ...modelsInUse()].some((model) => {
-        const { kind } = accountState(limitHistory(name, model), now());
-        return kind !== "ok" && kind !== "limited";
-      }),
-    );
+    Object.entries(store.waiting()).some(([agentId, { projectId }]) => {
+      const model = modelFor(agentId);
+      const view = model ? { model, checks: store.modelChecks() } : null;
+      const own = [chosenAccount(settings, projectId), store.override(agentId)?.account];
+      return settings.accounts.some(({ name, autoSelect }) => {
+        if (!autoSelect && !own.includes(name)) return false;
+        const { kind } = stateFor(store.histories(), name, now(), view);
+        return kind !== "limited" && (kind !== "ok" || (model !== null && !modelRoom(name, model)));
+      });
+    });
 
   lifetime.every(CHECK_EVERY_MS, () => {
     if ((settings.probe || waitsUnseen()) && settings.gatewayUrl) void runRound();
@@ -991,12 +999,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const before = changesOf(agentId);
     const model = await step("turn: model", learnModel(paseo, agentId));
     const began = now();
-    let asked: string | null = null;
-    while (asked !== settings.gatewayUrl && !lifetime.begun) {
-      // Once more after a change of the address, as the checks from before it are gone then (`keepGateway`): each is made at
-      // the one set now, unless it was meanwhile.
-      const age = asked === null ? 0 : now() - began + 1;
-      asked = settings.gatewayUrl;
+    let judged: number | null = null;
+    while (judged !== addresses && !lifetime.begun) {
+      // Once more after a change of the address, also one that was taken back, as the checks from before it are gone then
+      // (`keepGateway`): each is made at the one set now, unless it was meanwhile.
+      const age = judged === null ? 0 : now() - began + 1;
+      judged = addresses;
       // A check of its own after the failure, and one with its model, whose own limit the general
       // check does not show; agents that stop at once share them.
       await step("turn: check", Promise.all([check(from, age), model ? check(from, age, model) : null]));

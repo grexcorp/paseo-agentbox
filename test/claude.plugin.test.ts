@@ -465,72 +465,110 @@ test("C1: a gateway address set while the check after a failed turn runs does no
   }
 });
 
-test("C1: a gateway address set while the other accounts are checked with the agent's model does not leave the agent at its limit without a word", async () => {
-  const holds = new Set(["old b with the model", "new a", "new a with the model"]);
-  const held = new Map<string, () => void>();
-  const answered: string[] = [];
-  const run = start(
-    { autoSwitch: true },
-    {
-      plugin: (host, deps) =>
-        createPlugin(host, {
-          ...deps,
-          claudeProbe: async (url, signal, model) => {
-            const at = url.startsWith("https://new.") ? "new" : "old";
-            const what = `${at} ${/account\/(\w+)\//.exec(url)?.[1]}${model ? " with the model" : ""}`;
-            if (holds.has(what)) await new Promise<void>((resolve) => held.set(what, resolve));
-            const answer = await probe(url.replace("https://new.example.com", gateway.url), signal, fetch, model);
-            answered.push(what);
-            return answer;
-          },
-        }),
-    },
-  );
-  const release = (what: string) => {
-    holds.delete(what);
-    held.get(what)?.();
-  };
-  try {
-    gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
-    run.h.agent("agent-1").model = "opus";
-    await run.h.rpc("agentbox.claude.check", {});
-    await run.h.runHook("agent.open.before", { request: claudeOpen() });
-    // Paseo names the model only now.
-    run.h.agent("agent-1").model = FABLE;
-    const turn = run.h.runHook("agent.turn.after", failedTurn());
-    await until(() => held.has("old b with the model"), "b is checked with the model");
-    await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
-    release("old b with the model");
-    await until(() => answered.includes("new b with the model"), "b is checked at the new address, before a is");
-    release("new a");
-    release("new a with the model");
-    await turn;
-    await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
-  } finally {
-    for (const what of [...holds]) release(what);
-    await run.stop();
+test("C1: a gateway address set while the other accounts are checked with the agent's model, also one put back meanwhile, does not leave the agent at its limit without a word", async () => {
+  for (const back of [false, true]) {
+    const holds = new Set(["old b with the model", "new a", "new a with the model"]);
+    const held = new Map<string, () => void>();
+    const answered: string[] = [];
+    const run = start(
+      { autoSwitch: true },
+      {
+        plugin: (host, deps) =>
+          createPlugin(host, {
+            ...deps,
+            claudeProbe: async (url, signal, model) => {
+              const at = url.startsWith("https://new.") ? "new" : "old";
+              const what = `${at} ${/account\/(\w+)\//.exec(url)?.[1]}${model ? " with the model" : ""}`;
+              if (holds.has(what)) await new Promise<void>((resolve) => held.set(what, resolve));
+              const answer = await probe(url.replace("https://new.example.com", gateway.url), signal, fetch, model);
+              answered.push(what);
+              return answer;
+            },
+          }),
+      },
+    );
+    const release = (what: string) => {
+      holds.delete(what);
+      held.get(what)?.();
+    };
+    try {
+      gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+      run.h.agent("agent-1").model = "opus";
+      await run.h.rpc("agentbox.claude.check", {});
+      await run.h.runHook("agent.open.before", { request: claudeOpen() });
+      // Paseo names the model only now.
+      run.h.agent("agent-1").model = FABLE;
+      const turn = run.h.runHook("agent.turn.after", failedTurn());
+      await until(() => held.has("old b with the model"), "b is checked with the model");
+      await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
+      if (back) await changeSettings(run, { gatewayUrl: `${gateway.url}/account/{account}` });
+      release("old b with the model");
+      if (!back) {
+        await until(() => answered.includes("new b with the model"), "b is checked at the new address, before a is");
+        release("new a");
+        release("new a with the model");
+      }
+      await turn;
+      await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
+    } finally {
+      for (const what of [...holds]) release(what);
+      await run.stop();
+      gateway.modelAnswers = {};
+    }
   }
 });
 
-test("C1: checks of the address before that could not be taken off the disk count at the new one neither, after a restart", async (t) => {
-  const first = start();
-  await first.h.rpc("agentbox.claude.check", {});
-  let failed = 0;
-  const write = DataFolder.prototype.writeTogether;
-  t.mock.method(DataFolder.prototype, "writeTogether", function (this: DataFolder, files: Parameters<typeof write>[0]) {
-    if (files.some((f) => f.path.endsWith("claude-accounts.json")) && failed++ === 0)
-      return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
-    return write.call(this, files);
-  });
-  const gatewayUrl = "https://new.example.com/{account}";
-  await changeSettings(first, { gatewayUrl });
-  await until(() => failed > 0, "the write failed");
-  await first.stop();
-  const second = start({ gatewayUrl }, { dataDir: first.dataDir });
-  await until(() => second.settingsReads() > 0, "the settings are read");
-  const { histories } = await second.h.rpc("agentbox.claude.status", {});
-  assert.deepEqual(Object.values(histories).flat(), []);
-  await second.stop();
+test("C1: a full disk at a change of the gateway address leaves no checks that count at another address after a restart, and those made at the new one since count there", async (t) => {
+  const [A, B] = ["https://old.example.com/account/{account}", "https://new.example.com/account/{account}"];
+  for (const file of ["claude-accounts.json", "claude-model-checks.json", "claude-gateway.json"])
+    for (const [checked, back] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ] as const) {
+      const why = `${file}, ${checked ? "checked at the new one since" : "not checked since"}, ${back ? "back at the old one" : "still at the new one"}`;
+      const plugin: NonNullable<StartOptions["plugin"]> = (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: (url, signal, model) =>
+            probe(url.replace(/https:\/\/\w+\.example\.com/, gateway.url), signal, fetch, model),
+        });
+      const first = start({ gatewayUrl: A, probe: false }, { plugin });
+      gateway.answers = { a: usage(0.2, 0.2), b: usage(0.2, 0.2) };
+      await first.h.rpc("agentbox.claude.check", {});
+      let failed = 0;
+      const write = DataFolder.prototype.writeTogether;
+      const full = t.mock.method(
+        DataFolder.prototype,
+        "writeTogether",
+        function (this: DataFolder, files: Parameters<typeof write>[0]) {
+          if (files.some((f) => f.path.endsWith(file)) && failed++ === 0)
+            return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+          return write.call(this, files);
+        },
+      );
+      first.clock.advance(1_000);
+      await changeSettings(first, { gatewayUrl: B });
+      await until(() => failed > 0, `the write failed: ${why}`);
+      if (checked) {
+        first.clock.advance(1_000);
+        gateway.answers = { a: usage(0.7, 0.7), b: usage(0.7, 0.7) };
+        await first.h.rpc("agentbox.claude.check", {});
+      }
+      await first.stop();
+      full.mock.restore();
+      const second = start(
+        { gatewayUrl: back ? A : B, probe: false },
+        { dataDir: first.dataDir, plugin, wall: first.clock.clock.wall().getTime() },
+      );
+      await until(() => second.settingsReads() > 0, "the settings are read");
+      const { histories } = await second.h.rpc("agentbox.claude.status", {});
+      const shares = Object.values(histories)
+        .flat()
+        .map((reading) => (reading as { fiveHour?: { used: number } }).fiveHour?.used);
+      assert.deepEqual(shares, checked && !back ? [0.7, 0.7] : [], why);
+      await second.stop();
+    }
 });
 
 test("C1: no gateway address, no check; a redirect is not followed", async () => {
@@ -855,6 +893,38 @@ test("C7: a resumed agent whose way off the waiting list could not be written on
   await second.h.rpc("agentbox.claude.check", { account: "b" });
   assert.deepEqual(second.h.sent, [], "not told a second time");
   await second.stop();
+});
+
+test("C7: with the timed checks off no round is made for an account a waiting agent can't get, nor while the checks say until when each one it may get is at its limit, also for its model", async () => {
+  for (const model of [null, FABLE]) {
+    const account = (name: string, autoSelect: boolean) => ({ name, label: name, tokenCreated: "", autoSelect });
+    const run = start({
+      autoSwitch: true,
+      probe: false,
+      accounts: [account("a", true), account("b", true), account("c", false)],
+    });
+    // Its token was refused, and no agent gets it by itself.
+    gateway.answers.c = { status: 401 };
+    if (model) {
+      run.h.agent("agent-1").model = model;
+      for (const name of ["a", "b"]) gateway.modelAnswers[`${name} ${model}`] = modelRefused();
+      await run.h.rpc("agentbox.claude.check", {});
+      await run.h.runHook("agent.open.before", { request: claudeOpen() });
+      await run.h.runHook("agent.turn.after", failedTurn());
+    } else await leaveWaiting(run.h);
+    await until(
+      async () => (await run.h.rpc("agentbox.claude.status", {})).waiting.length === 1,
+      "the agent waits, with every account it may get at its limit",
+    );
+    gateway.seen = [];
+    for (let minutes = 0; minutes < 100; minutes += 10) {
+      run.clock.advance(10 * MINUTE);
+      await settle();
+    }
+    await waitAsLongAgain(0, { atLeastMs: 100 });
+    assert.deepEqual(gateway.seen, [], model ?? "without a model of its own");
+    await run.stop();
+  }
 });
 
 test("C7: a waiting agent goes on also when the checks no longer say until when the accounts are at their limit, as after a change of the gateway address, with the timed checks off", async () => {

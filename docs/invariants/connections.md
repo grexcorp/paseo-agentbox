@@ -209,7 +209,7 @@ read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
 `instructionsRpc` and `deleteAgentScheduleRpc`, with their queries, only in
 `client/connections-sheet-reads.ts`); no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings.
-Nothing asks for an answer again on its own: *Check Again* does, for the reads the page shows (`READS`), the sheet for
+Nothing asks for an answer again on its own, but for the services while a read of them goes on (L25): *Check Again* does, for the reads the page shows (`READS`), the sheet for
 the agent schedules alone after a delete, and the services' editor for a project's status in its workspace.
 No settings write stands anywhere in the graph (`useSettingsUpdater`, `updateDocument`, `resetDocument`,
 `resetAndSay`, also under another name, and `.save`, `.reset`, `.reload` however they are reached, read by `writesIn` in

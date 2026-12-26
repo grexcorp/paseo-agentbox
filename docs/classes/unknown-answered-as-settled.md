@@ -15,7 +15,7 @@ The client takes a listener answer as settled only by one comparison with the sa
 as one from before the apply, and a lasting failure ends the reading again only once a second answer says the same.
 A refresh of the service list waits past its read's own time limit, and one still without an answer then says so beside
 the list from before (`catalogRpc` in `server/plugin.ts`). A tab's own read doesn't wait that long: every answer says
-whether a read still goes on, whoever asked for it (`waiting`), and the tab asks again 3 seconds later until none does. The panel's and the setup's
+whether a read or a change of the connection still goes on, whoever asked for it (`waiting`), and the tab asks again 3 seconds later until none does. The panel's and the setup's
 answers wait 5 seconds and say nothing of it: they are asked for again within a minute, when that read has ended with
 its list or its error.
 

@@ -14,8 +14,8 @@ dropped, and the other address is checked instead, unless someone did meanwhile.
 (`keepGateway` in `server/claude-store.ts`): with another one, set also while the plugin did not run, they are dropped
 in the same run of code. Without an address they stay, and so do those of a version that did not note theirs.
 A failed turn whose checks a change of the address dropped is judged by new ones, and an account without any check gets
-one before the agent is moved or all are called full. The new address is noted on disk only once the dropped checks are
-off it, else the next start drops them.
+one before the agent is moved or all are called full. The address is noted on disk with the time it was set, before any
+check made there: so a start can tell the checks of another address on disk, also after a full disk or an end in between, and drops them.
 
 **Test:**
 
@@ -27,9 +27,10 @@ off it, else the next start drops them.
 - "C1: a dropped answer has the other address checked only when nobody did meanwhile"
 - "C1: once the gateway address changes no check of the one before counts, general or with a model, also after a
   restart; the new one is asked at once while the timed checks are on"
-- "C1: a gateway address set while the other accounts are checked with the agent's model does not leave the agent at its
-  limit without a word"
-- "C1: checks of the address before that could not be taken off the disk count at the new one neither, after a restart"
+- "C1: a gateway address set while the other accounts are checked with the agent's model, also
+  one put back meanwhile, does not leave the agent at its limit without a word"
+- "C1: a full disk at a change of the gateway address leaves no checks that count at another address after a restart, and
+  those made at the new one since count there"
 - "C1: a check's answer: numbers from Anthropic's headers, else the error the answer shows"
 - "C1: a reading holds no text of the answer, whatever the headers say"
 
@@ -104,8 +105,8 @@ model, which the wait keeps across a restart, also by a check with that model ma
 limit, which is made first when there is none), while switching is on: switched off, also while that check runs, it
 keeps waiting (`resumeAccount` gives no account then, and C12 stops what was decided before); at most once, and a
 failure to open it again is told.
-While an agent waits, an account of which the checks say neither that it has room nor until when it is at its limit is
-checked every ten minutes, also with the timed checks off: no check just after a reset is planned for it.
+While an agent waits for an account it may get of which the checks say neither that it has room for it nor until when it
+is at its limit, a round runs every ten minutes, also with the timed checks off: no check just after a reset is planned then.
 The move its open would make to that account is kept first, with its model, so the open after it gets the account the
 log and the notification name.
 It leaves the list once it was told to go on, or once its reopening or message failed while the resume's decision still
@@ -125,6 +126,8 @@ again that was told already (`ClaudeStore.idle`).
 - "C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's"
 - "C7: a waiting agent goes on also when the checks no longer say until when the accounts are at their limit, as after a
   change of the gateway address, with the timed checks off"
+- "C7: with the timed checks off no round is made for an account a waiting agent can't get, nor while the checks say until
+  when each one it may get is at its limit, also for its model"
 - "C7: a waiting agent someone writes to, or that is archived, is not resumed"
 - "C7: an agent archived while another waiting agent is opened again is not told to go on"
 - "C7: a message while the check after the failed turn runs keeps the agent from waiting"

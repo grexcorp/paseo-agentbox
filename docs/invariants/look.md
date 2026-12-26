@@ -654,7 +654,7 @@ ID and secret drop the last test's result, which was for the ones before, and th
 (`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
 (`outlived`). What says *Checking* is being checked: the service
 list is asked for again until Infisical has answered, also while the one from before or an error is shown (`waiting` in the plugin's
-answer, `useCatalog` in `client/service-list.ts`). The services of the list are known
+answer, `useCatalog` in `client/service-list.ts`); a read that failed just before is that answer, so the asking ends. The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
 to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).

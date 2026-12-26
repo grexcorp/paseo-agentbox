@@ -78,10 +78,11 @@ const modelChecksSchema = z
   .strict();
 
 /**
- * The gateway address the checks were made at, in a file of its own (`claude-gateway.json`), so an earlier plugin
- * version still reads the other two after going back.
+ * The gateway address the checks are made at, and since when: a check from before is of another one (0: none is known to
+ * be). In a file of its own (`claude-gateway.json`), so an earlier plugin version still reads the other two after going
+ * back.
  */
-const gatewaySchema = z.object({ version: z.literal(1), gatewayUrl: z.string().max(512) }).strict();
+const gatewaySchema = z.object({ version: z.literal(1), gatewayUrl: z.string().max(512), since: z.number() }).strict();
 
 /**
  * `claude-accounts.json` in the plugin's data folder. A record that cannot be read is set aside
@@ -96,10 +97,11 @@ export class ClaudeStore {
   private record: Record_ = { version: 1, readings: {}, overrides: {}, switches: [] };
   private waitingAgents: Record<string, Waiting> = {};
   private modelReadings: Record<string, Record<string, Reading[]>> = {};
-  /** The address the checks here were made at; null when that isn't known. */
-  private gateway: string | null = null;
-  /** The files whose last write failed or is under way, so they are older than the record here. */
-  private readonly unsaved = new Set<string>();
+  /** The address the checks here were made at (`gatewaySchema`); null when that isn't known. */
+  private gateway: z.output<typeof gatewaySchema> | null = null;
+  private gatewayUnsaved = false;
+  /** Whether the last write of the waiting agents failed, so the file is older than the record here. */
+  private waitingUnsaved = false;
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -118,8 +120,14 @@ export class ClaudeStore {
       (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
     this.modelReadings =
       (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
-    this.gateway =
-      (await this.read(this.gatewayPath, gatewaySchema, "the address of the earlier checks"))?.gatewayUrl ?? null;
+    this.gateway = await this.read(this.gatewayPath, gatewaySchema, "the address of the earlier checks");
+    const since = this.gateway?.since ?? 0;
+    const ofIt = (byName: Record<string, Reading[]>) =>
+      Object.fromEntries(Object.entries(byName).map(([key, list]) => [key, list.filter(({ at }) => at >= since)]));
+    this.record = { ...this.record, readings: ofIt(this.record.readings) };
+    this.modelReadings = Object.fromEntries(
+      Object.entries(this.modelReadings).map(([account, models]) => [account, ofIt(models)]),
+    );
   }
 
   private async read<T>(path: string, schema: z.ZodType<T>, what: string): Promise<T | null> {
@@ -175,26 +183,27 @@ export class ClaudeStore {
   }
 
   /**
-   * Whose checks are kept from now on: those made at `gatewayUrl`. The ones of another address say nothing of this one's
-   * accounts and are dropped in the same run of code. They stay when it isn't known where they were made, as after the
-   * update from a version that did not note it. Answers whether there was another address.
+   * Whose checks are kept from now on, `now`: those made at `gatewayUrl`. The ones of another address say nothing of this
+   * one's accounts and are dropped in the same run of code. They stay when it isn't known where they were made, as after
+   * the update from a version that did not note it. Answers whether there was another address.
    */
-  keepGateway(gatewayUrl: string): boolean {
-    if (gatewayUrl === this.gateway) return false;
+  keepGateway(gatewayUrl: string, now: number): boolean {
+    if (gatewayUrl === this.gateway?.gatewayUrl) return false;
     const moved = this.gateway !== null;
-    this.gateway = gatewayUrl;
+    const made = [
+      ...Object.values(this.record.readings),
+      ...Object.values(this.modelReadings).flatMap((models) => Object.values(models)),
+    ];
+    // Later than each check there is, also one of this very moment or from before the clock was set back.
+    const since = moved ? made.flat().reduce((latest, { at }: Reading) => Math.max(latest, at + 1), now) : 0;
+    this.gateway = { version: 1, gatewayUrl, since };
+    this.gatewayUnsaved = true;
     if (moved) {
       this.record = { ...this.record, readings: {} };
       this.modelReadings = {};
       void this.save();
       void this.saveModelChecks();
-    }
-    // Last, and only once the others are written: else the next start finds the address from before, and drops them then.
-    void this.write(
-      this.gatewayPath,
-      () => ({ version: 1, gatewayUrl: this.gateway }),
-      () => !this.unsaved.has(this.path) && !this.unsaved.has(this.modelChecksPath),
-    );
+    } else void this.turn(this.gatewayPath, () => this.saveGateway());
     return moved;
   }
 
@@ -282,7 +291,7 @@ export class ClaudeStore {
    */
   async idle(): Promise<void> {
     await this.chain;
-    if (this.unsaved.has(this.waitingPath)) await this.saveWaiting();
+    if (this.waitingUnsaved) await this.saveWaiting();
   }
 
   private saveWaiting(): Promise<void> {
@@ -297,16 +306,29 @@ export class ClaudeStore {
     return this.write(this.modelChecksPath, () => ({ version: 1, readings: this.modelReadings }));
   }
 
-  /**
-   * Writes `content()` as it is when the write's turn comes, unless `when` says no by then; writes run one after another.
-   */
-  private write(path: string, content: () => unknown, when: () => boolean = () => true): Promise<void> {
-    const next = this.chain.then(async () => {
-      if (!when()) return;
-      this.unsaved.add(path);
+  /** Writes the address the checks are made at, unless its file holds it. Only in a turn of the writes. */
+  private async saveGateway(): Promise<void> {
+    while (this.gatewayUnsaved) {
+      const written = this.gateway;
+      await this.folder.write(this.gatewayPath, JSON.stringify(written) + "\n", 0o600);
+      if (this.gateway === written) this.gatewayUnsaved = false;
+    }
+  }
+
+  /** Writes `content()` as it is when the write's turn comes. */
+  private write(path: string, content: () => unknown): Promise<void> {
+    return this.turn(path, async () => {
+      if (path === this.waitingPath) this.waitingUnsaved = true;
+      // First, and without it no checks either: so a start can tell the ones on disk that are of another address.
+      else await this.saveGateway();
       await this.folder.write(path, JSON.stringify(content()) + "\n", 0o600);
-      this.unsaved.delete(path);
+      if (path === this.waitingPath) this.waitingUnsaved = false;
     });
+  }
+
+  /** Runs `work`, a write of `path`, once those before it have ended; one that fails gets a log line. */
+  private turn(path: string, work: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(work);
     this.chain = next.catch((error: unknown) => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`));
     return this.chain as Promise<void>;
   }

@@ -96,7 +96,8 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   earlier one answers after its own" (`test/settings-retry.test.ts`), "C1: a check counts only for the gateway address it
   ran for: with another one set meanwhile, that one is checked and the old answer is dropped", "C1: a dropped
   answer has the other address checked only when nobody did meanwhile", "C1: a gateway address set while the other
-  accounts are checked with the agent's model does not leave the agent at its limit without a word", "C1: once the gateway address changes no check of
+  accounts are checked with the agent's model, also one put back meanwhile, does not leave the agent at its limit without
+  a word", "C1: once the gateway address changes no check of
   the one before counts, general or with a model, also after a restart; the new one is asked at once while the timed
   checks are on" (`test/claude.plugin.test.ts`)
 - The field lock on the settings screen has no automated test
