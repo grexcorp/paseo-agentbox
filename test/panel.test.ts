@@ -141,7 +141,7 @@ test("the panel says first what has to be done, then the session, then what is w
     lastError: FAILED,
     dropped: ["mail"],
     conflicts: [conflict],
-    restartNeeded: { agents: 2, terminals: 1, reason: "the session expired" },
+    restartNeeded: { agents: 2, waiting: 0, terminals: 1, reason: "the session expired" },
   });
   const rows = panelRows(everything, false, ["Set the Infisical URL", "Set the proxy URL"]);
   assert.deepEqual(rows.map(read), [
@@ -165,7 +165,7 @@ test("the panel says first what has to be done, then the session, then what is w
   assert.equal(read(two.at(-1)!), "Not granted any more | mail, wiki · New sessions leave them out");
   // Terminals alone can't be opened again from here, only forgotten.
   const terminals = panelRows(
-    answered({ restartNeeded: { agents: 0, terminals: 2, reason: "you revoked it" } }),
+    answered({ restartNeeded: { agents: 0, waiting: 0, terminals: 2, reason: "you revoked it" } }),
     false,
     [],
   );
@@ -174,6 +174,20 @@ test("the panel says first what has to be done, then the session, then what is w
     "Why: you revoked it.",
     "Close the terminals that are still open and open them again.",
   ]);
+  // Agents the plugin opens again by itself: the button is only for someone who won't wait.
+  const waiting = (agents: number, waits: number) =>
+    panelRows(
+      answered({ restartNeeded: { agents, waiting: waits, terminals: 0, reason: "the proxy refused the session" } }),
+      false,
+      [],
+    ).at(-1)!;
+  assert.equal(read(waiting(2, 2)), "Access ended | 2 agents have no access. They reopen once idle. | Reopen Agents");
+  assert.equal(read(waiting(1, 1)), "Access ended | 1 agent has no access. It reopens once idle. | Reopen Agents");
+  assert.deepEqual(waiting(1, 1).opens, [
+    "Why: the proxy refused the session.",
+    "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",
+  ]);
+  assert.match(read(waiting(2, 1)), /^Restart needed /, "one of them only reopens by the button");
   // Services assigned since the agents started: they go on, and get them once reopened.
   const behind = (agents: number, terminals: number, services: string[]) =>
     panelRows(answered({ behind: { agents, terminals, services } }), false, []);
@@ -198,7 +212,7 @@ test("the panel says first what has to be done, then the session, then what is w
   );
   const ended = panelRows(
     answered({
-      restartNeeded: { agents: 1, terminals: 0, reason: "you revoked it" },
+      restartNeeded: { agents: 1, waiting: 0, terminals: 0, reason: "you revoked it" },
       behind: { agents: 1, terminals: 0, services: ["mail"] },
     }),
     false,
@@ -328,7 +342,7 @@ test("the panel of a workspace without a project says so and offers nothing: no 
   assert.match(printed(projectPanel.parameters[0]!.type!), /\bprojectId: string;/);
   assert.equal(jsxIn(projectPanel, "ProjectServicesEditor")[0]!.attributes.get("projectId"), "projectId");
   assert.deepEqual(
-    nodesIn(source).filter((n) => ts.isStringLiteralLike(n) && n.text === ""),
+    nodesIn(source).flatMap((n) => (ts.isStringLiteralLike(n) && n.text === "" ? [printed(n.parent)] : [])),
     [],
   );
 });
@@ -357,7 +371,7 @@ test("a press in the panel says what became of it under the row it was made in, 
       ? [printed(n).match(/disabled: (off)\b/)?.[1] ?? printed(n)]
       : [],
   );
-  assert.deepEqual(pressed, ["off", "off", "off"]);
+  assert.deepEqual(pressed, ["off", "off", "off", "off"]);
   // Every press goes through the one way that shows it: the row's key, what the row says meanwhile, and the run.
   assert.deepEqual(
     nodesIn(panel).flatMap((n) =>
@@ -367,6 +381,7 @@ test("a press in the panel says what became of it under the row it was made in, 
       '"untrusted", "Allowing…", allow',
       '"restart", "Reopening…", () => reopen("ended")',
       '"behind", "Reopening…", () => reopen("behind")',
+      '"renew", "Renewing…", newSession',
       '"revoke", "Revoking…", revokeAll',
       '"services", "Reading…", refresh',
     ],

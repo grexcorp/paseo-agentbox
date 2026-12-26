@@ -1420,6 +1420,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "credentialsRpc",
       "deleteCredentialsRpc",
       "proxyCaRpc",
+      "renewRpc",
       "restartRpc",
       "revokeRpc",
       "saveCredentialsRpc",

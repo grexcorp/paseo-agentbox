@@ -4,7 +4,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { messageOf } from "../shared/one-line";
-import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
+import { catalogRpc, renewRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { panelRows, type PanelRow } from "./claude-view";
 import { yearClock } from "./clock";
@@ -127,6 +127,7 @@ function ProjectPanel({
   const getStatus = useRpc(statusRpc);
   const revoke = useRpc(revokeRpc);
   const restart = useRpc(restartRpc);
+  const renew = useRpc(renewRpc);
   const trust = useRpc(trustRpc);
   const [saving, setSaving] = useState(false);
   /** The press under way: the row it was made in, and what that says meanwhile. */
@@ -166,6 +167,13 @@ function ProjectPanel({
     if (failed > 0) return { tone: "warning", text: `Reopened ${count(reloaded, "agent")}, ${failed} failed.` };
     return reloaded === 0 ? null : { tone: "success", text: `Reopened ${count(reloaded, "agent")}.` };
   };
+  const newSession = async (): Promise<Said> => {
+    const { agents } = await renew({ projectId });
+    const fetched = "Fetched a new session.";
+    if (agents === 0) return { tone: "success", text: fetched };
+    const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"} over once idle.`;
+    return { tone: "success", text: `${fetched} ${change}` };
+  };
   const revokeAll = async (): Promise<Said> => {
     const { revoked, failed } = await revoke({ projectId });
     if (failed > 0) return { tone: "warning", text: `Revoked ${count(revoked, "session")}, ${failed} failed.` };
@@ -191,6 +199,16 @@ function ProjectPanel({
   const off = saving || work !== null;
   const fetchedAt = catalog.data?.fetchedAt ?? null;
   const sessions: ListRow[] = [
+    {
+      key: "renew",
+      title: "Session in use",
+      line: { text: "Renewing fetches a new one; its agents change over once idle" },
+      action: {
+        label: "Renew",
+        disabled: off || !status.data || status.data.assigned.length === 0,
+        onPress: () => void press("renew", "Renewing…", newSession),
+      },
+    },
     {
       key: "revoke",
       title: "All sessions of this project",

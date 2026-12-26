@@ -93,6 +93,10 @@ export interface FakeAgent {
   lifecycle?: "initializing" | "error" | "closed";
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
   createdAt?: string;
+  /** What the snapshot says of its background work (its heartbeats counted in); none unless set. */
+  backgroundWork?: { count: number; heartbeatCount?: number };
+  /** Another turn follows the last by itself. */
+  nextTurnPending?: boolean;
   /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
   queued?: string[];
   background: boolean;
@@ -117,6 +121,8 @@ export interface FakeWorkspace {
   metadata?: Record<string, Json>;
   /** A workspace Paseo keeps out of its list unless asked for background ones. */
   background?: boolean;
+  /** What Paseo's descriptor says goes on in it, a subagent that outlives its chat's turn included; `done` unless set. */
+  status?: "needs_input" | "failed" | "running" | "waiting" | "attention" | "done";
 }
 
 /** A workspace of project `projectId` named `projectName` (the project's display name), not archived. */
@@ -386,6 +392,8 @@ export function createHost() {
       currentModeId: null,
       availableModes: [],
       pendingPermissions: a.pendingPermissions,
+      ...(a.backgroundWork ? { backgroundWork: { ...a.backgroundWork } } : {}),
+      ...(a.nextTurnPending ? { nextTurnPending: true } : {}),
       persistence: null,
       title: a.title,
       labels: { ...a.labels },
@@ -434,6 +442,10 @@ export function createHost() {
     };
   }
 
+  /** The request each agent was opened with last. */
+  const opened = new Map<string, Record<string, any>>();
+  /** Whether a reload runs the open hooks again, as Paseo's does; off, a test runs them by hand. */
+  const reloadOpens = { value: false };
   const known = (id: string): FakeAgent => {
     const a = agents.get(id);
     if (!a) throw new Error(`Agent not found: ${id}`);
@@ -464,6 +476,9 @@ export function createHost() {
       async reload() {
         const call: HostCall = { op: "agent.reload", id };
         await take(call);
+        known(id);
+        const last = opened.get(id);
+        if (reloadOpens.value && last) await openSession({ ...last, reason: "refresh" });
         const reloaded = refresh(known(id));
         completed.add(call);
         return reloaded;
@@ -730,6 +745,7 @@ export function createHost() {
                   // As Paseo 0.22: a workspace without a project has no project name either.
                   projectDisplayName: ws.projectId === null ? null : ws.projectName,
                   archivedAt: ws.archivedAt,
+                  status: ws.status ?? "done",
                   metadata: structuredClone(ws.metadata ?? {}),
                 }
               : null;
@@ -811,6 +827,7 @@ export function createHost() {
   async function openSession(request: Record<string, any>, changedOnly?: false): Promise<Record<string, any>>;
   async function openSession(request: Record<string, any>, changedOnly: true): Promise<Record<string, any> | undefined>;
   async function openSession(request: Record<string, any>, changedOnly = false) {
+    if (typeof request.agentId === "string") opened.set(request.agentId, structuredClone(request));
     let current = structuredClone(request);
     let changed = false;
     for (const handler of hooks.get("agent.open.before") ?? []) {
@@ -989,6 +1006,7 @@ export function createHost() {
      * handler's request and returns a changed one or nothing. Resolves to the final request.
      */
     open: openSession,
+    reloadOpens,
     /** Runs a terminal's or a command's launch hook as Paseo does (`before`); resolves to the final request. */
     before,
     /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */

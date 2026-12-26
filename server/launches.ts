@@ -6,7 +6,7 @@ import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
-import { buildEnv } from "./env";
+import { buildEnv, withoutSession } from "./env";
 import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
@@ -100,11 +100,6 @@ interface Granted {
   projectId: string;
 }
 
-/** The variables a start builds on: in a built-in box without a way to Claude the request brought (invariant OS8). */
-function startEnv(env: Record<string, string>, wrap: FinishWrap): Record<string, string> {
-  return wrap.inBox ? withClaudeRoute(env, null) : env;
-}
-
 /** A git command of the app in its project's box (`Launches.appGit`). */
 export interface AppGitStart {
   project: ProjectFolder;
@@ -145,6 +140,27 @@ export class Launches {
   /** Box mode's neutral start file and box (`OwnStarter.keepNeutral`). */
   keepNeutral(): Promise<void> {
     return this.starter.keepNeutral();
+  }
+
+  /**
+   * The variables a start builds on: never an earlier session's (invariant S12), and in a built-in box without a way to
+   * Claude the request brought (invariant OS8).
+   */
+  private startEnv(given: Record<string, string>, wrap: FinishWrap): Record<string, string> {
+    // A command in a built-in box does not inherit the daemon's variables.
+    const env = withoutSession(given, wrap.inBox ? {} : this.options.daemonEnv);
+    return wrap.inBox ? withClaudeRoute(env, null) : env;
+  }
+
+  /** One line per start: who starts, and with which session, fetched for it or one others have already. */
+  private logStart(who: LogText, session: LiveSession | null): void {
+    const { log, vault } = this.options;
+    if (session) {
+      log(
+        logLine`${who} starts with session ${outside(session.id)} of project ${outside(session.projectId)} (${session.used ? logLine`reused` : logLine`new`})`,
+      );
+      session.used = true;
+    } else if (vault.current()?.vault) log(logLine`${who} starts without a session`);
   }
 
   /** One start of `hook` with its request, within the hook's own bound `deadline`: the request Paseo goes on with. */
@@ -264,7 +280,7 @@ export class Launches {
     );
     // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
     const wrapped = (env: Record<string, string>) => ({ wrap: wrap(env) });
-    const given = startEnv(request.env, wrap);
+    const given = this.startEnv(request.env, wrap);
     if (request.purpose === "history") return { ...request, env: given, ...wrapped(given) };
     // The Claude account and the session are decided side by side; neither waits for the other.
     const [opened, granted] = await Promise.all([
@@ -274,6 +290,7 @@ export class Launches {
       }),
       this.grant(paseo, request.workspaceId, given, limit, wrap.inBox),
     ]);
+    this.logStart(logLine`agent ${outside(request.agentId)} (${outside(request.reason)})`, granted?.session ?? null);
     if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
     else vault.manager.untrackAgent(request.agentId);
     // The agent gets the instructions for its box, when its provider applies appended texts.
@@ -331,8 +348,12 @@ export class Launches {
           ? "service"
           : "terminal";
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
-    const given = startEnv(request.env, wrap);
+    const given = this.startEnv(request.env, wrap);
     const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap.inBox);
+    this.logStart(
+      logLine`${"purpose" in request ? logLine`command (${outside(request.purpose)})` : logLine`terminal (${outside(request.source)})`} in workspace ${outside(request.workspaceId ?? "none")}`,
+      granted?.session ?? null,
+    );
     if (!granted) return { ...request, env: given, wrap: wrap(given) };
     const wrapped = wrap(granted.env);
     if (hook === "terminal.create.before")

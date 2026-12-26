@@ -63,6 +63,8 @@ export interface ClaudeDeps {
   data: DataFolder;
   /** The workspace's project and trust, or null when it cannot be told. */
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<WorkspaceFacts | null>;
+  /** Told of each turn that ended, before anything else: the plugin's one handler of that end has no time to spare (RB2). */
+  turnEnded?: () => void;
   /** Replaces the usage check's request, for tests; `model` is the general check's when not given. */
   probe?: (url: string, signal?: AbortSignal, model?: string) => Promise<CheckAnswer>;
   /**
@@ -1159,6 +1161,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     "agent.turn.after",
     async ({ agent, outcome }, { paseo }) => {
       seen(paseo);
+      deps.turnEnded?.();
       if (outcome.kind !== "failed") return;
       await lifetime.answerWithin(TURN_AFTER_BOUND_MS, () =>
         onTurnFailed(agent.id, agent.background, paseo).catch((error: unknown) =>

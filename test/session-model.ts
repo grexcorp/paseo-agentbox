@@ -475,6 +475,12 @@ export class World {
         throw new Error("no CA fetch in the model");
       },
       createApi: (s) => this.createApi(s),
+      // The proxy accepts what Infisical holds active, and is asked through a gate of its own.
+      askProxy: async ({ token }) => {
+        await this.pacer.gate("-> the proxy, about a session");
+        const { A, B } = this.mocks;
+        return [...A.activeSessions(), ...B.activeSessions()].some((s) => s.token === token) ? "accepted" : "refused";
+      },
       // The model's clock as the wall clock; its monotonic time and timers are real, so a time limit ends where the
       // model's `timeLimit` ends it, not by a move of the model's clock.
       time: wallAt(() => new Date(this.clock)),

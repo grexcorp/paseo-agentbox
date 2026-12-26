@@ -426,7 +426,12 @@ test("taking a service out of the assignment revokes, flags restart, and the nex
   assert.ok(sa.revokedAt, "project A's session revoked");
   assert.equal(sb.revokedAt, null, "project B untouched");
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
-  assert.deepEqual(status.restartNeeded, { agents: 1, terminals: 1, reason: "the assigned services changed" });
+  assert.deepEqual(status.restartNeeded, {
+    agents: 1,
+    waiting: 1,
+    terminals: 1,
+    reason: "the assigned services changed",
+  });
 
   const restart = await h.rpc("agentbox.restart", { projectId: "prj-a" });
   assert.deepEqual(restart, { reloaded: 1, failed: 0 });
@@ -1490,7 +1495,7 @@ test("review 2: a wider older session is revoked too, not only the current one",
     { assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 },
     { time: wallAt(() => new Date(now)) },
   );
-  const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
+  const fetched = () => logs.filter((l) => /^fetched session \S+ of project prj-a /.test(l)).length;
   await h.runHook("agent.open.before", { request: openIn() });
   // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
   // only once the first session exists, so it is made before the 13 hours and is renewed.
@@ -2174,7 +2179,7 @@ test("final review: a revocation the replaced client cannot make is handed to th
   // the check's own time limit stands.
   advance(5 * 60_000);
   await settle(300);
-  assert.equal(mock.activeSessions().length, 0, "the current connection's check revoked it");
+  assert.ok(nth(mock.sessions, 0).revokedAt, "the current connection's check revoked it");
   await stopOnManualClock(stop, advance);
 });
 

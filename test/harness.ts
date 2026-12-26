@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { after, afterEach } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { isPreviewPort } from "../shared/box-record";
@@ -29,6 +31,43 @@ globalThis.fetch = async (input, init) => {
   npmAsked.push(url);
   return Response.json({ version: "1.0.0" });
 };
+
+/** The host of the proxy address the harness's settings name. */
+const PROXY_HOST = "vault.internal";
+
+/**
+ * The Agent Vault proxy at `PROXY_HOST`, as far as the plugin asks it about a session (server/proxy-session.ts): it
+ * accepts every session but those in `refused` (tokens), whose CONNECT it answers as the real one does for Infisical's
+ * own host. `asked` holds the tokens it was asked about, in order.
+ */
+export const agentVaultProxy = { asked: [] as string[], refused: new Set<string>(), silent: false };
+const proxyServer = http.createServer().on("connect", (request, socket) => {
+  const basic = Buffer.from((request.headers["proxy-authorization"] ?? "").replace(/^Basic /, ""), "base64").toString();
+  const token = basic.slice(basic.indexOf(":") + 1);
+  agentVaultProxy.asked.push(token);
+  // Closed with the plugin's end of it, and never what keeps a test's process alive.
+  socket.on("error", () => undefined).on("end", () => socket.destroy());
+  (socket.resume() as Socket).unref();
+  if (agentVaultProxy.silent) return;
+  const refusal = agentVaultProxy.refused.has(token)
+    ? "X-Agent-Vault-Decision: blocked\r\nX-Agent-Vault-Error: session_invalid\r\n"
+    : "";
+  socket.write(`HTTP/1.1 200 Connection Established\r\n${refusal}\r\n`);
+});
+await new Promise<void>((resolve) => proxyServer.listen(0, "127.0.0.1", resolve));
+proxyServer.unref();
+const realRequest = http.request;
+http.request = ((options: http.RequestOptions, ...rest: []) =>
+  options.hostname === PROXY_HOST
+    ? realRequest({ ...options, hostname: "127.0.0.1", port: (proxyServer.address() as AddressInfo).port }, ...rest)
+    : realRequest(options, ...rest)) as typeof http.request;
+// The named imports of the server's modules follow.
+syncBuiltinESMExports();
+afterEach(() => {
+  agentVaultProxy.asked.length = 0;
+  agentVaultProxy.refused.clear();
+  agentVaultProxy.silent = false;
+});
 
 /**
  * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and
@@ -152,7 +191,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       projectId: PROJECT_ID,
       clientIdFile: join(dir, "client-id"),
       clientSecretFile: join(dir, "client-secret"),
-      proxyUrl: "http://vault.internal:17323",
+      proxyUrl: `http://${PROXY_HOST}:17323`,
       caFile: "/etc/agent-vault/ca.pem",
       ...initial,
     }),

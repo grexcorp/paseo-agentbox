@@ -44,6 +44,16 @@ export function carriesToken(value: string | undefined): boolean {
   return value !== undefined && value.includes(`//${PROXY_USER}:`);
 }
 
+/** The variables that hold the proxy's address with a session token in it. */
+const PROXY_NAMES = [
+  "AGENT_VAULT_PROXY",
+  "INFISICAL_AGENT_VAULT_URL",
+  "HTTPS_PROXY",
+  "HTTP_PROXY",
+  "https_proxy",
+  "http_proxy",
+] as const;
+
 /**
  * `incoming` without what an earlier launch of this plugin put in, should Paseo hand back an
  * agent's earlier variables: the proxy variables with a session token, the CA path variable and
@@ -52,16 +62,7 @@ export function carriesToken(value: string | undefined): boolean {
 function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, string> {
   const env: Record<string, string> = { ...incoming };
   delete env.AGENT_VAULT_CA_FILE;
-  for (const name of [
-    "AGENT_VAULT_PROXY",
-    "INFISICAL_AGENT_VAULT_URL",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "https_proxy",
-    "http_proxy",
-  ]) {
-    if (carriesToken(env[name])) delete env[name];
-  }
+  for (const name of PROXY_NAMES) if (carriesToken(env[name])) delete env[name];
   const count = "GIT_CONFIG_COUNT" in env ? parseGitConfigCount(env.GIT_CONFIG_COUNT) : 0;
   if (!count) return env;
   // Ours come last, as `buildEnv` appends them: per address `http.<address>.proxy` with a token,
@@ -92,6 +93,25 @@ function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, 
 }
 
 /**
+ * The variables of a launch before it gets a session, and of one that gets none: `given` without an earlier session's
+ * (invariant S12). `inherited` are the daemon's variables where the launch gets them too: a daemon started from a
+ * terminal of the plugin's holds that terminal's session, which ended with the daemon before it. Those are set empty.
+ */
+export function withoutSession(
+  given: Readonly<Record<string, string>>,
+  inherited: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const env = withoutOwn(given);
+  for (const name of PROXY_NAMES) if (!(name in env) && carriesToken(inherited[name])) env[name] = "";
+  if (!("GIT_CONFIG_COUNT" in env) && inherited.GIT_CONFIG_COUNT !== undefined) {
+    const set = Object.entries(inherited).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    const count = withoutOwn(Object.fromEntries(set)).GIT_CONFIG_COUNT;
+    if (count !== undefined && count !== inherited.GIT_CONFIG_COUNT) env.GIT_CONFIG_COUNT = count;
+  }
+  return env;
+}
+
+/**
  * Returns `incoming` plus this plugin's variables. Git entries continue the numbering of the
  * incoming `GIT_CONFIG_COUNT`, else the daemon's, so entries set by others stay intact. What an
  * earlier launch of this plugin put into `incoming` is replaced, not added to, so building again
@@ -105,7 +125,7 @@ export function buildEnv(
   inBox = false,
 ): BuiltEnv {
   const proxy = proxyWithToken(options.proxyUrl, options.token);
-  const incoming = withoutOwn(given);
+  const incoming = withoutSession(given, daemonEnv);
   const env: Record<string, string> = { ...incoming };
   env.AGENT_VAULT_PROXY = proxy;
   env.INFISICAL_AGENT_VAULT_URL = proxy;

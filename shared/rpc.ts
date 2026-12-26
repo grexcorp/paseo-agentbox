@@ -82,6 +82,8 @@ export type CatalogResult = z.output<typeof catalogRpc.output>;
 
 const restartSchema = z.object({
   agents: z.number().int(),
+  /** Those of `agents` the plugin opens again by itself once they rest. */
+  waiting: z.number().int(),
   terminals: z.number().int(),
   reason: z.string(),
 });
@@ -129,6 +131,16 @@ export const restartRpc = defineRpc({
    */
   input: z.object({ projectId: z.string().min(1), which: z.enum(["ended", "behind"]).default("ended") }),
   output: z.object({ reloaded: z.number().int(), failed: z.number().int() }),
+});
+
+/**
+ * Fetches a new session for a project though the one in use seems valid; the agents change over by themselves, each once
+ * it rests. `agents`: how many there are.
+ */
+export const renewRpc = defineRpc({
+  name: "agentbox.renew",
+  input: z.object({ projectId: z.string().min(1) }),
+  output: z.object({ agents: z.number().int() }),
 });
 
 /** Lets a workspace Paseo marked untrusted (a fork's change request) get sessions again. */

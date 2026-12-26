@@ -766,20 +766,28 @@ export function panelRows(
       opens: read.conflicts,
     });
   if (read.restartNeeded) {
-    const { agents, terminals, reason } = read.restartNeeded;
+    const { agents, waiting, terminals, reason } = read.restartNeeded;
     const ended = `${count(terminals, "terminal")} started with a session that has ended`;
+    // After *Revoke* the agents stay without access until someone reopens them.
+    const byThemselves = agents > 0 && waiting === agents;
+    const without = `${count(agents, "agent")} ${agents === 1 ? "has" : "have"} no access.`;
     rows.push({
       key: "restart",
-      title: "Restart needed",
+      title: byThemselves ? "Access ended" : "Restart needed",
       line: {
         text:
-          agents > 0
-            ? `${count(agents, "agent")} ${agents === 1 ? "has" : "have"} no access. Reopening interrupts a running step.`
-            : ended,
+          agents === 0
+            ? ended
+            : byThemselves
+              ? `${without} ${agents === 1 ? "It reopens" : "They reopen"} once idle.`
+              : `${without} Reopening interrupts a running step.`,
       },
       button: { label: agents > 0 ? "Reopen Agents" : "Dismiss", act: "reopen" },
       opens: [
         `Why: ${reason}.`,
+        ...(byThemselves
+          ? ["Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background."]
+          : []),
         ...(agents > 0 && terminals > 0 ? [`${ended}.`] : []),
         ...(terminals > 0 ? ["Close the terminals that are still open and open them again."] : []),
       ],
