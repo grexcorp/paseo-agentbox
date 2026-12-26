@@ -372,6 +372,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than
     four fifths of a lower number keeps the one it has, which its opened row says, and gets the lower one by itself once it
     uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
+    Podman before 5.1 starts a box again with the number it was made with; the one chosen follows about half a minute later.
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
     runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also

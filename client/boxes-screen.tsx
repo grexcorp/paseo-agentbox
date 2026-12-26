@@ -171,7 +171,6 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
-  const nav = useNav();
   const act = useRpc(boxActionRpc);
   const askUpdates = useRpc(boxUpdateRpc);
   const buildImage = useRpc(boxImageBuildRpc);

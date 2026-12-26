@@ -1687,13 +1687,13 @@ A box that runs gets another number without a restart, by a look (`server/box-me
 What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`): `podman container inspect` says where the box's control group stands, and the daemon reads its files, taking only whole numbers.
 
 - **When.** At once when the settings are saved; `MEMORY_LOOK_MS` after the plugin's start, after each start in a box, after each box action (Podman before 5.1 starts a box with its number of before) and after a boxes answer that found a box without its number.
-  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these.
+  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these, and a box that can't be read is tried for `UNREAD_LOOKS` looks in a row, then one log line says that its limit stays.
   With nothing left to do there is no look.
   Looks never overlap, and one asked for during another sees what was saved since.
 - **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
   What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
   Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
-  A box whose numbers can't be read keeps its limit.
+  A box whose numbers can't be read keeps its limit, and holds up no other.
 - **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
 - **Said.** The boxes answer has each running box's numbers as they are at that answer, and the limit Podman refused, if one.
   One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
@@ -1714,7 +1714,9 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   row never says that a running box has a limit it was not seen with", "B246: a limit above the host's memory is as good as
   the host's, and is not set over and over", "B246: a box Podman does not change is named as refused, with one log line,
   and is tried again at the next look only; an action at it ends that", "B246: what could not be read or done for a moment
-  is done at a later look; without Podman none comes", "B246: looks never overlap, and one asked for meanwhile sees what
+  is done at a later look; without Podman none comes", "B246: a box that can't be read is asked about again a few times and
+  holds up no other; then one log line says its limit stays", "B246: a box that is gone when Podman is asked where the
+  boxes stand keeps none of the others from their limit", "B246: looks never overlap, and one asked for meanwhile sees what
   was saved since" (`test/box-memory.test.ts`)
 - "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
   settings that can't be read change nothing", "B246: after a start in a box and after an action at one a look comes, as a

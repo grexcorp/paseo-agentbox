@@ -28,6 +28,11 @@ import { SharedRead } from "./shared-read";
 
 /** How long after a start or an action the look comes, and the next one after a look that could not do all. */
 export const MEMORY_LOOK_MS = 30_000;
+/**
+ * How many looks in a row try for a box whose numbers can't be read. Then none comes for it alone, as Podman may not be able
+ * to say where any box stands (a host without control groups of its own).
+ */
+export const UNREAD_LOOKS = 4;
 /** How long the boxes answer waits for a look under way, so a choice just saved shows as it went. */
 const MEMORY_ANSWER_MS = 2_000;
 
@@ -52,6 +57,8 @@ export class BoxMemoryLimits {
   private readonly looks = new SharedRead(() => this.look());
   /** The limit Podman refused a box last. */
   private readonly refused = new Map<string, BoxMemory>();
+  /** The boxes the last look could not read: the limit each should have, and how many looks in a row it was so. */
+  private readonly unread = new Map<string, { wanted: BoxMemory; looks: number }>();
   /** What the log said last of a box (by its name) or of the read of them all (""), so each is said once. */
   private readonly said = new Map<string, LogText>();
   /**
@@ -131,7 +138,8 @@ export class BoxMemoryLimits {
     if (command.stopping) return true;
     if (!list.available) return false;
     const running = list.boxes.filter(({ state }) => state === "running").map(({ name }) => name);
-    for (const name of this.said.keys()) if (name !== "" && !running.includes(name)) this.forget(name);
+    for (const name of [...this.said.keys(), ...this.unread.keys()])
+      if (name !== "" && !running.includes(name)) this.forget(name);
     if (running.length === 0) return true;
     // Read after the list, so a choice saved meanwhile counts; without a running box it is not needed.
     const chosen = await choice();
@@ -141,8 +149,14 @@ export class BoxMemoryLimits {
     const found = await this.read(running);
     if (found === null) return command.stopping;
     let all = true;
-    for (const [name, now] of found) {
+    for (const name of running) {
       const wanted = memoryOf(chosen, name);
+      const now = found.get(name);
+      if (now === undefined) {
+        if (this.stillUnread(name, wanted)) all = false;
+        continue;
+      }
+      this.unread.delete(name);
       const state = memoryState({ now, refused: null }, wanted, this.host());
       if (state === "set") this.forget(name);
       else if (state === "inUse") all = false;
@@ -150,6 +164,16 @@ export class BoxMemoryLimits {
       if (command.stopping) return true;
     }
     return all;
+  }
+
+  /** Notes that the box can't be read; whether another look should try. The last of them says so in the log. */
+  private stillUnread(name: string, wanted: BoxMemory): boolean {
+    const before = this.unread.get(name);
+    const looks = before?.wanted === wanted ? before.looks + 1 : 1;
+    this.unread.set(name, { wanted, looks });
+    if (looks < UNREAD_LOOKS) return true;
+    this.say(name, logLine`box ${outside(name)}: its memory can't be read, so its limit stays as it is`);
+    return false;
   }
 
   /** Has Podman give the box the limit; false when it gave no answer, so it has to be asked again. */
@@ -190,6 +214,7 @@ export class BoxMemoryLimits {
 
   private forget(name: string): void {
     this.refused.delete(name);
+    this.unread.delete(name);
     this.said.delete(name);
   }
 
