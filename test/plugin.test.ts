@@ -405,10 +405,18 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
   await stop();
 });
 
+/** Agent a1 reopened as by Paseo: the open hook, then its process `before` ends and one starts with the hook's answer. */
+async function reopenA1(h: ReturnType<typeof start>["h"], before: Awaited<ReturnType<typeof agentProcess>>) {
+  const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await before.end();
+  await agentProcess(opened);
+  return opened;
+}
+
 test("taking a service out of the assignment revokes, flags restart, and the next start gets what is assigned", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] } });
   await settle();
-  await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
+  const process = await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -442,7 +450,7 @@ test("taking a service out of the assignment revokes, flags restart, and the nex
   assert.deepEqual(restart, { reloaded: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["a1"]);
   // Paseo reruns the open hook on reload:
-  const reopened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  const reopened = await reopenA1(h, process);
   const latest = nth(mock.sessions, -1);
   assert.deepEqual(latest.services, ["test-b"]);
   assert.equal(tokenOf(reopened.env), latest.token);
@@ -459,7 +467,7 @@ async function runningThrough(before: Record<string, unknown>, change: (h: Retur
   const { h, stop } = start(before);
   await until(() => listed(mock), "the check for leftovers at start has read its list");
   const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
-  await agentProcess(opened);
+  const process = await agentProcess(opened);
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -478,11 +486,11 @@ async function runningThrough(before: Record<string, unknown>, change: (h: Retur
     return behind !== null || restartNeeded !== null;
   }, "the panel tells of the change");
   const session = mock.sessions.find((s) => s.token === tokenOf(opened.env))!;
-  return { h, stop, session };
+  return { h, stop, session, process };
 }
 
 test("S1-over: a service added to the assignment ends no running agent's access, and the next start gets it", async () => {
-  const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+  const { h, stop, session, process } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
     h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
   );
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
@@ -499,7 +507,7 @@ test("S1-over: a service added to the assignment ends no running agent's access,
   const reopen = await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
   assert.deepEqual(reopen, { reloaded: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["a1"]);
-  const reopened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  const reopened = await reopenA1(h, process);
   assert.equal(tokenOf(reopened.env), latest.token, "the session the other start got: no second one");
   const { behind } = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(behind, null, "the terminal alone: nothing here can reopen it");
@@ -522,7 +530,7 @@ test("S1-over: a whole bundle added whose service takes a host from another bund
 });
 
 test("S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets it", async () => {
-  const { h, stop, session } = await runningThrough(
+  const { h, stop, session, process } = await runningThrough(
     { assignments: { "prj-a": ["bundle:bundle-a", "bundle:bundle-b"] } },
     (h) => {
       // One on a host of its own, and one that takes the host of bundle-b's test-b.
@@ -537,7 +545,7 @@ test("S1-over: a service added to a bundle in Infisical ends no running agent's 
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual(status.behind, { agents: 1, terminals: 1, services: ["test-b0", "test-c"] });
   await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await reopenA1(h, process);
   assert.deepEqual(nth(mock.sessions, -1).services.sort(), ["test-a", "test-b0", "test-c"]);
   assert.equal(session.revokedAt, null, "both bundles are still assigned whole");
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null);
@@ -614,7 +622,7 @@ test("S2-latest: a renewal under way while agents are reopened for a bundle's ne
   mock.now = () => now;
   const { h, stop } = start({ ...WHOLE_BUNDLE, sessionTtlHours: 2 }, { time: wallAt(() => new Date(now)) });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
+  const process = await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
   now += 61 * 60_000;
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
   await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
@@ -622,17 +630,17 @@ test("S2-latest: a renewal under way while agents are reopened for a bundle's ne
   await gain(h, "test-c");
   await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
   assert.deepEqual(h.reloaded, ["a1"]);
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await reopenA1(h, process);
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null, "a1 has test-c now");
   await stop();
 });
 
 test("the panel's row for added services names only what an agent lacks", async () => {
   mock.services.push(LOOSE);
-  const { h, stop } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+  const { h, stop, process } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
     h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
   );
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await reopenA1(h, process);
   h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
   const behind = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
   await until(async () => (await behind()) !== null, "the panel tells of the change");
