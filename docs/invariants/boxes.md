@@ -541,7 +541,8 @@ button can't be pressed, and the list is read every 2 s.
 **The first container** of an image in a box's user namespace has Podman rewrite the owners of all its files once
 (`storage-chown-by-maps`; minutes for some GB, in which Podman answers no other call) and keep them for every box
 after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
---network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
+--network=none --http-proxy=false --label=paseo-agentbox.helper --userns=nomap --user=1000:1000 --cap-drop=all
+--entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
 *Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
@@ -560,7 +561,7 @@ agreement to builds (B38) never goes with an image, nor while the own Containerf
 
 **Helper containers left behind** go first at each such clean-up, as they keep their image: when a helper's call ends at
 its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
-remove it. Each helper has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
+remove it. Each helper, and an image's first container, has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
 container with it that is `created`, `initialized` or `exited` and older than an hour, longer than any helper may take.
 One left behind by the build itself goes with a later clean-up, and so do the rest when Podman gives one removal no answer.
 
@@ -576,7 +577,10 @@ registry is asked for it; the real Podman test builds so on a `localhost/` base)
 build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the present own image of the file's text now (in box mode read for the list at
-most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
+most every 30 s). While that file cannot be read (its helper container fails or gets no answer), which image is right
+is not known: no box is called out of date for it, and the log says so once; a file that was read and is not usable
+leaves no box up to date.
+Without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
 build dialog says so.
 
@@ -627,6 +631,9 @@ build dialog says so.
   seconds" (`test/own-files.test.ts`)
 - "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
   object" (`test/own-files.test.ts`)
+- "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one
+  that was read and is not usable does", "B28 B76 box mode: a helper container that cannot read the own Containerfile
+  makes no box out of date, and the log says so once" (`test/own-files.test.ts`)
 - "B28: with an own Containerfile the image's line says that this computer's additions are in it, and the build dialog
   that it builds them" (`test/boxes.view.test.ts`)
 - "B76 box mode: the own Containerfile builds on the plugin's image; the box has its package and cannot write its
@@ -1125,7 +1132,8 @@ A file names a live process only while a process with its pid and its start time
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
 is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time counts
 for nothing and stays: a session file is removed only by whom it belongs to, the starter or its watcher (which ends the
-session only while the file is there), and by *Delete* with data with the whole folder. One that a crash of both, or a starter
+session only while the file is there), and by *Delete* with data with the whole folder, before its job file goes, so a
+start between its two steps sees that its file is gone and writes it anew (OS2); the folder of such a start stays. One that a crash of both, or a starter
 ended before its watcher ran, left stays until then, or until a starter of its pid writes it anew; an entry no starter made (another name, a folder) counts for nothing too (a folder
 stays).
 While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
@@ -1134,6 +1142,8 @@ While such a job holds the box its job file stands, so no own starter goes in (i
 
 **Test:**
 
+- "B32: a start that comes in as Delete with data ends keeps its session file, and the box is deleted all the same;
+  anything else left in the box's folder fails it"
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
   session that is gone, or whose pid a process of another start time has now, counts for nothing", "B32: while Set Up
   Again builds the image, the box is free: a session that starts meanwhile goes on, the job ends in use with the image

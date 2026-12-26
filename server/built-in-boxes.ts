@@ -1884,7 +1884,8 @@ export class BuiltInBoxes {
     try {
       await this.unlinkHistory(name);
       await data.remove(this.recordPath(name));
-      // The box's lock goes with it (`server/box-lock.ts`): the files of sessions that are gone, and this job's own.
+      // The box's lock goes with it (`server/box-lock.ts`): the files of sessions that are gone, then this job's own. In
+      // this order, so a start that finds no job sees whether its session file went with them, and writes it anew.
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
@@ -1895,7 +1896,11 @@ export class BuiltInBoxes {
         join(state, RIGHTS_FILE),
         join(state, ATTACHMENTS_FILE),
       );
-      await data.removeFolder(state);
+      await data.removeFolder(state).catch(async (error: unknown) => {
+        // A start that came meanwhile may have its session file in it: that folder stays, and the box is deleted.
+        const stays = errorCode(error) === "ENOTEMPTY" ? await readdir(state) : [];
+        if (stays.length !== 1 || stays[0] !== SESSIONS_FOLDER) throw error;
+      });
     } catch (error) {
       return {
         kind: "failed",

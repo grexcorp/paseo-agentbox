@@ -5,9 +5,11 @@ import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -62,7 +64,7 @@ import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
-import { nodeFolder, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
+import { nodeFolder, notes, SCOPE_OPTIONS, systemdRunFolder, systemdRuns } from "./box-fixtures";
 import { netGuardFixture, portFree, freeServicePort, until, waitAsLongAgain } from "./harness";
 import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
 import { tempDir } from "./temp-dir";
@@ -118,13 +120,7 @@ function box(): Box {
       HOME: "/home/daemon",
       PASEO_HOME: "/home/daemon/.paseo",
     },
-    runs: () =>
-      existsSync(runsFile)
-        ? readFileSync(runsFile, "utf8")
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => JSON.parse(line))
-        : [],
+    runs: () => notes(runsFile),
   };
 }
 
@@ -273,6 +269,28 @@ test("OS2: while Set Up Again swaps the box a start says so once and waits with 
   assert.equal(await ended(s.child), 0, s.stderr());
   assert.equal(b.runs()[0]!.argv[0], "start");
   assert.equal(s.stderr(), said, "said once");
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS2: a start whose session file a Delete with its data takes away before it reads the job file never goes in without one", async () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  writeFileSync(join(b.dir, "podman-exec-hold"), "");
+  // A pipe in place of the job file: the starter stands between its two steps until the other end closes.
+  const job = join(b.state, "job");
+  spawnSync("mkfifo", [job]);
+  const s = background(b, argv(b, ["true"]));
+  await until(() => sessions(b).length === 1, "its session file is there");
+  const mine = sessions(b);
+  // The end of *Delete* (`drop` in server/built-in-boxes.ts), and a box of that name made right after it.
+  const end = openSync(job, "r+");
+  rmSync(join(b.state, "sessions"), { recursive: true });
+  rmSync(job);
+  closeSync(end);
+  await until(() => b.runs().some(({ argv: a }) => a[0] === "exec"), "it goes in");
+  assert.deepEqual(sessions(b), mine, "with its session file there");
+  rmSync(join(b.dir, "podman-exec-hold"));
+  assert.equal(await ended(s.child), 0, s.stderr());
   assert.deepEqual(sessions(b), []);
 });
 
