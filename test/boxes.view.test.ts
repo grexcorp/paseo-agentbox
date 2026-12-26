@@ -22,6 +22,7 @@ import {
   refusalOf,
   RUN_SHOWN_MS,
   setUpDialog,
+  unreadSettingsHint,
   updateDialog,
   vaultView,
   type BoxRow,
@@ -55,6 +56,7 @@ import type { Known } from "../client/known";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
+import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { MAX_PROJECTS } from "../shared/settings";
 import { NOT_CHECKED } from "../shared/claude-texts";
 import {
@@ -1375,8 +1377,16 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
     assert.ok(longest.length <= 80, `${longest}: ${longest.length}`);
   }
   const { off, notAllowed, unknown } = BOX_TEXTS.settings.weekly;
-  for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.unreadHint, BOX_TEXTS.settings.restoreHint])
+  for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.restoreHint])
     assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
+});
+
+test("B206: under settings that can't be read stands what the boxes get without them only where the daemon can't use them either, as only the app's read may have failed", () => {
+  const hint = (status: string) => unreadSettingsHint(resetOffered({ status, reset: async () => true }));
+  assert.match(hint("invalid"), new RegExp(`gets ${DEFAULT_BOX_SETTINGS.previews} preview address\\b`));
+  // The app could not read them: the daemon reads them by itself, so neither a number nor the weekly update is claimed.
+  assert.doesNotMatch(hint("error"), /\d|weekly|preview/i);
+  for (const said of [hint("invalid"), hint("error")]) assert.ok(said.length <= 80, `${said}: ${said.length}`);
 });
 
 test("B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", () => {
