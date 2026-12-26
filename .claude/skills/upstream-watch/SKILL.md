@@ -495,10 +495,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   boxes"). When `containers/container-libs` has a newer `common/v*` tag, put its `common/pkg/seccomp/seccomp.json`
   in place of `test/fixtures/podman-seccomp-common-v0.70.0.json` (new name, and the name in `test/box-seccomp.test.ts`)
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
-- **Podman's `stats` and `update`** (not watched by the script; check by hand when Podman has a new major version): the
-  boxes' memory (`server/box-memory.ts`) reads `.Name`, `.ContainerStats.MemUsage` (what the programs hold, `anon` of
-  `memory.stat`) and `.ContainerStats.MemLimit` (the host's memory where the limit is higher) with `podman stats --format`,
-  and changes a running box with `podman update --memory --memory-swap --pids-limit`.
+- **Podman's control groups and `update`** (not watched by the script; check by hand when Podman has a new major version):
+  the boxes' memory (`server/box-memory.ts`, `server/box-cgroup.ts`) takes a box's control group from
+  `podman container inspect` (`.State.CgroupPath`, which ends at the `libpod-<id>` group that has the limits), reads
+  `memory.stat` and `memory.max` there, and changes a running box with `podman update --memory --memory-swap --pids-limit`.
   `test/box-mode/memory.test.ts` runs both with the Podman of the CI's runner.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).

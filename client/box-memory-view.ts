@@ -1,4 +1,13 @@
-import { BOX_MEMORY, GB, memoryOf, ownMemoryOf, type BoxMemory, type BoxMemoryView } from "../shared/box-memory";
+import {
+  BOX_MEMORY,
+  GB,
+  MEMORY_FITS,
+  memoryOf,
+  memoryState,
+  ownMemoryOf,
+  type BoxMemory,
+  type BoxMemoryView,
+} from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import { SAVE_TEXTS } from "./ui-texts";
@@ -21,21 +30,30 @@ export function memoryChoices(host: number | null, now: BoxMemory | null): BoxMe
   return BOX_MEMORY.filter((memory) => host === null || memory * GB <= host || memory === now);
 }
 
-/** The opened row's line: how much the box may use, and what is still to come where the running box differs. */
-export function memoryLine(settings: BoxSettings, { held }: BoxMemoryView, name: string): string {
+/**
+ * The opened row's line: how much the box may use, and where the running box does not have that limit, or it can't be told,
+ * what it has and what comes next. A box that does not run has nothing to say of but the choice.
+ */
+export function memoryLine(settings: BoxSettings, { host, running }: BoxMemoryView, name: string): string {
   const wanted = memoryOf(settings, name);
-  const late = held.find((box) => box.name === name);
-  if (late === undefined) return ownMemoryOf(settings, name) === null ? T.upTo(wanted) : T.ownUpTo(wanted);
-  return late.why === "inUse" ? T.inUse(inGb(late.has), wanted, inGb(late.uses)) : T.refused(inGb(late.has), wanted);
+  const box = running.find((at) => at.name === name);
+  const state = box === undefined ? "set" : memoryState(box, wanted, host);
+  if (state === "set") return ownMemoryOf(settings, name) === null ? T.upTo(wanted) : T.ownUpTo(wanted);
+  if (box === undefined || box.now === null) return T.unknown(wanted);
+  const has = inGb(box.now.has);
+  if (state === "inUse") return T.inUse(has, wanted, inGb(box.now.uses), inGb(wanted * GB * MEMORY_FITS));
+  return state === "refused" ? T.refused(has, wanted) : T.soon(has, wanted);
 }
 
 export interface MemoryDialog {
   title: string;
+  /** What the limit does. */
   text: string;
   /** The limit for all boxes (`memory` null) first, then each to choose from. */
   choices: Array<{ memory: BoxMemory | null; label: string }>;
   current: BoxMemory | null;
-  hint: string;
+  /** When it holds, and what a full box keeps. */
+  facts: Array<{ label: string; value: string }>;
   confirm: string;
   working: string;
 }
@@ -51,7 +69,7 @@ export function memoryDialog(settings: BoxSettings, host: number | null, name: s
       ...memoryChoices(host, current).map((memory) => ({ memory, label: T.size(memory) })),
     ],
     current,
-    hint: T.running,
+    facts: [...T.goes],
     confirm: SAVE_TEXTS.saveButton,
     working: SAVE_TEXTS.saving,
   };

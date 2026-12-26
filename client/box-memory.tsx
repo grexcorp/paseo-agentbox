@@ -6,7 +6,7 @@ import type { BoxSettings } from "../shared/box-settings";
 import { memoryDialog, withOwnMemory } from "./box-memory-view";
 import { useDialogWrite } from "./dialog-write";
 import { SPACE } from "./shapes";
-import { Choice, Dialog, DialogButtons, DialogText } from "./visuals";
+import { Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 
 /** The memory one box may use: as all boxes, or a limit of its own. Saved in the boxes' settings, which the daemon applies. */
 export function MemoryModal({
@@ -47,7 +47,7 @@ export function MemoryModal({
           />
         ))}
       </View>
-      <DialogText text={dialog.hint} tone="quiet" theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
       <DialogButtons
         confirm={dialog.confirm}
         work={{ word: dialog.working, now: busy }}

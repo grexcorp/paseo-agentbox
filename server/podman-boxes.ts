@@ -98,6 +98,28 @@ export function podmanStateArgv(action: "stop" | "start", name: string): PodmanA
   return podman([action, containerName(name)]);
 }
 
+/** Asks where the control groups of the running boxes `names` stand, a line each (`boxCgroupsFromPodman`). Pure. */
+export function podmanCgroupsArgv(names: readonly string[]): PodmanArgv {
+  return podman(["container", "inspect", "--format={{.Name}} {{.State.CgroupPath}}", ...names.map(containerName)]);
+}
+
+/** A path below the kernel's folder of control groups that ends at the group Podman made for one container. */
+const CGROUP_PATH = /^(?:\/[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*)*\/libpod-(?:payload-)?[0-9a-f]{64}(?:\.scope)?$/;
+
+/**
+ * The control group of each box in the output of `podmanCgroupsArgv`, by box name. A box without a group of its own is
+ * left out: one that does not run has none, and where Podman can make none, the path is of the group Podman runs in. Pure.
+ */
+export function boxCgroupsFromPodman(stdout: string): Map<string, string> {
+  const groups = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const [container = "", path = "", ...more] = line.trim().split(" ");
+    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
+    if (more.length === 0 && BOX_NAME_PATTERN.test(name) && CGROUP_PATH.test(path)) groups.set(name, path);
+  }
+  return groups;
+}
+
 /** Lets the box's paused container go on, as Podman stops none that is paused. Pure. */
 export function podmanUnpauseArgv(name: string): PodmanArgv {
   return podman(["unpause", containerName(name)]);
@@ -316,38 +338,6 @@ export function podmanMemoryArgv(name: string, memory: BoxMemory): PodmanArgv {
     BOX_PIDS,
     containerName(name),
   ]);
-}
-
-/** What the running containers use and may use of the memory, a line each (`boxStatsFromPodman`). */
-export const PODMAN_STATS_ARGV: PodmanArgv = podman([
-  "stats",
-  "--no-stream",
-  "--no-reset",
-  "--format",
-  "{{.Name}} {{.ContainerStats.MemUsage}} {{.ContainerStats.MemLimit}}",
-]);
-
-/** What a running box uses of the memory and its limit, in bytes. */
-export interface BoxStats {
-  uses: number;
-  limit: number;
-}
-
-/**
- * The running boxes in the output of `PODMAN_STATS_ARGV`, by box name. A line that is not such a one, of another container
- * or with a number that is none, is left out. `uses` is what the box's programs hold, without the files the kernel keeps in
- * memory and gives back by itself; `limit` is the host's memory where the box's is higher. Pure.
- */
-export function boxStatsFromPodman(stdout: string): Map<string, BoxStats> {
-  const stats = new Map<string, BoxStats>();
-  for (const line of stdout.split("\n")) {
-    const [container = "", ...numbers] = line.trim().split(" ");
-    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
-    const [uses, limit] = numbers.map((number) => (/^[0-9]{1,15}$/.test(number) ? Number(number) : undefined));
-    if (!BOX_NAME_PATTERN.test(name) || numbers.length !== 2 || uses === undefined || limit === undefined) continue;
-    stats.set(name, { uses, limit });
-  }
-  return stats;
 }
 
 /**

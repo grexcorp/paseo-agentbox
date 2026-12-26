@@ -315,11 +315,11 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).

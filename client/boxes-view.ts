@@ -117,8 +117,8 @@ export function refusalOf<Reason extends CallRefusal["reason"] = never>(
 }
 
 /**
- * How often the list is read: every 2 s while a job runs, its end is not in the list yet or an update moves
- * (`updatesMove`), else every minute.
+ * How often the list is read: every 2 s while a job runs, its end is not in the list yet, an update moves
+ * (`updatesMove`) or a running box gets its new memory limit soon, else every minute.
  */
 export const POLL_FAST_MS = 2_000;
 export const POLL_MS = 60_000;
@@ -126,7 +126,8 @@ export const POLL_MS = 60_000;
 export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
-  if (answer.value.image?.job?.state === "running" || updatesMove(answer.value.updates)) return POLL_FAST_MS;
+  const { image, updates, memory } = answer.value;
+  if (image?.job?.state === "running" || updatesMove(updates) || memory.moving) return POLL_FAST_MS;
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 

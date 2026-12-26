@@ -140,6 +140,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
+  /** Where the kernel shows the boxes' control groups (`server/box-cgroup.ts`), for tests. */
+  boxCgroups?: string;
   /** The host user's login shell and home folder, for box mode's setup; from the system's user list by default. */
   hostUser?: () => HostUser;
   /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
@@ -294,6 +296,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     previews: previewsNow,
     weekly: weeklyNow,
     memory: memoryNow,
+    cgroups: deps.boxCgroups,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
     npm: fetch,

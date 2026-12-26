@@ -298,8 +298,7 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
  * that is not known; `weekly` is the weekly update's last and next time, null likewise.
- * `memory` is the host's memory and the running boxes that do not have the limit chosen for them yet
- * (`shared/box-memory.ts`).
+ * `memory` is the host's memory and what each running box uses and may use of it (`shared/box-memory.ts`).
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */

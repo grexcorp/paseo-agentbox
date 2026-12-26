@@ -76,6 +76,8 @@ export interface BoxesOptions {
   memory?: (() => Promise<MemoryChoice | null>) | undefined;
   /** The host's memory in bytes, for tests; read by default. */
   hostMemory?: (() => number) | undefined;
+  /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
+  cgroups?: string | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
@@ -171,6 +173,7 @@ export class Boxes {
       lifetime,
       log,
       hostMemory: options.hostMemory,
+      cgroups: options.cgroups,
     });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
@@ -197,7 +200,7 @@ export class Boxes {
       log,
       ended: (job, outcome) => {
         this.updates.ended(job, outcome);
-        this.memory.soon();
+        this.memory.ended(job.name);
       },
       ...timing,
     });
@@ -246,7 +249,7 @@ export class Boxes {
       ),
     );
     const weekly = await this.weekly.answer();
-    const memory = await this.memory.answer();
+    const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer();
     const jobs = this.actions.list();

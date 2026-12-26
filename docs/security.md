@@ -220,7 +220,7 @@ daemon's password can send `rm` with `data: true` to the action RPC directly, an
 
 The memory a box may use comes from the boxes' settings, which everyone with the app can change too. The daemon takes only one
 of its fixed numbers (invariant B44), and a box can't change its own. A high number lets one box slow down the whole host, a
-low one makes programs in a box end; neither opens a way out of a box.
+low one can make programs in a box end; neither opens a way out of a box.
 
 <a id="box-output"></a>
 

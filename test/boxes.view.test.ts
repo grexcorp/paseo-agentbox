@@ -86,7 +86,7 @@ import {
 } from "../shared/box-updates";
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
-import { BOX_MEMORY, GB, type BoxMemory, type HeldMemory } from "../shared/box-memory";
+import { BOX_MEMORY, GB, type BoxMemory, type RunningMemory } from "../shared/box-memory";
 import { memoryChoices, memoryDialog, withOwnMemory } from "../client/box-memory-view";
 import { boxSettingsSchema, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
@@ -152,7 +152,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], failures: [] },
     weekly: null,
-    memory: { host: 64 * GB, held: [] },
+    memory: { host: 64 * GB, running: [], moving: false },
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -441,27 +441,46 @@ test("B197: a box with another number of previews than set says so in its opened
     assert.deepEqual(says(patch, set), []);
 });
 
-test("B246: an opened row says how much memory its box may use, why a running box does not have a new limit yet, and nothing while the settings are not read", () => {
-  const says = (settings: BoxSettings | null, held: HeldMemory[] = [], boxes = [box("web-shop"), box("research")]) => {
-    const list = answer(boxes, { memory: { host: 32 * GB, held } });
+test("B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what comes next; nothing while the settings are not read", () => {
+  const says = (
+    settings: BoxSettings | null,
+    running: RunningMemory[] = [],
+    boxes = [box("web-shop"), box("research")],
+  ) => {
+    const list = answer(boxes, { memory: { host: 32 * GB, running, moving: false } });
     const view = boxesView(PROJECTS, list, undefined, undefined, settings);
     const row = view.projects[0]!;
     return { line: fact(row, "Memory"), acts: row.buttons.flatMap(({ act }) => (act?.kind === "memory" ? [act] : [])) };
   };
   const set = (memory: BoxMemory, ownMemory: Record<string, BoxMemory> = {}): BoxSettings =>
     boxSettingsSchema.parse({ memory, ownMemory });
-  const acts = [{ kind: "memory", name: "web-shop", title: "Web shop" }];
-  assert.deepEqual(says(set(6)), { line: ["Up to 6 GB"], acts });
-  assert.deepEqual(says(set(6, { "web-shop": 12, research: 2 })), { line: ["Up to 12 GB, set for this box"], acts });
-  const late = (why: HeldMemory["why"]): HeldMemory[] => [
-    { name: "research", has: 2 * GB, uses: GB, why },
-    { name: "web-shop", has: 6 * GB, uses: 5.23 * GB, why },
+  const web = (has: number, uses: number, refused: BoxMemory | null = null): RunningMemory[] => [
+    { name: "research", now: { has: 2 * GB, uses: GB }, refused: 4 },
+    { name: "web-shop", now: { has: has * GB, uses: uses * GB }, refused },
   ];
-  assert.deepEqual(says(set(4), late("inUse")).line, [
-    "Up to 6 GB for now: with 5.2 GB in use, the box is too full for 4 GB. The limit changes by itself once it uses less.",
+  const acts = [{ kind: "memory", name: "web-shop", title: "Web shop" }];
+  assert.deepEqual(says(set(6), web(6, 1)), { line: ["Up to 6 GB"], acts });
+  assert.deepEqual(says(set(6, { "web-shop": 12, research: 2 }), web(12, 1)), {
+    line: ["Up to 12 GB, set for this box"],
+    acts,
+  });
+  // A limit above the host's memory is as good as the host's.
+  assert.deepEqual(says(set(48), web(32, 30)).line, ["Up to 48 GB"]);
+  // A box that does not run.
+  assert.deepEqual(says(set(6)).line, ["Up to 6 GB"]);
+  assert.deepEqual(says(set(4), web(6, 5.23, 4)).line, [
+    "Up to 6 GB for now: with 5.2 GB in use, the box is too full for 4 GB. It gets 4 GB by itself once it uses less than 3.2 GB, such as after a restart.",
   ]);
-  assert.deepEqual(says(set(4), late("refused")).line, [
+  assert.deepEqual(says(set(4), web(6, 1, 4)).line, [
     "Up to 6 GB for now: Podman couldn't change the running box. Choose Set Up Again… to get 4 GB.",
+  ]);
+  // Chosen since that answer: neither what was refused before nor a full box says anything of the new number.
+  for (const uses of [1, 5.23])
+    assert.deepEqual(says(set(8), web(6, uses, 4)).line, [
+      "Up to 6 GB for now. The running box gets 8 GB within a minute.",
+    ]);
+  assert.deepEqual(says(set(8), [{ name: "web-shop", now: null, refused: null }]).line, [
+    "Up to 8 GB is chosen. What the running box has can't be read right now.",
   ]);
   assert.deepEqual(says(null), { line: [], acts: [] });
   // A project without a box has none to say it of.
@@ -475,7 +494,7 @@ test("B246: the limits to choose from end at the host's memory, but the one chos
   assert.deepEqual(memoryChoices(GB, 6), [6]);
   const saved: BoxSettings = { ...DEFAULT_BOX_SETTINGS, previews: 3, memory: 8, ownMemory: { shop: 2 } };
   const web = memoryDialog(saved, 8 * GB, "web", "Web");
-  assert.equal(web.title, "Memory of “Web”");
+  assert.equal(web.title, "Change Memory of “Web”");
   assert.deepEqual(
     web.choices.map(({ memory, label }) => [memory, label]),
     [
@@ -663,6 +682,8 @@ test("B19: the list is read every 2 seconds while a job runs, has ended after th
   );
   assert.equal(pollMs(answer([], { jobs: [job("web-shop", { endedAt: iso(CHECKED) })] }), NO_TAB_STATE), 2_000);
   assert.equal(pollMs(answer([]), tab({ pending: new Map([["web-shop", "stop"]]) })), 2_000);
+  // A running box gets its new memory limit soon (B44).
+  assert.equal(pollMs(answer([], { memory: { host: GB, running: [], moving: true } }), NO_TAB_STATE), 2_000);
   assert.equal(
     boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { state: "running", endedAt: null })] })).pollMs,
     2_000,
@@ -3747,10 +3768,7 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     { title: move.title, text: move.hint },
     { title: edit.title, text: edit.intro },
     { title: edit.title, text: edit.goes! },
-    ...[memoryDialog(DEFAULT_BOX_SETTINGS, null, "web-shop", "Web shop")].flatMap(({ title, text, hint }) => [
-      { title, text },
-      { title, text: hint },
-    ]),
+    ...[memoryDialog(DEFAULT_BOX_SETTINGS, null, "web-shop", "Web shop")].map(({ title, text }) => ({ title, text })),
   ];
   for (const { title, text } of [...asks, ...tells]) {
     const count = text.match(/[.!?](?=\s|$)/g)?.length ?? 0;

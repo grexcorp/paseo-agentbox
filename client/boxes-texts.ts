@@ -198,7 +198,7 @@ export const BOX_TEXTS = {
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
     memory: "Memory per box",
-    memoryHint: "The most a box may use; running boxes get it without a restart",
+    memoryHint: "For running boxes too; a box with a limit of its own keeps it",
     notSaved: "The setting wasn't saved. Try again.",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
@@ -234,7 +234,7 @@ export const BOX_TEXTS = {
       working: "Saving…",
     },
     unread: "The settings can't be read",
-    unreadHint: `Until then no weekly update; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB of memory`,
+    unreadHint: `No weekly update; a box made or set up again gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
     reload: "Reload",
     restore: "Restore the default settings",
     restoreHint: `Back to 1 preview address, no weekly update and ${DEFAULT_BOX_MEMORY} GB of memory per box`,
@@ -255,17 +255,22 @@ export const BOX_TEXTS = {
     size: (gb: number) => `${gb} GB`,
     upTo: (gb: number) => `Up to ${gb} GB`,
     ownUpTo: (gb: number) => `Up to ${gb} GB, set for this box`,
-    /** The running box uses too much for its new limit, a lower one. */
-    inUse: (has: string, gb: number, uses: string) =>
-      `Up to ${has} for now: with ${uses} in use, the box is too full for ${gb} GB. The limit changes by itself once it uses less.`,
+    /** The running box uses too much for its new limit, a lower one, which it gets below `fits`. */
+    inUse: (has: string, gb: number, uses: string, fits: string) =>
+      `Up to ${has} for now: with ${uses} in use, the box is too full for ${gb} GB. It gets ${gb} GB by itself once it uses less than ${fits}, such as after a restart.`,
     /** Podman did not change the running box. */
     refused: (has: string, gb: number) =>
       `Up to ${has} for now: Podman couldn't change the running box. Choose Set Up Again… to get ${gb} GB.`,
-    dialogTitle: (title: string) => `Memory of ${quoted(title)}`,
+    /** The daemon's next look at the running boxes changes it. */
+    soon: (has: string, gb: number) => `Up to ${has} for now. The running box gets ${gb} GB within a minute.`,
+    unknown: (gb: number) => `Up to ${gb} GB is chosen. What the running box has can't be read right now.`,
+    dialogTitle: (title: string) => `Change Memory of ${quoted(title)}`,
     what: "The most memory everything in this box may use together; nothing is reserved. At its limit the box gets slow, and then Linux ends a program in it.",
     asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
-    running:
-      "A running box gets it within seconds, without a restart. If it uses too much for a lower limit, it keeps the old one until it uses less.",
+    goes: [
+      { label: "A running box", value: "Gets it within seconds; with Podman before 4.4 only with Set Up Again…" },
+      { label: "A full box", value: "Keeps its old limit until it uses less than four fifths of the new one" },
+    ],
   },
 
   facts: {

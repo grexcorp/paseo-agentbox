@@ -1,6 +1,6 @@
 // Invariant B44 with a real rootless Podman, the host user's and over its socket as in box mode: what a box may use of the
-// memory is read and changed while it runs, with the plugin's own argvs (`PODMAN_STATS_ARGV`, `podmanMemoryArgv`), nothing
-// in the box ends, and its other limits stay. The box is made with `podmanRunArgv`, a small image in place of
+// memory is read from its control group (`podmanCgroupsArgv`, `readBoxUse`) and changed while it runs (`podmanMemoryArgv`),
+// nothing in the box ends, and its other limits stay. The box is made with `podmanRunArgv`, a small image in place of
 // `BOX_IMAGE`. Fails, never skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job
 // `box-mode-tests`.
 import { randomUUID } from "node:crypto";
@@ -10,15 +10,16 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BOX_IMAGE } from "../../server/box-image";
+import { readBoxUse } from "../../server/box-cgroup";
 import { writeSeccompProfile } from "../../server/box-seccomp";
 import { DataFolder } from "../../server/data-dir";
 import {
-  boxStatsFromPodman,
+  boxCgroupsFromPodman,
   containerName,
+  podmanCgroupsArgv,
   podmanMemoryArgv,
   podmanRunArgv,
   podmanStateArgv,
-  PODMAN_STATS_ARGV,
 } from "../../server/podman-boxes";
 import { GB } from "../../shared/box-memory";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
@@ -28,9 +29,11 @@ import { NODE_IMAGE, sh, testPreviewPort } from "./daemon";
 
 const NAMES = [`b246-local-${process.pid}`, `b246-socket-${process.pid}`];
 const MB = 1024 ** 2;
-/** What the box's one program holds: memory of its own, which the kernel can't give back. */
-const HOLDS = 200 * MB;
-const PROGRAM = `const held = Buffer.alloc(${HOLDS}, 1); setInterval(() => held.length, 1000);`;
+/** What the box's one program holds, which the kernel can't take back: memory of its own, and some it shares. */
+const [OWN, SHARED] = [200 * MB, 50 * MB];
+const HOLDS = OWN + SHARED;
+const PROGRAM = `const held = Buffer.alloc(${OWN}, 1);
+require("fs").writeFileSync("/dev/shm/shared", Buffer.alloc(${SHARED}, 1)); setInterval(() => held.length, 1000);`;
 let base = "";
 let socket = "";
 let service: ChildProcess | undefined;
@@ -77,7 +80,10 @@ test("B246 with a real Podman, the host user's and its socket: a running box's m
     assert.equal(argv.at(-1), BOX_IMAGE);
     podman([...argv.slice(0, -1), NODE_IMAGE, "node", "-e", PROGRAM]);
 
-    const stats = () => boxStatsFromPodman(podman(PODMAN_STATS_ARGV)).get(name);
+    const use = async () => {
+      const group = boxCgroupsFromPodman(podman(podmanCgroupsArgv([name]))).get(name);
+      return group === undefined ? null : await readBoxUse(group);
+    };
     /** What the kernel holds the box to, as the box itself reads it: the memory, the swap beside it, the processes. */
     const limits = () =>
       podman([
@@ -92,14 +98,16 @@ test("B246 with a real Podman, the host user's and its socket: a running box's m
     const started = () =>
       podman(["container", "inspect", "--format={{.State.StartedAt}} {{.State.Pid}}", containerName(name)]);
 
-    await until(() => (stats()?.uses ?? 0) >= HOLDS, "the box's program holds its memory", { timeoutMs: 30_000 });
-    assert.equal(stats()!.limit, 2 * GB);
-    assert.ok(stats()!.uses < 2 * HOLDS, `uses ${stats()!.uses}`);
+    await until(async () => ((await use())?.uses ?? 0) >= HOLDS, "the box's program holds its memory", {
+      timeoutMs: 30_000,
+    });
+    assert.equal((await use())!.limit, 2 * GB);
+    assert.ok((await use())!.uses < 2 * HOLDS);
     const [, pids, swap] = limits();
     const before = started();
     for (const memory of [4, 2] as const) {
       podman(podmanMemoryArgv(name, memory));
-      assert.equal(stats()!.limit, memory * GB);
+      assert.equal((await use())!.limit, memory * GB);
       const [now, pidsNow, swapNow] = limits();
       assert.equal(now, String(memory * GB));
       assert.equal(pidsNow, pids);
@@ -107,14 +115,14 @@ test("B246 with a real Podman, the host user's and its socket: a running box's m
     }
     assert.equal(pids, "4096");
     assert.equal(started(), before);
-    assert.ok(stats()!.uses >= HOLDS);
+    assert.ok((await use())!.uses >= HOLDS);
 
-    // Stopped, it is in no line; started again, whatever limit Podman gives it then, it gets the one chosen.
+    // Stopped, it has no control group; started again, whatever limit Podman gives it then, it gets the one chosen.
     podman(podmanMemoryArgv(name, 4));
     podman(["stop", "--time=0", containerName(name)]);
-    assert.equal(stats(), undefined);
+    assert.equal(await use(), null);
     podman(podmanStateArgv("start", name));
     podman(podmanMemoryArgv(name, 4));
-    assert.equal(stats()!.limit, 4 * GB);
+    assert.equal((await use())!.limit, 4 * GB);
   }
 });

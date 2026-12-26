@@ -27,8 +27,9 @@
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
-// `stats` prints the file $XDG_RUNTIME_DIR/podman-stats, a line `<container> <bytes used> <limit in bytes>` each, and an
-// `update` that ends 0 writes the limit of its `--memory` (in g) there for its container.
+// `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
+// (`<container> <path>`), and an `update` that ends 0 writes the limit of its `--memory` (in g) into `memory.max` of that
+// group below $XDG_RUNTIME_DIR/cgroup.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
@@ -146,6 +147,8 @@ const containers = () =>
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+/** The control groups of the file podman-cgroups, by container. */
+const cgroupLines = () => new Map((read("podman-cgroups") ?? "").split("\n").map((line) => line.split(" ")));
 /** Waits `ms`, with nothing else going on in this program. */
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // Changes the containers to what `change` makes of them now, one start of this program after another: two boxes are
@@ -237,22 +240,20 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
       `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
     );
   rmSync(join(dir, "podman-top-once"), { force: true });
-} else if (args[0] === "stats") {
-  if (failing("stats")) process.exitCode = 125;
-  else process.stdout.write(read("podman-stats") ?? "");
+} else if (args[0] === "container" && option("format") === "{{.Name}} {{.State.CgroupPath}}") {
+  const groups = cgroupLines();
+  if (failing("container")) process.exitCode = 125;
+  else for (const name of args.slice(3)) process.stdout.write(`${name} ${groups.get(name) ?? ""}\n`);
 } else if (args[0] === "update") {
+  const group = cgroupLines().get(args.at(-1));
   if (failing("update")) {
     process.stderr.write(`Error: unknown flag: --pids-limit ${MARKER}\n`);
     process.exitCode = 125;
-  } else {
-    const limit = parseInt(args[args.indexOf("--memory") + 1], 10) * 1024 ** 3;
-    const lines = (read("podman-stats") ?? "").split("\n").filter(Boolean);
-    const next = lines.map((line) => {
-      const [name, uses] = line.split(" ");
-      return name === args.at(-1) ? `${name} ${uses} ${limit}` : line;
-    });
-    writeFileSync(join(dir, "podman-stats"), `${next.join("\n")}\n`);
-  }
+  } else if (group !== undefined)
+    writeFileSync(
+      join(dir, "cgroup", group, "memory.max"),
+      `${parseInt(args[args.indexOf("--memory") + 1], 10) * 1024 ** 3}\n`,
+    );
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))
