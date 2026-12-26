@@ -552,9 +552,8 @@ test("B46: of the chats only those come back that are missing; none is changed o
     stays: 0,
   });
   b.restore(id, ["chats"]);
-  const chats = b.at("home/.claude/projects/-p");
-  assert.deepEqual(readdirSync(chats).sort(), ["one.jsonl", "three.jsonl", "two.jsonl"]);
-  assert.equal(readFileSync(join(chats, "one.jsonl"), "utf8"), "12");
+  assert.deepEqual(readdirSync(b.at("home/.claude/projects/-p")).sort(), ["one.jsonl", "three.jsonl", "two.jsonl"]);
+  assert.equal(b.text("home/.claude/projects/-p/one.jsonl"), "12");
   assert.equal(b.text("home/.codex/sessions/2026/x.jsonl"), "1");
 });
 
