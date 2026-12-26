@@ -1016,7 +1016,7 @@ export function forceDialog(action: Forceable, name: string): ConfirmDialog | nu
   const forced = request({ action, name, force: true });
   if (forced === null) return null;
   return {
-    title: BOX_TEXTS.forceTitle[action](called(name)),
+    title: BOX_TEXTS.forceTitle(action, called(name)),
     text: BOX_TEXTS.forceWhat[action],
     facts: BOX_TEXTS.forceFacts,
     confirm: BOX_TEXTS.forceConfirm[action],

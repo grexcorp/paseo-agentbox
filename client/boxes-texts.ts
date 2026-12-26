@@ -421,10 +421,8 @@ export const BOX_TEXTS = {
     { label: "No", value: "The old folder gets another name and stays; nothing is deleted" },
   ],
 
-  forceTitle: {
-    stop: (name) => `Force Stop ${quoted(name)}`,
-    restart: (name) => `Force Restart ${quoted(name)}`,
-  } satisfies Record<Forceable, (name: string) => string>,
+  forceTitle: (action: Forceable, name: string) =>
+    action === "stop" ? `Force Stop ${quoted(name)}` : `Force Restart ${quoted(name)}`,
   forceWhat: {
     stop: "Everything that runs in the box ends, also in the middle of its work. Then the box stops.",
     restart: "Everything that runs in the box ends, also in the middle of its work. Then the box starts again.",
