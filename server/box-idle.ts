@@ -49,6 +49,8 @@ interface Fetches {
   under: number;
   /** How many there were, so a look sees one that came and went while it read. */
   begun: number;
+  /** Whether a killed session's file was there before them already: one after them says nothing of theirs. */
+  left: boolean;
   /** Until when a change of the box's sessions is still the last one's, whose file goes after it was killed. */
   until: number;
 }
@@ -83,7 +85,7 @@ export class BoxIdle {
    * box's sessions while it runs counts as its own; a session that is there before or after it, or was, is a use.
    */
   async fetch<T>(name: string, work: () => Promise<T>): Promise<T> {
-    const own = this.fetches.get(name) ?? { under: 0, begun: 0, until: 0 };
+    const own = this.fetches.get(name) ?? { under: 0, begun: 0, left: false, until: 0 };
     this.fetches.set(name, own);
     own.begun++;
     if (own.under++ === 0) await this.before(name, own);
@@ -98,8 +100,11 @@ export class BoxIdle {
     const box = this.idle.get(name);
     if (box === undefined) return;
     const seen = await sessionsOf(this.options.stateFolder(name));
+    // Within its time it is the last fetch's file, which may still be there: this one's time takes over.
+    const last = this.registration.time.now() < own.until;
+    own.left = seen?.left === true && !last;
     if (this.idle.get(name) !== box) return;
-    const same = seen?.last === box.last || this.registration.time.now() < own.until;
+    const same = seen?.last === box.last || last;
     if (seen === null || seen.held || !same) this.used(name);
   }
 
@@ -110,7 +115,7 @@ export class BoxIdle {
     if (this.idle.get(name) !== box) return;
     if (seen === null || seen.held) return this.used(name);
     box.last = seen.last;
-    own.until = seen.left ? this.registration.time.now() + FILE_GOES_MS : 0;
+    own.until = seen.left && !own.left ? this.registration.time.now() + FILE_GOES_MS : 0;
   }
 
   /** A job on the box `name` ended so, `idle` one this began. */
@@ -194,11 +199,11 @@ export class BoxIdle {
     if (own !== undefined && (own.under > 0 || own.begun !== begun)) return null;
     const box = this.idle.get(name);
     const now = this.registration.time.now();
-    if (box !== undefined && seen !== null && own !== undefined && now < own.until) {
-      box.last = seen.last;
+    const stop = this.stops.get(name);
+    if (seen !== null && own !== undefined && now < own.until) {
+      for (const one of [box, stop]) if (one !== undefined) one.last = seen.last;
       if (!seen.left) own.until = 0;
     }
-    const stop = this.stops.get(name);
     if (stop !== undefined && stop.at !== null && seen !== null && (seen.held || seen.last !== stop.last))
       this.stops.delete(name);
     if (box !== undefined && seen !== null && !seen.held && seen.last === box.last) return box;

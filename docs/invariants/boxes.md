@@ -1842,7 +1842,7 @@ In doubt a box runs on.
   Its time also begins anew with a session between two looks (the time of its `sessions/` folder), a call for its files (B43), a Git command of the app's, and each job of the plugin's on it, but one that only found it in use, as an update that waits for it does every few minutes.
 - **No use** are programs without a session: a stop ends them, as it frees the host from them.
   Nor is Paseo's own fetch, which runs in the box every 15 minutes while a workspace is open: `AppGit` runs it through `Boxes.fetch`, and the time goes on over it.
-  The sessions are looked at right before and after a fetch, so only one that began and ended while it ran, or in the moment until the file of a killed one is gone, is taken for its own.
+  The sessions are looked at right before and after a fetch, so only one that began and ended while it ran is taken for its own, or after one that was killed, until a look finds the file of its session gone.
   None begins in a box that is being stopped, as it would start it again.
 - **When.** A look per minute (`IDLE_LOOK_MS`, `server/box-idle.ts`) reads the session files only; Podman is asked only once a box's hours are over, and for one that stands still already once in that time.
   The time counts from the first look that found the box without a session: the plugin's start, or the setting turned on, begins it anew. Fewer hours chosen count what has passed.

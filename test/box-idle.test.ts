@@ -219,6 +219,14 @@ test("B48: a session in the same minute as a fetch of Paseo's own is a use, also
     if (when === "after") w.brief("web");
     await anew(w, when);
   }
+  // A file a crash left long ago says nothing of the fetches since.
+  const old = looks({ web: "running" }, after(1));
+  old.kill("web");
+  await old.look();
+  await old.pass(50 / LOOKS);
+  await fetch(old);
+  old.brief("web");
+  await anew(old, "beside an old file");
   const unread = looks({ web: "running" }, after(1));
   await unread.look();
   unread.now.choice = null;
@@ -363,6 +371,17 @@ test("B48: the answer names a box as stopped when idle while it stands still, un
     await used.look();
     assert.deepEqual(used.answer(), [], `${looked} looks after its stop`);
   }
+  // The file of a fetch killed right before goes only after the stop: nobody was in the box.
+  const cut = looks({ web: "running" }, after(1));
+  await cut.look();
+  await cut.pass(1 - 1 / LOOKS);
+  await cut.idle.fetch("web", async () => cut.kill("web"));
+  await cut.look();
+  assert.deepEqual(cut.stopped(), ["web"]);
+  cut.done("web");
+  cut.cleared("web");
+  await cut.look();
+  assert.equal(cut.answer().length, 1);
   const other = await stopped();
   other.idle.ended("web", "done", false);
   assert.deepEqual(other.answer(), []);
