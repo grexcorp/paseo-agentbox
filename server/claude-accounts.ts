@@ -530,8 +530,23 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return round;
   }
 
+  /**
+   * Whether an agent waits, to go on by itself, for an account of which the checks tell neither that it has room nor until
+   * when it is at its limit, as when they failed since the gateway address changed: no check just after a reset is planned
+   * then (`planResetCheck`).
+   */
+  const waitsUnseen = () =>
+    settings.autoSwitch &&
+    Object.keys(store.waiting()).length > 0 &&
+    settings.accounts.some(({ name }) =>
+      [null, ...modelsInUse()].some((model) => {
+        const { kind } = accountState(limitHistory(name, model), now());
+        return kind !== "ok" && kind !== "limited";
+      }),
+    );
+
   lifetime.every(CHECK_EVERY_MS, () => {
-    if (settings.probe && settings.gatewayUrl) void runRound();
+    if ((settings.probe || waitsUnseen()) && settings.gatewayUrl) void runRound();
   });
   /** Once, after the first settings applied: plans the checks after a reset still to come, and checks every account. */
   function beginChecks(): void {
@@ -964,7 +979,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * to go on; at most once per cooldown. With every account full it waits for one with room.
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
    * it failed. For an agent whose model has limits of its own, the accounts it may move to are
-   * checked with that model first, as at an open: Paseo may name the model only now. A switch's
+   * checked with that model first, as at an open: Paseo may name the model only now; and one without
+   * any check gets its first. A switch's
    * reopening, and what is recorded and told of it, runs as background work the stop counts, so the
    * hook answers once the move is decided.
    */
@@ -974,23 +990,35 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const from = record.account;
     const before = changesOf(agentId);
     const model = await step("turn: model", learnModel(paseo, agentId));
-    // A check of its own after the failure, and one with its model, whose own limit the general
-    // check does not show; agents that stop at once share them.
-    await step("turn: check", Promise.all([check(from, 0), model ? check(from, 0, model) : null]));
-    if (
-      settings.autoSwitch &&
-      model &&
-      stateFor(store.histories(), from, now(), { model, checks: store.modelChecks() }).kind === "limited"
-    ) {
-      // Only a check with its model shows whether another account has room for it.
-      const others = settings.accounts.filter((a) => a.autoSelect && a.name !== from).map((a) => a.name);
+    const began = now();
+    let asked: string | null = null;
+    while (asked !== settings.gatewayUrl && !lifetime.begun) {
+      // Once more after a change of the address, as the checks from before it are gone then (`keepGateway`): each is made at
+      // the one set now, unless it was meanwhile.
+      const age = asked === null ? 0 : now() - began + 1;
+      asked = settings.gatewayUrl;
+      // A check of its own after the failure, and one with its model, whose own limit the general
+      // check does not show; agents that stop at once share them.
+      await step("turn: check", Promise.all([check(from, age), model ? check(from, age, model) : null]));
+      const view = model ? { model, checks: store.modelChecks() } : null;
+      if (!settings.autoSwitch || stateFor(store.histories(), from, now(), view).kind !== "limited") continue;
+      // Only a check with its model shows whether another account has room for it, and only a check at all whether one has
+      // room that has none yet, as after a change of the address.
+      const others = settings.accounts
+        .filter((a) => a.autoSelect && a.name !== from)
+        .flatMap(({ name }) => [
+          ...(store.history(name).length === 0 ? [{ name, of: null }] : []),
+          ...(model ? [{ name, of: model }] : []),
+        ]);
       await step(
-        "turn: check the others with the model",
+        "turn: check the others",
         Promise.all(
-          others.map((name) =>
-            check(name, roundAge(name, model, CHECK_EVERY_MS - MINUTE), model).catch((error: unknown) =>
+          others.map(({ name, of }) =>
+            check(name, roundAge(name, of, CHECK_EVERY_MS - MINUTE), of).catch((error: unknown) =>
               log(
-                logLine`could not check Claude account ${outside(name)} with ${outside(model)} after agent ${outside(agentId)} stopped: ${failure(error)}`,
+                of
+                  ? logLine`could not check Claude account ${outside(name)} with ${outside(of)} after agent ${outside(agentId)} stopped: ${failure(error)}`
+                  : logLine`could not check Claude account ${outside(name)} after agent ${outside(agentId)} stopped: ${failure(error)}`,
               ),
             ),
           ),

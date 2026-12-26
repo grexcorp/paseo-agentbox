@@ -114,7 +114,9 @@ have room only while the general check finds room.
 
 The checks run one account after the other, every 10 minutes while *Check the usage every 10 minutes* is on and
 a gateway address is set, and once at start. With another gateway address the checks made at the one before no longer
-count; every account is checked at once then, unless both the timed checks and automatic switching are off. Each round checks every account, also one at its limit, as it may
+count; every account is checked at once then, unless both the timed checks and automatic switching are off. With the timed
+checks off a round runs all the same every 10 minutes while an agent waits for an account of which no check says that it has
+room or until when it is at its limit, as while a new gateway fails. Each round checks every account, also one at its limit, as it may
 have been reset early (a refusal uses up nothing), and with each model agents use now. The head of *Accounts* says when
 they were last checked; *Check Again* beside it checks all of them at once.
 

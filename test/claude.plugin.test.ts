@@ -457,10 +457,80 @@ test("C1: a gateway address set while the check after a failed turn runs does no
     held.forEach((answer) => answer());
     await turn;
     await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
+    const full = run.h.notifications.filter(({ title }) => /at their limit/.test(title));
+    assert.deepEqual(full, [], "the other account is checked at the new address before all are called full");
   } finally {
     held.forEach((answer) => answer());
     await run.stop();
   }
+});
+
+test("C1: a gateway address set while the other accounts are checked with the agent's model does not leave the agent at its limit without a word", async () => {
+  const holds = new Set(["old b with the model", "new a", "new a with the model"]);
+  const held = new Map<string, () => void>();
+  const answered: string[] = [];
+  const run = start(
+    { autoSwitch: true },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url, signal, model) => {
+            const at = url.startsWith("https://new.") ? "new" : "old";
+            const what = `${at} ${/account\/(\w+)\//.exec(url)?.[1]}${model ? " with the model" : ""}`;
+            if (holds.has(what)) await new Promise<void>((resolve) => held.set(what, resolve));
+            const answer = await probe(url.replace("https://new.example.com", gateway.url), signal, fetch, model);
+            answered.push(what);
+            return answer;
+          },
+        }),
+    },
+  );
+  const release = (what: string) => {
+    holds.delete(what);
+    held.get(what)?.();
+  };
+  try {
+    gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+    run.h.agent("agent-1").model = "opus";
+    await run.h.rpc("agentbox.claude.check", {});
+    await run.h.runHook("agent.open.before", { request: claudeOpen() });
+    // Paseo names the model only now.
+    run.h.agent("agent-1").model = FABLE;
+    const turn = run.h.runHook("agent.turn.after", failedTurn());
+    await until(() => held.has("old b with the model"), "b is checked with the model");
+    await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
+    release("old b with the model");
+    await until(() => answered.includes("new b with the model"), "b is checked at the new address, before a is");
+    release("new a");
+    release("new a with the model");
+    await turn;
+    await until(() => run.h.reloaded.length === 1, "the agent is opened again on the other account");
+  } finally {
+    for (const what of [...holds]) release(what);
+    await run.stop();
+  }
+});
+
+test("C1: checks of the address before that could not be taken off the disk count at the new one neither, after a restart", async (t) => {
+  const first = start();
+  await first.h.rpc("agentbox.claude.check", {});
+  let failed = 0;
+  const write = DataFolder.prototype.writeTogether;
+  t.mock.method(DataFolder.prototype, "writeTogether", function (this: DataFolder, files: Parameters<typeof write>[0]) {
+    if (files.some((f) => f.path.endsWith("claude-accounts.json")) && failed++ === 0)
+      return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+    return write.call(this, files);
+  });
+  const gatewayUrl = "https://new.example.com/{account}";
+  await changeSettings(first, { gatewayUrl });
+  await until(() => failed > 0, "the write failed");
+  await first.stop();
+  const second = start({ gatewayUrl }, { dataDir: first.dataDir });
+  await until(() => second.settingsReads() > 0, "the settings are read");
+  const { histories } = await second.h.rpc("agentbox.claude.status", {});
+  assert.deepEqual(Object.values(histories).flat(), []);
+  await second.stop();
 });
 
 test("C1: no gateway address, no check; a redirect is not followed", async () => {
@@ -785,6 +855,38 @@ test("C7: a resumed agent whose way off the waiting list could not be written on
   await second.h.rpc("agentbox.claude.check", { account: "b" });
   assert.deepEqual(second.h.sent, [], "not told a second time");
   await second.stop();
+});
+
+test("C7: a waiting agent goes on also when the checks no longer say until when the accounts are at their limit, as after a change of the gateway address, with the timed checks off", async () => {
+  const run = start(
+    { autoSwitch: true, probe: false },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: (url, signal, model) =>
+            probe(url.replace("https://new.example.com", gateway.url), signal, fetch, model),
+        }),
+    },
+  );
+  await leaveWaiting(run.h);
+  gateway.answers = { a: { status: 503 }, b: { status: 503 } };
+  gateway.seen = [];
+  await changeSettings(run, { gatewayUrl: "https://new.example.com/account/{account}" });
+  await until(() => gateway.seen.length === 2, "both accounts are checked at the new address, which fails");
+  gateway.answers = { a: usage(1, 0.7, 429), b: usage(0.1, 0.9) };
+  await until(() => {
+    run.clock.advance(60_000);
+    return run.h.sent.length === 1;
+  }, "the agent goes on once the new gateway answers");
+  assert.deepEqual(run.h.sent, [{ id: "agent-1", text: "Continue." }]);
+  // Nobody waits any more: with the timed checks off nothing is asked.
+  await run.h.rpc("agentbox.claude.status", {});
+  const asked = gateway.seen.length;
+  run.clock.advance(3_600_000);
+  await waitAsLongAgain(0, { atLeastMs: 100 });
+  assert.equal(gateway.seen.length, asked);
+  await run.stop();
 });
 
 test("C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the files hold", async () => {
@@ -1525,8 +1627,15 @@ test("C16: automatic switching turned off by a change whose settings read fails 
   await h.rpc("agentbox.claude.check", { account: "b" });
   const checkedIn = Date.now() - started;
   assert.deepEqual(h.reloaded, []);
-  // Later a check with the model would find room, and the change that turns switching off cannot be read.
-  run.clock.advance(20 * MINUTE);
+  // The round made as the agent waits (C7) finds no more, and the next one is not due yet.
+  gateway.seen = [];
+  run.clock.advance(9 * MINUTE);
+  await until(
+    async () => modelsAsked().includes(`b ${FABLE}`) && !(await h.rpc("agentbox.claude.status", {})).checking,
+    "the round has checked b with the model",
+  );
+  run.clock.advance(9 * MINUTE);
+  // By now a check with the model would find room, and the change that turns switching off cannot be read.
   gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.9, 200, wall());
   h.fail["settings.read"] = true;
   const unread = () => run.logs.some((l) => l.includes("could not read the Claude accounts settings"));

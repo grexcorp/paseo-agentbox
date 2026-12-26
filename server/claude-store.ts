@@ -98,8 +98,8 @@ export class ClaudeStore {
   private modelReadings: Record<string, Record<string, Reading[]>> = {};
   /** The address the checks here were made at; null when that isn't known. */
   private gateway: string | null = null;
-  /** Whether the last write of the waiting agents failed, so the file is older than the record here. */
-  private waitingUnsaved = false;
+  /** The files whose last write failed or is under way, so they are older than the record here. */
+  private readonly unsaved = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -189,8 +189,12 @@ export class ClaudeStore {
       void this.save();
       void this.saveModelChecks();
     }
-    // Last, so a plugin that ends in between finds the address from before and drops them at its next start.
-    void this.write(this.gatewayPath, () => ({ version: 1, gatewayUrl: this.gateway }));
+    // Last, and only once the others are written: else the next start finds the address from before, and drops them then.
+    void this.write(
+      this.gatewayPath,
+      () => ({ version: 1, gatewayUrl: this.gateway }),
+      () => !this.unsaved.has(this.path) && !this.unsaved.has(this.modelChecksPath),
+    );
     return moved;
   }
 
@@ -278,7 +282,7 @@ export class ClaudeStore {
    */
   async idle(): Promise<void> {
     await this.chain;
-    if (this.waitingUnsaved) await this.saveWaiting();
+    if (this.unsaved.has(this.waitingPath)) await this.saveWaiting();
   }
 
   private saveWaiting(): Promise<void> {
@@ -293,12 +297,15 @@ export class ClaudeStore {
     return this.write(this.modelChecksPath, () => ({ version: 1, readings: this.modelReadings }));
   }
 
-  /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
-  private write(path: string, content: () => unknown): Promise<void> {
+  /**
+   * Writes `content()` as it is when the write's turn comes, unless `when` says no by then; writes run one after another.
+   */
+  private write(path: string, content: () => unknown, when: () => boolean = () => true): Promise<void> {
     const next = this.chain.then(async () => {
-      if (path === this.waitingPath) this.waitingUnsaved = true;
+      if (!when()) return;
+      this.unsaved.add(path);
       await this.folder.write(path, JSON.stringify(content()) + "\n", 0o600);
-      if (path === this.waitingPath) this.waitingUnsaved = false;
+      this.unsaved.delete(path);
     });
     this.chain = next.catch((error: unknown) => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`));
     return this.chain as Promise<void>;
