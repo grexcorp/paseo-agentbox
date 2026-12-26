@@ -2871,8 +2871,8 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.ok(!existsSync(w.historyLink(web)));
   assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
   assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
-  // image check, the CA's helper, run, rm: every call over the socket.
-  assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
+  // image check, the CA's helper, run, rm, the snapshots' volume: every call over the socket.
+  assert.deepEqual(w.podmanHosts(), Array(5).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
 /**

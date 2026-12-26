@@ -196,7 +196,7 @@ export class BoxSnapshots {
   private begin(box: string, asked: SnapshotsDo): boolean {
     const state = this.state(box);
     if (state.doing !== null || this.registration.begun) return false;
-    this.job(box, asked.does, async () => {
+    void this.job(box, asked.does, async () => {
       state.compared = null;
       const run = await this.run(box, askOf(asked));
       state.last = { does: asked.does, at: this.now(), outcome: outcomeOf(asked.does, run) };

@@ -16,7 +16,7 @@ import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered } from "./settings-update";
 import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";
-import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText, type Fact } from "./visuals";
+import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 
 /** The boxes' settings: as far as they are known (`saved`), how to change them, and what helps where they can't be read. */
 export function useBoxSettings() {
@@ -184,7 +184,13 @@ function TurnOn({
   close,
   theme,
 }: {
-  texts: { title: string; text: string; facts: readonly Fact[]; confirm: string; working: string };
+  texts: {
+    title: string;
+    text: string;
+    facts: ReadonlyArray<{ label: string; value: string }>;
+    confirm: string;
+    working: string;
+  };
   write(): Promise<boolean>;
   close(): void;
   theme: PluginTheme;
