@@ -260,7 +260,7 @@ const SWAP_BACK_MS = 60_000;
 const STOP_CLEAN_MS = 500;
 
 /** The folder of all boxes' state folders. */
-function boxesFolder(data: Pick<DataFolder, "dir">): string {
+export function boxesFolder(data: Pick<DataFolder, "dir">): string {
   return join(data.dir, BOXES_FOLDER);
 }
 
@@ -2104,14 +2104,15 @@ export class BuiltInBoxes {
   }
 
   /**
-   * *Stop*, *Start* or *Restart*: Podman's steps on the box's container, within `timeoutMs`. With `force` what runs in the
-   * box is asked to end first (B47). Never throws.
+   * *Stop*, *Start* or *Restart*: Podman's steps on the box's container, within `timeoutMs`. With `ask` what runs in the
+   * box is asked to end first: by a `force`, against its sessions too (B47), or as the box is `idle` and has none (B48).
+   * Never throws.
    */
   async setState(
     action: "stop" | "start" | "restart",
     name: string,
     timeoutMs: number,
-    force = false,
+    ask: "force" | "idle" | null = null,
   ): Promise<BoxOutcome> {
     const begun = this.options.image.work.begin();
     const lease = begun instanceof Promise ? await begun : begun;
@@ -2122,7 +2123,7 @@ export class BuiltInBoxes {
       const refusal = action === "restart" ? await this.options.command.networkRefusal() : null;
       if (refusal !== null) return failedRun(refusal);
       // How this ends says nothing, also when the box does not answer: what does not end by itself ends with the box.
-      if (force && !left.passed) {
+      if (ask !== null && !left.passed) {
         const limits = { ...STEP_LIMITS, timeoutMs: left.limit(PROGRAMS_END_MS + ASK_SPARE_MS) };
         await this.options.command.podman(podmanEndProgramsArgv(name), limits);
       }
@@ -2133,7 +2134,7 @@ export class BuiltInBoxes {
       const last = action === "restart" ? "start" : action;
       const ended = await this.step(last, podmanStateArgv(last, name), left);
       if (ended !== null) return ended;
-      const again = force && action === "stop" ? await this.staysStopped(name, left) : null;
+      const again = ask === "force" && action === "stop" ? await this.staysStopped(name, left) : null;
       if (again !== null) return again;
       networkRenewed(boxStateFolder(this.options.data, name));
       return done();

@@ -17,7 +17,7 @@ export const START_TIME_FIELD = 22;
  */
 export const HOLDER = /^([1-9][0-9]*) ([0-9]+)$/;
 
-/** What a job file says after its holder while *Set Up Again* swaps the box: a start waits for that job. */
+/** What a job file says after its holder where a start waits for that job (server/box-lock.ts says which). */
 export const SWAP_WORD = " swap";
 
 /**

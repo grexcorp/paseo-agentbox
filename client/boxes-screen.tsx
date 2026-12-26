@@ -37,6 +37,7 @@ import {
   type MoveChoice,
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
+import { withKeepRunning } from "./box-idle-view";
 import { MemoryModal } from "./box-memory";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
@@ -314,11 +315,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   }
   /** The next read says what the running boxes made of a new memory limit (B44). */
   const readMemory = () => void queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
-  /** Saves the memory limit of one box; says so when it could not. Answers true once it is written. */
-  const changeMemory = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
+  /** Saves what was chosen for one box; says so when it could not. Answers true once it is written. */
+  const changeSettings = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
     const ok = await boxSettings.update(change);
+    if (!ok) toast.error(BOX_TEXTS.settings.notSaved);
+    return ok;
+  };
+  const changeMemory = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
+    const ok = await changeSettings(change);
     if (ok) readMemory();
-    else toast.error(BOX_TEXTS.settings.notSaved);
     return ok;
   };
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
@@ -358,6 +363,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "preview") return void showPreview(does.name, does.link);
     if (does.kind === "files") return nav.openFiles(does.name);
     if (does.kind === "snapshots") return nav.openSnapshots(does.name);
+    if (does.kind === "keepRunning") return void changeSettings(withKeepRunning(does.name, does.keep));
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({

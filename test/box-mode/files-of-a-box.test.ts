@@ -48,7 +48,7 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   // The host's own file, beside the project folder: no box mounts it.
   const secret = join(dirname(project), "secret");
   writeFileSync(secret, "the host's");
-  const files = new BoxFiles({ command, record: (name) => boxes.record(name), log });
+  const files = new BoxFiles({ command, record: (name) => boxes.record(name), used: () => undefined, log });
   const at = { box: NAME, place: "project" as const };
   const worktrees = (await boxes.record(NAME))!.worktrees!;
   assert.deepEqual(await files.places({ box: NAME }), {
