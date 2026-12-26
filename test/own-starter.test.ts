@@ -443,6 +443,13 @@ test("S13: the plugin hears how long an agent's start took also when the box doe
       [true],
     );
   }
+  // For want of memory Node throws where it starts a program, instead of an event.
+  const poor = boxWith(["child = spawn(program, args", 'child = (() => { throw new Error("ENOMEM"); })(program, args']);
+  const heard = await plugin(t, poor);
+  const start = background(poor, argv(poor, ["true"], { ask: heard.ask }));
+  assert.equal(await ended(start.child), 1);
+  assert.equal(start.stderr(), said("start"));
+  assert.equal(heard.lines.length, 1);
 });
 
 test("OS9: a look at the box's network that gives no answer in its time refuses no start, a terminal's or an agent's", async (t) => {

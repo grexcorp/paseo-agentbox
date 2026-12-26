@@ -358,7 +358,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
 
 /** The starter's program text, as written to `OWN_STARTER_FILE`. */
 export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agentbox", written by the plugin (server/own-starter.ts).
-// Changes here are lost: the plugin writes this file anew before each start.
+// Changes here are lost: the plugin writes this file anew when it is not as it should be.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -629,15 +629,21 @@ const parentGone = () => {
 next("start");
 
 /**
- * Runs a program to its end: its status and output, or its error. One that takes longer than \`ms\`, or than is left of the
- * start, is \`late\`: it is told to end but not waited for, as Podman heeds that only once the box is up; \`over\` is its
- * end.
+ * Runs a program to its end: its status and output (none with \`stdio\` "ignore"), or its error. One that takes longer
+ * than \`ms\`, or than is left of the start, is \`late\`: it is told to end but not waited for, as Podman heeds that only
+ * once the box is up; \`over\` is its end.
  */
-function run(program, args, ms) {
+function run(program, args, ms, stdio = "pipe") {
   return new Promise((resolve) => {
-    const child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", "pipe", "ignore"] });
+    let child;
+    try {
+      child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", stdio, "ignore"] });
+    } catch (error) {
+      // Node throws what it has no event for, such as a want of memory.
+      return void resolve({ error });
+    }
     let stdout = "";
-    // None where the program could not be started for want of file descriptors.
+    // None too where the program could not be started for want of file descriptors.
     child.stdout?.setEncoding("utf8").on("data", (text) => (stdout = (stdout + text).slice(0, 1 << 20)));
     const limit = within(ms, () => {
       child.kill("SIGTERM");
@@ -656,7 +662,8 @@ function run(program, args, ms) {
 // Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
 const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
 if (left() <= 0) await giveUp("slow");
-const started = await run(starter, startArgs, STEP_MS);
+// Its output would only keep the starter waiting for what else holds it.
+const started = await run(starter, startArgs, STEP_MS, "ignore");
 if (started.late) {
   // Paseo starts a terminal's process as the leader of its session: once that ends, the kernel sends its programs
   // SIGHUP, which would end Podman in the middle of the start. An agent's is no leader.
