@@ -323,7 +323,7 @@ export class Launches {
       agentStarts.hold({
         agentId: request.agentId,
         startsAgain: (await kind) === "claude",
-        variables: async (within) => variables(await session("process", within)),
+        variables: async (within) => variables(await session("its process", within)),
       }),
       deadline,
       { resolve: null },

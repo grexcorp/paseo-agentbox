@@ -21,8 +21,8 @@ import {
   createHarness,
   nth,
   openRequest,
-  settle,
   until,
+  waitAsLongAgain,
 } from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -40,6 +40,9 @@ beforeEach(() => {
   mock.calls = [];
   mock.failAll = null;
 });
+
+/** How often the upkeep runs in the tests that wait for its rounds. */
+const UPKEEP_MS = 60_000;
 
 /** The plugin on a clock the test moves, in a Paseo whose reload runs the open hook again; project A has `git`. */
 function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
@@ -67,12 +70,16 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
     return { ...(await agentProcess(answer)), env: answer.env as Record<string, string> };
   };
   const agent = (id = "a1"): FakeAgent => h.agent(id);
-  /** Lets the round after a session's end run: the agents that rest are opened again. */
-  const soon = async () => {
-    advance(REOPEN_SOON_MS);
-    await settle();
+  /** How often a round looked at agents to open again: its first look comes within the clock's step that starts it. */
+  const looks = () => h.calls.filter((c) => c.op === "agent.refresh").length;
+  /** Lets the round after a session's end begin. */
+  const soon = () => advance(REOPEN_SOON_MS);
+  /** Moves on to the next round of the upkeep exactly, so no time passes for what it begins, and lets it end where it finds nothing to do. */
+  const round = async () => {
+    advance(UPKEEP_MS - (clock.now() % UPKEEP_MS));
+    await new Promise((resolve) => setImmediate(resolve));
   };
-  return { h, logs, advance, open, run, agent, soon, stop: () => stopOnManualClock(stop, advance) };
+  return { h, logs, advance, open, run, agent, looks, round, soon, stop: () => stopOnManualClock(stop, advance) };
 }
 
 const token = (env: Record<string, string>): string => {
@@ -85,7 +92,6 @@ const session = (of: string) => mock.sessions.find((s) => s.token === of) ?? ass
 const takeAway = async (h: ReturnType<typeof start>["h"]) => {
   h.setSettings({ defaultServices: ["mail"] });
   await until(() => mock.sessions.some((s) => s.revokedAt), "the session with the service taken away is revoked");
-  await settle();
 };
 
 test("S10: a session the proxy refuses is dropped at the next start, which gets another, whoever ended it", async () => {
@@ -143,20 +149,20 @@ test("S10: while the proxy refuses new sessions too, starts don't fetch one afte
 });
 
 test("S10: sessions agents run with are asked about every five minutes, also when nothing starts", async () => {
-  const { advance, agent, h, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  const { agent, h, looks, round, run, soon, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
   const first = token((await run()).env);
   agent().running = true;
   agentVaultProxy.refused.add(first);
-  for (let ms = 0; ms < ASK_IN_USE_MS; ms += 60_000) {
+  for (let ms = 0; ms < ASK_IN_USE_MS; ms += UPKEEP_MS) {
     assert.deepEqual(agentVaultProxy.asked, [], `not asked ${ms / 1000} s after it was made`);
-    advance(60_000);
-    await settle();
+    await round();
   }
   await until(() => session(first).revokedAt !== null, "the refused session is dropped");
-  assert.deepEqual(h.reloaded, [], "the agent works");
+  soon();
+  assert.equal(looks(), 1, "its agent is looked at");
   agent().running = false;
   await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
-  await soon();
+  soon();
   await until(() => h.reloaded.length === 1, "it is opened again once its turn ended");
   await stop();
 });
@@ -213,7 +219,7 @@ test("S11: an agent at rest whose session ended is opened again by itself, with 
     terminals: 0,
     reason: "the assigned services changed",
   });
-  await soon();
+  soon();
   await until(() => h.reloaded.length === 1, "the agent is opened again");
   await until(
     async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded === null,
@@ -226,9 +232,15 @@ test("S11: an agent at rest whose session ended is opened again by itself, with 
 });
 
 test("S11: an agent is never opened again while it or anything it started still works", async () => {
-  const { h, advance, agent, run, soon, stop } = start();
+  const { h, advance, agent, looks, run, soon, stop } = start();
   await run();
   const ws = h.workspaces.get("ws-a")!;
+  // At rest, so the time that takes here is known.
+  await h.rpc("agentbox.renew", { projectId: "prj-a" });
+  const began = Date.now();
+  soon();
+  await until(() => h.reloaded.length === 1, "an agent at rest is opened again");
+  const took = Date.now() - began;
   const working: Array<[string, () => void, () => void]> = [
     ["a turn", () => (agent().running = true), () => (agent().running = false)],
     ["an open question", () => (agent().pendingPermissions = [{ id: "p" }]), () => (agent().pendingPermissions = [])],
@@ -246,11 +258,14 @@ test("S11: an agent is never opened again while it or anything it started still 
     const before = h.reloaded.length;
     begin();
     await h.rpc("agentbox.renew", { projectId: "prj-a" });
-    await soon();
+    const looked = looks();
+    soon();
+    assert.equal(looks(), looked + 1, `looked at while there is ${what}`);
+    await waitAsLongAgain(took, { times: 2 });
     assert.equal(h.reloaded.length, before, `not while there is ${what}`);
     end();
     await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
-    await soon();
+    soon();
     await until(() => h.reloaded.length === before + 1, `after ${what}`);
   }
   advance(0);
@@ -258,13 +273,12 @@ test("S11: an agent is never opened again while it or anything it started still 
 });
 
 test("S11: after Revoke in the panel nothing gives agents their access back but someone's press", async () => {
-  const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  const { h, looks, round, run, soon, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
   await run();
   await h.rpc("agentbox.revoke", { projectId: "prj-a" });
-  await soon();
-  advance(60_000);
-  await settle();
-  assert.deepEqual(h.reloaded, []);
+  soon();
+  await round();
+  assert.equal(looks(), 0, "no round looks at it");
   const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual(restartNeeded, { agents: 1, waiting: 0, terminals: 0, reason: "revoked from the panel" });
   assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
@@ -272,57 +286,52 @@ test("S11: after Revoke in the panel nothing gives agents their access back but 
 });
 
 test("S11: without a session to be had no agent is opened again, and it is tried again five minutes later", async () => {
-  const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  const { h, logs, looks, round, run, soon, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
   await run();
   await takeAway(h);
   mock.failAll = 503;
   const asked = () => mock.calls.filter((c) => c.method === "POST" && /\/sessions$/.test(c.path)).length;
   const before = asked();
-  await soon();
-  await until(() => asked() > before, "a session is asked for");
-  await settle(200);
-  const tried = asked();
+  soon();
+  await until(() => logs.some((l) => l.includes("no session for them")), "none is to be had");
+  assert.ok(asked() > before, "one was asked for");
+  const looked = looks();
   mock.failAll = null;
-  for (let ms = 0; ms < REOPEN_AGAIN_MS - 60_000; ms += 60_000) {
-    advance(60_000);
-    await settle();
-  }
-  assert.equal(asked(), tried, "not at every round");
+  for (let ms = 0; ms < REOPEN_AGAIN_MS; ms += UPKEEP_MS) await round();
+  assert.equal(looks(), looked, "not at every round");
   assert.deepEqual(h.reloaded, [], "it keeps what it has");
-  for (let i = 0; i < 2; i++) {
-    advance(60_000);
-    await settle();
-  }
+  await round();
   await until(() => h.reloaded.length === 1, "opened again once there is a session");
   await stop();
 });
 
 test("S11: a reload that fails, or changes nothing, is not repeated at every round", async () => {
   for (const reload of ["fails", "changes nothing"]) {
-    const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+    const { h, logs, looks, round, run, soon, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
     await run();
     const reloads = () => h.calls.filter((c) => c.op === "agent.reload").length;
     if (reload === "fails") h.fail["agent.reload"] = new Error("the provider did not start");
     else h.reloadOpens.value = false;
     await takeAway(h);
-    await soon();
-    await until(() => reloads() === 1, "tried once");
-    for (let ms = 0; ms < REOPEN_AGAIN_MS - 60_000; ms += 60_000) {
-      advance(60_000);
-      await settle();
-    }
-    assert.equal(reloads(), 1, `a reload that ${reload}`);
+    soon();
+    const said = reload === "fails" ? "agent a1 could not be opened again" : "agent a1 opened again by itself";
+    await until(() => logs.some((l) => l.startsWith(said)), "tried once");
+    const looked = looks();
+    for (let ms = 0; ms < REOPEN_AGAIN_MS; ms += UPKEEP_MS) await round();
+    assert.equal(looks(), looked, `no further look after a reload that ${reload}`);
+    assert.equal(reloads(), 1);
+    await round();
+    assert.ok(looks() > looked, "five minutes later it is tried again");
     await stop();
     mock.sessions = [];
   }
 });
 
 test("S11: an agent whose session expired is opened again by itself", async () => {
-  const { h, advance, run, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: 60_000 });
+  const { h, advance, looks, run, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: UPKEEP_MS });
   const first = token((await run()).env);
   advance(3_600_000 - 1);
-  await settle();
-  assert.deepEqual(h.reloaded, [], "not before");
+  assert.equal(looks(), 0, "not before");
   // Exactly to the round, so no time passes for the looks it takes.
   advance(1);
   await until(() => h.reloaded.length === 1, "opened again at the next round");
@@ -331,19 +340,19 @@ test("S11: an agent whose session expired is opened again by itself", async () =
 });
 
 test("S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", async () => {
-  const { h, advance, agent, open, run, soon, stop } = start();
+  const { h, advance, agent, looks, open, run, soon, stop } = start();
   const first = token((await run("rests")).env);
   await run("works");
   agent("works").running = true;
   assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 2 });
-  await soon();
+  soon();
   await until(() => h.reloaded.length === 1, "the one at rest changes over");
   assert.deepEqual(h.reloaded, ["rests"]);
   assert.equal(session(first).revokedAt, null, "the other one keeps its access");
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, null, "nobody lost access");
   agent("works").running = false;
   await h.runHook("agent.turn.after", { agent: { id: "works" }, turnId: null, outcome: { kind: "completed" } });
-  await soon();
+  soon();
   await until(() => h.reloaded.length === 2, "the other one after its turn");
   assert.notEqual(token(await open("new")), first);
   // Without a new one nothing changes.
@@ -351,8 +360,9 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   const count = mock.sessions.length;
   await assert.rejects(h.rpc("agentbox.renew", { projectId: "prj-a" }));
   mock.failAll = null;
-  await soon();
-  assert.deepEqual([h.reloaded.length, mock.sessions.length], [2, count]);
+  const looked = looks();
+  soon();
+  assert.deepEqual([looks(), mock.sessions.length], [looked, count]);
   advance(0);
   await stop();
 });

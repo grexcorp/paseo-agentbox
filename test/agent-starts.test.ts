@@ -132,7 +132,7 @@ test("S13: the process Paseo starts again after its end gets the project's sessi
   assert.equal(session?.revokedAt, null, "a session that works");
   assert.deepEqual(session?.services, ["mail"], "with what is assigned now");
   assert.deepEqual(shop.failures, []);
-  const line = `agent a1 (process) starts with session ${session?.id} of project prj-a (new)`;
+  const line = `agent a1 (its process) starts with session ${session?.id} of project prj-a (new)`;
   assert.ok(paseo.logs.includes(line), paseo.logs.join("\n"));
 });
 

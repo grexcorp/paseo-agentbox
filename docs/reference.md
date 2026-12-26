@@ -48,7 +48,7 @@
   `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with the
   name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
   `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
-  `process` when Paseo started the process again by itself; `session <id> of project <p> ended: <why>` at its end.
+  `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.
