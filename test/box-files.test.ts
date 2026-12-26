@@ -516,7 +516,12 @@ function boxHere(record: BoxRecord | null, state: string | null = "running") {
   const daemonEnv = { PATH: `${programs}:${nodeFolder()}`, XDG_RUNTIME_DIR: run };
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
-  const files = new BoxFiles({ command, record: async () => record, log: (line) => logs.push(line) });
+  const files = new BoxFiles({
+    command,
+    record: async () => record,
+    used: () => undefined,
+    log: (line) => logs.push(line),
+  });
   const argvs = () => notes<{ argv: string[] }>(join(run, "podman-runs")).map(({ argv }) => argv);
   return { files, logs, argvs, command };
 }
@@ -596,7 +601,11 @@ function answering(results: RunResult[], record: BoxRecord | null = recordOf("/p
     return result;
   };
   const command = { podman } as unknown as BoxCommand;
-  return { runs, logs, files: new BoxFiles({ command, record: async () => record, log: (line) => logs.push(line) }) };
+  return {
+    runs,
+    logs,
+    files: new BoxFiles({ command, record: async () => record, used: () => undefined, log: (line) => logs.push(line) }),
+  };
 }
 const exit = (code: number, stdout = ""): RunResult => ({ ok: true, code, stdout, stderr: "" });
 const state = (...states: string[]) =>

@@ -97,7 +97,7 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
 
   const inBox = (script: string, user = "1000:1000") =>
     sh("podman", ["exec", `--user=${user}`, containerName(NAME), "sh", "-c", script]).trim();
-  const files = new BoxFiles({ command, record: (name) => boxes.record(name), log });
+  const files = new BoxFiles({ command, record: (name) => boxes.record(name), used: () => undefined, log });
   const at = { box: NAME, place: "project" as const };
   const worktrees = (await boxes.record(NAME))!.worktrees!;
   assert.deepEqual(await files.places({ box: NAME }), {

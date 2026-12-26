@@ -47,7 +47,15 @@ export class BoxSource {
   read(): Promise<
     Omit<
       BoxesResult,
-      "jobs" | "starter" | "image" | "attachmentsOld" | "homesWithoutRecord" | "updates" | "weekly" | "memory"
+      | "jobs"
+      | "starter"
+      | "image"
+      | "attachmentsOld"
+      | "homesWithoutRecord"
+      | "updates"
+      | "weekly"
+      | "memory"
+      | "idleStopped"
     >
   > {
     return this.shared.latest();
@@ -56,7 +64,15 @@ export class BoxSource {
   private async run(): Promise<
     Omit<
       BoxesResult,
-      "jobs" | "starter" | "image" | "attachmentsOld" | "homesWithoutRecord" | "updates" | "weekly" | "memory"
+      | "jobs"
+      | "starter"
+      | "image"
+      | "attachmentsOld"
+      | "homesWithoutRecord"
+      | "updates"
+      | "weekly"
+      | "memory"
+      | "idleStopped"
     >
   > {
     const checkedAt = new Date(this.now()).toISOString();

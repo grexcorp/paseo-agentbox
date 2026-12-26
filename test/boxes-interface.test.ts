@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import fc from "fast-check";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
@@ -11,14 +11,17 @@ import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command
 import { BOX_IMAGE } from "../server/box-image";
 import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { weeklyAfter } from "../server/box-weekly";
+import { IDLE_LOOK_MS } from "../server/box-idle";
 import { MEMORY_LOOK_MS } from "../server/box-memory";
 import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
+import { SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
+import { holderOf } from "../server/lock-reader.mjs";
 import { BUILT_IN_REFUSED, OwnStarter } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
@@ -1234,6 +1237,109 @@ test("B246: after a start in a box and after an action at one a look comes, as a
   assert.equal(prepared, true);
 });
 
+test("B48: through the plugin's boxes, one nothing runs in is stopped after the hours chosen, not one just used or looked into, and the answer says so", async () => {
+  const dir = runDir();
+  const root = join(dir, "web");
+  mkdirSync(root);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const daemonEnv = { ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") };
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
+  const time = manualClock();
+  const logs: string[] = [];
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime({ clock: time.clock }),
+    caFile: async () => null,
+    idle: async () => ({ idleHours: 1, keepRunning: {} }),
+    log: (line) => logs.push(line),
+    now: () => time.clock.wall().getTime(),
+  });
+  const projects = async () => [{ id: "prj-web", rootPath: root }];
+  boxes.act({ action: "new", name: "web", project: "prj-web" }, projects);
+  await boxes.settled();
+  const stops = () => logs.filter((line) => line.startsWith("box action: stop"));
+  /** `minutes` pass at once, then a look comes. */
+  const pass = async (minutes: number) => {
+    time.advance(minutes * IDLE_LOOK_MS);
+    await boxes.settled();
+  };
+  const session = join(data.dir, "boxes", "web", SESSIONS_FOLDER, String(process.pid));
+  mkdirSync(dirname(session), { recursive: true });
+  await pass(1);
+  for (const use of [
+    async () => {
+      writeFileSync(session, holderOf(process.pid)!);
+      rmSync(session);
+    },
+    () => boxes.files.list({ box: "web", place: "project", path: [] }),
+  ]) {
+    await pass(59);
+    await use();
+    await pass(1);
+    assert.deepEqual(stops(), []);
+  }
+  await pass(59);
+  assert.deepEqual(stops(), []);
+  await pass(1);
+  assert.deepEqual(stops(), ["box action: stop web --idle: done"]);
+  assert.ok(logs.includes("box web: stopped, as no session was in it for 1 hour"), logs.join("\n"));
+  const answer = await boxes.answer();
+  assert.equal(answer.boxes[0]?.state, "exited");
+  assert.deepEqual(
+    answer.idleStopped.map(({ name, hours }) => ({ name, hours })),
+    [{ name: "web", hours: 1 }],
+  );
+  assert.ok(boxesRpc.output.safeParse(answer).success);
+  boxes.act({ action: "start", name: "web" }, projects);
+  await boxes.settled();
+  assert.deepEqual((await boxes.answer()).idleStopped, []);
+});
+
+test("B48: through the plugin, the hours saved in the settings stop a box, and Keep Running saved for it leaves it", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const { h, stop, logs, advance } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  const rootPath = join(dir, "web");
+  mkdirSync(rootPath);
+  h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+  h.setBoxSettings({ idleHours: 1, keepRunning: { web: true } });
+  await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
+  await untilIdle(h);
+  const stops = () => logs.filter((line) => line.startsWith("box web: stopped"));
+  // Each look has read the sessions before the next minute begins: a boxes answer takes a program's time.
+  for (const minutes of [1, 90]) {
+    advance(minutes * IDLE_LOOK_MS);
+    await untilIdle(h);
+  }
+  assert.deepEqual(stops(), []);
+  h.setBoxSettings({ idleHours: 1, keepRunning: {} });
+  await untilIdle(h);
+  // The clock then stands, so the stop meets no limit.
+  advance(IDLE_LOOK_MS);
+  await until(() => stops().length > 0, "the box is stopped");
+  const { boxes, idleStopped } = await untilIdle(h);
+  assert.deepEqual([boxes[0]?.state, idleStopped.map(({ name }) => name)], ["exited", ["web"]]);
+  await stop();
+});
+
+test("B48: the stops of idle boxes that are due at once leave a job free for what someone asks for", async () => {
+  const dir = runDir();
+  const { actions } = jobsWith(env(dir), { limit: 3 });
+  assert.deepEqual(
+    ["a", "b", "c"].map((name) => actions.stopIdle(name)),
+    [{ ok: true }, { ok: true }, { ok: false, reason: "full" }],
+  );
+  assert.deepEqual([actions.stops("a"), actions.stops("c")], [true, false]);
+  assert.deepEqual(actions.start({ action: "restart", name: "c" }), { ok: true });
+  await actions.settled();
+  assert.equal(actions.stops("a"), false);
+});
+
 test("B246: the boxes answer comes also while the read of the settings hangs, with a running box and without", async () => {
   for (const running of [[], [container("web")]]) {
     const dir = runDir();
@@ -1594,7 +1700,14 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
 });
 
 test("B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and its answer says when", async () => {
-  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off", memory: 6, ownMemory: {} });
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), {
+    previews: 3,
+    updates: "off",
+    memory: 6,
+    ownMemory: {},
+    idleHours: 0,
+    keepRunning: {},
+  });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
   const file = join(h.dir, "data", "box-updates.json");
@@ -1663,6 +1776,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       // The manual clock stands at the start of 2026.
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
       memory: { host: totalmem(), running: [], moving: false },
+      idleStopped: [],
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

@@ -5,6 +5,7 @@ import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/u
 import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
+import { IDLE_OPTIONS, idleHoursIn } from "./box-idle-view";
 import { memoryChoices } from "./box-memory-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { unreadSettingsHint } from "./boxes-view";
@@ -67,12 +68,16 @@ export function BoxSettingsSection({
     const memory = BOX_MEMORY.find((gb) => String(gb) === value);
     if (memory !== undefined && (await choose({ memory }))) memorySaved();
   };
+  const chooseIdle = (value: string) => {
+    const idleHours = idleHoursIn(value);
+    if (idleHours !== undefined) void choose({ idleHours });
+  };
   // Off at once; on only from its dialog, which says what that downloads every week.
   const chooseUpdates = (value: string) => {
     if (value === "weekly") setAsking(true);
     else void choose({ updates: "off" });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={3} lines="strong" theme={theme} />;
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={4} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -97,6 +102,14 @@ export function BoxSettingsSection({
                 value: String(gb),
               }))}
               onValueChange={(value) => void chooseMemory(value)}
+            />,
+            <SettingsSelect
+              key="idle"
+              label={T.idle}
+              hint={T.idleHint(saved.value.idleHours)}
+              value={String(saved.value.idleHours)}
+              options={IDLE_OPTIONS}
+              onValueChange={chooseIdle}
             />,
             <SettingsSelect
               key="updates"
