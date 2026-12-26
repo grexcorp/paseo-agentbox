@@ -345,12 +345,12 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Move to Group…* and *Delete
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
@@ -379,7 +379,7 @@ boxes get isn't known: the app can't tell whether only its own read failed or th
 by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
 boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
-*Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once nothing ran in
+*Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once no session was in
 it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in a box's opened row leaves that one
 running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
 
@@ -427,13 +427,14 @@ instead, never a clear.
 
 - `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
   field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
-  minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`. A job's `state` is
+  minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`, and not the stop of
+  an idle box that found it in use. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
   field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
-  stand still since they were stopped as idle, each with when and after how many hours.
+  stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
 - `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes

@@ -214,7 +214,7 @@ export const BOX_TEXTS = {
     idleHint: (hours: IdleHours) =>
       hours === 0
         ? "Boxes run on until you stop them"
-        : "Once no agent, terminal or service is in them; what they left running ends",
+        : "Once no agent, terminal or service is in them; the next one starts them again",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
     /** Under that setting (B41). */
@@ -261,7 +261,7 @@ export const BOX_TEXTS = {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update is off, no idle box is stopped, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
+        `The number of preview addresses goes back to 1, the weekly update is off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -295,8 +295,8 @@ export const BOX_TEXTS = {
   /** Boxes the daemon stops as nothing runs in them (B48). */
   idle: {
     option: (hours: IdleHours) => (hours === 0 ? "Off" : `After ${count(hours, "hour", "hours")}`),
-    /** In a stopped box's line. */
-    stopped: (hours: IdleHours) => `Idle for ${count(hours, "hour", "hours")}`,
+    /** In a stopped box's line, after "Stopped". */
+    stopped: (time: string) => `When idle, ${time}`,
     /** In the opened row. */
     stoppedAt: (time: string, hours: IdleHours) =>
       `Stopped ${time} after ${count(hours, "hour", "hours")} without an agent, a terminal or a service. The next one starts it again.`,

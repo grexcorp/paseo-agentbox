@@ -91,11 +91,17 @@ function ownHolder(): string {
  * open and the write of its own, and the watcher of one that was killed ends the session only while its file is there.
  */
 async function inUse(state: string): Promise<boolean> {
+  return (await sessionsIn(state)).held;
+}
+
+/** The same, and whether the file of a session is there that holds the box no more, as after one that was killed. */
+async function sessionsIn(state: string): Promise<{ held: boolean; left: boolean }> {
+  let left = false;
   let names: string[];
   try {
     names = await readdir(join(state, SESSIONS_FOLDER));
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return false;
+    if ((error as { code?: unknown }).code === "ENOENT") return { held: false, left };
     throw error;
   }
   for (const name of names) {
@@ -106,9 +112,11 @@ async function inUse(state: string): Promise<boolean> {
       if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
       throw error;
     });
-    if (content.startsWith(`${name} `) && holds(content)) return true;
+    if (!content.startsWith(`${name} `)) continue;
+    if (holds(content)) return { held: true, left };
+    left = true;
   }
-  return false;
+  return { held: false, left };
 }
 
 /** How a job ends whose box's lock could not be taken. */
@@ -132,10 +140,10 @@ export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
 
 /**
  * The sessions of the box whose state folder is `state` at a look: whether one holds it now, and when one last began or
- * ended, by the time of their folder (0 without one), which also tells of those between two looks. Null when that can't
- * be read. Never throws.
+ * ended, by the time of their folder (0 without one), which also tells of those between two looks. `left`: the file of one
+ * that was killed is still there, and changes that time once more when it goes. Null when that can't be read. Never throws.
  */
-export async function sessionsOf(state: string): Promise<{ held: boolean; last: number } | null> {
+export async function sessionsOf(state: string): Promise<{ held: boolean; last: number; left: boolean } | null> {
   try {
     // Read first: a session that comes after it is held, or gone and seen by the next look.
     const last = await stat(join(state, SESSIONS_FOLDER)).then(
@@ -145,7 +153,7 @@ export async function sessionsOf(state: string): Promise<{ held: boolean; last: 
         throw error;
       },
     );
-    return { held: await inUse(state), last };
+    return { ...(await sessionsIn(state)), last };
   } catch {
     return null;
   }

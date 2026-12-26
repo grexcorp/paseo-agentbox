@@ -1303,6 +1303,49 @@ test("B48: through the plugin's boxes, one nothing runs in is stopped after the 
   assert.deepEqual((await boxes.answer()).idleStopped, []);
 });
 
+test("B48: through the plugin, the hours saved in the settings stop a box, and Keep Running saved for it leaves it", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const { h, stop, logs, advance } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  const rootPath = join(dir, "web");
+  mkdirSync(rootPath);
+  h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+  h.setBoxSettings({ idleHours: 1, keepRunning: { web: true } });
+  await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
+  await untilIdle(h);
+  const stops = () => logs.filter((line) => line.startsWith("box web: stopped"));
+  let minutes = 0;
+  /** A minute of the plugin's time after another, with a look in each, until `seen`. */
+  const looks = (seen: () => boolean, what: string) =>
+    until(() => {
+      if (seen()) return true;
+      minutes++;
+      advance(IDLE_LOOK_MS);
+      return false;
+    }, what);
+  await looks(() => minutes === 90, "an hour and a half");
+  assert.deepEqual(stops(), []);
+  h.setBoxSettings({ idleHours: 1, keepRunning: {} });
+  await looks(() => stops().length > 0, "the box is stopped");
+  const { boxes, idleStopped } = await untilIdle(h);
+  assert.deepEqual([boxes[0]?.state, idleStopped.map(({ name }) => name)], ["exited", ["web"]]);
+  await stop();
+});
+
+test("B48: the stops of idle boxes that are due at once leave a job free for what someone asks for", async () => {
+  const dir = runDir();
+  const { actions } = jobsWith(env(dir), { limit: 3 });
+  assert.deepEqual(
+    ["a", "b", "c"].map((name) => actions.stopIdle(name)),
+    [{ ok: true }, { ok: true }, { ok: false, reason: "full" }],
+  );
+  assert.deepEqual([actions.stops("a"), actions.stops("c")], [true, false]);
+  assert.deepEqual(actions.start({ action: "restart", name: "c" }), { ok: true });
+  await actions.settled();
+  assert.equal(actions.stops("a"), false);
+});
+
 test("B246: the boxes answer comes also while the read of the settings hangs, with a running box and without", async () => {
   for (const running of [[], [container("web")]]) {
     const dir = runDir();

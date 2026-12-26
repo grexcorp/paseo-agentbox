@@ -189,7 +189,8 @@ export class BoxActions {
    */
   stopIdle(name: string): BoxActionAnswer {
     if (this.options.command.stopping) return { ok: false, reason: "stopping" };
-    const refusal = this.noJob(name);
+    // Several may be due at once: one job stays free for what someone asks for.
+    const refusal = this.noJob(name, 1);
     if (refusal !== null) return refusal;
     const timeoutMs = this.options.timeoutMs?.stop ?? BOX_ACTION_TIMEOUT_MS.stop;
     const stop = () => this.options.builtIn.setState("stop", name, timeoutMs, "idle");
@@ -203,10 +204,16 @@ export class BoxActions {
     return { ok: true };
   }
 
-  /** Why no job can start on the box `name` now, or null. */
-  private noJob(name: string): (BoxActionAnswer & { ok: false }) | null {
+  /** Whether a job stops the box `name` now. */
+  stops(name: string): boolean {
+    const job = this.jobs.get(name)?.job;
+    return job?.state === "running" && job.action === "stop";
+  }
+
+  /** Why no job can start on the box `name` now, or null; `free` is how many more there has to be room for. */
+  private noJob(name: string, free = 0): (BoxActionAnswer & { ok: false }) | null {
     if (this.jobs.get(name)?.job.state === "running") return { ok: false, reason: "busy" };
-    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
+    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT) - free) return { ok: false, reason: "full" };
     return null;
   }
 

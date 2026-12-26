@@ -11,6 +11,7 @@ import { idleHoursOf, idleStoppedSchema, type IdleChoice, type IdleHours } from 
 import { boxSettingsSchema } from "../shared/box-settings";
 import type { Box } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
+import { until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { tempDir } from "./temp-dir";
 
@@ -63,6 +64,8 @@ function looks(states: Record<string, string>, choice: IdleChoice | null) {
     now: () => time.clock.wall().getTime(),
   });
   const session = (name: string) => join(state(name), SESSIONS_FOLDER, String(process.pid));
+  // No system gives out this number, so the session it names was killed.
+  const killed = (name: string) => join(state(name), SESSIONS_FOLDER, "999999999");
   let changes = 0;
   /** The sessions' folder has another time than before, also when both changes fall into one tick of the kernel's clock. */
   const changed = (name: string) => utimesSync(join(state(name), SESSIONS_FOLDER), 0, ++changes);
@@ -91,12 +94,21 @@ function looks(states: Record<string, string>, choice: IdleChoice | null) {
     },
     /** A session that began and ended between two looks: only its folder's time tells of it. */
     brief: (name: string) => changed(name),
+    /** A session that was killed: its watcher takes its file away only `cleared`. */
+    kill(name: string) {
+      writeFileSync(killed(name), "999999999 1");
+      changed(name);
+    },
+    cleared(name: string) {
+      rmSync(killed(name));
+      changed(name);
+    },
     /** The boxes asked to stop since the last call. */
     stopped: () => stops.splice(0),
     /** The job of `stopIdle` ended. */
-    done(name: string, done = true) {
-      if (done) states[name] = "exited";
-      idle.ended(name, done, true);
+    done(name: string, outcome: "done" | "refused" | "inUse" = "done") {
+      if (outcome === "done") states[name] = "exited";
+      idle.ended(name, outcome, true);
     },
     answer: () => idle.answer(list(), time.clock.wall().toISOString()),
   };
@@ -123,20 +135,28 @@ test("B48: a running box is stopped once no session was in it for the hours chos
   assert.deepEqual(w.stopped(), ["used"]);
 });
 
-test("B48: a session between two looks, a call for its files and a job begin a box's time anew", async () => {
+test("B48: a session between two looks, a call for its files and a job begin a box's time anew, but no job that only found it in use", async () => {
   for (const use of ["session", "used", "job"] as const) {
     const w = looks({ web: "running" }, after(1));
     await w.look();
     await w.pass(1 - 1 / LOOKS);
     if (use === "session") w.brief("web");
     else if (use === "used") w.idle.used("web");
-    else w.idle.ended("web", true, false);
+    else w.idle.ended("web", "done", false);
     await w.look();
     await w.pass(1 - 1 / LOOKS);
     assert.deepEqual(w.stopped(), [], use);
     await w.look();
     assert.deepEqual(w.stopped(), ["web"], use);
   }
+  // An update waits for a program that is left in the box, and tries again every few minutes.
+  const w = looks({ web: "running" }, after(1));
+  await w.look();
+  for (let minutes = 0; minutes < LOOKS; minutes += 5) {
+    w.idle.ended("web", "inUse", false);
+    await w.pass(5 / LOOKS);
+  }
+  assert.deepEqual(w.stopped(), ["web"]);
 });
 
 test("B48: a fetch of Paseo's own in a box is no use of it, also while a look comes; a session beside it is", async () => {
@@ -161,7 +181,7 @@ test("B48: a fetch of Paseo's own in a box is no use of it, also while a look co
   await w.look();
   assert.deepEqual(w.stopped(), ["web"], "the hour is over as without them");
 
-  w.done("web", false);
+  w.done("web", "refused");
   await w.pass(59 / LOOKS);
   // Someone goes in while it fetches.
   await fetch(1, () => w.begin("web"));
@@ -175,13 +195,86 @@ test("B48: a fetch of Paseo's own in a box is no use of it, also while a look co
   assert.deepEqual(w.stopped(), ["web"]);
 });
 
-test("B48: a box used while a look asks Podman is not stopped by it", async () => {
+test("B48: a session in the same minute as a fetch of Paseo's own is a use, also one while the settings can't be read; the file of a fetch that was killed is none", async () => {
+  const fetch = (w: ReturnType<typeof looks>, killed = false) =>
+    w.idle.fetch("web", async () => {
+      w.begin("web");
+      if (killed) w.kill("web");
+      w.end("web");
+    });
+  /** The box is stopped an hour after the next look, not before. */
+  const anew = async (w: ReturnType<typeof looks>, what: string) => {
+    await w.look();
+    await w.pass(1 - 1 / LOOKS);
+    assert.deepEqual(w.stopped(), [], what);
+    await w.look();
+    assert.deepEqual(w.stopped(), ["web"], what);
+  };
+  for (const when of ["before", "after"] as const) {
+    const w = looks({ web: "running" }, after(1));
+    await w.look();
+    await w.pass(50 / LOOKS);
+    if (when === "before") w.brief("web");
+    await fetch(w);
+    if (when === "after") w.brief("web");
+    await anew(w, when);
+  }
+  const unread = looks({ web: "running" }, after(1));
+  await unread.look();
+  unread.now.choice = null;
+  await fetch(unread);
+  unread.begin("web");
+  await unread.pass(2);
+  unread.end("web");
+  unread.now.choice = after(1);
+  await anew(unread, "unread");
+
+  // A remote that never answers: each fetch is cut at its limit, and its watcher ends its session a moment later.
   const w = looks({ web: "running" }, after(1));
   await w.look();
-  w.now.whileRead = () => w.idle.used("web");
-  await w.pass(1);
-  assert.equal(w.now.reads, 1);
+  for (const looked of [0, 1, 0]) {
+    await fetch(w, true);
+    for (let i = 0; i < looked; i++) await w.look();
+    w.cleared("web");
+    await w.pass(15 / LOOKS);
+  }
+  await w.pass(13 / LOOKS);
   assert.deepEqual(w.stopped(), []);
+  await w.look();
+  assert.deepEqual(w.stopped(), ["web"], "the hour is over as without them");
+  w.done("web", "refused");
+  await w.look();
+  await fetch(w, true);
+  await w.look();
+  w.cleared("web");
+  await w.look();
+  w.brief("web");
+  await anew(w, "a session after that file is gone");
+});
+
+test("B48: what is chosen or used while a look asks Podman counts, and a box a fetch runs in by then is stopped at the next look", async () => {
+  type Looks = ReturnType<typeof looks>;
+  let over = () => undefined as void;
+  for (const [what, meanwhile, next] of [
+    ["used", (w: Looks) => w.idle.used("web"), []],
+    ["a session", (w: Looks) => w.brief("web"), []],
+    ["Keep Running", (w: Looks) => (w.now.choice = after(1, "web")), []],
+    ["off", (w: Looks) => (w.now.choice = off()), []],
+    ["more hours", (w: Looks) => (w.now.choice = after(2)), []],
+    ["settings that can't be read", (w: Looks) => (w.now.choice = null), []],
+    ["a fetch", (w: Looks) => w.idle.fetch("web", () => new Promise<void>((end) => (over = end))), ["web"]],
+  ] as const) {
+    const w = looks({ web: "running" }, after(1));
+    await w.look();
+    w.now.whileRead = () => void (w.now.reads === 1 && meanwhile(w));
+    await w.pass(1);
+    assert.equal(w.now.reads, 1, what);
+    assert.deepEqual(w.stopped(), [], what);
+    over();
+    await until(() => w.idle["fetches"].get("web")?.under !== 1, "the fetch is over");
+    await w.look();
+    assert.deepEqual(w.stopped(), next, what);
+  }
 });
 
 test("B48: nothing is stopped while the setting is off or can't be read, a box is one that keeps running, or its sessions or the list can't be read", async () => {
@@ -213,7 +306,7 @@ test("B48: nothing is stopped while the setting is off or can't be read, a box i
   assert.deepEqual(w.stopped(), []);
 });
 
-test("B48: a choice of fewer hours counts the time that has passed, and a stop that failed or found a session is tried again only after as long", async () => {
+test("B48: a choice of fewer hours counts the time that has passed, and a stop that failed is tried again only after as long, one that found a session at the next look", async () => {
   const w = looks({ web: "running" }, after(24));
   await w.look();
   await w.pass(3);
@@ -221,7 +314,10 @@ test("B48: a choice of fewer hours counts the time that has passed, and a stop t
   w.now.choice = after(2);
   await w.look();
   assert.deepEqual(w.stopped(), ["web"]);
-  w.done("web", false);
+  w.done("web", "inUse");
+  await w.look();
+  assert.deepEqual(w.stopped(), ["web"]);
+  w.done("web", "refused");
   assert.deepEqual([w.logs, w.answer()], [[], []]);
   await w.look();
   await w.pass(2 - 1 / LOOKS);
@@ -258,8 +354,17 @@ test("B48: the answer names a box as stopped when idle while it stands still, un
   assert.deepEqual(again.answer(), []);
   again.states.web = "exited";
   assert.deepEqual(again.answer(), [], "stopped otherwise since");
+  // A session started it while no app was open, and it was stopped outside the plugin since.
+  for (const looked of [0, 3]) {
+    const used = await stopped();
+    for (let i = 0; i < looked; i++) await used.look();
+    assert.equal(used.answer().length, 1);
+    used.brief("web");
+    await used.look();
+    assert.deepEqual(used.answer(), [], `${looked} looks after its stop`);
+  }
   const other = await stopped();
-  other.idle.ended("web", true, false);
+  other.idle.ended("web", "done", false);
   assert.deepEqual(other.answer(), []);
 });
 

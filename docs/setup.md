@@ -313,9 +313,11 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
 - <a id="idle-boxes"></a>**Stopped when idle:** set *Stop idle boxes* at the end of the tab to a number of hours (it is *Off*
   unless you do). A box is then stopped once no agent, terminal, service of `paseo.json` or command of Paseo's was in it for as
-  long; the next one starts it again, which takes a moment. What an agent or terminal left running in it ends with it, such as a
-  dev server started by hand; files, chats and the preview addresses stay. An open chat counts while its agent's process
-  runs, and Paseo ends the process of a resting chat after an hour, unless its setting `agents.idleRuntimeCleanup` is off.
+  long; the next one starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
+  preview addresses stay. What still runs in the box ends: a program that detached from its session and hides its
+  environment, and one you started with `podman exec`. An open chat counts while its agent's process
+  runs. Paseo ends the process of a resting chat after an hour, unless it still has work planned or running, or Paseo's
+  setting `agents.idleRuntimeCleanup` is off.
   The time begins anew when the plugin starts, such as after a restart of Paseo. For a box that should stay up, for
   example for its preview, press *Keep Running* in its opened row. The exact rules: invariant B48.
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last

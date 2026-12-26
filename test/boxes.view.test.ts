@@ -508,6 +508,7 @@ test("B48: a box stopped as nothing ran in it says so while it stands still; an 
   const set = (idleHours: IdleHours, keepRunning: Record<string, true> = {}): BoxSettings =>
     boxSettingsSchema.parse({ idleHours, keepRunning });
   const button = (label: string, keep: boolean) => [{ label, act: { kind: "keepRunning", name: "web-shop", keep } }];
+  const when = `When idle, ${dayClock(Date.parse(at))}`;
   const stopped = [
     `Stopped ${dayClock(Date.parse(at))} after 2 hours without an agent, a terminal or a service. The next one starts it again.`,
   ];
@@ -522,14 +523,14 @@ test("B48: a box stopped as nothing ran in it says so while it stands still; an 
     buttons: button("Stop When Idle", false),
   });
   assert.deepEqual(says(set(2), "exited"), {
-    text: "Idle for 2 hours",
+    text: when,
     line: stopped,
     buttons: button("Keep Running", true),
   });
   // Turned off since: when it was stopped stays true.
-  assert.deepEqual(says(set(0), "exited"), { text: "Idle for 2 hours", line: stopped, buttons: [] });
+  assert.deepEqual(says(set(0), "exited"), { text: when, line: stopped, buttons: [] });
   assert.deepEqual(says(set(0), "running"), { text: null, line: [], buttons: [] });
-  assert.deepEqual(says(null, "exited"), { text: "Idle for 2 hours", line: [], buttons: [] });
+  assert.deepEqual(says(null, "exited"), { text: when, line: [], buttons: [] });
   // Something is done with it: the line says that alone.
   const starting = { jobs: [job("web-shop", { action: "start", state: "running", endedAt: null })] };
   assert.equal(says(set(2), "exited", starting).text, null);
@@ -3879,6 +3880,11 @@ test("L27: a row of the Boxes tab is short: a title of its own has at most 40 ch
       boxesView([], answer([], { skipped: 1 }), NO_TAB_STATE, g),
     ),
     ...states.map((b) => boxesView(PROJECTS, answer([b], { skipped: 1000 }))),
+    ...states.map((b) => {
+      const idleStopped = [{ name: b.name, at: ENDED, hours: 24 as const }];
+      const waiting = [{ name: b.name, for: "use" as const }];
+      return boxesView(PROJECTS, answer([b], { ...updatesOf({ waiting }), idleStopped }));
+    }),
     ...BOX_ACTIONS.map((action) =>
       boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)]), {
         ...NO_TAB_STATE,

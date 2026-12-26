@@ -31,7 +31,7 @@ import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
-import { idleLine } from "./box-idle-view";
+import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { dayClock, yearClock } from "./clock";
@@ -561,7 +561,8 @@ function boxRow(
   const waits = update.kind === "waiting";
   // Only of a box that stands still, and not while something is done with it.
   const stopped = running || busy !== null ? null : (idle.get(name) ?? null);
-  const says = [...(stopped === null ? [] : [BOX_TEXTS.idle.stopped(stopped.hours)]), ...(hint === null ? [] : [hint])];
+  // In place of the hint, for which its line has no room then.
+  const says = stopped === null ? hint : idleStoppedText(stopped);
   const plain = plainRow(base, {
     state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
     look:
@@ -570,7 +571,7 @@ function boxRow(
         : update.kind === "available"
           ? BOX_TEXTS.updateAvailable
           : null,
-    text: [...(waits && !ending ? [BOX_TEXTS.updateWaits] : []), ...says].join(" · ") || null,
+    text: [waits && !ending ? BOX_TEXTS.updateWaits : null, says].filter((part) => part !== null).join(" · ") || null,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
   const free = (act: RowAct) => (busy === null ? act : null);

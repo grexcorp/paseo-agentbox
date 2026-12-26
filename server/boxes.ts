@@ -245,7 +245,7 @@ export class Boxes {
         this.updates.ended(job, outcome);
         this.resources.changed();
         this.memory.ended(job.name);
-        this.idle.ended(job.name, outcome.kind === "done", idle);
+        this.idle.ended(job.name, outcome.kind, idle);
       },
       ...timing,
     });
@@ -395,9 +395,18 @@ export class Boxes {
     return this.idle.fetch(name, work);
   }
 
-  /** Whether box `name` runs now, by the box list; false also when there is no list. */
+  /** A command the user has the app run in the box `name` begins: its time as an idle one begins anew. */
+  used(name: string): void {
+    this.idle.used(name);
+  }
+
+  /**
+   * Whether box `name` runs now, by the box list, and no job stops it: a start would only wait for that and then start it
+   * again. False also when there is no list.
+   */
   async running(name: string): Promise<boolean> {
     const list = await this.source.read();
+    if (this.actions.stops(name)) return false;
     return list.available && list.boxes.some((box) => box.name === name && box.state === "running");
   }
 

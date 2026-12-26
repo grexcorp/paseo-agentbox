@@ -17,9 +17,15 @@ export const IDLE_OPTIONS = IDLE_HOURS.map((hours) => ({ label: T.option(hours),
 export const idleHoursIn = (value: string): IdleHours | undefined =>
   IDLE_HOURS.find((hours) => String(hours) === value);
 
+/** When the box was stopped so, as its line and its opened row say it. */
+const stoppedTime = ({ at }: IdleStopped[number]): string => dayClock(Date.parse(at));
+
+/** What a box stopped so says in its line. */
+export const idleStoppedText = (stopped: IdleStopped[number]): string => T.stopped(stoppedTime(stopped));
+
 /** The opened row's line: when the box was stopped so, else what is chosen for it; null while the setting is off. */
 export function idleLine(settings: BoxSettings, stopped: IdleStopped[number] | null, name: string): string | null {
-  if (stopped !== null) return T.stoppedAt(dayClock(Date.parse(stopped.at)), stopped.hours);
+  if (stopped !== null) return T.stoppedAt(stoppedTime(stopped), stopped.hours);
   if (settings.idleHours === 0) return null;
   const hours = idleHoursOf(settings, name);
   return hours === 0 ? T.keeps : T.stops(hours);
