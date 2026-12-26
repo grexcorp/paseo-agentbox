@@ -39,6 +39,8 @@ import {
 import { boxSent, useBoxList } from "./box-list";
 import { withKeepRunning } from "./box-idle-view";
 import { MemoryModal } from "./box-memory";
+import { useBoxPorts } from "./box-ports-read";
+import { asksPorts, withServers } from "./box-ports-view";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -74,6 +76,7 @@ import {
 import { useClaudeStatus } from "./claude-screen";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { mutedTextColor } from "./colors";
+import { useCopy } from "./copy";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
@@ -583,14 +586,33 @@ interface Shared {
   now: number;
 }
 
-/** An opened row: its facts, for a project with its services and its Claude account, then what can be done with the box. */
+/**
+ * An opened row: its facts, with what listens at a running box's previews, for a project with its services and its
+ * Claude account, then what can be done with the box.
+ */
 function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
+  const copy = useCopy();
+  const words = BOX_TEXTS.servers;
+  const ports = useBoxPorts(row.name, asksPorts(row.facts));
+  const facts = withServers(row.facts, ports).map(({ label, value, copies }): Fact => ({
+    label,
+    value,
+    action: copies ? (
+      <Button
+        size="small"
+        label="Copy"
+        icon="Copy"
+        onPress={() => copy(value, words.copied, words.notCopied)}
+        theme={shared.theme}
+      />
+    ) : undefined,
+  }));
   return (
     <RowMore actions={actions} theme={shared.theme}>
       {row.projectId !== null ? (
-        <ProjectFacts projectId={row.projectId} facts={row.facts} {...shared} />
-      ) : row.facts.length > 0 ? (
-        <Facts facts={row.facts} theme={shared.theme} />
+        <ProjectFacts projectId={row.projectId} facts={facts} {...shared} />
+      ) : facts.length > 0 ? (
+        <Facts facts={facts} theme={shared.theme} />
       ) : null}
     </RowMore>
   );
@@ -604,7 +626,7 @@ function ProjectFacts({
   settings,
   usage,
   now,
-}: Shared & { projectId: string; facts: BoxRow["facts"] }) {
+}: Shared & { projectId: string; facts: readonly Fact[] }) {
   const getStatus = useRpc(statusRpc);
   const status = useQuery({
     queryKey: statusKey(projectId),

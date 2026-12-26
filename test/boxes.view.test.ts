@@ -45,6 +45,7 @@ import {
   saveCheck,
   writeGroups,
 } from "../client/box-groups-dialogs";
+import { asksPorts, withServers } from "../client/box-ports-view";
 import { boxCounts } from "../client/box-state";
 import {
   boxGroupsSchema,
@@ -91,6 +92,7 @@ import {
 } from "../shared/box-updates";
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
+import type { BoxPort } from "../shared/box-ports";
 import { BOX_MEMORY, GB, type BoxMemory, type RunningMemory } from "../shared/box-memory";
 import { IDLE_HOURS, type IdleHours } from "../shared/box-idle";
 import { IDLE_OPTIONS, idleHoursIn, withKeepRunning } from "../client/box-idle-view";
@@ -424,6 +426,96 @@ test("B197 B9: every preview of a running box shows as a line of the opened row;
   // An unsafe one, in an answer that bypassed the schema, is neither shown nor opened.
   const unsafe = shop({ morePreviews: ["javascript:alert(1)"] });
   assert.deepEqual([lines(unsafe), opens(unsafe)], [named.slice(0, 1), []]);
+});
+
+test("B49: under each preview address of a running box stands what listens at its port, and where nothing does at the first, on which ports something does", () => {
+  const at = (port: number) => `http://127.0.0.1:${port}/`;
+  const shop = (patch: Partial<Box> = {}) =>
+    boxesView(PROJECTS, answer([box("web-shop", { preview: at(27500), morePreviews: [at(27100)], ...patch })]))
+      .projects[0]!;
+  const facts = shop().facts;
+  const lines = (known: Known<BoxPort[] | null>, of = facts) =>
+    withServers(of, known).flatMap(({ label, value }) =>
+      /^(Server|Preview address)/.test(label) ? [[label, value]] : [],
+    );
+  const servers = (...ports: Array<[port: number, inside?: boolean]>) =>
+    lines({ state: "read", value: ports.map(([port, inside = false]) => ({ port, inside })) }).flatMap(
+      ([label, value]) => (label!.startsWith("Server") ? [value] : []),
+    );
+  assert.equal(asksPorts(facts), true);
+  assert.deepEqual(lines({ state: "read", value: [{ port: 27500, inside: false }] }), [
+    ["Preview address", at(27500)],
+    ["Server", "Listens on port 27500"],
+    ["Preview address 2", at(27100)],
+    ["Server 2", "None on port 27100 yet"],
+  ]);
+  const localhost = "Listens on localhost only, where the preview may not reach it. Have it listen on 0.0.0.0.";
+  assert.deepEqual(servers([27500, true], [27100]), [localhost, "Listens on port 27100"]);
+  assert.deepEqual(servers(), ["None on port 27500 yet", "None on port 27100 yet"]);
+  // Another port is named only at the first address, one reached from outside before those of the box alone.
+  const start = "Start yours on port 27500, listening on 0.0.0.0.";
+  const second = "None on port 27100 yet";
+  assert.deepEqual(servers([5173]), [`None on port 27500, but on 5173. ${start}`, second]);
+  assert.deepEqual(servers([3000, true], [5173]), [`None on port 27500, but on 5173 and 3000. ${start}`, second]);
+  assert.deepEqual(servers([1, true], [2, true], [3, true], [4], [5, true]), [
+    `None on port 27500, but on 4, 1, 2 and 2 more. ${start}`,
+    second,
+  ]);
+  assert.deepEqual(servers([27100]), ["None on port 27500 yet", "Listens on port 27100"], "a preview is no other port");
+  assert.deepEqual(servers([27500], [5173]), ["Listens on port 27500", second]);
+  for (const [known, said] of [
+    [{ state: "reading" }, "Checking…"],
+    [{ state: "failed" }, "Couldn't be checked"],
+    [{ state: "read", value: null }, "Couldn't be checked"],
+  ] as const)
+    assert.deepEqual(lines(known)[1], ["Server", said]);
+  // The other lines of the row stay as they are, in their order.
+  assert.deepEqual(
+    withServers(facts, { state: "reading" }).filter(({ label }) => !label.startsWith("Server")),
+    facts,
+  );
+
+  // Nothing is asked of a box that stands still, has no preview, or whose address is none the plugin gave it.
+  for (const patch of [
+    { state: "exited" },
+    { preview: null, morePreviews: undefined },
+    { preview: "https://shop.example.com:27500/", morePreviews: undefined },
+    { preview: "https://shop.example.com/", morePreviews: undefined },
+  ]) {
+    const quiet = shop(patch).facts;
+    assert.equal(asksPorts(quiet), false, JSON.stringify(patch));
+    assert.deepEqual(withServers(quiet, { state: "reading" }), quiet);
+  }
+});
+
+test("B49: only where the preview base is a name in a tailnet does the opened row hold the command for Tailscale, with the box's ports", () => {
+  const shop = (host: string, patch: Partial<Box> = {}) => {
+    const base = previewBase(host);
+    assert.ok(base);
+    const preview = `${host}:27500/`;
+    return boxesView(PROJECTS, answer([box("web-shop", { preview, ...patch })], { previewBase: base })).projects[0]!;
+  };
+  const tailnet = "https://server-a.example.ts.net";
+  const serve = (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`;
+  const command = (r: BoxRow) => r.facts.filter(({ label }) => label === "Tailscale command");
+  assert.deepEqual(command(shop(tailnet)), [{ label: "Tailscale command", value: serve(27500), copies: true }]);
+  assert.deepEqual(
+    command(shop(tailnet, { state: "exited", morePreviews: [`${tailnet}:27100/`, `${tailnet}:27101/`] })).map(
+      ({ value }) => value,
+    ),
+    [`${serve(27500)} && ${serve(27100)} && ${serve(27101)}`],
+  );
+  assert.ok(asksPorts(shop(tailnet).facts), "what listens is asked there too");
+  // Any other base has its own way to the port; http in a tailnet is not Tailscale's proxy.
+  for (const host of [
+    "http://127.0.0.1",
+    "http://server-a.example.ts.net",
+    "https://example.com",
+    "https://ts.net.example.com",
+  ])
+    assert.deepEqual(command(shop(host)), [], host);
+  assert.deepEqual(command(shop(tailnet, { preview: null })), []);
+  assert.deepEqual(command(shop(tailnet, { preview: "https://shop.example.com/" })), []);
 });
 
 test("B197: a box with another number of previews than set says so in its opened row; one without a preview, or while the setting is not read, says nothing", () => {

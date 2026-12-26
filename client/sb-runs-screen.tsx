@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { copyText, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
+import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -15,6 +15,7 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { CONNECTION_TEXTS } from "./connections-texts";
+import { useCopy } from "./copy";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { List, ReadingSection, RowMore, Section, type ListRow, type RowAction, type RowLine } from "./list";
 import { useNav } from "./nav";
@@ -68,7 +69,7 @@ interface Shared {
 function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
   const fetchSchedules = useRpc(schedulesRpc);
-  const toast = useToast();
+  const copyText = useCopy();
   const nav = useNav();
   const { refs } = useTabProjects(host.id);
   // The row whose write runs, and why the last one asked for in a row failed.
@@ -127,12 +128,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
         ? [{ key: "failed", tone: "danger", text: failed.text, onDismiss: () => setFailed(null) }]
         : [],
   });
-  const copy = () => {
-    copyText(RUNS_TEXTS.sentence).then(
-      () => toast.show(RUNS_TEXTS.copied),
-      () => toast.error(RUNS_TEXTS.notCopied),
-    );
-  };
+  const copy = () => copyText(RUNS_TEXTS.sentence, RUNS_TEXTS.copied, RUNS_TEXTS.notCopied);
   const view = runsView({
     values,
     list: list.data ?? null,

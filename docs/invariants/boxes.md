@@ -2,6 +2,7 @@
 
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
 `server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`,
+`server/box-ports.ts`, `shared/box-ports.ts`, `client/box-ports-view.ts`, `client/box-ports-read.ts`,
 `server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
@@ -1156,7 +1157,7 @@ on: a session that came in meanwhile ends the job `inUse`, with the image built 
 fetch there (`AppGit.endBackground`), as the click did before.
 Under that lock, right before the swap, it also asks what runs in the box without a session (`podman top <container> pid
 args`): anything but the box's first process, the command that one was given, with or without its entrypoint (the image's `sleep infinity`, or an own
-Containerfile's) and `sleep infinity`, such as a program started with `podman exec` by hand or one that left its
+Containerfile's), `sleep infinity` and the plugin's own look at what listens there (B49), such as a program started with `podman exec` by hand or one that left its
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
 again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
@@ -2053,3 +2054,30 @@ In doubt a box runs on.
 - "B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its
   button changes that for this box alone", "B48: the setting offers the hours the daemon takes, and says what an idle box
   is" (`test/boxes.view.test.ts`)
+
+### B49
+
+The opened row of a running box says for each preview address what listens at its port in the box. The daemon only looks: it starts nothing there and forwards no port.
+
+- **When.** An app asks (`agentbox.boxes.ports`, with the box's name alone) when such a row is opened and then every 10 seconds, only while it stands open and its window is not in the background; the daemon never by itself. All windows share one look.
+- **How.** One `podman exec` as the box's user, with fixed words but for the box's name: `grep` on the kernel's own lists of sockets, `/proc/net/tcp` and `/proc/net/tcp6` (`podmanPortsArgv`). At most 256 KiB of it are read, for 5 seconds.
+  The look is no use of the box: it doesn't keep it from being swapped (B32) or stopped when idle (B48).
+- **What.** The answer holds port numbers, each with whether only the box itself surely reaches it (it listens on `127.0.0.1` or `::1` and nowhere else), and no word on the program.
+  The ports a preview can have come first, of all together at most 100 (`PORTS_MAX`). A port from 32768 on that only the box itself reaches is left out: Linux hands those out by itself.
+  Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once, until a box's list could be read again.
+- **Said.** *Listens on port …*, *Listens on localhost only …*, or *None on port … yet*. Where nothing listens at the first address, up to three other ports are named, those reached from outside first, as a server on another port is the usual reason.
+- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row holds the `tailscale serve` command for the box's own ports, to copy. The plugin never runs it.
+
+**Test:**
+
+- "B49: a port is reached from outside when anything in the box listens on it beyond the loopback, by IPv4 or IPv6",
+  "B49: the ports previews can have come first, what a program opened for itself on a port Linux gave it is left out, and
+  the answer holds PORTS_MAX", "B49: only the kernel's list says that nothing listens: anything else a box prints says
+  nothing", "B49: the kernel's own list is read as it writes it", "B49: all windows share one look into a box, a box that
+  can't be asked answers null, and the log says why once" (`test/box-ports.test.ts`)
+- "B49: through the plugin, what listens in a box is read in it with the same words but for its name, and only when an app
+  asks" (`test/boxes-interface.test.ts`)
+- "B49: under each preview address of a running box stands what listens at its port, and where nothing does at the first,
+  on which ports something does", "B49: only where the preview base is a name in a tailnet does the opened row hold the
+  command for Tailscale, with the box's ports" (`test/boxes.view.test.ts`)
+- "B32: only a box's first process and its sleep are nothing that runs in it" (`test/built-in-boxes.test.ts`)

@@ -2,10 +2,11 @@ import { useCallback, useState, type ReactElement } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
 import { dayOf, proxyCaLine } from "./connection-state";
+import { useCopy } from "./copy";
 import { RowMore, type RowLine, type RowNote } from "./list";
 import { showAnew } from "./read-again";
 import { Button, Facts, type Fact } from "./visuals";
@@ -42,6 +43,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
   const invoke = useRpc(proxyCaRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const copy = useCopy();
   const [busy, setBusy] = useState(false);
   const status = useQuery({
     queryKey: caKey(proxyUrl, caFile),
@@ -107,10 +109,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
   return { worked: fetched, error: ca?.error ?? null, row };
 
   function copyFingerprint(fingerprint: string) {
-    void copyText(fingerprint).then(
-      () => toast.show("Fingerprint copied"),
-      () => toast.error("The fingerprint couldn't be copied. Select it instead."),
-    );
+    copy(fingerprint, "Fingerprint copied", "The fingerprint couldn't be copied. Select it instead.");
   }
 }
 

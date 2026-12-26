@@ -198,6 +198,23 @@ export const BOX_TEXTS = {
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
+  /** Under each preview address of a running box: what listens at its port there (B49). */
+  servers: {
+    line: (nth: number) => (nth === 1 ? "Server" : `Server ${nth}`),
+    listens: (port: number) => `Listens on port ${port}`,
+    /** It listens on the box's own `127.0.0.1` alone. */
+    inside: "Listens on localhost only, where the preview may not reach it. Have it listen on 0.0.0.0.",
+    nothing: (port: number) => `None on port ${port} yet`,
+    elsewhere: (port: number, others: string) =>
+      `None on port ${port}, but on ${others}. Start yours on port ${port}, listening on 0.0.0.0.`,
+    reading: "Checking…",
+    unread: "Couldn't be checked",
+    /** On a host whose preview base is its name in a tailnet: what makes the addresses answer there. */
+    tailscale: "Tailscale command",
+    tailscaleServe: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
+    copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
+    notCopied: "The command couldn't be copied. Select it instead.",
+  },
   /** The opened row's button for the box's preview `nth`, from the second on. */
   previewNth: (nth: number) => titleCase(`Preview ${nth}`),
   /** The box was made with another number of previews than set now. */

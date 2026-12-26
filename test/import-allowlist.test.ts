@@ -400,6 +400,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
   ],
   state: [
     "box-list.ts",
+    "box-ports-read.ts",
     "box-state.ts",
     "claude-account.ts",
     "collapsed.ts",
@@ -432,6 +433,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "box-idle-view.ts",
     "box-memory-view.ts",
     "box-memory.tsx",
+    "box-ports-view.ts",
     "box-settings.tsx",
     "boxes-screen.tsx",
     "boxes-texts.ts",
@@ -455,6 +457,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connections-sheet.tsx",
     "connections-spots.ts",
     "connections-texts.ts",
+    "copy.ts",
     "credentials.tsx",
     "draft.ts",
     "overview-view.ts",
@@ -675,6 +678,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SB_THREADS_KEY",
       "SB_TOKEN_KEY",
       "SETUP_KEY",
+      "boxPortsKey",
       "sbInstructionsKey",
     ],
     "client/nav.tsx": [
@@ -702,6 +706,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/assignment.ts": ["bundleGroups", "isBundleEntry"],
     "shared/box-actions.ts": ["BoxAction", "BoxJob", "BoxJobAction", "Forceable"],
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
+    "shared/box-ports.ts": ["BoxPort"],
     "shared/boxes.ts": ["Box", "boxNameOf", "boxesForProjects"],
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
     "shared/claude-model.ts": [
@@ -734,6 +739,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "MAX_CATALOG",
       "ProxyCaStatus",
       "TestCause",
+      "boxPortsRpc",
       "boxesRpc",
       "catalogRpc",
       "connectedSubscription",
@@ -902,6 +908,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withOwnMemory",
     ],
     "client/box-memory.tsx": ["MemoryModal"],
+    "client/box-ports-read.ts": ["useBoxPorts"],
+    "client/box-ports-view.ts": ["RowFact", "asksPorts", "previewFacts", "withServers"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [
@@ -1111,6 +1119,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/connections-spots.ts": ["Mark", "useFromTop", "useKeptInSight", "useSpots"],
     "client/connections-state.ts": ["START", "TabState"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS", "leading", "sentence", "thought"],
+    "client/copy.ts": ["useCopy"],
     "client/count.ts": ["count", "listOf"],
     "client/credentials.tsx": [
       "CREDENTIALS_KEY",
@@ -1486,7 +1495,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "memoryState",
       "ownMemoryOf",
     ],
-    "shared/box-record.ts": ["BOX_NAME_PATTERN", "MORE_PREVIEW_PORTS", "NO_BOX", "PREVIEWS_MAX"],
+    "shared/box-ports.ts": ["BoxPort"],
+    "shared/box-record.ts": ["BOX_NAME_PATTERN", "MORE_PREVIEW_PORTS", "NO_BOX", "PREVIEWS_MAX", "isPreviewPort"],
     "shared/box-settings.ts": ["BoxSettings", "DEFAULT_BOX_SETTINGS", "boxSettingsDefinition"],
     "shared/box-snapshots.ts": [
       "SNAPSHOTS_DAYS",
@@ -1540,6 +1550,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "PROFILE_NAME_PATTERN",
       "STANDARD_MEMORY",
       "boxNameOf",
+      "previewAddress",
       "previewsOf",
       "safePreview",
     ],
