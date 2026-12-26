@@ -257,6 +257,7 @@ async function example(
   }
 }
 
+const CREATE_REQUEST = /^-> .* create session/;
 const CREATE_ANSWER = /^<- .* create session/;
 const REVOKE_REQUEST = /^-> .* revoke/;
 const CATALOG_ANSWER = /^<- .* list services/;
@@ -540,6 +541,27 @@ test("example: a stop that runs out of time says so", async () => {
     pacer.release(STOP_BUDGET);
     await waitUntil(w, () => op.end !== null);
     pacer.release(CREATE_ANSWER);
+  });
+  assert.deepEqual(found, []);
+});
+
+test("example: a stop that ran out of time ends the session a start still asks for afterwards", async () => {
+  // The start is about to ask for its session when the plugin stops, and asks once the stop's time has run out.
+  const found = await example(["S1-over", "S1"], async (w, pacer) => {
+    pacer.hold(CREATE_REQUEST);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    pacer.hold(STOP_BUDGET);
+    w.run({ t: "stop", short: true }, 1);
+    const op = lastOp(w);
+    await waitUntil(w, () => pacer.waiting(STOP_BUDGET) > 0);
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(CREATE_REQUEST);
+    await settleManual(w);
+    const [session] = w.sessions;
+    assert.ok(session && session.asked > op.end!, "asked for after the stop's end");
+    assert.ok(session.revoked !== null, "and ended by it all the same");
   });
   assert.deepEqual(found, []);
 });

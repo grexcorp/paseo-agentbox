@@ -324,6 +324,8 @@ interface OpRec {
   scope: (s: SessionRec) => boolean;
   /** False when the operation itself failed, or changed nothing (deleting absent credentials). */
   counts: boolean;
+  /** The start of the plugin it belongs to, as `World.instance` counts them. */
+  instance: number;
   /** A stop marked short: when its time limit passed. */
   short?: boolean;
   budgetPassed?: number;
@@ -632,6 +634,7 @@ export class World {
         end: null,
         scope: (x) => x.conn < k,
         counts: true,
+        instance: this.instance,
       });
     }
     const client = new InfisicalClient({
@@ -768,17 +771,14 @@ export class World {
       await new Promise((r) => setImmediate(r));
       await new Promise((r) => setImmediate(r));
       const active = process.getActiveResourcesInfo();
-      if (active.includes(PROCESS)) {
-        sawFiles = true;
-        i--;
-        await new Promise((r) => setTimeout(r, 1));
-        continue;
-      }
-      const busy = active.some((r) => BUSY_RESOURCES.has(r));
-      sawFiles ||= busy;
-      if (busy || this.inflight > 0) continue;
+      const program = active.includes(PROCESS);
+      const files = active.some((r) => BUSY_RESOURCES.has(r));
+      sawFiles ||= program || files;
+      if ((files && !program) || this.inflight > 0) continue;
       if (!sawFiles) return;
-      sawFiles = false;
+      // A program takes as long as it takes: waiting for it counts for nothing here.
+      if (program) i--;
+      else sawFiles = false;
       await new Promise((r) => setTimeout(r, 1));
     }
   }
@@ -957,7 +957,7 @@ export class World {
   }
 
   private op(label: string, kind: OpRec["kind"], scope: (s: SessionRec) => boolean): OpRec {
-    const op: OpRec = { label, kind, start: this.tick(), end: null, scope, counts: true };
+    const op: OpRec = { label, kind, start: this.tick(), end: null, scope, counts: true, instance: this.instance };
     this.ops.push(op);
     return op;
   }
@@ -1204,7 +1204,8 @@ export class World {
   /**
    * S1-over: a session the plugin revoked must have held a service that was taken away. Excused
    * when an operation that ends it (panel revoke of its project, credential change, stop) began
-   * before the revocation and had not ended when the session was asked for, when settings for another connection were saved, or when with some settings
+   * before the revocation and had not ended when the session was asked for (a stop also ends what its plugin asks for
+   * after the stop's time ran out), when settings for another connection were saved, or when with some settings
    * saved from the time the plugin got it until the revocation, and some catalog until then, a service it holds is
    * no longer assigned (`stillAssigned`). That it lacks a service assigned since is no excuse.
    */
@@ -1213,14 +1214,14 @@ export class World {
     for (const s of this.sessions) {
       if (s.lost || s.revokeAsked === null) continue;
       const at = s.revokeAsked;
+      const api = this.api(s.conn);
       const byOp = this.ops.some(
         (o) =>
           o.start <= at &&
-          (o.end === null || o.end > s.asked) &&
+          (o.end === null || o.end > s.asked || (o.kind === "stop" && o.instance === api.instance)) &&
           (o.kind === "revoke" ? o.label.includes(`panel revoke of ${s.project}`) : o.kind !== "connection"),
       );
       // Settings for another connection saved meanwhile: its change revokes everything.
-      const api = this.api(s.conn);
       const moved = this.history.some(
         (h) => h.tick > api.made && h.tick <= at && connectionKey(h.values) !== connectionKey(api.settings),
       );

@@ -57,6 +57,8 @@ export class MockInfisical {
   failAll: number | null = null;
   /** Refuse every session request (400) with this message. Source: api, "Errors when fetching a session". */
   sessionError: string | null = null;
+  /** Awaited at each request of a session before it is answered, for tests in which something changes meanwhile. */
+  atSession: (() => Promise<void>) | null = null;
   loginCount = 0;
   /** Login attempts, successful or not. */
   loginAttempts = 0;
@@ -208,6 +210,7 @@ export class MockInfisical {
     // Source: api, "Calls" (Session), and "Errors when fetching a session" (ServiceNotGranted,
     // ServiceHostConflict).
     if (req.method === "POST" && url.pathname === "/api/v1/agent-vault/sessions") {
+      await this.atSession?.();
       if (this.sessionError) return fail(400, "BadRequest", this.sessionError);
       const names: string[] = body.services ?? [];
       for (const name of names) {

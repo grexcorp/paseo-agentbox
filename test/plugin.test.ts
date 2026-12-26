@@ -53,6 +53,7 @@ beforeEach(() => {
   mock.delays = {};
   mock.failAll = null;
   mock.sessionError = null;
+  mock.atSession = null;
   mock.loginEcho = false;
   mock.now = Date.now;
 });
@@ -592,22 +593,17 @@ async function assignedWhileFetched(error: string | null) {
   const running = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
     h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
   );
-  const before = mock.sessions.length;
-  let asked = false;
-  Object.defineProperty(mock, "sessionError", {
-    configurable: true,
-    get() {
-      if (!asked) {
-        asked = true;
-        running.h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
-      }
-      return mock.sessions.length === before ? null : error;
-    },
-    // The next test's reset makes it a plain field again.
-    set(value: string | null) {
-      Object.defineProperty(mock, "sessionError", { configurable: true, enumerable: true, writable: true, value });
-    },
-  });
+  mock.atSession = async () => {
+    mock.atSession = () => {
+      mock.sessionError = error;
+      return Promise.resolve();
+    };
+    await running.h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
+    await until(async () => {
+      const { behind } = await running.h.rpc("agentbox.status", { projectId: "prj-a" });
+      return behind?.services.includes("test-d") === true;
+    }, "the plugin knows of the change");
+  };
   return running;
 }
 
