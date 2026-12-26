@@ -56,7 +56,9 @@ server/box-source.ts, server/box-actions.ts, server/podman-boxes.ts, server/buil
 shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Podman from the daemon's PATH, show the boxes it lists and create,
 rebuild, stop, start and delete boxes with it. The Files screen (server/box-files.ts, server/box-files.mjs, shared/box-files.ts,
 client/box-files-screen.tsx, client/box-files-view.ts, client/box-files-transfer.ts; invariant B43) lists, uploads, downloads, renames, moves,
-compresses and deletes files of a running box through one program in the box. The Boxes
+compresses and deletes files of a running box through one program in the box. The Snapshots screen (server/snapshots.ts,
+server/box-snapshots.mjs, shared/box-snapshots.ts, client/snapshots-screen.tsx, client/snapshots-view.ts; invariant B46) takes and
+restores copies of a box's folders through one program in a throwaway container with the box's image and user. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Resources screen (server/box-resources.ts, server/box-cgroup.ts, shared/resources.ts; client/resources-*.ts*,
@@ -129,14 +131,17 @@ Severity:
   (shared/box-actions.ts) gives (action, name, data only for `rm`, force only for `stop` and `restart`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log (other than why a call failed, as invariant LG4 says), an error, an RPC answer or a job
-  (other than the checked fields of the box list, and of the Files screen the checked entries, sizes, dates and file
-  parts it asked for, invariant B43), or is shown as anything but plain text; or a preview link that is not https
+  (other than the checked fields of the box list, of the Files screen the checked entries, sizes, dates and file
+  parts it asked for, invariant B43, and of a box's snapshots their numbers and the names of the worktrees, invariant B46), or is shown as anything but plain text; or a preview link that is not https
   (other than `<base>:<port>/` with a port from 47100 to 47199 or 27100 to 27499 and the preview base, `http://127.0.0.1`
   unless the daemon's `AGENTBOX_PREVIEW_BASE` names another) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, Podman or its jobs).
   For the files of a box (B43): the daemon itself opens, writes or removes a file of a box, a name, a path or data of a
   request reaches an argument or a log line, a request reaches outside the box or runs as another user than the box's, a link
   is followed, the program in the box starts anything but `tar` with its fixed words, a file is replaced or deleted without the dialog that names it, or a downloaded file is shown or opened by the app.
+  For the snapshots of a box (B46): the daemon itself opens, writes or removes a file of a box or of a snapshot, the
+  container has more than the box's own folders, a network or a right, a request reaches an argument in another form than a snapshot's id or a folder's name
+  (`snapshotGroup`), a name of a file reaches a log line, a file is overwritten or removed that is in no snapshot, a project sees or restores another's, or they take more than the limit.
   For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
   failed read (also behind Details; the services dialog, the Agent Vault tab's own editor, names the hosts and
   ports of the services, and no other address), makes a request other than the box list and the two reads

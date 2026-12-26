@@ -246,7 +246,7 @@ the plugin tells to end (invariant S11) ends the session as for a signal and the
 ### OS2
 
 The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
-time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
+time, first and then reads `<state>/job`, and does both again when a *Delete* with data took its file away in between; a job file naming a live process refuses the start with one sentence and
 runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32, a *Restart*, B47, or the stop of an idle box, B48) is waited for instead: the
 starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
 is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes, for an agent less: S13) from its own start; past that, or when another
@@ -267,7 +267,8 @@ answer, a job on the box may begin while the watcher still ends the session; a s
   file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
   start", "OS2: while Set Up Again swaps the box a start says so once and waits with its session file there, runs
   nothing meanwhile, and goes in once the job file is gone", "OS2: a start that waits for a swap goes on by the box's
-  mark when the daemon ends midway, and is refused for another job and past its limit", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
+  mark when the daemon ends midway, and is refused for another job and past its limit", "OS2: a start whose session file
+  a Delete with its data takes away before it reads the job file never goes in without one", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
   starter text holds it once and defines none of its names again", "OS2: a lock file names a live process only by the
   pid and start time of one that runs, read by the one source of plugin and starter", "OS2: the session file stands
   while the session runs" (`test/own-starter.test.ts`)

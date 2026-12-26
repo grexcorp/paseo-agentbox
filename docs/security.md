@@ -11,7 +11,8 @@ A box keeps its agent in, but Paseo itself runs outside the boxes. Without [box
 mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave something in its project that Paseo then runs
 on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
 can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
-are not kept apart by project either ([Limits](limits.md#attachments)). When Podman disappears from the
+are not kept apart by project either: a box can't list them, but opens any whose path it knows
+([Limits](limits.md#attachments)). When Podman disappears from the
 daemon's `PATH` while the plugin runs, every start of an agent, terminal or command is refused at once.
 
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo daemon
@@ -160,7 +161,8 @@ box writes as the daemon's user, so the same is done there, in the worktrees fol
   `find <project folder> -xdev -type f -links +1` names such files; replace the copy outside the project.
 - A file a program changes in the very moment its copy takes its place can lose that change in the project folder.
 
-Once the box is made the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
+Once the box is made the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files
+(a [restored snapshot](#box-snapshots) brings back a file's rights too, as the box's user in a container that has nothing of the host's). The rights the
 daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted (what is in it
@@ -223,8 +225,8 @@ comes only with its actions. `rm none` is never run, with or without it. The Pod
 <a id="box-delete"></a>
 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's password can
-create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home and
-history link for good (the project folder stays). They can also read, replace and delete the files of a running box
+create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home,
+history link and snapshots for good (the project folder stays). They can also read, replace and delete the files of a running box
 ([below](#box-files)). *Set Up Again*, *Stop*, *Restart* and *Delete Box* are refused while a chat or
 terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). *Stop* and *Restart* can be
 forced, in a dialog that says that work under way is cut off (invariant B47). With that option on, the app unlocks *Delete Box and Chats* only once the box
@@ -238,7 +240,8 @@ low one can make programs in a box end; neither opens a way out of a box.
 <a id="box-output"></a>
 
 The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the
-box list; what the *Files* screen gets of a box is its own case ([below](#box-files)). The daemon log gets why a call failed: Podman's own reason, for the build of the
+box list; what the *Files* screen gets of a box is its own case ([below](#box-files)), and so are the numbers of its
+[snapshots](#box-snapshots) with the names of its worktrees. The daemon log gets why a call failed: Podman's own reason, for the build of the
 plugin's own image also the last lines printed, all short and with what looks like a secret replaced by `***`; of a build
 of your own Containerfile only the step's number and instruction and the exit code (invariant LG4). The one other place where a box's
 own words get out: in box mode, what Git and a repository's
@@ -295,6 +298,32 @@ the same there. Two things differ all the same. The files of a home and of a box
 a few presses. And in the home, everything whose name begins with `.claude` or `.codex` is neither listed nor touched, as
 the logins and chats of Claude and Codex are in there. This guards against a slip, not against anyone: an agent of the box
 can read them as before, and one that copies them elsewhere puts them within the screen's reach.
+
+<a id="box-snapshots"></a>
+
+### Snapshots of a box
+
+A snapshot ([Reference](reference.md#the-snapshots-of-a-box)) is a copy of the box's project folder, its worktrees and its chats
+(invariant B46). What keeps to the separation there:
+
+- **The daemon opens no file of a box,** where a link the box planted could lead into the host's own files. One fixed program
+  does all of it in a throwaway container with the box's image, as the box's user, without a network, without capabilities
+  and with a read-only file system. It has only what the box itself has, and the snapshots; and it follows no link in the
+  box's folders, so none leads it out of the folder it is at. The folders are writable for it only while a snapshot is restored.
+- **The box can't reach its snapshots.** They are in a Podman volume the box does not mount. So an agent that deletes or
+  changes everything in its box, by mistake or because someone told it to, can't delete the way back at once. But a box that
+  goes on changing a lot gets new snapshots, and those push out the older automatic ones, after hours at the earliest: only
+  the ones you take yourself stay for certain. What it did before a snapshot was taken is in it, and a file it planted comes
+  back with it.
+- **What is in them:** also files Git ignores, such as `.env`, and what the agents wrote to each other in the chats. The
+  copies are on the host's disk, for the host user only, as the project folder is. The files with the logins of Claude and
+  Codex are in none. *Delete Box…* with the box's chats and settings deletes them, *Delete…* each one.
+- **Another project never sees them:** the volume holds a mark of the project folder, and a box of the same name for
+  another folder gets a refusal.
+- **What the box says is only data:** the program's answer is read by a strict schema, and no name of a file is in it or in
+  the log but those of the worktrees.
+
+Whoever has the daemon's password can restore and delete snapshots, as they can open a terminal in the box.
 
 <a id="box-seccomp"></a>
 

@@ -12,6 +12,10 @@ checked at the stop and the plugin starts anew on the same data folder, as after
 per project, the leftover rounds and the renewal round; then a stop of its own. So S2-latest, S1-lost and
 S5-renew are checked in runs with a stop too.
 
+The model counts in how many runs each invariant had something to check: a session an operation had to end, a launch in
+an untrusted workspace, an answer that got lost. The model's test fails when one falls below its least share
+(`LEAST_SHARE`), so none holds only because the events never led to what it is about.
+
 The operations S1 speaks of are a panel revoke of a project, a stop, a connection change and a credential
 change (save or delete).
 
@@ -26,6 +30,7 @@ Sessions whose answer was lost are left to S1-lost.
 - model
 - "example: an assignment changed and changed back does not revoke a session that fits"
 - "example: a stop that runs out of time says so"
+- "example: a stop that ran out of time ends the session a start still asks for afterwards"
 - in `test/stop.test.ts`: "a stop whose read of the settings fails still revokes with the connection in use, logging in
   again", "a stop whose read of the settings says invalid still revokes with the connection in use, logging in again"
 
@@ -117,9 +122,11 @@ uses another one, judged by the settings at that start, not at the stop.
 
 A session is not revoked while every service it holds stayed assigned (`stillAssigned` in `shared/assignment.ts`) and
 nothing else (an operation, another connection) ended it.
+A stop also ends what a start still asks for after the stop's time ran out.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
 service of another whole bundle: running agents keep their access, and the next launch gets it.
-*Reopen Agents* for added services fetches a session with them first: when none can be fetched, no agent is reopened.
+*Reopen Agents* for added services fetches a session with them first, also with those assigned while it is fetched: when
+none can be fetched, no agent is reopened.
 A launch waits for a session with what the settings added, and gets none while Infisical gives none; what a bundle
 gained in Infisical holds up no launch, which goes on with the session there is.
 Half the model's runs start with a session in use in each project, and its events also add one entry at a time.
@@ -130,13 +137,17 @@ Half the model's runs start with a session in use in each project, and its event
 - "example: services added in the settings and to a whole bundle in Infisical do not revoke a session"
 - "example: a launch that runs out of time during its workspace lookup does not stop renewals"
 - "example: an assignment changed and changed back does not revoke a session that fits"
+- "example: a stop that ran out of time ends the session a start still asks for afterwards"
+- "example: a stop that ended within its time is no excuse for a session asked for and revoked after it"
 - `test/plugin.test.ts`: "S1-over: a service added to the assignment ends no running agent's access, and the next start
   gets it", "S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's
   access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets
   it", "S1-over: no agent is reopened for added services while Infisical gives no session with them", "S1-over: no agent
-  is reopened for added services that are more than a session holds", "S1-over: once a start got the services of a
-  change, one a bundle gains later holds up no start", "S1-over: a service that leaves a bundle and comes back after a
-  start got a change's services holds up no start"
+  is reopened for added services that are more than a session holds", "S1-over: a service assigned while Reopen Agents
+  fetches a session is in the one the agents get", "S1-over: no agent is reopened while Infisical gives no session with
+  a service assigned meanwhile", "S1-over: Reopen Agents asks for no other session once no agent lacks a service any
+  more", "S1-over: once a start got the services of a change, one a bundle gains later holds up no start", "S1-over: a
+  service that leaves a bundle and comes back after a start got a change's services holds up no start"
 
 ### S2
 
@@ -388,6 +399,8 @@ Claude's process is ended, and Paseo starts another with the chat's next message
 reloads: it does not start their process again. Claude's chats are never reloaded, also not by *Reopen Agents*, because a
 reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)).
 Without a session to be had the agent stays as it is, and it is tried again after 5 minutes; so is a reload that failed.
+That also holds when a service is assigned or taken away while the session is fetched, as the agent's next start then
+waits for another one.
 *Rest windows:* a message sent in the moment the process ends fails and has to be sent again. A wakeup the chat planned
 for itself ends with its process, as nothing the plugin can read tells of it; Paseo then shows that Claude stopped.
 
@@ -400,7 +413,9 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   has an ended session, whatever session another one got", "S11: without a session to be had no agent is
   opened again, and it is tried again five minutes later", "S11: a reload that fails, or changes nothing, is not repeated
   at every round", "S11: an agent whose session expired is opened again by itself", "S11: Renew in the panel fetches a new
-  session; the old one goes on until its agents changed over"
+  session; the old one goes on until its agents changed over", "S11: an agent whose session still works keeps it while
+  Infisical gives none with a service assigned meanwhile", "S11: an agent whose session still works keeps it while
+  Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its
   process; Reopen Agents ends it at once, and it is no reload either"

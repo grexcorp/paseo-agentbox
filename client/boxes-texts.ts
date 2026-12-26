@@ -78,6 +78,7 @@ const UPDATE_REFUSALS: Record<UpdateRefusalReason, (name: string, shared?: boole
   noList: () => "The boxes couldn't be read, so none was updated. Try again.",
   noBoxes: () =>
     "None of the boxes can be updated: their project folders are gone, or the plugin has no record of them.",
+  underWay: () => "Boxes are being updated already, so nothing new was started. Try again once they're done.",
   notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
   stopping: () => TRY_AGAIN,
   // As with an action: the opened row has the reason.
@@ -251,17 +252,17 @@ export const BOX_TEXTS = {
     unread: "The settings can't be read",
     /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
     unreadHint: {
-      invalid: `No weekly update or idle stop; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
+      invalid: `No weekly update, idle stop or snapshots; a new box gets 1 preview address, ${DEFAULT_BOX_MEMORY} GB`,
       error: "What is saved stays as it is; what the boxes get isn't known right now",
     },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: `Back to 1 preview address, no weekly update or idle stop, ${DEFAULT_BOX_MEMORY} GB per box`,
+    restoreHint: `Back to 1 preview address, ${DEFAULT_BOX_MEMORY} GB a box, no weekly update, idle stop or snapshots`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update is off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -343,6 +344,9 @@ export const BOX_TEXTS = {
   endingWait: "Ending the wait…",
   /** While the plugin can't read which boxes wait. */
   updateUnknown: "Can't be done now: which boxes wait can't be read",
+  /** The box can't be updated as it is now; `shared`: the shared box, which can't be deleted in the tab. */
+  updateCannot: (why: BoxNotUpdatable, shared = false) =>
+    `Can't be done: ${NOT_UPDATABLE[why]}${why === "noRecord" && !shared ? ", so delete it and create it anew" : ""}`,
   update: "Update…",
   stopWaiting: "Stop Waiting",
   updateTitle: (name: string) => `Update ${quoted(name)}`,
@@ -392,8 +396,9 @@ export const BOX_TEXTS = {
     unread: "The updates can't be read",
     unreadHint: "Which boxes wait to update isn't known right now",
     refused: "Nothing was started",
-    /** The call itself failed, so what it did isn't known. */
+    /** The call itself failed, so what it did isn't known; the second, of the one that ends the waiting of all. */
     lost: "It isn't known whether it started",
+    lostStop: "It isn't known whether the waiting ended",
     /** Boxes that wait by a click of their own, without an Update All under way. */
     waits: (n: number) => `${n} boxes wait to update`,
     /** The same, after what became of the last Update All. */
@@ -499,7 +504,7 @@ export const BOX_TEXTS = {
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
   removeWhat: "The box is removed. Your files and chats stay.",
-  removeAllWhat: "The box, its chats and its settings are deleted. Your project folder stays.",
+  removeAllWhat: "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
   removeDataHint: "This can't be undone",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,

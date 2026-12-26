@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
@@ -17,13 +26,14 @@ import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
-import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
+import { APP_GIT, Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BUILT_IN_REFUSED, OwnStarter } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
+import { SNAPSHOTS_LOOK_MS } from "../server/snapshots";
 import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import {
   BOX_ACTIONS,
@@ -36,6 +46,7 @@ import {
 import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { boxActionRpc, boxesRpc, boxUpdateRpc, resourcesRpc } from "../shared/rpc";
+import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
 import { refusalOf } from "../client/boxes-view";
 import {
   agreeToBuilds,
@@ -43,6 +54,7 @@ import {
   IN_UNIT,
   NO_UNIT,
   nodeFolder,
+  notes,
   podmanFolder,
   SCOPE_OPTIONS,
   systemdRunFolder,
@@ -78,12 +90,7 @@ type Run = { argv: string[]; cwd: string; env: Record<string, string> };
 
 /** What the stand-in was started with, one entry per start. */
 function podmanRuns(dir: string): Run[] {
-  const file = join(dir, "podman-runs");
-  if (!existsSync(file)) return [];
-  // Programs may still be writing: only lines ended by a newline are complete, the tail is dropped.
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.pop();
-  return lines.filter(Boolean).map((line) => JSON.parse(line) as Run);
+  return notes(join(dir, "podman-runs"));
 }
 
 /** The actions Podman was started for (stop and start); the list's `ps` and the image's check are not counted. */
@@ -1038,6 +1045,29 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   assert.ok(!JSON.stringify(jobs).includes(MARKER));
 });
 
+test("B19: a job that ends while the box list is read is under way in that answer, whatever the host's clock says; the next one shows its outcome", async () => {
+  const dir = runDir();
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  writeFileSync(join(dir, "podman-ps-gate"), "");
+  const { boxes, logs } = boxesWith(fullEnv(dir));
+  const reading = boxes.answer();
+  await until(() => starts(dir) > 0, "the list is being read");
+  assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
+  await until(() => logs.includes("box action: stop web: done"), "the stop is done");
+  writeFileSync(join(dir, "podman-ps-go"), "");
+  const shown = ({ boxes, jobs }: Awaited<typeof reading>) => [
+    boxes.map(({ state }) => state),
+    jobs.map(({ action, state, endedAt }) => [action, state, endedAt === null]),
+  ];
+  // The list is of before the stop, so its box still runs, and the job is not over.
+  assert.deepEqual(shown(await reading), [["running"], [["stop", "running", true]]]);
+  assert.deepEqual(shown(await boxes.answer()), [["exited"], [["stop", "done", false]]]);
+});
+
 test("B27: busy and full hold for Podman's jobs, and the plugin's stop ends them", async () => {
   const dir = runDir();
   // Jobs under way: a second action for a box is busy; past four at once, full; the plugin's stop ends them.
@@ -1438,6 +1468,116 @@ test("B43: through the plugin, each call of the Files screen reaches the box it 
   await stop();
 });
 
+test("B46: through the plugin, a box's project folder comes back from a snapshot, one is taken by itself for a box in use once the setting is on, and they go with the box's data", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const { h, stop, logs, advance } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  const rootPath = join(dir, "web");
+  mkdirSync(rootPath);
+  const file = join(rootPath, "a.txt");
+  writeFileSync(file, "first");
+  h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+  await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
+  await untilIdle(h);
+  const read = async () => {
+    const answer = snapshotsRpc.output.parse(await h.rpc("agentbox.snapshots", { box: "web" }));
+    assert.ok(answer.ok, JSON.stringify([answer, logs]));
+    return answer;
+  };
+  const once = async (seen: (answer: Awaited<ReturnType<typeof read>>) => boolean, what: string) => {
+    let answer = await read();
+    await until(async () => {
+      answer = await read();
+      return answer.doing === null && seen(answer);
+    }, what);
+    return answer;
+  };
+  /** Asks for a job of the box and answers how it ended. */
+  const does = async (ask: Record<string, unknown>) => {
+    assert.deepEqual(await h.rpc("agentbox.snapshots.do", { box: "web", ...ask }), { ok: true });
+    return once(({ last }) => last?.does === ask.does, `${String(ask.does)} ended`);
+  };
+  const volume = join(dir, "podman-volumes", `${containerName("web")}.snapshots`);
+  const { shots, limit, hourly } = await once((answer) => answer.shots !== null, "they are read");
+  assert.deepEqual([shots, limit, hourly], [[], 2 * GB, false]);
+  const [shot] = (await does({ does: "take" })).shots!;
+  writeFileSync(file, "second");
+  writeFileSync(join(rootPath, "made.txt"), "since");
+  const { compared } = await does({ does: "compare", id: shot!.id });
+  assert.deepEqual(compared?.groups[0], { name: "project", back: 1, gone: 1, again: 0, folders: 0, stays: 0 });
+  const { last } = await does({ does: "restore", id: shot!.id, groups: ["project"] });
+  assert.deepEqual(last?.outcome, { ok: true, done: { back: 1, gone: 1, again: 0, folders: 0, stays: 0 } });
+  assert.deepEqual([readFileSync(file, "utf8"), readdirSync(rootPath)], ["first", ["a.txt"]]);
+
+  // What no app would ask for runs nothing.
+  const runs = podmanRuns(dir).length;
+  for (const input of [{ box: "../web" }, { box: "shop" }]) {
+    assert.deepEqual(await h.rpc("agentbox.snapshots", input), { ok: false, why: "noBox" });
+    const answer = snapshotsDoRpc.output.parse(await h.rpc("agentbox.snapshots.do", { does: "take", ...input }));
+    assert.equal(answer.ok, false);
+  }
+  assert.equal(podmanRuns(dir).length, runs);
+
+  h.setBoxSettings({ snapshots: "on", snapshotGb: 5 });
+  const sessions = join(
+    boxStateFolder(new DataFolder(join(h.dir, "data"), { land: (write) => write() }), "web"),
+    "sessions",
+  );
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, String(process.pid)), holderOf(process.pid)!);
+  // The clock of the snapshots is the wall's, which no test moves: only the user's own is there, and it is young.
+  await does({ does: "remove", ids: (await read()).shots!.map(({ id }) => id) });
+  writeFileSync(file, "third");
+  // Once: the same clock ends a run that takes too long.
+  advance(SNAPSHOTS_LOOK_MS);
+  const own = await once(({ shots }) => (shots ?? []).length > 0, "one is taken by itself");
+  assert.deepEqual([own.shots!.map(({ why }) => why), own.limit, own.hourly], [["auto"], 5 * GB, true]);
+
+  rmSync(sessions, { recursive: true });
+  assert.ok(existsSync(volume));
+  await h.rpc("agentbox.boxes.action", { action: "rm", name: "web", data: true });
+  await untilIdle(h);
+  assert.equal(existsSync(volume), false);
+  assert.doesNotMatch(logs.join("\n"), /\.txt/);
+  await stop();
+});
+
+test("B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git", async () => {
+  const dir = runDir();
+  const root = join(dir, "web");
+  mkdirSync(root);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  const daemonEnv = { ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") };
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => null,
+    log: () => undefined,
+  });
+  const begun: string[] = [];
+  boxes.snapshots.begun = (box) => void begun.push(box);
+  const projects = async () => [{ id: "prj-web", rootPath: root }];
+  const start = { box: "web", folder: root, projectId: "prj-web", cwd: root, workdir: root, projects, forFile: false };
+  for (const [hook, n] of [
+    [APP_GIT, 0],
+    ["agent.open.before", 1],
+    ["terminal.create.before", 2],
+  ] as const) {
+    assert.equal((await boxes.prepareStart(hook, start)).ok, true, hook);
+    assert.deepEqual(
+      begun,
+      Array.from({ length: n }, () => "web"),
+      hook,
+    );
+  }
+  await boxes.settled();
+});
+
 // The list (B3 to B5, B7, B8, B23) and Podman's environment.
 
 test("B4: Podman's environment holds only the allowed variables, and only those set", () => {
@@ -1662,6 +1802,9 @@ test("B40: the update RPC takes only its four requests, and the plugin's start g
   await until(async () => (await updates())?.failures.length === 1, "the box that waited had its try");
   const { waiting, failures } = (await updates())!;
   assert.deepEqual([waiting, failures.map(({ name, reason }) => [name, reason])], [[], [["web", "no project folder"]]]);
+  // The tab is told so before any press.
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  assert.deepEqual((await updates())?.cannot, [{ name: "web", why: "noProjectFolder" }]);
 
   const ask = async (input: unknown) => boxUpdateRpc.output.parse(await h.rpc("agentbox.boxes.update", input));
   assert.deepEqual(await ask({ ask: "update", name: "web" }), { ok: false, reason: "noProjectFolder" });
@@ -1709,6 +1852,8 @@ test("B41: a settings document from before the weekly update is valid and has it
   assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), {
     previews: 3,
     updates: "off",
+    snapshots: "off",
+    snapshotGb: 2,
     memory: 6,
     ownMemory: {},
     idleHours: 0,
@@ -1778,7 +1923,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
-      updates: { run: null, waiting: [], failures: [] },
+      updates: { run: null, waiting: [], cannot: [], failures: [] },
       // The manual clock stands at the start of 2026.
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
       memory: { host: totalmem(), running: [], moving: false },

@@ -245,6 +245,7 @@ A box has at most one job under way and at most 4 run at once: a request for a b
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
 it; of the updates that ended only those that ended `done`, as the answer's `updates` says the rest (B40), and of the stops of idle boxes those that found a box in use not (B48).
+One that ended after that answer's box list was asked for is still under way in it (B19).
 
 **Test:**
 
@@ -300,20 +301,22 @@ writes its settings document and knows no request.
 
 A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
 can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
-read that began after the job ended. A *Restart* stands in the row then, also when it was pressed in the opened one.
+read that began after the job ended. The daemon says so, for each action and each update, however it ended: it counts the
+jobs that ended, so a host's clock set back holds no row (`BoxActions.list`). A *Restart* stands in the row then, also when it was pressed in the opened one.
 Only after that its outcome shows, as one fixed sentence under the row (a failure's fixed reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
-While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
-is read every 2 seconds, else every minute.
+While a job is under way in that sense or was just sent, or while an update moves by itself (B40), the list is read every
+2 seconds, else every minute.
 A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
 
 - "B19: while a job runs its row's line says so with a spinner, its button keeps its word, and nothing can be started
   there"
-- "B19: a job still reads as under way until a list read that began after it ended; then its outcome shows"
-- "B19: the list is read every 2 seconds while a job runs, has ended after the list was read, or was sent; else every
-  minute"
+- "B19: a job that ends while the box list is read is under way in that answer, whatever the host's clock says; the next one
+  shows its outcome" (`test/boxes-interface.test.ts`)
+- "B19: a job reads as under way while its list says so; then its outcome shows, also by a host's clock set back meanwhile"
+- "B19: the list is read every 2 seconds while a job is under way or was sent; else every minute"
 - "B19: a finished job's outcome as one sentence under its row; the fixed reason of a failure stands in the opened row"
 - "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only job of that
   name"
@@ -541,7 +544,8 @@ button can't be pressed, and the list is read every 2 s.
 **The first container** of an image in a box's user namespace has Podman rewrite the owners of all its files once
 (`storage-chown-by-maps`; minutes for some GB, in which Podman answers no other call) and keep them for every box
 after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
---network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
+--network=none --http-proxy=false --label=paseo-agentbox.helper --userns=nomap --user=1000:1000 --cap-drop=all
+--entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
 *Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
@@ -560,7 +564,7 @@ agreement to builds (B38) never goes with an image, nor while the own Containerf
 
 **Helper containers left behind** go first at each such clean-up, as they keep their image: when a helper's call ends at
 its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
-remove it. Each helper has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
+remove it. Each helper, and an image's first container, has the label `paseo-agentbox.helper`; exactly `rm <id>`, never with `--force`, runs for each
 container with it that is `created`, `initialized` or `exited` and older than an hour, longer than any helper may take.
 One left behind by the build itself goes with a later clean-up, and so do the rest when Podman gives one removal no answer.
 
@@ -576,7 +580,12 @@ registry is asked for it; the real Podman test builds so on a `localhost/` base)
 build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the present own image of the file's text now (in box mode read for the list at
-most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
+most every 30 s, and anew once a build has made the plugin's image).
+While that file cannot be read (it is not there, its folder is closed, or its helper container fails or gets no answer),
+which image is right is not known: no box is called out of date for it, and the log says so once.
+A file that was read and is not usable, or whose path is refused, leaves no box up to date. While the file cannot be
+read, so does a plugin's image that is not there.
+Without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
 build dialog says so.
 
@@ -627,6 +636,12 @@ build dialog says so.
   seconds" (`test/own-files.test.ts`)
 - "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
   object" (`test/own-files.test.ts`)
+- "B28 B76: an own Containerfile that is not there, or whose folder is closed, makes no box out of date either; one
+  behind a link does", "B28 B76 box mode: once a build has made the plugin's image, the box list reads the own
+  Containerfile with it, and the log tells of no failed read" (`test/own-files.test.ts`)
+- "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one
+  that was read and is not usable does", "B28 B76 box mode: a helper container that cannot read the own Containerfile
+  makes no box out of date, and the log says so once" (`test/own-files.test.ts`)
 - "B28: with an own Containerfile the image's line says that this computer's additions are in it, and the build dialog
   that it builds them" (`test/boxes.view.test.ts`)
 - "B76 box mode: the own Containerfile builds on the plugin's image; the box has its package and cannot write its
@@ -681,12 +696,13 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
 the fixed options, the box's memory (B44), `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
-as `/home/node`, Paseo's uploads folder and the certificates of the launches' CA file read-only on their own paths when they are there,
+as `/home/node`, Paseo's uploads folder (below) and the certificates of the launches' CA file, when there are any, read-only on their own paths,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
-`rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30); with data also `unshare rm -rf -- <home>` and removes every link in the
+`rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30); with data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
+`unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
@@ -725,6 +741,11 @@ not in Paseo's home and not in, at or above the box homes' folder; else none, wi
 The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
 BM28).
+Outside box mode `uploads` is made when it is missing at a creation or *Set Up Again*.
+There and at each start group and others lose the right to list it and nothing else (mode `0755` becomes `0711`): a box
+reads there as another user than the daemon, so it opens a file only by its path.
+A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line;
+one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read it.
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
@@ -787,6 +808,14 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
+- "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
+  each start, and nothing else changes", "B29: outside box mode a box made before the first file was attached mounts the
+  uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
+  leaves a link in place of Paseo's uploads folder as it is, and the log says so; where there is none, it makes none",
+  "B29: outside box mode the log says that every box can list Paseo's uploads where the folder keeps its mode"
+  (`test/built-in-boxes.test.ts`)
+- "B29 with a real Podman: outside box mode a box opens a file attached in Paseo by its path, and can't list what else is
+  attached" (`test/box-mode/set-up-again.test.ts`)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
   itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (`test/built-in-boxes.test.ts`)
 - "B29: no mount of a box lies above its project folder, and none names paseo.json on its own"
@@ -1125,7 +1154,8 @@ A file names a live process only while a process with its pid and its start time
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
 is gone, of a pid another process has now (its starter killed hard, the pid used again), or without a start time counts
 for nothing and stays: a session file is removed only by whom it belongs to, the starter or its watcher (which ends the
-session only while the file is there), and by *Delete* with data with the whole folder. One that a crash of both, or a starter
+session only while the file is there), and by *Delete* with data with the whole folder, before its job file goes, so a
+start between its two steps sees that its file is gone and writes it anew (OS2); the folder of such a start stays. One that a crash of both, or a starter
 ended before its watcher ran, left stays until then, or until a starter of its pid writes it anew; an entry no starter made (another name, a folder) counts for nothing too (a folder
 stays).
 While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
@@ -1135,6 +1165,8 @@ The stop of an idle box takes it as *Restart* does (B48).
 
 **Test:**
 
+- "B32: a start that comes in as Delete with data ends keeps its session file, and the box is deleted all the same;
+  anything else left in the box's folder fails it"
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
   session that is gone, or whose pid a process of another start time has now, counts for nothing", "B32: while Set Up
   Again builds the image, the box is free: a session that starts meanwhile goes on, the job ends in use with the image
@@ -1423,13 +1455,19 @@ takes the image that is there, also one that waits for days. The queue starts ea
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
-  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one is under way starts nothing.
+  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
+  the settings, starts nothing, and is refused (`underWay`) unless that one still builds. While the last one only waits until its boxes are free or for the proxy's CA, a new one
+  takes its place (`holdsUp`): one new build, and all boxes, those that waited too, go into the new run. So a box always
+  in use holds up no other. When that build fails, those of its boxes that waited before, in the last run or by a click, go
+  on waiting as they did (`waited`), but not one whose update failed meanwhile.
 - **The boxes of a run** are those of the list at the click, the shared box and boxes without a project too. One without a
   record or whose project folder is gone is passed over and named (`skipped`).
 - **Kept in `box-updates.json`:** what waits, how far the run is, and each box's failed update. What the user asks for
   counts once it is written, and is refused (`notSaved`) when that fails; what happened to a box counts at once and is
   written again at each look, and at the plugin's stop, until that works. A file that can't be read is not written over
-  and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
+  and is not taken for an empty queue; one that is no JSON object counts as empty, with a log line. Its entries are read one by
+  one: a value this version doesn't know, as another version may write it, costs at most its entry, with a log line. A
+  failure then stays with `could not start`, a run in a phase it doesn't know builds anew, a box of the run stays as it is.
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
   are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
   only once the settings were read and applied, so a new box gets the CA launches get. Until then nothing is built
@@ -1442,18 +1480,24 @@ takes the image that is there, also one that waits for days. The queue starts ea
   on without the CA, as someone chose it.
 - **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
   is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
-  reason, and no further box is touched.
+  reason, and no further box is touched but one that waited before it.
 - **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
   leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
+- **A box that can't be updated** as it is now, without a record or its project folder, is named in the answer (`cannot`).
+  Its opened row says why and offers no update, and its row still says when its last one failed. *Update All* is not offered
+  when no box can be updated. The folders are looked at one after another, one look at a time, and an answer waits
+  `CANNOT_WAIT_MS` for it: a drive that doesn't answer holds no answer, which then says what was found last.
+- **A call without an answer** may have been taken all the same. Its notice goes once the list shows so (`withoutTaken`),
+  for each action of a box too; until then its row says that it isn't known whether it started, or whether the waiting ended.
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
   or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
   only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
   build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
-  offered, and the tab says that it isn't known. *Update All* is offered only while it can start something; its row
+  offered, and the tab says that it isn't known. *Update All* is offered only while it can start something (`runHoldsUp`); its row
   spins only while something of the run moves by itself, and the list is then read every 2 s, not while all that is
   left is to wait for boxes in use, for the proxy's CA, or for the settings (`settings`) while the queue is on hold.
   The row counts and names the run's boxes alone; without a run it ends the waiting of several clicks at once. It
@@ -1463,7 +1507,15 @@ takes the image that is there, also one that waits for days. The queue starts ea
 
 - "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
   another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
-  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: what
+  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: the
+  answer names the boxes that can't be updated as they are now; a project folder that doesn't answer holds neither an answer
+  nor more than one look", "B40: an update that ends, failed or not, after the box list was read is under way in that answer,
+  so its box never shows as gone in the swap", "B40: Update All begins anew while the last one only waits for boxes in use or
+  for the proxy's CA, and takes them over; not while it builds or swaps", "B40: when the build of a new Update All fails, the boxes that waited
+  before it go on waiting as they did, also over a restart", "B40: a box whose update failed while a new Update All builds
+  is not tried again when that build fails too", "B40: a file of another version costs at most the
+  entry this one doesn't know, never the waiting of the other boxes", "B40: a run in a phase this version doesn't know builds
+  anew while it is under way; one with no box left to wait for has ended", "B40: what
   waits outlives a restart: the box in use is updated once it is free, without another build", "B40: a restart during the
   build begins the run anew with a build, and no box was touched before", "B40: a restart during the swap goes on with the
   boxes that are left, and the one cut off is no failure", "B40: a box that fails doesn't hold up the others; its reason
@@ -1495,7 +1547,9 @@ takes the image that is there, also one that waits for days. The queue starts ea
   can't be pressed, and it stands there only once", "B40: the waiting of several boxes ends at once also without a
   run, beside what became of the last one", "B40: the row of Update All stays while the box list can't be read, as its
   answer still says how far it is", "B40: Update All stands at the list's head while it can start something: with a
-  box, what waits known and no run under way", "B40: Update All's row says how far it is in one sentence, spins
+  box it can update, what waits known and no run that moves", "B40: a box that can't be updated is offered no update and says
+  why in its opened row; its failed update still shows", "B40: a call without an answer is no refusal once the list shows
+  that the daemon took it, and what stands there before speaks of what was asked", "B40: Update All's row says how far it is in one sentence, spins
   only while something moves, and ends the waiting of all", "B40: what became of Update All stands for a day; a failed
   build says once why, until the next run; unknown updates say so", "B40: a refused update says why where it was asked
   for, until closed: at its box, or in a row of Update All's own", "B40: the list is read fast while an update moves by
@@ -1504,7 +1558,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
   All ask first" (`test/boxes.view.test.ts`)
 - "B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are",
-  "B229 B40: a click on Update All while the settings are just read builds once" (`test/box-updates.test.ts`)
+  "B229 B40: a click on Update All while the settings are just read builds once",
+  "B229 B40: a run a restart cut off in its build waits for the settings too, and builds anew once they are read" (`test/box-updates.test.ts`)
 - "B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins"
   (`test/boxes.view.test.ts`)
 
@@ -1527,7 +1582,7 @@ rules.
   again. Without the user's agreement to builds (B38) the week is passed over, and the setting says what to press. Turning it on is not
   that agreement.
 - **A run that failed,** also for want of a box list or of a box that can be updated, waits for the next week. While an
-  *Update All* is under way, also one that only waits for boxes in use, no second begins, and that week is dealt with.
+  *Update All* builds or swaps no second begins, and that week is dealt with; one that only waits gives way (B40).
 - **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built; *Off* is
   saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
   instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
@@ -1542,7 +1597,10 @@ rules.
   at once, then the next Sunday as ever", "B41: in a time zone further west a Sunday already done doesn't come again, also
   after Off and Weekly", "B41: turned off and on while the clock is a day behind, a Sunday already done doesn't come
   again", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
-  "B41: a run that fails says so and waits for the next week; one under way is not begun again", "B41: a run that can't be
+  "B41: a run that fails says so and waits for the next week; one that builds or swaps is not begun again", "B41: a box in
+  use over two Sundays holds up no other: each week builds anew and updates the others, and it follows once with the newest
+  image", "B41: a week whose build fails takes no box its wait, by a click or in an Update All before it",
+  "B41: a run that can't be
   noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: starts,
   ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday"
   (`test/box-updates.test.ts`)
@@ -1804,6 +1862,93 @@ The *Resources* screen shows what the host and each running box use, live, and o
   it promises no log line that may not be there"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
+
+### B46
+
+The snapshots of a box (`server/snapshots.ts`, `server/box-snapshots.mjs`, `shared/box-snapshots.ts`; why it is built this way: [Security](../security.md#box-snapshots)).
+A snapshot is the box's project folder, its worktrees and its chats as they were, kept on the host in a Podman volume of the box's own.
+The daemon opens, writes and removes no file of a box, and none of a snapshot.
+
+- **One program does all of it, in a throwaway container** (`podmanSnapshotsArgv`) with the image and the user of the box.
+  It has no network, no right of the host's, no writable file system but the volume, and only the box's own folders, writable for no job but *Restore…*.
+  Its name is the box's, so two never run for one box: one that an earlier start of the daemon left is waited for while it runs, else removed.
+- **It follows no link in the box's folders,** which could lead into the store or from one folder into another: each folder on the way to a file is opened by itself, never through a link, and what is done there is done in the opened folder (`reach`).
+  So what the box puts in the place of a folder meanwhile changes nothing outside it.
+- **Nothing is lost.** Nothing in the box's folders is overwritten or removed that is not in a snapshot as it is, also when it changes meanwhile: it is looked at once more right before.
+  So *Restore…* begins with a snapshot of now, without which nothing is changed, and then goes through past its limits.
+  Each file is written beside its place, its pieces checked, and takes its place in one step.
+- **Left out** are Git's own folders, files over `SNAPSHOT_FILE_MAX`, and what a command makes again: known folders such as `node_modules`, a Python environment, a folder with a `CACHEDIR.TAG`.
+  What a snapshot leaves out is never touched when one is brought back, and neither is what it could not read.
+  Only what is not there counts as gone, also a file or worktree that goes away meanwhile; what can't be looked at, for whatever reason, counts as not read, and is said so.
+  What stays as it is, since something a snapshot doesn't touch is in its place, is counted before *Restore…* as after it.
+  Of the home only the chats are held (`.claude/projects`, `.codex/sessions`), and only missing ones come back.
+- **They never pile up.** Of those taken by themselves the latest `SNAPSHOTS_LATEST` stay and the last one of each of the latest `SNAPSHOTS_DAYS` days, by the host's calendar; the user has at most `SNAPSHOTS_OWN_MAX`.
+  Together they take at most what the setting says, counted in whole blocks of the disk, pieces that several hold once.
+  At that limit the oldest taken by themselves go, but only when that is enough, and never the newest three or the user's own; else the new one is none.
+  None is taken with less than `SNAPSHOT_FREE_MIN` free on the disk, or of more than `SNAPSHOT_ENTRIES_MAX` files and folders.
+  One cut off is none, and leaves nothing behind.
+- **By themselves** they are taken only while the setting is on, in boxes that a session is in, one box after another, an hour after the newest at the earliest.
+  While the settings can't be read, none is taken.
+  One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken, also the one before *Restore…*.
+  The app's own Git in a box asks for none.
+- **One job per box at a time.** What was asked for goes on without the app, which hears how it stands and how it ended with `agentbox.snapshots`.
+  A list that couldn't be read is read again when the app asks more than `SNAPSHOTS_READ_AGAIN_MS` later; how the user's last job ended stays said.
+- **Whose they are.** The volume holds a mark of the project folder; another project whose box gets the name sees none of them.
+  They go with *Delete Box* and its data, and with nothing else: a job that runs in that moment is ended first, but one that brings one back goes through.
+- **The log** has one line for each that was taken, brought back or deleted, and for each failure: numbers and Podman's words, never a name of a file.
+
+**Test:**
+
+- (`test/box-snapshots.test.ts`, on real files, the program called as a function)
+  - "B46: the program of the snapshots is server/box-snapshots.mjs as it is, imports only Node's own modules, and starts nothing but sync"
+  - "B46: a snapshot brings back what was changed, removed or made since: files with their rights, links and folders"
+  - "B46: a snapshot costs only what is new: each piece once, whatever file holds it, and nothing when nothing changed"
+  - "B46: a file is read again only when it may have changed: one just written, or with another stamp or size"
+  - "B46: what a command makes again, Git's own folder and a file too large stay out of a snapshot, and are not touched when one is brought back"
+  - "B46: nothing is overwritten or removed that is not in a snapshot as it is, also when it changes while one is brought back"
+  - "B46: a file that changes while its older content is written beside it stays as it is"
+  - "B46: a file made since that changes right after it was looked at is not removed"
+  - "B46: a file or link comes back where a folder stands now, unless that holds what no snapshot has"
+  - "B46: a link the box puts in the place of a folder leads a snapshot and a restore nowhere, least of all into the store"
+  - "B46: what can't be looked at is said to be so, never taken for gone: nothing in it is removed later, or counted as brought back"
+  - "B46: a file nobody may read, and one that goes away while a snapshot is taken, are left out, and the rest is in it"
+  - "B46: a worktree that goes away while a snapshot is taken is not in it, and is no reason for none"
+  - "B46: a group that can't be read any more once the restore began stays as it is, and the others are brought back"
+  - "B46: a change of folders alone is one: an empty one that is gone or new, and other rights; a file in a worktree's place stays"
+  - "B46: each name of a file with several is brought back, and a snapshot with as many entries as there may be can be compared"
+  - "B46: other rights of a file with two names are set back once, and count for both"
+  - "B46: of the chats only those come back that are missing; none is changed or removed"
+  - "B46: each worktree is brought back by itself; one made since is not touched, and only what was asked for changes"
+  - "B46: automatic snapshots never pile up: the latest 6 and the last of each of the latest 7 days stay, the user's own all of them"
+  - "B46: at the limit the oldest automatic ones make room, but the newest 3 and the user's own stay; one that does not fit then is none, and takes no space"
+  - "B46: bringing one back begins with one of how it is now, for which the one asked for never makes room, and then goes through whatever its limits"
+  - "B46: none is taken with little left on the disk, with too many entries or past its time, and nothing is left of one cut off"
+  - "B46: a piece that is damaged brings nothing back: the file it belongs to stays as it is; a list that is damaged says so"
+  - "B46: a folder nobody may write into is brought back too, with its rights, and names that are no text"
+  - "B46: whatever is done to the folder, a snapshot brings it back whole, and the one from right before undoes that"
+  - "B46: the snapshots of another project folder, whose box had the name before, are neither shown nor brought back, and stay as they are"
+- (`test/snapshots.test.ts`)
+  - "B46: the container has the box's image, user and folders and its snapshots, no network, rights or writable file system, and may write into the folders only to bring one back"
+  - "B46: the first look reads the snapshots; the app hears at once that they are being read, and then what there is, what they take and what they may take"
+  - "B46: one job of a box at a time, for each its own words at the end; a box that is none and what no app would ask get nothing"
+  - "B46: what kept a job from being done is said as what it is, and the snapshots known stay; the log has Podman's own words, never the program's"
+  - "B46: a container of an earlier start of the daemon is removed when it does not run, and waited for when it does"
+  - "B46: by itself one is taken only while that is turned on, of boxes at work, an hour after the newest, and one box after another"
+  - "B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later"
+  - "B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back"
+  - "B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said"
+  - "B46: how a job the user asked for failed stays said when the snapshots are then read anew"
+  - "B46: after the stop of the plugin nothing begins, neither asked for nor by itself"
+- (`test/snapshots.view.test.ts`)
+  - "B46: the first row says how many snapshots there are, what they take and when one is taken, and what is being done; each snapshot when it was taken, why and what it takes"
+  - "B46: what bringing one back changes stands per folder; only what changes can be chosen, and to begin with only the project folder"
+  - "B46: what became of a job is said in its own words; one that failed says what did not happen, and only a restore cut off in the middle that some of it may have"
+  - "B46: while something is being done the screen asks every second, else once a minute for one taken by itself"
+  - "B46: that none could be taken by itself is said with why, while they are taken so"
+- "B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link" (`test/built-in-boxes.test.ts`)
+- "B46: through the plugin, a box's project folder comes back from a snapshot, one is taken by itself for a box in use once the setting is on, and they go with the box's data" (`test/boxes-interface.test.ts`, with Podman's stand-in, which runs the program as it is)
+- "B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git" (`test/boxes-interface.test.ts`)
+- "B46 with a real Podman: what the box deleted and changed comes back as the box's user had it, from a running box and a stopped one; a link leads to no file of the host's; they go with the box's data" (`test/box-mode/snapshots-of-a-box.test.ts`)
 
 ### B47
 

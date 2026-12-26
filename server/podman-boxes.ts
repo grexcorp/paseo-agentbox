@@ -1,13 +1,17 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
-import type { z } from "zod";
+import { z } from "zod";
+import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
+import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
 import { BOX_FILES_SOURCE } from "./box-files-source";
+import { BOX_SNAPSHOTS_SOURCE } from "./box-snapshots-source";
+import type { SnapshotAsk, SnapshotBounds, SnapshotPlace, SnapshotRequest } from "./box-snapshots.mjs";
 import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 import { BOX_CA_FILE, PROXY_CA_FILE } from "./ca-file";
@@ -28,7 +32,7 @@ export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
-/** The label of a throwaway container of the plugin (`hostHelper`), so one Podman never started is found again. */
+/** The label of the plugin's throwaway containers (`hostHelper`, `podmanReadyArgv`), so one never started is found again. */
 export const HELPER_LABEL = "paseo-agentbox.helper";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
@@ -264,6 +268,17 @@ export function boxContainers(stdout: string, name: string): BoxContainers | nul
     return found === undefined ? null : String(found.State);
   };
   return { box: state(containerName(name)), aside: state(asideName(name)) };
+}
+
+/**
+ * The id of the image the box `name`'s own container runs from, in the output of `podmanBoxContainersArgv`; null when the
+ * box has no container, undefined when it is no such list. Pure.
+ */
+export function boxImageId(stdout: string, name: string): string | null | undefined {
+  const box = jsonArray(stdout)?.find((container) => namedOnly(container, containerName(name)));
+  if (box === undefined) return jsonArray(stdout) === null ? undefined : null;
+  const id = (box as { ImageID?: unknown }).ImageID;
+  return typeof id === "string" && CONTAINER_ID.test(id) ? id : undefined;
 }
 
 /** Whether `name` is the one name of `container`, an entry of Podman's list. */
@@ -936,7 +951,8 @@ export function podmanRemoveImageArgv(id: string): PodmanArgv {
 
 /**
  * A throwaway container of `image` in a box's user namespace that only ends: the first one of an image has Podman
- * rewrite the owners of all its files (`storage-chown-by-maps`, some GB), which it keeps for every box after it. Pure.
+ * rewrite the owners of all its files (`storage-chown-by-maps`, some GB), which it keeps for every box after it. With
+ * the helpers' label, so one that Podman made after its call had ended goes with them. Pure.
  */
 export function podmanReadyArgv(image: string): PodmanArgv {
   if (!boxImageName(image)) throw new Error("not a box image");
@@ -946,12 +962,153 @@ export function podmanReadyArgv(image: string): PodmanArgv {
     "--pull=never",
     "--network=none",
     "--http-proxy=false",
+    `--label=${HELPER_LABEL}`,
     BOX_USERNS,
     `--user=${BOX_USER}`,
     "--cap-drop=all",
     "--entrypoint=/bin/true",
     image,
   ]);
+}
+
+/**
+ * The snapshots of a box (B46): a Podman volume of the box's own holds them, and a throwaway container of the box's own
+ * image, with that volume and the box's folders and nothing else, takes them and brings them back
+ * (server/box-snapshots.mjs). Both have this name, with a dot, which no box name holds; so Podman itself lets only one
+ * such container of a box run at a time, also over the daemon's restarts.
+ */
+export function snapshotsName(box: string): string {
+  return `${containerName(box)}.snapshots`;
+}
+
+/** The folders a box's snapshots are of, as the plugin checked them for a mount (`BuiltInBoxes.snapshotFolders`). */
+export interface SnapshotFolders {
+  project: string;
+  /** Null while there is none the box may mount. */
+  worktrees: string | null;
+  home: string;
+}
+/** Where they are in the container; the chats are Claude's and Codex's folders in the home. */
+const SNAPSHOT_PLACES = { project: "/box/project", worktrees: "/box/worktrees", home: "/box/home" } as const;
+const SNAPSHOT_CHATS = [".claude/projects", ".codex/sessions"] as const;
+
+/** The program of `podmanSnapshotsArgv`: one request, its argument, and one answer. */
+export const SNAPSHOTS_PROGRAM = `${BOX_SNAPSHOTS_SOURCE}
+import { spawnSync } from "node:child_process";
+import { statfsSync } from "node:fs";
+import { setPriority } from "node:os";
+// Agents at work come first.
+setPriority(19);
+const store = "/snapshots";
+const free = () => {
+  const { bavail, bsize } = statfsSync(store);
+  return bavail * bsize;
+};
+const sync = () => void spawnSync("sync", ["-f", store]);
+process.stdout.write(JSON.stringify(boxSnapshots(JSON.parse(process.argv[1]), { store, now: Date.now, free, sync })));
+`;
+
+/**
+ * The throwaway container that does `ask` within `bounds` with the snapshots of the box `box`: from the image id `image`,
+ * the box's own, as the box's user in the box's user namespace, without network, rights or a writable file system. The
+ * folders are mounted as the box mounts them, and read-only for all but bringing one back. Its output, which holds
+ * names of the box's files, stays out of the host's journal. Pure.
+ */
+export function podmanSnapshotsArgv(
+  box: string,
+  image: string,
+  folders: SnapshotFolders,
+  ask: SnapshotAsk,
+  bounds: SnapshotBounds,
+): PodmanArgv {
+  if (!BOX_NAME_PATTERN.test(box)) throw new Error("not a box name");
+  if (!CONTAINER_ID.test(image)) throw new Error("not an image's id");
+  const { project, worktrees, home } = folders;
+  const mounts = [
+    [project, SNAPSHOT_PLACES.project],
+    ...(worktrees === null ? [] : [[worktrees, SNAPSHOT_PLACES.worktrees] as const]),
+    [home, SNAPSHOT_PLACES.home],
+  ] as const;
+  for (const [source] of mounts) if (!mountable(source)) throw new Error("not a mountable path");
+  const places: SnapshotPlace[] = [
+    { place: "project", at: SNAPSHOT_PLACES.project },
+    ...(worktrees === null ? [] : [{ place: "worktrees" as const, at: SNAPSHOT_PLACES.worktrees }]),
+    { place: "chats", at: SNAPSHOT_PLACES.home, only: SNAPSHOT_CHATS },
+  ];
+  // What only looks into the store gets no folder at all.
+  const mounted = ask.does === "read" || ask.does === "remove" ? [] : mounts;
+  return podman([
+    "run",
+    "--rm",
+    `--name=${snapshotsName(box)}`,
+    `--label=${HELPER_LABEL}`,
+    "--pull=never",
+    "--network=none",
+    "--http-proxy=false",
+    BOX_USERNS,
+    `--user=${BOX_USER}`,
+    "--cap-drop=all",
+    "--security-opt=no-new-privileges",
+    "--read-only",
+    "--log-driver=none",
+    "--memory=1g",
+    "--pids-limit=64",
+    "--env=NODE_OPTIONS=",
+    `--volume=${snapshotsName(box)}:/snapshots`,
+    ...mounted.map(([source, target]) => `--volume=${source}:${target}${ask.does === "restore" ? "" : ":ro"}`),
+    "--workdir=/",
+    "--entrypoint=node",
+    image,
+    "--max-old-space-size=768",
+    "--input-type=module",
+    "-e",
+    SNAPSHOTS_PROGRAM,
+    JSON.stringify({ ...ask, ...bounds, of: ofProject(project), places } satisfies SnapshotRequest),
+  ]);
+}
+
+/** The project folder `path` as the snapshots name it, which no program in the box has to read. */
+const ofProject = (path: string): string => createHash("sha256").update(path).digest("hex");
+
+/** Removes that container when it does not run: one Podman could not remove at its end. Pure. */
+export function podmanRmSnapshotsArgv(box: string, force = false): PodmanArgv {
+  return podman(["rm", ...(force ? ["--force", "--ignore"] : []), snapshotsName(box)]);
+}
+
+/** Removes the box's snapshots, all of them; Podman refuses while a container is at them. Pure. */
+export function podmanDropSnapshotsArgv(box: string): PodmanArgv {
+  return podman(["volume", "rm", snapshotsName(box)]);
+}
+/** How `podman volume rm` ends when there is no such volume. */
+export const NO_SUCH_VOLUME = 1;
+
+const total = z.number().int().nonnegative();
+const store = { shots: z.array(snapshotSchema), used: total };
+const snapshotsAnswerSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(false), why: z.enum(SNAPSHOT_REFUSALS), code: z.string().max(40).default(""), ...store }),
+  z.object({
+    ok: z.literal(true),
+    /** Of `take`: the new one; the one it would have been the same as; the newest, too young for another. */
+    taken: snapshotId.optional(),
+    same: snapshotId.optional(),
+    young: snapshotId.optional(),
+    /** Of `compare`. */
+    groups: z.array(snapshotChangesSchema).optional(),
+    /** Of `restore`: the one from right before, and what was done. */
+    saved: snapshotId.optional(),
+    done: snapshotChangesSchema.omit({ name: true }).optional(),
+    ...store,
+  }),
+]);
+export type SnapshotsRun = z.output<typeof snapshotsAnswerSchema>;
+
+/** What the program behind `podmanSnapshotsArgv` answered; null when its output is no such answer. Pure. */
+export function snapshotsRun(stdout: string): SnapshotsRun | null {
+  try {
+    return snapshotsAnswerSchema.safeParse(JSON.parse(stdout)).data ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */
@@ -1013,10 +1170,10 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers but for those *Set Up Again*
  * put aside (`asideName`), which are neither. Output that is not a JSON
  * array gives no list. Never throws; names no part of the output itself. `image` is the id of the image boxes
- * start from now (`BoxImage.currentId`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
- * at `base` (the host profile's `preview`).
+ * start from now (`BoxImage.currentId`), null when no box is up to date, or undefined while that is not known: then none is
+ * called out of date. A box's previews are its ports' addresses at `base` (the host profile's `preview`).
  */
-export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null): BoxList {
+export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null | undefined): BoxList {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -1045,9 +1202,10 @@ function putAside(container: unknown): boolean {
 
 /**
  * One container as a box entry, or null when it is not a built-in box; up to date when it runs from the image
- * `image`, the id of the one boxes start from now: the name alone would also fit a box from before the last build.
+ * `image`, the id of the one boxes start from now, or while that is not known (undefined): the name alone would also
+ * fit a box from before the last build.
  */
-function boxFromContainer(container: unknown, base: PreviewBase, image: string | null): unknown {
+function boxFromContainer(container: unknown, base: PreviewBase, image: string | null | undefined): unknown {
   if (typeof container !== "object" || container === null) return null;
   const { Labels, State, ImageID } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
@@ -1059,7 +1217,7 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
     name,
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
-    imageCurrent: image !== null && ImageID === image,
+    imageCurrent: image === undefined || (image !== null && ImageID === image),
     preview: previews[0] ?? null,
     ...(previews.length > 1 ? { morePreviews: previews.slice(1) } : {}),
   };

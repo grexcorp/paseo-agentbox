@@ -30,11 +30,15 @@
 // `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
 // (`<container> <path>`), and an `update` that ends 0 writes the limit of its `--memory` (in g) into `memory.max` of that
 // group below $XDG_RUNTIME_DIR/cgroup.
+// The container that is at a box's snapshots (`run --rm` with the volume `NAME.snapshots`) runs its program here, too: the
+// volume is the folder $XDG_RUNTIME_DIR/podman-volumes/NAME.snapshots, and where the program names a place in the container
+// it gets the folder that is mounted there. `volume rm` removes that folder, or ends 1 without one.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
 // With $XDG_RUNTIME_DIR/podman-stop-gate, a `stop` waits for $XDG_RUNTIME_DIR/podman-stop-go in the same way, and an
-// `exec` with podman-exec-gate for podman-exec-go.
+// `exec` with podman-exec-gate for podman-exec-go; the list of the text `live` is read, then waits for podman-ps-go with
+// podman-ps-gate.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
@@ -235,7 +239,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const names = [`paseo-agentbox-${box}`, `paseo-agentbox-${box}.old`];
   const listed = containers().filter((c) => names.includes(c.name));
   if (failing("ps")) process.exitCode = 125;
-  else process.stdout.write(JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running" }))));
+  else
+    process.stdout.write(
+      JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running", ImageID: c.image }))),
+    );
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;
@@ -302,16 +309,14 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   } else if (read("podman-ps.json") === "live") {
     // The boxes `run` made, from the images they were made from.
     const box = (name) => /^paseo-agentbox-(.*?)(\.old)?$/.exec(name)?.[1];
-    process.stdout.write(
-      JSON.stringify(
-        containers().map((c) => ({
-          Names: [c.name],
-          Labels: { "paseo-agentbox.box": box(c.name) },
-          State: c.state,
-          ImageID: c.image,
-        })),
-      ),
-    );
+    const list = containers().map((c) => ({
+      Names: [c.name],
+      Labels: { "paseo-agentbox.box": box(c.name) },
+      State: c.state,
+      ImageID: c.image,
+    }));
+    while (read("podman-ps-gate") !== null && !existsSync(join(dir, "podman-ps-go"))) sleep(10);
+    process.stdout.write(JSON.stringify(list));
   } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
   const fails = (read("podman-fail") ?? "").split("\n").includes("image");
@@ -348,6 +353,26 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   made();
   process.stderr.write("Error: pasta failed with exit code 1:\nInvalid address to remap to host: none\n");
   process.exitCode = 126;
+} else if (args[0] === "run" && args.includes("--rm") && args.some((a) => /^--volume=[^/:]+[.]snapshots:/.test(a))) {
+  const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
+  if (failing("snapshots") || !hostImages().some(({ Id }) => Id === args[image])) process.exitCode = 125;
+  else {
+    const placed = mounts().map(({ Source, Destination }) => {
+      const at = Source.startsWith("/") ? Source : join(dir, "podman-volumes", Source);
+      if (at !== Source) mkdirSync(at, { recursive: true });
+      return [JSON.stringify(Destination), JSON.stringify(at)];
+    });
+    const inside = args
+      .slice(image + 1)
+      .map((arg) => placed.reduce((text, [from, to]) => text.replaceAll(from, to), arg));
+    const ran = spawnSync(process.execPath, inside, { stdio: ["ignore", "inherit", "inherit"] });
+    process.exitCode = ran.status ?? 1;
+  }
+} else if (args[0] === "volume" && args[1] === "rm") {
+  const at = join(dir, "podman-volumes", args.at(-1));
+  if (failing("volume")) process.exitCode = 125;
+  else if (!existsSync(at)) process.exitCode = 1;
+  else rmSync(at, { recursive: true });
 } else if (args[0] === "run" && args.includes("--rm") && !(read("podman-fail") ?? "").split("\n").includes("run")) {
   const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
   const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };

@@ -169,15 +169,16 @@ session with voice active gets the tools anyway (`generalEnabled || voiceActive`
 <a id="attachments"></a>
 
 Paseo keeps the files attached in the app in one folder for all projects. Outside box mode every box mounts `uploads`
-read-only as Paseo made it, so an agent can list and read what was attached in any project, as far as the daemon's umask
-lets others read. In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and
-`paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them
-apart by project (`file-upload/index.js` of `@getpaseo/server`; [Setup: Box mode: built-in
-boxes](setup.md#box-mode-built-in-boxes)). A box lists neither, but two limits stay:
+read-only, and the plugin takes the right to list it from everyone but the daemon's user. Where the file system keeps the
+folder's mode all the same, as some network and FAT ones do, every box can list it, and the daemon log says so at each
+start. A file in it opens in a box as far as the daemon's umask lets others read. In box mode every built-in box
+mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6
+keeps attachments only there and does not keep them apart by project (`file-upload/index.js` of `@getpaseo/server`;
+[Setup: Box mode: built-in boxes](setup.md#box-mode-built-in-boxes)). A box lists none of them, but two limits stay:
 
 1. Paseo never removes old uploads. A path that once stood in a prompt stays readable for every box that knows it.
-2. Images for Codex lie under the sha256 of their content. So a box can check whether an image it already knows was
-   attached anywhere.
+2. In box mode images for Codex lie under the sha256 of their content. So a box can check whether an image it already
+   knows was attached anywhere.
 
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
 run that fell due while box mode was on runs once after `off` ([Setup: Box mode: set up and back](setup.md#box-mode-set-up-and-back)).
@@ -280,6 +281,28 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 - **At a rename, move or upload in the same moment** as a program of the box makes a file of that name, what is there stays; only on a file
   system without hard links, and for a file that belongs to another user, a very short moment is left in which the other file is
   replaced.
+
+## Snapshots of a box
+
+What the [snapshots](reference.md#the-snapshots-of-a-box) don't do:
+
+- **They are no backup.** They are on the same disk as the project folder: a broken disk takes both.
+- **Git's own folder is in none.** Commits, branches and the index stay as they are when one is restored; files come back
+  as changes Git sees. A commit that is lost is not in a snapshot, but its files are.
+- **What a command makes again is in none,** such as `node_modules`, `.next` or a Python environment. After a restore that
+  changes a lockfile, run the install command again.
+- **Files over 100 MB** are left out, and so is what the box's own user can't read. The opened row says how many.
+- **Not one moment:** the files are read one after another, so what a program writes meanwhile may be in it half done, a
+  database above all.
+- **Restoring under agents at work** changes files they are at. A file that changes in the moment it is to be brought back
+  stays as it is, but for the very short moment between the last look at it and its replacement.
+- **A restore cut off** by a restart of the host leaves some files back and others not, and at most one file named
+  `.agentbox-…` beside them. Restoring the same snapshot again finishes it and removes that file; among the chats
+  it stays until you delete it.
+- **A file with several names** (hard links) comes back as one file per name.
+- **At most 200,000 files and folders** per box, without what is left out. The first snapshot reads all of them, later
+  ones only what changed.
+- **The shared box** has none, as it has no project folder.
 
 ## Box mode: what the network guard costs
 

@@ -6,16 +6,10 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { BoxCommand } from "../../server/box-command";
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BoxFiles } from "../../server/box-files";
 import { ownImageName } from "../../server/box-image";
-import { BoxWork } from "../../server/box-work";
-import { boxStateFolder, BuiltInBoxes, type BuiltInBoxesOptions } from "../../server/built-in-boxes";
-import { DataFolder } from "../../server/data-dir";
-import { hostProfile } from "../../server/host-profile";
-import { Lifetime } from "../../server/lifetime";
 import {
   BOX_HOME,
   containerName,
@@ -25,78 +19,35 @@ import {
   podmanProcessesArgv,
 } from "../../server/podman-boxes";
 import { FILE_MAX_BYTES, FILE_PART_BYTES } from "../../shared/box-files";
-import { NO_UNIT } from "../box-fixtures";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
-import { BOX_IMAGE_BASE, sh, testPreviewPort } from "./daemon";
+import { sh } from "./daemon";
+import { buildStandIn, LIMIT_MS, madeBox, removeAll } from "./made-box";
 
 const NAME = `b43-${process.pid}`;
 /** The stand-in's tag, one of this run's own in the form `podmanRunArgv` takes. */
 const IMAGE = ownImageName(`b43 ${process.pid}`);
-const LIMIT_MS = 180_000;
 let base = "";
 let service: ChildProcess | undefined;
 
 before(() => {
   base = tempDir("b43-");
-  const build = join(base, "build");
-  mkdirSync(build);
-  writeFileSync(
-    join(build, "Containerfile"),
-    `FROM ${BOX_IMAGE_BASE}\nRUN mkdir -p /home/node/.claude/projects\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["sleep", "infinity"]\n`,
-  );
-  sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
+  buildStandIn(base, IMAGE);
 });
 
 after(() => {
   service?.kill("SIGTERM");
-  spawnSync("podman", ["rm", "--force", "--time=0", "--ignore", containerName(NAME)]);
-  spawnSync("podman", ["rmi", "--force", IMAGE]);
-  if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
+  removeAll(base, IMAGE, [NAME]);
 });
 
 const DONE = { ok: true };
 const no = (why: string) => ({ ok: false, why });
 
 test("B43 with a real Podman: files go into a box and out of it unchanged, as the box's user, and no link in it leads to the host's; also over Podman's socket", async () => {
-  const home = join(base, "home");
-  const project = join(base, "code", NAME);
-  for (const dir of [home, project]) mkdirSync(dir, { recursive: true });
+  const { boxes, command, project, log, said, inBox } = await madeBox(base, NAME, IMAGE);
   // The host's own file, beside the project folder: no box mounts it.
-  const secret = join(base, "code", "secret");
+  const secret = join(dirname(project), "secret");
   writeFileSync(secret, "the host's");
-  const daemonEnv: NodeJS.ProcessEnv = {
-    PATH: "/usr/bin:/bin",
-    LANG: "C.UTF-8",
-    HOME: home,
-    PASEO_HOME: join(base, "paseo"),
-    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
-  };
-  const profile = hostProfile(daemonEnv);
-  const command = new BoxCommand({ daemonEnv, profile, lifetime: new Lifetime(), cgroup: async () => NO_UNIT });
-  const data = new DataFolder(join(base, "data"), { land: (write) => write() });
-  const image: BuiltInBoxesOptions["image"] = {
-    fresh: async () => ({ ok: true, image: IMAGE }),
-    job: () => null,
-    target: async () => ({ ok: true, image: IMAGE, own: null }),
-    recent: async () => true,
-    ready: async () => null,
-    missed: () => null,
-    work: new BoxWork(),
-    tidy: () => undefined,
-  };
-  const logs: string[] = [];
-  const log = (line: string) => void logs.push(line);
-  const boxes = new BuiltInBoxes({ command, data, image, daemonEnv, profile, caFile: async () => null, log });
-  const state = boxStateFolder(data, NAME);
-  mkdirSync(state, { recursive: true });
-  const record = { port: await testPreviewPort(), project, worktrees: null };
-  writeFileSync(join(state, "box.json"), JSON.stringify(record));
-  const made = await boxes.create(NAME, "prj", async () => [{ id: "prj", rootPath: project }], LIMIT_MS);
-  assert.equal(made.kind, "done", `${JSON.stringify(made)}\n${logs.join("\n")}`);
-
-  const inBox = (script: string, user = "1000:1000") =>
-    sh("podman", ["exec", `--user=${user}`, containerName(NAME), "sh", "-c", script]).trim();
   const files = new BoxFiles({ command, record: (name) => boxes.record(name), used: () => undefined, log });
   const at = { box: NAME, place: "project" as const };
   const worktrees = (await boxes.record(NAME))!.worktrees!;
@@ -118,20 +69,20 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   for (const offset of [0, FILE_PART_BYTES]) {
     const part = bytes.subarray(offset, offset + FILE_PART_BYTES).toString("base64");
     const upload = { ...at, path: ["up load"], id, offset, size: bytes.length, replace: false, data: part };
-    assert.deepEqual(await files.write(upload), DONE, logs.join("\n"));
+    assert.deepEqual(await files.write(upload), DONE, said());
   }
   assert.equal(inBox(`stat -c '%u %a' '${project}/up load'`), "1000 644");
   const first = await files.read({ ...at, path: ["up load"], offset: 0, stamp: null });
-  assert.ok(first.ok, logs.join("\n"));
+  assert.ok(first.ok, said());
   const second = await files.read({ ...at, path: ["up load"], offset: FILE_PART_BYTES, stamp: first.stamp });
-  assert.ok(second.ok, logs.join("\n"));
+  assert.ok(second.ok, said());
   assert.ok(Buffer.concat([first, second].map((part) => Buffer.from(part.data, "base64"))).equals(bytes));
 
   // What the box's user may not do there, nobody does for them; and a link of the box's leads nowhere.
   inBox(`mkdir -p '${project}/closed/in' && chmod 0 '${project}/closed'`);
   assert.deepEqual(await files.list({ ...at, path: ["closed"] }), no("denied"));
   assert.deepEqual(await files.change({ ...at, does: "makeFolder", path: ["closed", "a"] }), no("denied"));
-  inBox(`cd '${project}' && ln -s '${secret}' host && ln -s /etc/passwd own && ln -s '${join(base, "code")}' way`);
+  inBox(`cd '${project}' && ln -s '${secret}' host && ln -s /etc/passwd own && ln -s '${dirname(project)}' way`);
   for (const link of ["host", "own"])
     assert.deepEqual(await files.read({ ...at, path: [link], offset: 0, stamp: null }), no("otherKind"));
   assert.equal((await files.read({ ...at, path: ["way", "secret"], offset: 0, stamp: null })).ok, false);

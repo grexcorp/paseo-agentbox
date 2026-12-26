@@ -342,7 +342,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
     database's, is not checked, and the log names it (invariant B37). After that the plugin
-    never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
+    never changes owners or rights there, but for the rights of what you
+    [restore from a snapshot](#snapshots). The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never
     --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
@@ -354,8 +355,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     of the project on its own path (see *Worktrees* below), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
     certificates of the proxy's CA file launches get (of a file set by hand a copy, written anew at each *Create Box* and *Set Up Again*;
-    one with other content gives none, invariant B29), each only when it is there when the box is made. `paseo.json` gets no mount of its
-    own.
+    one with other content gives none, invariant B29), when there is one as the box is made. No box can list
+    `uploads` ([Limits](limits.md#attachments), also for the one exception); in its place a link or another user's folder is not mounted, and the log says so.
+    `paseo.json` gets no mount of its own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=<base>:<port>` in the box. The base is `http://127.0.0.1` unless the daemon's environment
     sets `AGENTBOX_PREVIEW_BASE` (in box mode the starter's `--preview-base`, never a setting in the app), for a
@@ -419,7 +421,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
-  also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
+  also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
@@ -452,15 +454,21 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
-  can't be updated; *Update All* passes it over and names it. The exact rules: invariant B40.
+  can't be updated: its opened row says so, and *Update All* passes it over and names it. While boxes in use are all an
+  *Update All* still waits for, you can start a new one; it takes them over, and if its image can't be built, they go on waiting for the last one. The exact rules: invariant B40.
 
 - <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
   (it is *Off* unless you do). Then *Update All* runs every Sunday at 3:00 in the time zone of the computer Paseo runs on,
   so each week a new image is downloaded and built. Under the setting stand the last run and the next one, in your own
   time zone. If Paseo was off then, one run follows, 10 minutes after its next start at the earliest. One that
-  fails is not tried again before the next week; one whose time comes while an *Update All* still waits for a box in use is
-  skipped, so close what runs there or choose *Stop Waiting*. It waits for your
+  fails is not tried again before the next week; one whose time comes while an *Update All* builds or updates boxes is
+  skipped. A box that is always in use holds up no other: it waits on and gets the newest image once it is free. It waits for your
   [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
+- <a id="snapshots"></a>**Snapshots:** set *Snapshots of the boxes* at the end of the tab to *Hourly* (it is *Off* unless you do), and
+  each box in which agents work gets a copy of its project folder, worktrees and chats every hour, up to the space you
+  choose. *Snapshots* in a box's opened row shows them, takes one at any time, also with the setting off, and restores one
+  ([The snapshots of a box](reference.md#the-snapshots-of-a-box)). They lie in the Podman volume `paseo-agentbox-<box>.snapshots`, and what
+  works on them is a container of the same name that Podman removes once it is done. The exact rules: invariant B46.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
 

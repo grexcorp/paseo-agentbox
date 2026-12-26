@@ -44,7 +44,7 @@ import {
   podmanFilesArgv,
   type PodmanArgv,
 } from "../server/podman-boxes";
-import { nodeFolder } from "./box-fixtures";
+import { nodeFolder, notes } from "./box-fixtures";
 import { tempDir } from "./temp-dir";
 
 const ID = "0123456789abcdef";
@@ -522,11 +522,7 @@ function boxHere(record: BoxRecord | null, state: string | null = "running") {
     used: () => undefined,
     log: (line) => logs.push(line),
   });
-  const argvs = () =>
-    readFileSync(join(run, "podman-runs"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+  const argvs = () => notes<{ argv: string[] }>(join(run, "podman-runs")).map(({ argv }) => argv);
   return { files, logs, argvs, command };
 }
 const recordOf = (project: string | null, worktrees: string | null = null): BoxRecord => ({
