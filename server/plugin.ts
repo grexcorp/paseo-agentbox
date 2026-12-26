@@ -1015,8 +1015,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
-    await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
-    await untrusted.delete(workspaceId);
+    // While the record can't be read, nothing is changed.
+    await untrusted.ready();
+    const ref = paseo.workspaces.ref(workspaceId);
+    await ref.setMetadata({ [UNTRUSTED_KEY]: null });
+    await untrusted.delete(workspaceId).catch(async (error: unknown) => {
+      // The mark comes back, as the file may not hold the workspace: it stays blocked, also after a restart. Should that
+      // fail too, only this run of the plugin still knows of it.
+      await ref.setMetadata({ [UNTRUSTED_KEY]: true }).catch(() => undefined);
+      throw error;
+    });
     workspaces.delete(workspaceId);
     log(logLine`workspace ${outside(workspaceId)} allowed to get sessions`);
     return { ok: true };
