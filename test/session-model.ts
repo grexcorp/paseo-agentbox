@@ -84,7 +84,8 @@ export type ModelEvent =
   | { t: "catalog"; service: string; bundle: string; refresh: boolean }
   | { t: "untrusted"; ws: string }
   | { t: "trust"; ws: string }
-  | { t: "glitch"; mock: MockName; n: number; lost?: boolean }
+  /** `changes`: only answers to a new session or a revocation are lost, which few of all answers are. */
+  | { t: "glitch"; mock: MockName; n: number; lost?: boolean; changes?: boolean }
   | { t: "status"; project: string }
   | { t: "time"; minutes: number }
   /** `readShort`: its read of the settings runs out of its share of the stop's time when the pacer says. */
@@ -238,7 +239,7 @@ export function describeEvent(e: ModelEvent): string {
       return `trust ${e.ws}`;
     case "glitch":
       return e.lost
-        ? `next ${e.n} answer(s) of Infisical ${e.mock} lost (503 after the request went through)`
+        ? `next ${e.n} answer(s) of Infisical ${e.mock}${e.changes ? " to a new session or a revocation" : ""} lost (503 after the request went through)`
         : `next ${e.n} request(s) to Infisical ${e.mock} fail with 503`;
     case "status":
       return `status of ${e.project}`;
@@ -422,6 +423,7 @@ export class World {
   /** The stop under way was marked `readShort`: its settings read and that read's share pass gates. */
   private stopRead = false;
   private readonly lost: Record<MockName, number> = { A: 0, B: 0 };
+  private readonly lostChanges: Record<MockName, number> = { A: 0, B: 0 };
   private inflight = 0;
   private idleWaiters: Array<() => void> = [];
   private readonly glitches: Record<MockName, number> = { A: 0, B: 0 };
@@ -566,7 +568,7 @@ export class World {
   /** From now on Infisical answers every request. */
   calm(): void {
     this.glitches.A = this.glitches.B = 0;
-    this.lost.A = this.lost.B = 0;
+    this.lost.A = this.lost.B = this.lostChanges.A = this.lostChanges.B = 0;
   }
 
   /** When the session expired on the model's clock, if it did. */
@@ -702,8 +704,10 @@ export class World {
         this.inflight--;
         if (this.inflight === 0) for (const w of this.idleWaiters.splice(0)) w();
       }
-      if (this.lost[api.mock] > 0) {
-        this.lost[api.mock]--;
+      const changes = kind === "create session" || kind === "revoke";
+      const loses = this.lost[api.mock] > 0 ? this.lost : changes && this.lostChanges[api.mock] > 0 && this.lostChanges;
+      if (loses) {
+        loses[api.mock]--;
         lostAnswer = true;
       }
     }
@@ -925,7 +929,7 @@ export class World {
         return;
       }
       case "glitch":
-        if (e.lost) this.lost[e.mock] += e.n;
+        if (e.lost) (e.changes ? this.lostChanges : this.lost)[e.mock] += e.n;
         else this.glitches[e.mock] += e.n;
         return;
       case "time":

@@ -167,13 +167,14 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({ t: fc.constant("trust" as const), ws: fc.constantFrom("wsU0", ...CREATED_WS) }),
   },
   {
-    weight: 1,
+    weight: 2,
     arbitrary: fc.record({
       t: fc.constant("glitch" as const),
       mock: fc.constantFrom("A" as const, "B" as const),
       n: fc.integer({ min: 1, max: 3 }),
       // The request goes through, the answer is lost: a session may exist that the plugin does not know.
       lost: fc.boolean(),
+      changes: fc.boolean(),
     }),
   },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("status" as const), project: fc.constantFrom(...PROJECTS) }) },
@@ -545,18 +546,18 @@ test("example: a stop that runs out of time says so", async () => {
 });
 
 test("example: a stop that ran out of time ends the session a start still asks for afterwards", async () => {
-  // The start is about to ask for its session when the plugin stops, and asks once the stop's time has run out.
+  // The start has not read the services yet when the plugin stops, and asks for its session once the stop's time has run out.
   const found = await example(["S1-over", "S1"], async (w, pacer) => {
-    pacer.hold(CREATE_REQUEST);
+    pacer.hold(CATALOG_ANSWER);
     w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
-    await waitUntil(w, () => pacer.waiting(CREATE_REQUEST) > 0);
+    await waitUntil(w, () => pacer.waiting(CATALOG_ANSWER) > 0);
     pacer.hold(STOP_BUDGET);
     w.run({ t: "stop", short: true }, 1);
     const op = lastOp(w);
     await waitUntil(w, () => pacer.waiting(STOP_BUDGET) > 0);
     pacer.release(STOP_BUDGET);
     await waitUntil(w, () => op.end !== null);
-    pacer.release(CREATE_REQUEST);
+    pacer.release(CATALOG_ANSWER);
     await settleManual(w);
     const [session] = w.sessions;
     assert.ok(session && session.asked > op.end!, "asked for after the stop's end");
