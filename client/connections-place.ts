@@ -3,7 +3,8 @@ import { SPACE } from "./shapes";
 /*
  * Where things stand on the Connections page (`client/connections-page.tsx`), worked out without React: how the page
  * is divided at its width, and the curves between the card in the middle and what it is connected to. The curves are
- * drawn by `client/connections-frame.tsx`; only numbers and colours are in them, never a name.
+ * drawn by `client/connections-frame.tsx`; only numbers and colours are in them, never a name. The *Resources* screen
+ * (`client/resources-picture.tsx`) takes its curves from here too, each with a stream.
  */
 
 /** The widths at which the page is divided another way: the least width of each division. */
@@ -97,6 +98,14 @@ export interface End {
   color: string;
   /** A message, whose arrow points at who gets it. A use ends in a dot. */
   arrow: boolean;
+  /** What flows from the card to the row, in place of an arrow or a dot. */
+  stream?: Stream;
+}
+
+/** How much flows on a curve: its width in px, and how fast its dots move from the card to the row, in px a second. */
+export interface Stream {
+  width: number;
+  speed: number;
 }
 
 /** One curve as it is drawn: numbers and a colour, nothing else. */
@@ -108,13 +117,15 @@ export interface Curve {
   arrow: readonly number[] | null;
   /** The middle of the dot a use ends in; null for a message. */
   dot: readonly number[] | null;
+  /** Its width and the speed of its dots along `line`, below 0 against it; null for one that stands still. */
+  stream: readonly [width: number, speed: number] | null;
 }
 
 /** The arrow's length and half its height, and how far its tip stays from the edge it points at. */
 const ARROW = { long: 10, half: 5.5, off: 1 } as const;
 
 /** How far apart two curves meet the card at most (arrows need more room than lines), and how far they stay from its corners. */
-const PORT = { line: 10, arrow: 14, corner: 20 } as const;
+const PORT = { line: 10, arrow: 14, stream: 24, corner: 20 } as const;
 
 /**
  * The curves from `card` to `ends`, each from left to right: from who reaches it to the card, from the card to what it
@@ -127,16 +138,21 @@ export function curves(card: Place, ends: readonly End[]): Curve[] {
     if (rows.length === 0) return [];
     const corner = Math.min(PORT.corner, card.height / 4);
     const room = card.height - 2 * corner;
-    const step = rows.length === 1 ? 0 : Math.min(PORT[side === "left" ? "arrow" : "line"], room / (rows.length - 1));
+    const kind = rows.some(({ stream }) => stream !== undefined) ? "stream" : side === "left" ? "arrow" : "line";
+    const step = rows.length === 1 ? 0 : Math.min(PORT[kind], room / (rows.length - 1));
     const level = (at: Place) => at.y + at.height / 2;
     // The first is level with its row where the card is that high, so a single one is a straight line.
     const top = card.y + corner;
     const first = Math.min(Math.max(level(rows[0]!.at), top), top + room - step * (rows.length - 1));
-    return rows.map(({ at, color, arrow }, i) => {
+    return rows.map(({ at, color, arrow, stream }, i) => {
       const port = first + i * step;
-      return side === "left"
-        ? curve(at.x + at.width, level(at), card.x, port, color, arrow)
-        : curve(card.x + card.width, port, at.x, level(at), color, arrow);
+      const drawn =
+        side === "left"
+          ? curve(at.x + at.width, level(at), card.x, port, color, arrow)
+          : curve(card.x + card.width, port, at.x, level(at), color, arrow);
+      if (stream === undefined) return drawn;
+      // Every curve is drawn from left to right, so what flows from the card to a row at its left flows against it.
+      return { ...drawn, dot: null, stream: [stream.width, side === "left" ? -stream.speed : stream.speed] as const };
     });
   });
 }
@@ -151,6 +167,7 @@ function curve(x0: number, y0: number, x1: number, y1: number, color: string, ar
     color,
     arrow: arrow ? [tip, y1, level, y1 - ARROW.half, level, y1 + ARROW.half] : null,
     dot: arrow ? null : [x1, y1],
+    stream: null,
   };
 }
 
@@ -167,6 +184,7 @@ export function up(card: Place, row: Place, color: string): Curve {
     color,
     arrow: [x, tip, x - ARROW.half, level, x + ARROW.half, level],
     dot: null,
+    stream: null,
   };
 }
 

@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { memoryLine } from "../client/box-memory-view";
 import { readBoxUse } from "../server/box-cgroup";
 import type { BoxCommand, RunResult } from "../server/box-command";
-import { BoxMemoryLimits, MEMORY_LOOK_MS } from "../server/box-memory";
+import { BoxMemoryLimits, MEMORY_LOOK_MS, UNREAD_LOOKS } from "../server/box-memory";
 import type { BoxSource } from "../server/box-source";
 import { Lifetime } from "../server/lifetime";
 import { logLine } from "../server/log-text";
@@ -52,6 +52,8 @@ interface Running {
   shared?: number;
   limit: number;
   state?: string;
+  /** Podman does not say where it stands. */
+  unread?: boolean;
 }
 
 /**
@@ -86,7 +88,10 @@ function looks(
           );
         return done(
           asked
-            .map(([name, box]) => `${containerName(name)} ${isRunning(box) ? cgroupOf(containerName(name)) : ""}\n`)
+            .map(
+              ([name, box]) =>
+                `${containerName(name)} ${isRunning(box) && !box.unread ? cgroupOf(containerName(name)) : ""}\n`,
+            )
             .join(""),
         );
       }
@@ -132,6 +137,7 @@ function looks(
     logs,
     calls,
     now,
+    cgroups,
     updates: () => calls.filter(([what]) => what === "update"),
     /** A choice saved, through its look. */
     async save(choice: MemoryChoice | null) {
@@ -226,9 +232,9 @@ test("B246: Podman is asked where the running boxes' control groups stand, and o
 test("B246: what a box uses is its programs' own memory and what they share, never the files the kernel can drop; one that can't be read has no numbers", async () => {
   const root = tempDir("av-cgroups-");
   putCgroup(root, "web", { own: 1000, shared: 500, limit: 4 * GB });
-  assert.deepEqual(await readBoxUse(cgroupOf("web"), root), { uses: 1500, limit: 4 * GB });
+  assert.deepEqual(await readBoxUse(cgroupOf("web"), root), { uses: 1500, limit: 4 * GB, ran: 0 });
   putCgroup(root, "web", { own: 1000, limit: "max" });
-  assert.deepEqual(await readBoxUse(cgroupOf("web"), root), { uses: 1000, limit: null });
+  assert.deepEqual(await readBoxUse(cgroupOf("web"), root), { uses: 1000, limit: null, ran: 0 });
   putCgroup(root, "web", { own: -1, limit: 4 * GB });
   assert.equal(await readBoxUse(cgroupOf("web"), root), null);
   assert.equal(await readBoxUse(cgroupOf("gone"), root), null);
@@ -450,6 +456,54 @@ test("B246: what could not be read or done for a moment is done at a later look;
   await none.save(all(2));
   await none.pass(10 * MEMORY_LOOK_MS);
   assert.deepEqual(none.calls, []);
+});
+
+test("B246: a box that can't be read is asked about again a few times and holds up no other; then one log line says its limit stays", async () => {
+  const web: Running = { uses: GB, limit: 6 * GB };
+  const shop: Running = { uses: GB, limit: 6 * GB, unread: true };
+  const w = looks({ web, shop }, all(8));
+  await w.save(all(8));
+  assert.deepEqual([web.limit, shop.limit], [8 * GB, 6 * GB], "the other one has it at once");
+  shop.unread = false;
+  await w.pass(MEMORY_LOOK_MS);
+  assert.equal(shop.limit, 8 * GB, "and this one at the next look");
+  assert.equal(w.logs.length, 2, w.logs.join("\n"));
+
+  // Podman that can tell of no box where it stands, as without control groups of its own.
+  shop.unread = true;
+  await w.save(all(12));
+  const looked = () => w.calls.filter(([what]) => what === "container").length;
+  await w.pass(10 * MEMORY_LOOK_MS);
+  const before = looked();
+  for (let i = 0; i < 10; i++) await w.pass(MEMORY_LOOK_MS);
+  const after = looked();
+  assert.ok(after - before < UNREAD_LOOKS, `${after - before} more looks`);
+  await w.pass(10 * MEMORY_LOOK_MS);
+  assert.equal(looked(), after, "the looks end");
+  assert.deepEqual(w.logs.slice(3), ["box shop: its memory can't be read, so its limit stays as it is"]);
+  // Something new, such as a start in it, asks again.
+  shop.unread = false;
+  w.limits.ended("shop");
+  await w.pass(MEMORY_LOOK_MS);
+  assert.equal(shop.limit, 12 * GB);
+});
+
+test("B246: a box that is gone when Podman is asked where the boxes stand keeps none of the others from their limit", async () => {
+  const web: Running = { uses: GB, limit: 6 * GB };
+  const boxes: Record<string, Running> = { web, gone: { uses: GB, limit: 6 * GB } };
+  const w = looks(boxes, all(8), (argv) =>
+    argv[0] === "container" && argv.includes(containerName("gone"))
+      ? {
+          ok: true,
+          code: 125,
+          stdout: `${containerName("web")} ${cgroupOf(containerName("web"))}\n`,
+          stderr: `Error: no such container ${containerName("gone")}\n`,
+        }
+      : null,
+  );
+  putCgroup(w.cgroups, containerName("web"), { own: GB, limit: 6 * GB });
+  await w.save(all(8));
+  assert.equal(web.limit, 8 * GB);
 });
 
 test("B246: looks never overlap, and one asked for meanwhile sees what was saved since", async () => {

@@ -32,7 +32,7 @@ import {
 } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import { boxActionRpc, boxesRpc, boxUpdateRpc } from "../shared/rpc";
+import { boxActionRpc, boxesRpc, boxUpdateRpc, resourcesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import {
   agreeToBuilds,
@@ -1115,6 +1115,35 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
     );
     await stop();
   }
+});
+
+test("B45: through the plugin, what the host and the running boxes use comes from the kernel's files; Podman only says which run", async () => {
+  const dir = runDir();
+  const [web, api] = [containerName("web"), containerName("api")];
+  writeFileSync(
+    join(dir, "podman-ps.json"),
+    JSON.stringify([container("web"), container("api"), { ...container("off"), State: "exited" }]),
+  );
+  // Podman says of one of them only where it stands.
+  writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
+  putCgroup(join(dir, "cgroup"), web, { own: 3 * 1024 ** 3, limit: 6 * 1024 ** 3, ran: 4_200 });
+  const { h, stop, logs } = startPlugin(env(dir));
+  const read = resourcesRpc.output.parse(await h.rpc("agentbox.resources", {}));
+  assert.deepEqual(read.boxes, [
+    { name: "web", use: { uses: 3 * 1024 ** 3, limit: Math.min(6 * 1024 ** 3, totalmem()), ran: 4_200 } },
+    { name: "api", use: null },
+  ]);
+  const { memory, cores, ran } = read.host;
+  assert.equal(memory.all, totalmem());
+  assert.ok(memory.uses > 0 && memory.uses < memory.all && cores >= 1 && ran > 0, JSON.stringify(read.host));
+  const asked = podmanRuns(dir).flatMap(({ argv }) => (argv[0] === "container" ? [argv] : []));
+  assert.deepEqual(asked, [["container", "inspect", "--format={{.Name}} {{.State.CgroupPath}}", web, api]]);
+  assert.deepEqual(
+    logs.filter((line) => line.includes("box")),
+    [],
+  );
+  assert.equal(resourcesRpc.input.safeParse({ name: "web" }).success, false, "it takes no input");
+  await stop();
 });
 
 test("B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and settings that can't be read change nothing", async () => {

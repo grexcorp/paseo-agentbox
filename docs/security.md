@@ -244,6 +244,12 @@ then as that address; no other host (not `localhost` or IPv6), port, path, query
 is `http://127.0.0.1` (this machine's loopback, where the box's port is published) unless the host's owner names
 another in the daemon's environment, never in the app: an address at which the host itself forwards the port.
 
+The *Resources* screen shows how much memory and processor time the host uses, and how much each running box. Every
+connected app can read these numbers, as it can the box list: how busy the host and a box are, by box name, and no word on which
+programs run there or what they do. They come from the kernel's counters: Podman, with fixed arguments, only says which
+boxes run and where a box's counters stand, and a path is taken only when it is that of a container's control group
+below the kernel's own folder. The daemon measures only while someone looks and keeps nothing (invariant B45).
+
 <a id="box-files"></a>
 
 ### Files of a box
@@ -442,7 +448,8 @@ project's services, the *Agent Vault* tab's own, names the host and port each se
 The page reads no data of another plugin.
 
 The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
-and may reach no address: it gets numbers and colours, never a name (invariant N12).
+and may reach no address: it gets numbers and colours, never a name (invariant N12). The lines of the *Resources* screen are
+drawn in the same frame.
 
 The page writes from three dialogs, each about one project: its services in the *Agent Vault* tab's own editor, its
 Claude account, and its sheet, which also opens for a project Paseo no longer lists, to remove what is left of it.

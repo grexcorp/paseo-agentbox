@@ -1,6 +1,7 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
+import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxMemoryLimits } from "./box-memory";
+import { BoxResources } from "./box-resources";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
@@ -152,6 +154,7 @@ export class Boxes {
   private readonly actions: BoxActions;
   private readonly updates: BoxUpdates;
   private readonly weekly: BoxWeekly;
+  private readonly resources: BoxResources;
   private readonly memory: BoxMemoryLimits;
   private swaps: Promise<void> = Promise.resolve();
 
@@ -168,6 +171,7 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
+    this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups });
     const choice = options.memory ?? (async () => null);
     this.memory = new BoxMemoryLimits({
       command,
@@ -205,6 +209,7 @@ export class Boxes {
       log,
       ended: (job, outcome) => {
         this.updates.ended(job, outcome);
+        this.resources.changed();
         this.memory.ended(job.name);
       },
       ...timing,
@@ -261,6 +266,11 @@ export class Boxes {
     return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly, memory };
   }
 
+  /** What the host and each running box use now, for the *Resources* screen. Never throws. */
+  resourcesNow(): Promise<Resources> {
+    return this.resources.answer();
+  }
+
   /**
    * Starts the action `input` asks for, or says why not; the input goes to the plan builder as it came. `projects`
    * lists Paseo's projects, for a new box. Answers at once; the job's progress comes with the answer.
@@ -298,6 +308,7 @@ export class Boxes {
   async settled(): Promise<void> {
     await this.tools?.settled();
     await this.weekly.settled();
+    await this.resources.settled();
     await this.memory.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);

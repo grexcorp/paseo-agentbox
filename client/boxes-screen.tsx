@@ -75,8 +75,9 @@ import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
 import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
-import { useNav } from "./nav";
+import { RESOURCES_ICON, useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
+import { RESOURCES_TEXTS } from "./resources-texts";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { useSetup } from "./setup-read";
@@ -459,6 +460,21 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
+      <View style={{ marginBottom: SPACE.xl }}>
+        <List
+          rows={[
+            {
+              key: "resources",
+              lead: { icon: RESOURCES_ICON },
+              title: RESOURCES_TEXTS.title,
+              line: { text: RESOURCES_TEXTS.row },
+              go: nav.openResources,
+            },
+          ]}
+          lines="strong"
+          theme={theme}
+        />
+      </View>
       <BoxSettingsSection
         {...boxSettings}
         updatesHint={(updates) => weeklyHint(updates, answer)}

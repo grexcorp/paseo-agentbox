@@ -7,6 +7,8 @@ export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
 export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
+/** What the host and the running boxes use, for the Resources screen. */
+export const RESOURCES_KEY = ["agentbox", "resources"];
 /** What the Files screen reads of the boxes' files: a box's places, and the list of a folder in one. */
 export const BOX_FILES_KEY = ["agentbox", "box-files"];
 export const boxPlacesKey = (box: string) => [...BOX_FILES_KEY, box, "places"];

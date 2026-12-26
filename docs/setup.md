@@ -169,6 +169,11 @@ never named by a setting:
 When Podman fails, the daemon log gives its exit code and its own reason, such as `box list: exit 125: no space left on
 device`; a list that keeps failing for the same reason says it once.
 
+While someone looks at the [*Resources* screen](reference.md#the-resources-screen), the list is read every 15 seconds
+too, and once more after a box action or when a box is gone. With it `podman container inspect`, run in the same way, says
+where the kernel counts what each running box uses. When a box stops in that moment Podman ends with an error, and what it
+says of the others counts all the same.
+
 **What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
 gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
 that fails is not started: the tab's setup says *A program isn't safe to start*, an action fails, and the daemon log
@@ -367,6 +372,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than
     four fifths of a lower number keeps the one it has, which its opened row says, and gets the lower one by itself once it
     uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
+    Podman before 5.1 starts a box again with the number it was made with; the one chosen follows about half a minute later.
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
     runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also

@@ -1,7 +1,8 @@
 # Boxes
 
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
-`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/program-check.ts`
+`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/program-check.ts`,
+`server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -1686,13 +1687,13 @@ A box that runs gets another number without a restart, by a look (`server/box-me
 What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`): `podman container inspect` says where the box's control group stands, and the daemon reads its files, taking only whole numbers.
 
 - **When.** At once when the settings are saved; `MEMORY_LOOK_MS` after the plugin's start, after each start in a box, after each box action (Podman before 5.1 starts a box with its number of before) and after a boxes answer that found a box without its number.
-  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these.
+  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these, and a box that can't be read is tried for `UNREAD_LOOKS` looks in a row, then one log line says that its limit stays.
   With nothing left to do there is no look.
   Looks never overlap, and one asked for during another sees what was saved since.
 - **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
   What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
   Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
-  A box whose numbers can't be read keeps its limit.
+  A box whose numbers can't be read keeps its limit, and holds up no other.
 - **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
 - **Said.** The boxes answer has each running box's numbers as they are at that answer, and the limit Podman refused, if one.
   One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
@@ -1713,7 +1714,9 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   row never says that a running box has a limit it was not seen with", "B246: a limit above the host's memory is as good as
   the host's, and is not set over and over", "B246: a box Podman does not change is named as refused, with one log line,
   and is tried again at the next look only; an action at it ends that", "B246: what could not be read or done for a moment
-  is done at a later look; without Podman none comes", "B246: looks never overlap, and one asked for meanwhile sees what
+  is done at a later look; without Podman none comes", "B246: a box that can't be read is asked about again a few times and
+  holds up no other; then one log line says its limit stays", "B246: a box that is gone when Podman is asked where the
+  boxes stand keeps none of the others from their limit", "B246: looks never overlap, and one asked for meanwhile sees what
   was saved since" (`test/box-memory.test.ts`)
 - "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
   settings that can't be read change nothing", "B246: after a start in a box and after an action at one a look comes, as a
@@ -1723,6 +1726,70 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
   down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
+
+### B45
+
+The *Resources* screen shows what the host and each running box use, live, and only shows it: a press on a box leads to the *Boxes* tab.
+
+- **When.** The daemon measures only when an app asks (`agentbox.resources`), and never by itself.
+  An app asks every 2 seconds, the second time after one, and only while the screen is seen: not from a window in the background, nor while another screen lies over it.
+  All windows share one measurement (`RESOURCES_FRESH_MS`).
+  Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, whether it answers or fails, and again after a box action or when a box is gone.
+- **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
+  A box's memory is what its programs hold, their own and what they share, such as a database's buffers.
+  Files the kernel keeps in memory to read them faster don't count, at a box or at the host, as it gives those back by itself.
+  The answer holds numbers and box names, nothing of a program, and the daemon keeps none but the last one.
+- **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
+  A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
+  Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
+- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
+  A bar stands for its time whatever comes after it, so the bars only move to the left.
+  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when the highest of them all comes or goes.
+  A processor bar of the host has its two parts where both are known over all of its time, a memory bar where its last answer says both; else it stands in one, as an outline, as while a box comes, goes or can't be read.
+  A screen reader hears each figure with what its highest bar is.
+- **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
+  What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
+- **States.** A box, or the host, is *Memory nearly full* from nine tenths on.
+  A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
+  While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
+  Without a list the host's numbers still come, and a row leads to the *Boxes* tab, which says why there is none.
+- **Names.** A box has its project's title and mark, or the name the *Boxes* tab gives it (`called`), and its quiet line names the tab (L25).
+
+**Test:**
+
+- in `test/resources.test.ts`: "B45: the answer has the host's numbers and each running box's memory, limit and processor
+  time; a limit above the host's memory is the host's", "B45: all windows share one measurement, and Podman is asked at
+  most once per span which boxes run", "B45: nothing is measured while nobody asks", "B45: a box that stopped is gone from
+  the next answer, and one that started comes right after an action, also when it ends while Podman answers", "B45: a
+  running box whose numbers can't be read has none, and Podman is not asked at each answer for it", "B45: without a box
+  list, or when Podman does not say where the groups stand, the host's numbers still come; why the groups are missing the
+  log says once", "B45: a Podman that fails, or gives no list, is asked no more often than one that answers", "B45: what
+  Podman said last stands while it fails, so no box goes from the screen that still runs; one that stopped meanwhile
+  does", "B45: what Podman said last stands no longer than RESOURCES_NAMED_MS: then which boxes run is not known", "B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", "B45: a
+  box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45:
+  more running boxes than the answer holds are cut, so it still reads", "B45: a processor time of the kernel is read in
+  whole ms, and a file without its number gives nothing", "B45: only a path of a container's own control group counts"
+- in `test/boxes-interface.test.ts`: "B45: through the plugin, what the host and the running boxes use comes from the
+  kernel's files; Podman only says which run"
+- in `test/resources.view.test.ts`: "B45: the figures are the last answer's memory and the cores busy between the last
+  two; until a second answer the processor is being measured", "B45: what a box used that can't be read, or was not there
+  before, is never counted as nothing or as everything else's", "B45: a bar of the host has its two parts only where both are known over all of its time; else it stands in one", "B45: beside the figure stands, for a screen reader, what
+  the highest bar is", "B45: a processor time that went back, as after a restart, and a time nobody looked at say nothing,
+  never a wrong number", "B45: the answers held are those of the bars, each once; those of another start of the plugin
+  begin them anew", "B45: a bar stands for its time whatever comes after it: as time goes on the bars only move to the
+  left", "B45: whatever is measured, a bar is never higher than its place, the boxes' part never more than the whole, and
+  every text is a number", "B45: the processors of all boxes share one scale, so a higher bar is a busier box, also one of
+  before once a busier one comes; an idle box looks idle", "B45: the boxes stand by title, each with its project's mark; a
+  folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as in
+  the Boxes tab", "B45, L25: a box's quiet line says what asks for a look and names the tab a press opens", "B45: from nine
+  tenths of its memory on a box, and the host, is nearly full", "B45: more memory is a thicker line, more work faster dots,
+  and those of an idle box stand", "B45: beside the host stands a column of boxes from 640 px on, one at each side from
+  1040; one box stands at the right, and larger text needs more room", "B45: every line runs from the host's card to its
+  box, and its dots away from the host at either side", "B45: the view is worked out in time that grows as the running
+  boxes do: 100 and 1000 of them, in answers of three minutes", "B45: the explanation's numbers are those of the bars, and
+  it promises no log line that may not be there"
+- in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
+  its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
 
 ### B47
 

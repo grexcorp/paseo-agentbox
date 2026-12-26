@@ -37,6 +37,8 @@
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
   the files of each running box ([The files of a box](#the-files-of-a-box)). See [Setup](setup.md#boxes).
+- **Resources:** a screen with the memory and the processor time the host and each running box use, live
+  ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -284,7 +286,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
-[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. In
+[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. Below them a row
+leads to the [Resources screen](#the-resources-screen), and the settings of the boxes stand at the end. In
 box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
 (`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
@@ -421,6 +424,9 @@ instead, never a clear.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
+- `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
+  beside those of another answer where they count up (every field: `shared/resources.ts`).
+
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
 ## The files of a box
@@ -457,6 +463,33 @@ answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: 
 `agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
 (deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
 (a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
+
+## The Resources screen
+
+A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from the command center. It shows what the
+host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
+the *Boxes* tab.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-resources-dark.png">
+  <img alt="The Resources screen: the host in the middle with bars of its memory and processor, five boxes at its sides, and lines of different width with dots to each; one box is yellow, its memory nearly full" src="images/screenshot-resources.png">
+</picture>
+
+- **The picture.** The host stands in the middle, the running boxes at its sides, each with its project's name and
+  [icon](#project-icons). A line runs from the host to each box: the thicker, the more memory the box uses, and the faster its
+  dots move, the more its processor works. A narrower window has the boxes at one side, a phone has them under the host,
+  without lines. With the system's Reduce Motion on, the dots stand.
+- **Memory** is what programs hold and what they share, such as a database's buffers. Files that the system only keeps in
+  memory to read them faster don't count, as it gives those back by itself; other tools may count differently. A box's bars
+  reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
+  else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
+- **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured or kept
+  otherwise, so the bars begin anew each time it is opened.
+
+A box or a host from nine tenths of its memory on says *Memory nearly full*. While Podman fails, the boxes it named last
+stay for about a minute. What the numbers come from and who can read them:
+[Security](security.md#box-overview-and-actions).
 
 ## The Connections page
 
@@ -568,8 +601,8 @@ state as "no accounts" or "no services".
 
 ### Project icons
 
-In every list of the Boxes tab, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
-page's list, its card in the middle and the lists beside it, and the Boxes tab's rows), its icon stands before
+In every list of the Boxes tab, the Resources screen, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
+page's list, its card in the middle and the lists beside it, and the rows of the Boxes tab and the Resources screen), its icon stands before
 its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
 while it has none. A row of the Scheduled runs tab starts with the icon of its schedule's project, a row of the threads
 screen with that of the project its agent works in. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own

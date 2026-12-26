@@ -25,9 +25,14 @@ export interface BoxUse {
   uses: number;
   /** The most it may use, in bytes; null without a limit. */
   limit: number | null;
+  /** How long its programs ran since it started, all cores together, in ms. */
+  ran: number;
 }
 
-/** The control group of each of the running boxes `names`, by box name; or why Podman gave none. */
+/**
+ * The control group of each of the running boxes `names`, by box name; or why Podman gave none. Podman ends with an error
+ * when one of them is gone meanwhile, and names the groups of the others all the same: those count.
+ */
 export async function boxCgroups(
   command: Pick<BoxCommand, "podman">,
   names: readonly string[],
@@ -35,25 +40,26 @@ export async function boxCgroups(
   if (names.length === 0) return new Map();
   const result = await command.podman(podmanCgroupsArgv(names), LIMITS);
   if (!result.ok) return { failed: result.reason };
-  if (result.code !== 0) return { failed: podmanExit(result) };
-  return boxCgroupsFromPodman(result.stdout);
+  const groups = boxCgroupsFromPodman(result.stdout);
+  return result.code === 0 || groups.size > 0 ? groups : { failed: podmanExit(result) };
 }
 
 /** What the box with the control group `group` uses now; null when that can't be read, as the box stopped meanwhile. */
 export async function readBoxUse(group: string, root: string = CGROUP_ROOT): Promise<BoxUse | null> {
   const text = (file: string) => readFile(join(root, group, file), "utf8");
   try {
-    return boxUseOf(await text("memory.stat"), await text("memory.max"));
+    return boxUseOf(await Promise.all([text("memory.stat"), text("memory.max"), text("cpu.stat")]));
   } catch {
     return null;
   }
 }
 
-/** `BoxUse` from the texts of the group's `memory.stat` and `memory.max`; null when one lacks its number. Pure. */
-export function boxUseOf(stat: string, max: string): BoxUse | null {
-  const [own, shared] = [numberAt(stat, "anon"), numberAt(stat, "shmem")];
+/** `BoxUse` from the texts of the group's files; null when one lacks its number. Pure. */
+export function boxUseOf([memory, max, cpu]: readonly [memory: string, max: string, cpu: string]): BoxUse | null {
+  const [own, shared, ranUs] = [numberAt(memory, "anon"), numberAt(memory, "shmem"), numberAt(cpu, "usage_usec")];
   const limit = max.trim() === "max" ? null : numberOf(max.trim());
-  return own === undefined || shared === undefined || limit === undefined ? null : { uses: own + shared, limit };
+  if (own === undefined || shared === undefined || ranUs === undefined || limit === undefined) return null;
+  return { uses: own + shared, limit, ran: Math.floor(ranUs / 1000) };
 }
 
 /** The number of the line `<key> <number>`. */

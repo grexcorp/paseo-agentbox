@@ -60,6 +60,7 @@ In Boxes that is the head of its first section of boxes, *Projects* or a group, 
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
 In Messages, Scheduled runs and the threads screen it is the head of their first section, the same way; what there is to
 count stands in that section's title.
+In Resources it is the head of its one section; the screen reads by itself every 2 seconds (B45), so there it mostly tells that it does.
 In Agent Vault it is the head of *Status*: a press reads all the tab asks the plugin for (the services, where the client
 ID and secret are, and the proxy's CA) and runs a connection test that failed again, since what it found may have been
 put right outside Paseo. A test that passed reads the services anew from Infisical too (`useConnectionTest` in
@@ -171,7 +172,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
-(Boxes, Connections, Scheduled runs, Messages), the Files screen and the threads screen; every plugin card elsewhere takes Paseo's border
+(Boxes, Connections, Scheduled runs, Messages), the Files screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
@@ -192,7 +193,7 @@ const that stands for them. The check stays beside the allowlist: a line named b
 Paseo's border) is no import.
 The stronger colours' line, also through a name that holds them, and an opened card's edge are read only in a strong
 tab; elsewhere the stronger colours handed on (an argument, a return, a property) are refused as untraceable.
-No client file of the Boxes, Files, Connections, Scheduled runs, Messages and threads screens' import graph draws a card edge
+No client file of the Boxes, Files, Connections, Scheduled runs, Messages, threads and Resources screens' import graph draws a card edge
 in the theme's border by hand, found with the type checker through any name that holds the theme's colours (a prop
 `colors`, a parameter `theme.colors` is passed to, a copy, a const, a shorthand).
 
@@ -227,8 +228,8 @@ the title after a dot (*Clients · 4*), in the title's own quiet text.
 
 ### L9
 
-A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
-and the threads screen that names a project: Connections' list and the lists of its picture, Boxes' rows, the Claude
+A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs,
+the threads screen and Resources that names a project: Connections' list and the lists of its picture, the rows of Boxes and Resources, the Claude
 accounts tab's projects (also those its one row for all the others opens) and Agent Vault's projects (rows of the one
 list, L26), and what a row of Scheduled runs opens (`ProjectName`, `client/visuals.tsx`).
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
@@ -317,6 +318,8 @@ These move softly, nothing else: what a row of a list or a section's info sign o
 away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
 in Messages, the threads screen's sections), what needs a look under the head of the Connections page, and what a row of
 the Agent Vault tab's settings opens and More settings under its form. Dialogs and the sheet change at once.
+Apart from these, the dots on the lines of the Resources screen move for as long as a box works (B45): they run in the
+frame's own page (N12), change no place of anything, and stand under Reduce Motion.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
 0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
@@ -373,8 +376,8 @@ The raw status of a route, a Claude account, a box and its image, the Agent Vaul
 lines and the Messages switch (the fields of the RPC answers and documents its state comes from, `RAW_FIELDS`) is read
 only in that thing's state modules, however the field is read: a member, a literal key, a
 destructured name, and any field for a key that is no literal or a rest element. A home can be one function of a file.
-The one exception to drawing with plain views are the curves of the Connections page in Paseo's `HtmlFrame`: they stand
-with their reason in [connections.md](connections.md) (N12), not here.
+The one exception to drawing with plain views are the curves of the Connections page and of Resources in Paseo's
+`HtmlFrame`: they stand with their reason in [connections.md](connections.md) (N12), not here.
 
 **Test:**
 
@@ -540,7 +543,7 @@ Every text of the client writes "…", never three dots, and its plurals out ("3
 No settings tab and no screen draws a page title: Paseo names the tab and writes a screen's title over it (the threads
 screen's, in its main window). A sentence that says what the tab or the screen is for is the first sentence of its first
 card (Messages while it is a form), or of the card behind the info sign of its first section (Messages, Scheduled runs,
-the threads screen). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
+the threads screen, Resources). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
 size or line goes, or `TypeScale.title`/`titleLine` read), and no screen takes `ScreenTitle`, the one text at that size.
 
 **Test:**
@@ -682,14 +685,14 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
-Scheduled runs, the threads screen and the Files screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+Scheduled runs, the threads screen, the Files screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
 list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
 each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
 width, its name, one quiet line under it (a state with its dot, what asks for a look, then the rest), and at the right
 at most one pill (`pill`, the word and tone of a `StatusPill`) and at most one small button, for what comes next. The
 pill stands before the button and only where there is something to say: a thing that is fine says so quietly or not at
-all. What a row always shows, such as an account's limits, stands under it also while it is closed (`below`), before its
+all. What a row always shows, such as an account's limits or a box's bars (`UseFigure`), stands under it also while it is closed (`below`), before its
 notes and what it opens; it takes the row's grey under the pointer, and a press on it is one on the row, but on what
 takes one itself.
 What lies over the pressed part of a row takes no press itself (`OVER_ROW` in `client/list.tsx`); only the views around its
@@ -761,7 +764,7 @@ above them. A list of names, which may be long, is under its label everywhere an
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
-what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
+the Resources screen and for what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
 
 **Test:**
 
@@ -776,6 +779,8 @@ what the Messages tab says under its switch; a tab drawn before them is moved to
 - In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
   most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
   or of a place on the page"
+- In `test/resources.view.test.ts`: "L27: what the Resources screen says in a row is short: a title of at most 40
+  characters, a quiet line of at most 80 without a full stop"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
   step of at most 40; one thought stands without its full stop, two sentences each with it"
 - In `test/look.test.ts`: "L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet
