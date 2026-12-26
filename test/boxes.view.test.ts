@@ -1745,6 +1745,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   liveSessions: 0,
   lastError: null,
   restartNeeded: null,
+  behind: null,
   untrusted: false,
   ...patch,
 });

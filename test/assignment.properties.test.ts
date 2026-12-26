@@ -17,6 +17,7 @@ import {
   preferService,
   setSingleService,
   setWholeBundle,
+  stillAssigned,
   switchOnClash,
 } from "../shared/assignment";
 import { conflictsWith, findConflicts, hostKeys, type HostConflict } from "../shared/hosts";
@@ -397,6 +398,47 @@ test("A5: switching a service off removes it and keeps the rest of its bundles",
       for (const s of singles(entries)) {
         if (s !== name && byName(catalog, s)) assert.ok(after.services.includes(s), `${s} kept: ${at}`);
       }
+    }),
+    params,
+  );
+});
+
+test("S7: an added entry takes a service away only when it is a service chosen by name for the same host", () => {
+  const addArb = caseArb.chain(({ catalog, entries }) =>
+    fc.record({
+      catalog: fc.constant(catalog),
+      entries: fc.constant(entries),
+      added: fc.constantFrom(...catalog.map((s) => s.name), ...BUNDLE_POOL.map(bundleEntry)),
+    }),
+  );
+  fc.assert(
+    fc.property(addArb, ({ catalog, entries, added }) => {
+      fc.pre(!entries.includes(added));
+      const after = [...entries, added];
+      const kept = stillAssigned(after, expandEntries(after, catalog));
+      const chosen = isBundleEntry(added) ? undefined : byName(catalog, added)!;
+      for (const name of expandEntries(entries, catalog).services) {
+        // A service chosen by name stays, whatever is chosen beside it (A3).
+        const out =
+          chosen !== undefined &&
+          !after.includes(name) &&
+          conflictsWith(byName(catalog, name)!, [chosen]).length > 0 &&
+          name !== added;
+        assert.equal(kept.has(name), !out, `${name} after adding ${added} to ${label(entries, catalog)}`);
+      }
+    }),
+    params,
+  );
+});
+
+test("S7: what is switched off, or in no entry any more, is not assigned", () => {
+  fc.assert(
+    fc.property(switchOffArb, ({ catalog, entries, name }) => {
+      const after = setSingleService(entries, name, false, catalog);
+      const kept = stillAssigned(after, expandEntries(after, catalog));
+      assert.ok(!kept.has(name), `${name} off in ${label(entries, catalog)}`);
+      const named = new Set([...singles(after), ...wholeBundles(after).flatMap((b) => membersOf(catalog, b))]);
+      for (const s of kept) assert.ok(named.has(s), `${s} in ${label(after, catalog)}`);
     }),
     params,
   );

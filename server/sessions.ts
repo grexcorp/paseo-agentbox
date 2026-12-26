@@ -1,12 +1,22 @@
+import { createHash } from "node:crypto";
 import type { Registration } from "./lifetime";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
 import { LOG_LINE_MAX } from "../shared/one-line";
 import type { ProjectStatus, ProjectStatusAnswer } from "../shared/rpc";
-import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
+import {
+  describeLeftOut,
+  entryLabel,
+  expandEntries,
+  isBundleEntry,
+  MAX_SESSION_SERVICES,
+  stillAssigned,
+} from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
+import type { AgentProcess } from "./agent-starts";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
+import type { SessionAnswer } from "./proxy-session";
 import { errorText, RpcError } from "./stop";
 import {
   CONNECTION_REPLACED,
@@ -48,8 +58,39 @@ export interface LiveSession {
   /** Until when Infisical may accept it: its own expiry, which can be later. Revoking needs a call until then. */
   activeUntil: number | null;
   revoked: boolean;
+  /** When the proxy was last asked about it (`confirm`), at first its creation: a new session needs no question. */
+  askedAt: number;
+  /** A start got it already, for the log line of the next. */
+  used: boolean;
+  /** Another was fetched in its place on request (`replace`): its agents change over, though it is still valid. */
+  replaced: boolean;
+  /**
+   * Fetched while the proxy refused the project's last one (`ProjectState.refused`), and not accepted yet: refused too,
+   * it tells that all are.
+   */
+  afterRefusal: boolean;
+  /** The log said that it expired. */
+  saidExpired: boolean;
   /** The connection that created the session; only it can revoke the session. */
   api: VaultApi;
+}
+
+/** Asks the proxy of `connection` whether it accepts `session` (server/proxy-session.ts). */
+export type AskProxy = (session: LiveSession, connection: Connection, signal: AbortSignal) => Promise<SessionAnswer>;
+
+/** Why a session ended early, and whether its agents stay without one until someone reopens them. */
+interface Ended {
+  reason: string;
+  /** Someone took the access away in the panel (*Revoke*): nothing gives it back by itself. */
+  byHand: boolean;
+}
+
+/** An agent to open again by itself (`SessionManager.agentsToReopen`). */
+export interface AgentToReopen {
+  projectId: string;
+  agentId: string;
+  /** Why its session no longer serves it. */
+  why: string;
 }
 
 interface ProjectState {
@@ -70,25 +111,57 @@ interface ProjectState {
    * revoke it; it waits for its turn instead.
    */
   changes: number;
+  /**
+   * What the assignment reached at its last change, until a session is fetched after it, which has all of it: a launch
+   * waits for that session while the current one lacks some of these; it is not revoked for it. What Infisical grants
+   * only later, as to a whole bundle, is not waited for.
+   */
+  due: readonly string[];
+  /**
+   * The proxy refused a session of the project and accepted none since. When it refuses one fetched after that
+   * (`LiveSession.afterRefusal`), that one is kept for `REFUSED_AGAIN_MS`: a new one would be refused too (the proxy
+   * belongs to another Agent Vault project), and each fetch would reopen the agents again.
+   */
+  refused: boolean;
+  /** The project's name at its last launch, for the session agents are reopened with (`agentsBehind`). */
+  projectName: string | null;
   lastError: { message: LogText; at: number } | null;
   /**
    * What the last fetch found dropped and in conflict, for the panel while the catalog of the
    * connection in use is not known; only for the connection it was found with.
    */
   found: { api: VaultApi; dropped: string[]; conflicts: string[] } | null;
-  agents: Map<string, string>;
+  /**
+   * The sessions each agent runs with: that of each of its processes, and under null that of its open, until a process
+   * asked for its own (server/agent-starts.ts). One that asks for nothing runs with that of the open.
+   */
+  agents: Map<string, Map<AgentProcess | null, string>>;
   terminals: Map<string, number>;
   /**
    * Why each session that ended early ended, for "restart needed", kept while agents or terminals
    * still refer to it. A session that is not here ended by expiring.
    */
-  ended: Map<string, string>;
+  ended: Map<string, Ended>;
 }
 
 export const SESSION_LABEL_MAX = 128;
 const METADATA_VALUE_MAX = 1020;
 const CATALOG_MAX_AGE_MS = 60_000;
 const MINT_TIMEOUT_MS = 15_000;
+/** How long a start waits for the proxy's word on its session; without one it goes on with the session. */
+const ASK_MS = 2_000;
+/**
+ * A start asks the proxy about a session unless it was asked, or the session made, this short a time ago. Longer than
+ * the 5 seconds the proxy remembers a refusal, which can also meet a session made a moment ago.
+ */
+export const ASK_AT_START_MS = 10_000;
+/** How often the proxy is asked about sessions in use while nothing starts. */
+export const ASK_IN_USE_MS = 5 * 60_000;
+/** How long the proxy may refuse a session fetched after a refusal before another is tried in its place. */
+export const REFUSED_AGAIN_MS = 60 * 60_000;
+const REFUSED_BY_PROXY = "the proxy refused the session";
+const EXPIRED = "the session expired";
+const REFUSES_ALL = logLine`The proxy refuses this project's sessions, new ones too. Check in Infisical that the proxy belongs to the Agent Vault project set here`;
 /** 4xx answers that say a gateway or server stopped waiting, not that Infisical refused. */
 const GATEWAY_GAVE_UP = new Set([408, 499]);
 
@@ -115,6 +188,12 @@ export function cleanText(text: string, max: number): string {
 
 type RevokeResult = { failed: false } | { failed: true; error: unknown };
 
+/**
+ * The name the proxy's log has for a session it refuses, whose ID it does not know (`sessionKey`): the start of the
+ * SHA-256 of its token, which tells nothing about the token.
+ */
+export const proxyLogKey = (token: string): string => createHash("sha256").update(token).digest("hex").slice(0, 16);
+
 export class SessionManager {
   private readonly projects = new Map<string, ProjectState>();
   /**
@@ -129,6 +208,10 @@ export class SessionManager {
    * session (no answer, a server error), so the plugin can look for it later in that vault.
    */
   onUncertainCreate: (vault: Vault) => void = () => {};
+  /** Called when sessions agents may run with ended early or were replaced (`agentsToReopen`). */
+  onEnded: () => void = () => {};
+  /** The question to the proxy under way per session ID; starts side by side share it. */
+  private readonly asking = new Map<string, Promise<void>>();
   /**
    * Called when queued revocations were handed over: their client was replaced and can no longer
    * log in, so the check for leftovers of the connection in use has to find them.
@@ -146,6 +229,7 @@ export class SessionManager {
     private readonly lifetime: Registration,
     private readonly now: () => number,
     private readonly log: (text: LogText) => void = () => {},
+    private readonly ask: AskProxy = () => Promise.resolve("unknown"),
   ) {}
 
   /** IDs of every session this process created and has not finished revoking. */
@@ -161,19 +245,102 @@ export class SessionManager {
    * lifetime or the catalog would now give it more, a replacement is fetched in the background
    * for later launches. Otherwise the launch waits for its project's turn and decides then.
    * Throws `VaultUnavailableError` when there is no valid session and none can be fetched.
+   * A session from before is asked about at the proxy first; one it refuses is dropped, and the launch gets another.
    *
    * `lease` is the launch's shared hold on the host lock; it ends when the launch runs out of
    * time. The launch's work on project state runs only under `held(lease, …)`, so once the lease
    * has ended the launch decides and changes nothing (it gets `LeaseEndedError`). A fetch it
    * started holds a lease of its own and ends in its turn.
    */
-  async acquire(projectId: string, projectName: string | null, lease: Lease): Promise<Granted | null> {
-    const quick = held(lease, (own) => this.decide(this.state(projectId), projectId, projectName, own));
+  acquire(projectId: string, projectName: string | null, lease: Lease): Promise<Granted | null> {
+    return this.confirmed(projectId, projectName, lease, false);
+  }
+
+  /** `sessionFor`, decided again after the proxy's word on a session from before, which may have taken it out of use. */
+  private async confirmed(
+    projectId: string,
+    projectName: string | null,
+    lease: Lease,
+    upToDate: boolean,
+  ): Promise<Granted | null> {
+    for (;;) {
+      const granted = await this.sessionFor(projectId, projectName, lease, upToDate);
+      if (!granted || this.now() - granted.session.askedAt < ASK_AT_START_MS) return granted;
+      await this.confirm(granted.session, granted.connection);
+    }
+  }
+
+  /**
+   * Asks the proxy about a session and drops one it refuses, whoever ended it: its agents are opened again
+   * (`agentsToReopen`), and the next launch fetches another. Without an answer the session stays.
+   */
+  private confirm(session: LiveSession, connection: Connection): Promise<void> {
+    const running = this.asking.get(session.id);
+    if (running) return running;
+    const asked = this.ask(session, connection, this.lifetime.timeoutSignal(ASK_MS))
+      .catch((): SessionAnswer => "unknown")
+      .then((answer) => {
+        this.asking.delete(session.id);
+        session.askedAt = this.now();
+        const state = this.projects.get(session.projectId);
+        if (!state || session.revoked || answer === "unknown") return;
+        if (answer === "accepted") {
+          state.refused = false;
+          // Refused later, it is one that ended, and says nothing about new ones.
+          session.afterRefusal = false;
+          if (state.lastError?.message === REFUSES_ALL) state.lastError = null;
+        } else if (state.refused && session.afterRefusal && this.now() - session.createdAt < REFUSED_AGAIN_MS) {
+          if (state.lastError?.message !== REFUSES_ALL)
+            this.log(logLine`project ${outside(session.projectId)}: ${REFUSES_ALL}`);
+          state.lastError = { message: REFUSES_ALL, at: this.now() };
+        } else {
+          state.refused = true;
+          const ids = this.retire(state, { reason: REFUSED_BY_PROXY, byHand: false }, (s) => s === session);
+          // Most likely it is revoked already, which Infisical answers alike.
+          void this.flushRevokeQueue(ids).catch(() => undefined);
+        }
+      });
+    this.asking.set(session.id, asked);
+    return asked;
+  }
+
+  /**
+   * Asks the proxy about every session a start would get or an agent runs with, so one that ended is noticed. More often
+   * while it refused the project's last one, so what is fetched then counts as accepted soon, or the panel says why not.
+   */
+  async confirmUsed(): Promise<void> {
+    const connection = this.connection();
+    if (!connection?.vault) return;
+    const { api } = connection.vault;
+    const due: LiveSession[] = [];
+    for (const state of this.projects.values()) {
+      const used = usedByAgents(state);
+      const every = state.refused ? ASK_AT_START_MS : ASK_IN_USE_MS;
+      for (const s of state.sessions.values()) {
+        if (s.api !== api || !this.isLive(s) || !(used.has(s.id) || s === state.current)) continue;
+        if (this.now() - s.askedAt >= every) due.push(s);
+      }
+    }
+    await Promise.all(due.map((s) => this.confirm(s, connection)));
+  }
+
+  /** `acquire`; with `upToDate` it waits for a session with all the assignment reaches with the catalog as last read. */
+  private async sessionFor(
+    projectId: string,
+    projectName: string | null,
+    lease: Lease,
+    upToDate: boolean,
+  ): Promise<Granted | null> {
+    const quick = held(lease, (own) => {
+      const state = this.state(projectId);
+      state.projectName = projectName;
+      return this.decide(state, projectId, projectName, own, upToDate);
+    });
     if (quick !== "wait") return quick;
     const state = this.state(projectId);
     return state.queue.run(() =>
       held(lease, async (own) => {
-        const turn = this.decide(state, projectId, projectName, own);
+        const turn = this.decide(state, projectId, projectName, own, upToDate);
         if (turn !== "wait") return turn;
         const connection = this.usable();
         const entries = assignedServices(connection.settings, projectId);
@@ -195,7 +362,8 @@ export class SessionManager {
         const connection = this.usable();
         const entries = assignedServices(connection.settings, projectId);
         if (entries.length === 0) return null;
-        return { session: await this.create(connection, state, projectId, projectName, entries), connection };
+        const session = await this.create(connection, state, projectId, projectName, entries, "for one Git command");
+        return { session, connection };
       }),
     );
   }
@@ -203,7 +371,7 @@ export class SessionManager {
   /** Revokes a session `once` gave, now; a revocation that fails stays queued as every other. */
   async endOnce(session: LiveSession): Promise<void> {
     const state = this.projects.get(session.projectId);
-    if (state) this.retire(state, "its command ended", (s) => s === session);
+    if (state) this.retire(state, { reason: "its Git command ended", byHand: false }, (s) => s === session, false);
     await this.flushRevokeQueue([session.id]);
   }
 
@@ -223,6 +391,7 @@ export class SessionManager {
     projectId: string,
     projectName: string | null,
     lease: Lease,
+    upToDate: boolean,
   ): Granted | null | "wait" {
     const connection = this.usable();
     if (assignedServices(connection.settings, projectId).length === 0) {
@@ -234,12 +403,18 @@ export class SessionManager {
     if (!current || reach === null || !this.fits(current, connection, reach)) return "wait";
     // Exactly what the assignment reaches, however its entries are written.
     const exact = sameList(current.minted, reach);
-    // An assignment change still to come in this project's turn may revoke it.
-    if (!exact && state.changes > 0) return "wait";
+    // An assignment change still to come in this project's turn may revoke it; after one, a launch gets what was added.
+    if (!exact && (upToDate || state.changes > 0 || this.lacksDue(state, current, reach))) return "wait";
     // Otherwise only the catalog differs (a whole bundle gained a service): a fetch in the
     // background brings the rest for later launches.
     if (this.needsRenewal(current) || !exact) this.renew(state, projectId, projectName, lease);
     return { session: current, connection };
+  }
+
+  /** The session lacks a service of the last change of the assignment (`ProjectState.due`) that is still assigned. */
+  private lacksDue(state: ProjectState, session: LiveSession, reach: readonly string[]): boolean {
+    const due = new Set(state.due);
+    return missing(session, reach).some((name) => due.has(name));
   }
 
   /**
@@ -300,14 +475,15 @@ export class SessionManager {
     entries: string[],
   ): Promise<LiveSession> {
     try {
-      const session = await this.create(connection, state, projectId, projectName, entries);
+      const session = await this.create(connection, state, projectId, projectName, entries, "for its starts");
       state.current = session;
-      const missing = session.minted.filter((name) => !session.services.includes(name));
+      state.due = [];
+      const left = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
-      if (missing.length > 0) {
+      if (left.length > 0) {
         // Every name it left out, so the list is held only by the line's own cap; the project goes first in the log
         // line, so that cap never cuts it off.
-        const message = logLine`Infisical left services out of the session: ${outside(missing.join(", "), LOG_LINE_MAX)}`;
+        const message = logLine`Infisical left services out of the session: ${outside(left.join(", "), LOG_LINE_MAX)}`;
         state.lastError = { message, at: this.now() };
         this.log(logLine`project ${outside(projectId)}: ${message}`);
       }
@@ -325,6 +501,8 @@ export class SessionManager {
     projectId: string,
     projectName: string | null,
     entries: string[],
+    /** What the session is for, for the log. */
+    purpose: "for its starts" | "for one Git command",
   ): Promise<LiveSession> {
     const { api, catalog: source } = connection.vault;
     let catalog;
@@ -369,6 +547,7 @@ export class SessionManager {
     if (name) metadata["paseo-project-name"] = name;
     const label = cleanText(`paseo ${name || projectId}`, SESSION_LABEL_MAX);
     const started = this.now();
+    const refusedBefore = state.refused;
     let created: CreatedSession;
     try {
       created = await api.createSession(
@@ -400,13 +579,18 @@ export class SessionManager {
       expiresAt: Number.isFinite(serverExpiry) ? Math.min(serverExpiry, started + ttlMs) : started + ttlMs,
       activeUntil: Number.isFinite(serverExpiry) ? Math.max(serverExpiry, started + ttlMs) : started + ttlMs,
       revoked: false,
+      askedAt: this.now(),
+      used: false,
+      replaced: false,
+      afterRefusal: refusedBefore,
+      saidExpired: false,
       api,
     };
     // Kept as it is: revocations and assignment or catalog changes that came meanwhile queue
     // behind this turn and take it out of use if it no longer fits.
     state.sessions.set(session.id, session);
     this.log(
-      logLine`fetched a session for project ${outside(projectId)} (${outside(session.services.length)} services)`,
+      logLine`fetched session ${outside(session.id)} of project ${outside(projectId)} ${outside(purpose)} (${outside(session.services.length)} services; sessionKey ${outside(proxyLogKey(session.token))} in the proxy's log)`,
     );
     return session;
   }
@@ -421,14 +605,26 @@ export class SessionManager {
     return session.expiresAt - this.now() < lifetime / 2;
   }
 
-  trackAgent(projectId: string, agentId: string, sessionId: string): void {
-    for (const [pid, state] of this.projects) if (pid !== projectId) state.agents.delete(agentId);
-    this.state(projectId).agents.set(agentId, sessionId);
+  /**
+   * Records what the agent's process `by` runs with, or its open (null, `ProjectState.agents`): the session `of`, or
+   * none. Once a process asked for its own, that of the open is used no more.
+   */
+  trackAgent(agentId: string, by: AgentProcess | null, of: { projectId: string; sessionId: string } | null): void {
+    this.untrackAgent(agentId, by);
+    if (by) this.untrackAgent(agentId, null);
+    if (!of) return;
+    const { agents } = this.state(of.projectId);
+    const sessions = agents.get(agentId) ?? new Map<AgentProcess | null, string>();
+    agents.set(agentId, sessions.set(by, of.sessionId));
   }
 
-  /** Records that an agent is gone or runs without a session, so it no longer needs a restart. */
-  untrackAgent(agentId: string): void {
-    for (const state of this.projects.values()) state.agents.delete(agentId);
+  /** Records that the agent's process `by`, or its open (null), is gone; without `by`, that all of the agent is. */
+  untrackAgent(agentId: string, by?: AgentProcess | null): void {
+    for (const { agents } of this.projects.values()) {
+      const sessions = agents.get(agentId);
+      if (by !== undefined) sessions?.delete(by);
+      if (by === undefined || sessions?.size === 0) agents.delete(agentId);
+    }
   }
 
   trackTerminal(projectId: string, sessionId: string): void {
@@ -441,20 +637,49 @@ export class SessionManager {
    * revoked too; other projects are not held up. Running launches with them lose access within
    * about a minute. Sessions of the project already queued are revoked with them, but not counted.
    */
-  async revokeProject(projectId: string, reason: string): Promise<{ revoked: number; failed: number }> {
+  async revokeProject(projectId: string): Promise<{ revoked: number; failed: number }> {
     const state = this.projects.get(projectId);
     // No record: nothing was ever fetched for the project, nor is being fetched.
     if (!state) return { revoked: 0, failed: 0 };
-    const ids = await state.queue.run(() => this.retire(state, reason, () => true));
+    const byHand = { reason: "revoked from the panel", byHand: true };
+    const ids = await state.queue.run(() => {
+      // Also agents whose session ended before stay without one: they were about to get another.
+      for (const id of usedByAgents(state))
+        if (this.isDead(state, id))
+          state.ended.set(id, { reason: state.ended.get(id)?.reason ?? EXPIRED, byHand: true });
+      return this.retire(state, byHand, () => true);
+    });
     return this.flushRevokeQueue(ids, { projectId });
   }
 
   /**
-   * After an assignment change: revokes, in each project's turn, the sessions that no longer fit
-   * the assignment as it is when that turn comes (a later change may have put back what they fit).
-   * In projects the change `touched`, a session must have exactly what the assignment reaches, so
-   * the next launch gets the new services; one that has the same services, written another way,
-   * stays. In the others, only sessions that hold a service the assignment no longer reaches go.
+   * Fetches a new session for the project though the one in use still seems valid. Those before it are not revoked:
+   * running agents keep them until they change over (`agentsToReopen`), terminals until they expire. Answers how many
+   * agents there are to change over. Throws, and changes nothing, when none can be fetched. `lease` as for `acquire`.
+   */
+  replace(projectId: string, lease: Lease): Promise<number> {
+    const state = this.state(projectId);
+    return state.queue.run(() =>
+      held(lease, async () => {
+        const connection = this.usable();
+        const entries = assignedServices(connection.settings, projectId);
+        if (entries.length === 0) throw new VaultUnavailableError(logLine`This project has no services assigned`);
+        const session = await this.mint(connection, state, projectId, state.projectName, entries);
+        // Asked for by someone who may have put right why the proxy refused the last ones.
+        state.refused = false;
+        for (const s of state.sessions.values()) if (s !== session) s.replaced = true;
+        this.onEnded();
+        return this.toReopen(state).length;
+      }),
+    );
+  }
+
+  /**
+   * After an assignment change: revokes, in each project's turn, the sessions that hold a service taken
+   * out of the assignment as it is when that turn comes (a later change may have put it back). One
+   * that only lacks services stays, so running agents keep their access: Infisical cannot add a service to a
+   * session, and their variables hold its token. In projects the change `touched`, the next launch gets a session
+   * with what the assignment then reaches (`ProjectState.due`).
    */
   async revokeChanged(
     reason: string,
@@ -467,38 +692,43 @@ export class SessionManager {
       marked.add(projectId);
     }
     return this.inEachTurn(reason, (projectId, state) => {
-      const changed = marked.has(projectId);
-      if (changed) state.changes--;
-      return this.misfits(projectId, changed);
+      if (marked.has(projectId)) {
+        state.changes--;
+        const connection = this.connection();
+        // Without a list of services there is no session of this connection, so every launch fetches one.
+        if (connection?.vault) state.due = this.reach(connection as Connection & { vault: Vault }, projectId) ?? [];
+      }
+      return this.misfits(projectId);
     });
   }
 
   /**
    * After a catalog read of `vault`: revokes, in each project's turn, the sessions of `vault` that
-   * hold a service the assignment no longer reaches with the catalog as last read, such as one
+   * hold a service taken out of the assignment with the catalog as last read, such as one
    * taken out of a whole bundle.
    */
   revokeWider(vault: Vault): Promise<Array<{ projectId: string; revoked: number }>> {
     return this.inEachTurn("a service was taken out of the assignment", (projectId) => {
-      const misfit = this.misfits(projectId, false);
+      const misfit = this.misfits(projectId);
       return (s) => s.api === vault.api && misfit(s);
     });
   }
 
   /**
-   * Which sessions of the project no longer fit, decided from the connection, its catalog and the
-   * project's assignment as they are now; every live session of the project is checked, the
-   * current one and older ones agents still use. With `exact`, also those that lack a service the
-   * assignment reaches. Sessions of another connection are left to the connection change.
+   * Which sessions of the project hold a service that was taken away (`stillAssigned`), decided from the connection,
+   * its catalog and the project's assignment as they are now; every live session of the project is checked, the
+   * current one and older ones agents still use. Sessions of another connection are left to the connection change.
    */
-  private misfits(projectId: string, exact: boolean): (s: LiveSession) => boolean {
+  private misfits(projectId: string): (s: LiveSession) => boolean {
     const connection = this.connection();
     // Stopping: the stop revokes everything.
     if (!connection?.vault) return () => false;
-    const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
-    if (reach === null) return () => false;
-    const api = connection.vault.api;
-    return (s) => s.api === api && (holdsMore(s, reach) || (exact && !sameList(s.minted, reach)));
+    const { api, catalog } = connection.vault;
+    const snap = catalog.snapshot();
+    if (snap.fetchedAt === null) return () => false;
+    const entries = assignedServices(connection.settings, projectId);
+    const assigned = stillAssigned(entries, expandEntries(entries, snap.services));
+    return (s) => s.api === api && s.services.some((name) => !assigned.has(name));
   }
 
   /**
@@ -510,7 +740,7 @@ export class SessionManager {
     select: (projectId: string, state: ProjectState) => (s: LiveSession) => boolean,
   ): Promise<Array<{ projectId: string; revoked: number }>> {
     const work = [...this.projects].map(async ([projectId, state]) => {
-      const ids = await state.queue.run(() => this.retire(state, reason, select(projectId, state)));
+      const ids = await state.queue.run(() => this.retire(state, { reason, byHand: false }, select(projectId, state)));
       if (ids.length === 0) return null;
       const r = await this.flushRevokeQueue(ids);
       return { projectId, revoked: r.revoked };
@@ -526,12 +756,15 @@ export class SessionManager {
     reason: string,
     signal: AbortSignal = this.lifetime.timeoutSignal(MINT_TIMEOUT_MS),
   ): Promise<{ revoked: number; failed: number }> {
-    for (const state of this.projects.values()) this.retire(state, reason, () => true);
+    for (const state of this.projects.values()) this.retire(state, { reason, byHand: false }, () => true);
     return this.flushRevokeQueue(undefined, { signal });
   }
 
-  /** Takes the selected live sessions out of use and queues them for revocation. */
-  private retire(state: ProjectState, reason: string, which: (s: LiveSession) => boolean): string[] {
+  /**
+   * Takes the selected live sessions out of use and queues them for revocation, with a log line each. `tell`: also to
+   * `onEnded`, as agents may run with them.
+   */
+  private retire(state: ProjectState, ended: Ended, which: (s: LiveSession) => boolean, tell = true): string[] {
     const ids: string[] = [];
     for (const s of [...state.sessions.values()]) {
       if (s.revoked || !which(s)) continue;
@@ -539,10 +772,17 @@ export class SessionManager {
       state.sessions.delete(s.id);
       this.revokeQueue.set(s.id, s);
       ids.push(s.id);
+      this.sayEnded(s, ended.reason);
     }
     if (state.current && !state.sessions.has(state.current.id)) state.current = null;
-    for (const id of ids) state.ended.set(id, reason);
+    for (const id of ids) state.ended.set(id, ended);
+    if (tell && ids.length > 0) this.onEnded();
     return ids;
+  }
+
+  private sayEnded({ id, projectId, saidExpired }: LiveSession, reason: string): void {
+    if (saidExpired) return;
+    this.log(logLine`session ${outside(id)} of project ${outside(projectId)} ended: ${outside(reason)}`);
   }
 
   /**
@@ -633,7 +873,13 @@ export class SessionManager {
     await Promise.all([...this.projects.values()].map((s) => s.queue.idle()));
     const own = this.ownSessionIds();
     const stale = found.filter((s) => !own.has(s.id));
-    const results = await Promise.allSettled(stale.map((s) => api.revokeSession(s.id, signal)));
+    const results = await Promise.allSettled(
+      stale.map(async ({ id, metadata }) => {
+        await api.revokeSession(id, signal);
+        const projectId = metadata["paseo-project"] ?? "unknown";
+        this.log(logLine`session ${outside(id)} of project ${outside(projectId)} ended: left over from an earlier run`);
+      }),
+    );
     const failed = results.filter((r) => r.status === "rejected").length;
     if (failed > 0) this.log(logLine`could not revoke ${outside(failed)} leftover session(s)`);
     // The list stops at its limit; more may be left, so the check counts as not done.
@@ -678,6 +924,7 @@ export class SessionManager {
         ? { message: state.lastError.message, at: new Date(state.lastError.at).toISOString() }
         : null,
       restartNeeded: state ? this.restartNeeded(state) : null,
+      behind: state && connection?.vault && expanded ? this.behind(state, connection.vault.api, usable) : null,
     };
   }
 
@@ -687,24 +934,103 @@ export class SessionManager {
   }
 
   private restartNeeded(state: ProjectState): ProjectStatus["restartNeeded"] {
-    let agents = 0;
-    for (const sessionId of state.agents.values()) if (this.isDead(state, sessionId)) agents++;
+    const agents = this.agentsWith(state, (id) => this.isDead(state, id)).length;
     let terminals = 0;
     for (const [sessionId, count] of state.terminals) if (this.isDead(state, sessionId)) terminals += count;
     if (agents === 0 && terminals === 0) return null;
     // Each from the sessions they use, so an older session's end never explains a newer one's.
     const reasons = new Set<string>();
-    for (const sessionId of [...state.agents.values(), ...state.terminals.keys()]) {
-      if (this.isDead(state, sessionId)) reasons.add(state.ended.get(sessionId) ?? "the session expired");
+    for (const sessionId of [...usedByAgents(state), ...state.terminals.keys()]) {
+      if (this.isDead(state, sessionId)) reasons.add(state.ended.get(sessionId)?.reason ?? EXPIRED);
     }
-    return { agents, terminals, reason: [...reasons].join(" and ") };
+    const waiting = this.toReopen(state).filter(({ dead }) => dead).length;
+    return { agents, waiting, terminals, reason: [...reasons].join(" and ") };
+  }
+
+  /**
+   * The agents whose session is valid but was asked for before some of `reach` was assigned, and those services: they
+   * get them with another session; with the terminals that lack one of the same services. Null without such an agent.
+   */
+  private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
+    const lacks = (id: string) => this.lacks(state.sessions.get(id), api, reach);
+    const agents = this.agentsWith(state, (id) => lacks(id).length > 0).length;
+    if (agents === 0) return null;
+    const added = new Set([...usedByAgents(state)].flatMap(lacks));
+    let terminals = 0;
+    for (const [id, opened] of state.terminals) {
+      if (lacks(id).some((name) => added.has(name))) terminals += opened;
+    }
+    return { agents, terminals, services: [...added].sort() };
+  }
+
+  /** What `reach` has and a live session of `api` was not asked for. */
+  private lacks(session: LiveSession | undefined, api: VaultApi, reach: readonly string[]): string[] {
+    return session && session.api === api && this.isLive(session) ? missing(session, reach) : [];
+  }
+
+  /**
+   * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now. A
+   * session with those services is fetched first, also where a bundle gained them in Infisical: when none can be, this
+   * throws, and the agents go on with the one they have. `lease` as for `acquire`.
+   */
+  async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
+    const state = this.projects.get(projectId);
+    if (!state || this.agentsLacking(projectId, state).length === 0) return [];
+    await this.confirmed(projectId, state.projectName, lease, true);
+    return this.agentsLacking(projectId, state);
+  }
+
+  /** The agents whose session is valid but lacks a service assigned since, as of now. */
+  private agentsLacking(projectId: string, state: ProjectState): string[] {
+    const connection = this.connection();
+    if (!connection?.vault) return [];
+    const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
+    if (reach === null) return [];
+    const { api } = connection.vault;
+    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), api, reach).length > 0);
+  }
+
+  /** The agents of a project of which a process runs with a session (its ID) that `which` picks. */
+  private agentsWith(state: ProjectState, which: (sessionId: string) => boolean): string[] {
+    return [...state.agents].filter(([, sessions]) => [...sessions.values()].some(which)).map(([agentId]) => agentId);
+  }
+
+  /**
+   * The agents to open again by itself, once they rest (server/agent-reopen.ts): their session ended, but not by
+   * *Revoke* in the panel, or another took its place (`replace`). Paseo starts the process of an open chat again with
+   * the variables it was opened with, so without this it would go on with the session that ended (S11).
+   */
+  agentsToReopen(): AgentToReopen[] {
+    return [...this.projects].flatMap(([projectId, state]) =>
+      this.toReopen(state).map(({ agentId, why }) => ({ projectId, agentId, why })),
+    );
+  }
+
+  private toReopen(state: ProjectState): Array<{ agentId: string; why: string; dead: boolean }> {
+    const found: Array<{ agentId: string; why: string; dead: boolean }> = [];
+    for (const [agentId, sessions] of state.agents) {
+      const ids = [...sessions.values()];
+      const dead = ids.find((id) => this.isDead(state, id) && !state.ended.get(id)?.byHand);
+      if (dead !== undefined) found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, dead: true });
+      else if (ids.some((id) => !this.isDead(state, id) && state.sessions.get(id)?.replaced))
+        found.push({ agentId, why: "a new session took its place", dead: false });
+    }
+    return found;
+  }
+
+  /**
+   * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
+   * project has no services any more. Throws as `acquire` does, whose `lease` it takes.
+   */
+  async ready(projectId: string, lease: Lease): Promise<void> {
+    await this.confirmed(projectId, this.projects.get(projectId)?.projectName ?? null, lease, false);
   }
 
   /** Agents of a project that run with a revoked or expired session. */
   staleAgents(projectId: string): string[] {
     const state = this.projects.get(projectId);
     if (!state) return [];
-    return [...state.agents].filter(([, sessionId]) => this.isDead(state, sessionId)).map(([agentId]) => agentId);
+    return this.agentsWith(state, (id) => this.isDead(state, id));
   }
 
   /** Forgets terminals started with ended sessions; the user reopens them. */
@@ -722,15 +1048,16 @@ export class SessionManager {
    */
   prune(): void {
     for (const state of this.projects.values()) {
-      for (const id of state.ended.keys()) {
-        if (![...state.agents.values()].includes(id) && !state.terminals.has(id)) state.ended.delete(id);
-      }
+      const used = usedByAgents(state);
+      for (const id of state.ended.keys()) if (!used.has(id) && !state.terminals.has(id)) state.ended.delete(id);
       if (state.current && !this.isLive(state.current)) state.current = null;
       for (const [id, s] of state.sessions) {
         if (s.revoked || s.expiresAt === null || s.expiresAt > this.now()) continue;
+        this.sayEnded(s, EXPIRED);
+        s.saidExpired = true;
         // Keep the record while agents or terminals refer to it, for "restart needed", and while
         // Infisical may still accept it, so a revocation still reaches it.
-        const referenced = [...state.agents.values()].includes(id) || state.terminals.has(id);
+        const referenced = used.has(id) || state.terminals.has(id);
         if (!referenced && s.activeUntil !== null && s.activeUntil <= this.now()) state.sessions.delete(id);
       }
     }
@@ -749,6 +1076,9 @@ export class SessionManager {
         queue: new SerialQueue(),
         renewing: false,
         changes: 0,
+        due: [],
+        refused: false,
+        projectName: null,
         lastError: null,
         found: null,
         agents: new Map(),
@@ -783,6 +1113,17 @@ function held<T>(lease: Lease, work: (own: Lease) => T): T {
 /** The session holds a service outside `reach`. */
 function holdsMore(session: LiveSession, reach: readonly string[]): boolean {
   return session.services.some((name) => !reach.includes(name));
+}
+
+/** What `reach` has and the session was not asked for. */
+function missing(session: LiveSession, reach: readonly string[]): string[] {
+  const minted = new Set(session.minted);
+  return reach.filter((name) => !minted.has(name));
+}
+
+/** The sessions the processes of a project's agents run with. */
+function usedByAgents(state: ProjectState): Set<string> {
+  return new Set([...state.agents.values()].flatMap((sessions) => [...sessions.values()]));
 }
 
 export function sameList(a: readonly string[], b: readonly string[]): boolean {

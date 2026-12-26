@@ -64,7 +64,7 @@ as `/dev/stderr` or `/dev/fd/2` or a stream opened on file descriptor 1 or 2 (`f
 allowlist, since Node's defaults (`fork` without `silent`, `execSync` without `stdio`) hand a child the daemon's error
 output, and it holds for every file the plugin ships (by the `files` of its package.json, the app's included): a Node
 built-in (with or without `node:`, by any import, `require` or `import()`) is imported only if it is one the plugin uses
-(`crypto`, `fs`, `fs/promises`, `http`, `net`, `os`, `path`), so not `cluster` or `worker_threads`, whose workers and
+(`crypto`, `fs`, `fs/promises`, `http`, `https`, `net`, `os`, `path`), so not `cluster` or `worker_threads`, whose workers and
 threads write to the daemon's output by default, nor `util`, whose `debuglog` writes to its error output, nor `vm`; a
 package is imported for more than its types (`import type`, `export type`) only if it is one the plugin uses
 (`SHIPPED_PACKAGES` in the check), so Paseo's server SDK only for its types, since its `spawnProcess`, `execCommand` and

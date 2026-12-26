@@ -2,6 +2,7 @@ import { after, before, beforeEach, mock as testMock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { TICKET_ENV } from "../server/own-starter";
 import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { UntrustedStore } from "../server/untrusted-store";
@@ -14,6 +15,7 @@ import { Lifetime, timeoutSignal, type Registration } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
+  agentProcess,
   createHarness,
   mockClient,
   noAnswer,
@@ -87,6 +89,9 @@ function openIn(over: Record<string, unknown> = {}) {
 
 /** The session's proxy a start's answer carries: every start there is wrapped, so the answer itself is never empty. */
 const sessionOf = (answer: { env?: Record<string, string> } | undefined) => answer?.env?.AGENT_VAULT_PROXY;
+
+/** The variables a start's answer carries, without the ticket for its own starter, which each agent has of its own. */
+const variablesOf = ({ env: { [TICKET_ENV]: _, ...rest } }: { env: Record<string, string> }) => rest;
 
 /**
  * Waits until a start asks Infisical for its session: past the setup check and the box's wrap (Podman's stand-in
@@ -167,7 +172,7 @@ test("agent open gets a session for exactly the project's services; reuse gives 
   const again = await h.runHook("agent.open.before", {
     request: openIn({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }),
   });
-  assert.deepEqual(again.env, out.env, "same session, same variables");
+  assert.deepEqual(variablesOf(again), variablesOf(out), "same session, same variables");
   const term = await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -383,10 +388,10 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
   const first = await h.runHook("agent.open.before", { request: openIn() });
   now += 11 * 3_600_000;
   const same = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
-  assert.deepEqual(same.env, first.env);
+  assert.deepEqual(variablesOf(same), variablesOf(first));
   now += 2 * 3_600_000;
   const stillOld = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
-  assert.deepEqual(stillOld.env, first.env, "the valid session serves while the renewal runs");
+  assert.deepEqual(variablesOf(stillOld), variablesOf(first), "the valid session serves while the renewal runs");
   await settle(100);
   const renewed = await h.runHook("agent.open.before", { request: openIn({ agentId: "a4" }) });
   assert.notEqual(tokenOf(renewed.env), tokenOf(first.env));
@@ -400,10 +405,18 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
   await stop();
 });
 
-test("changing the assignment revokes, flags restart, and the next start gets the new services", async () => {
+/** Agent a1 reopened as by Paseo: the open hook, then its process `before` ends and one starts with the hook's answer. */
+async function reopenA1(h: ReturnType<typeof start>["h"], before: Awaited<ReturnType<typeof agentProcess>>) {
+  const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await before.end();
+  await agentProcess(opened);
+  return opened;
+}
+
+test("taking a service out of the assignment revokes, flags restart, and the next start gets what is assigned", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  const process = await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -419,25 +432,228 @@ test("changing the assignment revokes, flags restart, and the next start gets th
   await h.runHook("agent.open.before", { request: openIn({ agentId: "b1", workspaceId: "ws-b" }) });
   assert.equal(mock.activeSessions().length, 2);
 
-  h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"], "prj-b": ["test-b"] } });
+  h.setSettings({ assignments: { "prj-a": ["test-b"], "prj-b": ["test-b"] } });
   await settle(150);
   const sa = mock.sessions.find((s) => s.metadata["paseo-project"] === "prj-a")!;
   const sb = mock.sessions.find((s) => s.metadata["paseo-project"] === "prj-b")!;
   assert.ok(sa.revokedAt, "project A's session revoked");
   assert.equal(sb.revokedAt, null, "project B untouched");
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
-  assert.deepEqual(status.restartNeeded, { agents: 1, terminals: 1, reason: "the assigned services changed" });
+  assert.deepEqual(status.restartNeeded, {
+    agents: 1,
+    waiting: 1,
+    terminals: 1,
+    reason: "the assigned services changed",
+  });
 
   const restart = await h.rpc("agentbox.restart", { projectId: "prj-a" });
   assert.deepEqual(restart, { reloaded: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["a1"]);
   // Paseo reruns the open hook on reload:
-  const reopened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  const reopened = await reopenA1(h, process);
   const latest = nth(mock.sessions, -1);
-  assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
+  assert.deepEqual(latest.services, ["test-b"]);
   assert.equal(tokenOf(reopened.env), latest.token);
   const after = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(after.restartNeeded, null);
+  await stop();
+});
+
+/**
+ * Opens an agent and a terminal of prj-a, applies `change`, and gives the session both started with, once the panel
+ * tells of the change. The project's turn for it may still come: a start after it waits for that.
+ */
+async function runningThrough(before: Record<string, unknown>, change: (h: ReturnType<typeof start>["h"]) => unknown) {
+  const { h, stop } = start(before);
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  const process = await agentProcess(opened);
+  await h.runHook("terminal.create.before", {
+    request: {
+      workspaceId: "ws-a",
+      cwd: "/projects/prj-a",
+      source: "client",
+      name: null,
+      command: null,
+      args: [],
+      input: null,
+      env: {},
+    },
+  });
+  await change(h);
+  await until(async () => {
+    const { behind, restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
+    return behind !== null || restartNeeded !== null;
+  }, "the panel tells of the change");
+  const session = mock.sessions.find((s) => s.token === tokenOf(opened.env))!;
+  return { h, stop, session, process };
+}
+
+test("S1-over: a service added to the assignment ends no running agent's access, and the next start gets it", async () => {
+  const { h, stop, session, process } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.equal(status.restartNeeded, null, "nothing lost its access");
+  assert.deepEqual(status.behind, { agents: 1, terminals: 1, services: ["test-b"] }, "what it gets once reopened");
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  const latest = nth(mock.sessions, -1);
+  assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
+  assert.equal(tokenOf(next.env), latest.token, "a new start gets the added service at once");
+  assert.equal(session.revokedAt, null, "the running agent keeps its session");
+
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 0, failed: 0 });
+  assert.deepEqual(h.reloaded, [], "an agent that has access is reopened only when that is asked for");
+  const reopen = await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  assert.deepEqual(reopen, { reloaded: 1, failed: 0 });
+  assert.deepEqual(h.reloaded, ["a1"]);
+  const reopened = await reopenA1(h, process);
+  assert.equal(tokenOf(reopened.env), latest.token, "the session the other start got: no second one");
+  const { behind } = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.equal(behind, null, "the terminal alone: nothing here can reopen it");
+  await stop();
+});
+
+test("S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's access", async () => {
+  // bundle-a sorts first, so its test-a gets the host test-a2 of bundle-b had.
+  const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["bundle:bundle-b"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "bundle:bundle-a"] } }),
+  );
+  assert.deepEqual(session.services.sort(), ["test-a2", "test-b"]);
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  const latest = nth(mock.sessions, -1);
+  assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
+  assert.equal(tokenOf(next.env), latest.token, "a new start gets what the assignment reaches now");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, null);
+  assert.equal(session.revokedAt, null, "bundle-b is still assigned whole: nothing was taken away");
+  await stop();
+});
+
+test("S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets it", async () => {
+  const { h, stop, session, process } = await runningThrough(
+    { assignments: { "prj-a": ["bundle:bundle-a", "bundle:bundle-b"] } },
+    (h) => {
+      // One on a host of its own, and one that takes the host of bundle-b's test-b.
+      mock.services.push(
+        { name: "test-c", hostPattern: "one.example", bundles: ["bundle-a"] },
+        { name: "test-b0", hostPattern: "postman-echo.com", bundles: ["bundle-a"] },
+      );
+      return h.rpc("agentbox.catalog", { refresh: true });
+    },
+  );
+  assert.deepEqual(session.services.sort(), ["test-a", "test-b"]);
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.deepEqual(status.behind, { agents: 1, terminals: 1, services: ["test-b0", "test-c"] });
+  await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  await reopenA1(h, process);
+  assert.deepEqual(nth(mock.sessions, -1).services.sort(), ["test-a", "test-b0", "test-c"]);
+  assert.equal(session.revokedAt, null, "both bundles are still assigned whole");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null);
+  await stop();
+});
+
+/** The bundle of prj-a gains `names` in Infisical, and the plugin reads the list again. */
+const gain = (h: ReturnType<typeof start>["h"], ...names: string[]) => {
+  mock.services.push(...names.map((name) => ({ name, hostPattern: `${name}.example`, bundles: ["bundle-b"] })));
+  return h.rpc("agentbox.catalog", { refresh: true });
+};
+const LOOSE = { name: "test-d", hostPattern: "d.example" };
+const WHOLE_BUNDLE = { assignments: { "prj-a": ["bundle:bundle-b"] } };
+
+/** After `change`, "Reopen Agents" fails with `why`, and every agent goes on with the session there is. */
+async function keepsAccess(change: (h: ReturnType<typeof start>["h"]) => unknown, why: RegExp) {
+  const { h, stop, session } = await runningThrough(WHOLE_BUNDLE, change);
+  await assert.rejects(h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), why);
+  assert.deepEqual(h.reloaded, [], "no agent is interrupted for a session that is not there");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind?.agents, 1, "the row stays");
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  assert.equal(tokenOf(next.env), session.token, "the next start gets the session there is");
+  await stop();
+}
+
+test("S1-over: no agent is reopened for added services while Infisical gives no session with them", () =>
+  keepsAccess((h) => {
+    mock.sessionError = "not now";
+    return gain(h, "test-c");
+  }, /not now/));
+
+test("S1-over: no agent is reopened for added services that are more than a session holds", () =>
+  keepsAccess(
+    (h) => gain(h, ...Array.from({ length: 50 }, (_, i) => `more-${i}`)),
+    /reaches 52 services; a session holds at most 50/,
+  ));
+
+test("S1-over: once a start got the services of a change, one a bundle gains later holds up no start", async () => {
+  mock.services.push(LOOSE);
+  const { h, stop } = await runningThrough(WHOLE_BUNDLE, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-d"] } }),
+  );
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  // The same services, written otherwise.
+  h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-b", "test-d"] } });
+  await gain(h, "test-c");
+  mock.sessionError = "not now";
+  const later = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
+  assert.equal(tokenOf(later.env), tokenOf(next.env), "it goes on with the session there is");
+  await stop();
+});
+
+test("S1-over: a service that leaves a bundle and comes back after a start got a change's services holds up no start", async () => {
+  const { h, stop } = await runningThrough({ assignments: { "prj-a": ["test-b"] } }, (h) =>
+    h.setSettings(WHOLE_BUNDLE),
+  );
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  const all = mock.services;
+  mock.services = all.filter((s) => s.name !== "test-a2");
+  await h.rpc("agentbox.catalog", { refresh: true });
+  const without = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
+  assert.deepEqual(nth(mock.sessions, -1).services, ["test-b"]);
+  mock.services = all;
+  await h.rpc("agentbox.catalog", { refresh: true });
+  mock.sessionError = "not now";
+  const later = await h.runHook("agent.open.before", { request: openIn({ agentId: "a4" }) });
+  assert.equal(tokenOf(later.env), tokenOf(without.env), "it goes on with the session there is");
+  await stop();
+});
+
+test("S2-latest: a renewal under way while agents are reopened for a bundle's new service does not stand in for theirs", async () => {
+  let now = Date.now();
+  mock.now = () => now;
+  const { h, stop } = start({ ...WHOLE_BUNDLE, sessionTtlHours: 2 }, { time: wallAt(() => new Date(now)) });
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  const process = await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
+  now += 61 * 60_000;
+  mock.delays = { "/api/v1/agent-vault/sessions": 150 };
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await sessionAsked(2);
+  await gain(h, "test-c");
+  await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  assert.deepEqual(h.reloaded, ["a1"]);
+  await reopenA1(h, process);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null, "a1 has test-c now");
+  await stop();
+});
+
+test("the panel's row for added services names only what an agent lacks", async () => {
+  mock.services.push(LOOSE);
+  const { h, stop, process } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  await reopenA1(h, process);
+  h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
+  const behind = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
+  await until(async () => (await behind()) !== null, "the panel tells of the change");
+  assert.deepEqual(await behind(), { agents: 1, terminals: 1, services: ["test-d"] });
+  await stop();
+});
+
+test("S7: a single service picked for the host of a bundle's service ends the sessions that hold that one", async () => {
+  const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["bundle:bundle-b"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-a"] } }),
+  );
+  await until(() => session.revokedAt !== null, "test-a was put in the place of test-a2");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded?.agents, 1);
   await stop();
 });
 
@@ -772,7 +988,7 @@ test("review: renewal does not hold up a launch while the current session is val
     .finally(() => (answered = true));
   await until(() => held.asked() === 2, "the renewal asks for its session");
   await until(() => answered, "the launch answers while the renewal waits");
-  assert.deepEqual((await secondOpen).env, first.env, "with the current session");
+  assert.deepEqual(variablesOf(await secondOpen), variablesOf(first), "with the current session");
   held.release();
   await until(() => mock.sessions.length === 2, "the renewed session is made");
   const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
@@ -796,10 +1012,10 @@ test("review: a service granted again joins the next session", async () => {
   mock.services.push({ name: "test-c", hostPattern: "example.org" });
   await h.rpc("agentbox.catalog", { refresh: true });
   const second = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
-  assert.deepEqual(second.env, first.env, "the current session serves this launch");
+  assert.deepEqual(variablesOf(second), variablesOf(first), "the current session serves this launch");
   await settle(100);
   const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
-  assert.notDeepEqual(third.env, first.env);
+  assert.notDeepEqual(variablesOf(third), variablesOf(first));
   assert.deepEqual(nth(mock.sessions, 1).services.sort(), ["test-b", "test-c"]);
   await stop();
 });
@@ -1293,7 +1509,7 @@ test("review 2: a wider older session is revoked too, not only the current one",
     { assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 },
     { time: wallAt(() => new Date(now)) },
   );
-  const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
+  const fetched = () => logs.filter((l) => /^fetched session \S+ of project prj-a /.test(l)).length;
   await h.runHook("agent.open.before", { request: openIn() });
   // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
   // only once the first session exists, so it is made before the 13 hours and is renewed.
@@ -1977,7 +2193,7 @@ test("final review: a revocation the replaced client cannot make is handed to th
   // the check's own time limit stands.
   advance(5 * 60_000);
   await settle(300);
-  assert.equal(mock.activeSessions().length, 0, "the current connection's check revoked it");
+  assert.ok(nth(mock.sessions, 0).revokedAt, "the current connection's check revoked it");
   await stopOnManualClock(stop, advance);
 });
 

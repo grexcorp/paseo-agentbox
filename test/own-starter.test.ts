@@ -44,6 +44,7 @@ import {
   OWN_STARTER_SOURCE,
   ownStarterWrap,
   SWAP_WAIT_MS,
+  TICKET_ENV,
   wrapEnvNames,
 } from "../server/own-starter";
 import { START_ENV, startEnvRow } from "../server/start-env.mjs";
@@ -138,6 +139,7 @@ function argv(
     netGuard?: { running: string; rules: string; uidMap: string };
     startThrough?: string[];
     servicePort?: number;
+    ask?: string;
   } = {},
 ): string[] {
   const wrap = ownStarterWrap({
@@ -153,6 +155,7 @@ function argv(
     containerHost: over.containerHost ?? false,
     ...(over.netGuard ? { netGuard: over.netGuard } : {}),
     ...(over.servicePort === undefined ? {} : { servicePort: over.servicePort }),
+    ...(over.ask === undefined ? {} : { ask: over.ask }),
   });
   return [...wrap.slice(1), ...command];
 }
@@ -446,6 +449,7 @@ test("OS3: arguments it does not take start nothing", () => {
         .map((a) => (a === b.work ? "project" : a)),
     ],
     [b.script, "--other", "x", ...argv(b, ["true"]).slice(1)],
+    [b.script, "--ask", "starts.sock", ...argv(b, ["true"]).slice(1)],
   ]) {
     const out = run(b, args);
     assert.equal(out.status, 2, args.join(" "));
@@ -1095,6 +1099,33 @@ test("OS8: the starter passes a named Claude route and token only while the toke
     assert.equal(out.status, 0, out.stderr);
     assert.equal(readFileSync(marker, "utf8"), passed);
   }
+});
+
+test("S13: the plugin's answer replaces the plugin's own variables and no others, and each only in the form of the table", async () => {
+  const b = box();
+  const marker = join(b.dir, "env");
+  const tickets: string[] = [];
+  const plugin = createServer((client) => {
+    client.once("data", (line) => {
+      tickets.push(JSON.parse(String(line)).ticket);
+      const route = { ANTHROPIC_BASE_URL: "https://gateway.example/account/work", ANTHROPIC_AUTH_TOKEN: SECRET };
+      const others = { LD_PRELOAD: "/tmp/x.so", PASEO_AGENT_ID: "other", [TICKET_ENV]: "again", AGENTBOX_SERVICES: 7 };
+      client.write(`${JSON.stringify({ env: { AGENT_VAULT_PROXY: "now", ...route, ...others } })}\n`);
+    });
+  });
+  const ask = join(b.dir, "starts.sock");
+  await new Promise<void>((done) => plugin.listen(ask, done));
+  Object.assign(b.env, { [TICKET_ENV]: "ticket-1", AGENT_VAULT_CA_FILE: "/ca.pem", PASEO_AGENT_ID: "a1" });
+  const env = ["AGENT_VAULT_PROXY", "AGENT_VAULT_CA_FILE", "PASEO_AGENT_ID"];
+  const args = argv(b, ["sh", "-c", `env > '${marker}'`], { env, ask });
+  const child = spawn(process.execPath, args, { env: b.env, stdio: ["pipe", "ignore", "inherit"] });
+  assert.equal(await ended(child), 0);
+  plugin.close();
+  assert.deepEqual(tickets, ["ticket-1"]);
+  const got = readFileSync(marker, "utf8").split("\n");
+  for (const line of ["AGENT_VAULT_PROXY=now", "PASEO_AGENT_ID=a1"]) assert.ok(got.includes(line), line);
+  for (const name of ["AGENT_VAULT_CA_FILE", "ANTHROPIC_", "LD_PRELOAD", TICKET_ENV, "AGENTBOX_SERVICES"])
+    assert.ok(!got.some((line) => line.startsWith(name)), name);
 });
 
 test("OS6: TZ is named in every wrap, and the Switchboard badge too unless the daemon's environment holds one: their values come later", () => {

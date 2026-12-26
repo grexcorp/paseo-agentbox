@@ -22,12 +22,15 @@ made in part.
 The CA store checks the proxy in use when the write runs.
 Reports derived with one connection are shown only for it.
 Why a session ended is kept per session, so "restart needed" gives the reason of the sessions agents use.
+Paseo keeps the variables a chat was opened with and starts its process again with them, so a revoked session came back
+with each start; the own starter asks the plugin for them at every start instead (S13, `server/agent-starts.ts`).
 A move to another Claude account holds only while the newest check finds the account left at its limit
 (`overrideHolds` in `shared/claude-model.ts`).
 
 **Covered by:**
 
 - S7 (session model, which also writes assignments another way with the same reach)
+- S13 (`test/agent-starts.test.ts`)
 - A4-stale
 - "example: a session kept for entries written another way is revoked when a service leaves the bundle" in
   `test/session.model.test.ts`
