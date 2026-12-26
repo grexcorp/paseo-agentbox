@@ -119,7 +119,8 @@ A session is not revoked while every service it holds stayed assigned (`stillAss
 nothing else (an operation, another connection) ended it.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
 service of another whole bundle: running agents keep their access, and the next launch gets it.
-*Reopen Agents* for added services fetches a session with them first: when none can be fetched, no agent is reopened.
+*Reopen Agents* for added services fetches a session with them first, also with those assigned while it is fetched: when
+none can be fetched, no agent is reopened.
 A launch waits for a session with what the settings added, and gets none while Infisical gives none; what a bundle
 gained in Infisical holds up no launch, which goes on with the session there is.
 Half the model's runs start with a session in use in each project, and its events also add one entry at a time.
@@ -134,9 +135,11 @@ Half the model's runs start with a session in use in each project, and its event
   gets it", "S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's
   access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets
   it", "S1-over: no agent is reopened for added services while Infisical gives no session with them", "S1-over: no agent
-  is reopened for added services that are more than a session holds", "S1-over: once a start got the services of a
-  change, one a bundle gains later holds up no start", "S1-over: a service that leaves a bundle and comes back after a
-  start got a change's services holds up no start"
+  is reopened for added services that are more than a session holds", "S1-over: a service assigned while Reopen Agents
+  fetches a session is in the one the agents get", "S1-over: no agent is reopened while Infisical gives no session with
+  a service assigned meanwhile", "S1-over: once a start got the services of a change, one a bundle gains later holds up
+  no start", "S1-over: a service that leaves a bundle and comes back after a start got a change's services holds up no
+  start"
 
 ### S2
 

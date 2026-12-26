@@ -971,23 +971,33 @@ export class SessionManager {
   /**
    * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now. A
    * session with those services is fetched first, also where a bundle gained them in Infisical: when none can be, this
-   * throws, and the agents go on with the one they have. `lease` as for `acquire`.
+   * throws, and the agents go on with the one they have. So it does for a service assigned while that session was
+   * fetched: a reopened agent would wait for one with it too, and have no access when there is none. `lease` as for
+   * `acquire`; it ends this also while the assignment goes on changing.
    */
   async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
     const state = this.projects.get(projectId);
     if (!state || this.agentsLacking(projectId, state).length === 0) return [];
-    await this.confirmed(projectId, state.projectName, lease, true);
-    return this.agentsLacking(projectId, state);
+    for (;;) {
+      const granted = await this.confirmed(projectId, state.projectName, lease, true);
+      const now = this.reachNow(projectId);
+      if (!granted || !now || sameList(granted.session.minted, now.reach)) return this.agentsLacking(projectId, state);
+    }
   }
 
   /** The agents whose session is valid but lacks a service assigned since, as of now. */
   private agentsLacking(projectId: string, state: ProjectState): string[] {
+    const now = this.reachNow(projectId);
+    if (now === null) return [];
+    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), now.api, now.reach).length > 0);
+  }
+
+  /** What the assignment reaches with the connection there is now (`reach`); null without one, or before its catalog is read. */
+  private reachNow(projectId: string): { api: VaultApi; reach: string[] } | null {
     const connection = this.connection();
-    if (!connection?.vault) return [];
+    if (!connection?.vault) return null;
     const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
-    if (reach === null) return [];
-    const { api } = connection.vault;
-    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), api, reach).length > 0);
+    return reach && { api: connection.vault.api, reach };
   }
 
   /** The agents of a project of which a process runs with a session (its ID) that `which` picks. */
