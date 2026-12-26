@@ -257,7 +257,6 @@ async function example(
   }
 }
 
-const CREATE_REQUEST = /^-> .* create session/;
 const CREATE_ANSWER = /^<- .* create session/;
 const REVOKE_REQUEST = /^-> .* revoke/;
 const CATALOG_ANSWER = /^<- .* list services/;
