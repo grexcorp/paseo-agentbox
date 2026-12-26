@@ -1118,7 +1118,13 @@ function answeringHost({ agreed = false } = {}) {
   const read = async () => {
     const { file } = answers;
     if (typeof file === "string") return { ok: true as const, path: "/etc/own", text: file };
-    return { ok: false as const, path: "/etc/own", detail: outside("no"), run: file.ok ? null : file };
+    return {
+      ok: false as const,
+      path: "/etc/own",
+      detail: outside("no"),
+      run: file.ok ? null : file,
+      unread: !file.ok,
+    };
   };
   const data = new DataFolder(tempDir("av-late-data-"), lifetime);
   if (agreed) agreeToBuilds(data.dir);
