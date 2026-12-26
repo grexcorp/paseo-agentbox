@@ -577,7 +577,7 @@ function boxRow(
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
       ...plain.buttons,
-      // The shared box is never deleted: other projects need it.
+      // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
     ],
   };

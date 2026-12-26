@@ -177,7 +177,8 @@ starter mounts it, as every data root, with `nosymfollow` for the daemon, so Pas
 its home: there the boundary of the history link above is closed.
 
 Every connected app can set the path of the proxy's CA file, so a box never gets that file, only the certificates in it,
-written anew; a file with anything else in it but comments and empty lines is refused (invariant B29).
+written anew, and never the text between them; a file with another block in it, such as a private key, is refused as a whole
+(invariant B29).
 
 The proxy's CA reaches a box in box mode only as the host user's copy beside the Podman socket, mounted read-only
 ([Setup](setup.md#box-mode-built-in-boxes); the exact rules are invariant B29): the daemon is the boxes' user, so a
