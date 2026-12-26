@@ -58,6 +58,7 @@ import {
   containerName,
   END_PROGRAMS_SCRIPT,
   onlyIdles,
+  podmanBoxContainersArgv,
   podmanEndProgramsArgv,
   PROGRAMS_END_MS,
   GIT_IDENTITY_SCRIPT,
@@ -140,6 +141,8 @@ function world(
     endBackground?: (name: string) => Promise<void>;
     /** How long the look for programs without a session is made again; once when unset. */
     lookAgainMs?: number;
+    /** How long a forced Stop looks for a start that starts the box again; once when unset. */
+    sessionsGoneMs?: number;
     /** The root of an earlier world: the plugin started anew on the same host. */
     root?: string;
   } = {},
@@ -208,6 +211,7 @@ function world(
     ...(previews === undefined ? {} : { previews: async () => previews() }),
     endBackground: more.endBackground,
     lookAgainMs: more.lookAgainMs ?? 0,
+    sessionsGoneMs: more.sessionsGoneMs ?? 0,
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
@@ -1065,10 +1069,11 @@ test("B47: a forced Stop or Restart asks what runs in the box to end and then st
     ["stop", containerName("web")],
     ["start", containerName("web")],
   ];
+  const look = [...podmanBoxContainersArgv("web")];
   const ends = sessionIn(w, "web");
   for (const [action, after] of [
     ["restart", [stop, start]],
-    ["stop", [stop]],
+    ["stop", [stop, look]],
   ] as const) {
     w.podmanRuns();
     for (const request of [
@@ -1091,6 +1096,43 @@ test("B47: a forced Stop or Restart asks what runs in the box to end and then st
     assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
   }
   ends();
+});
+
+test("B47: a force whose question the box does not answer stops it all the same, five seconds after its programs' time", async (t) => {
+  const { clock, advance } = manualClock();
+  const w = world(undefined, undefined, false, { clock });
+  // Also after a failed assertion: the exec that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-exec-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-exec-gate"), "");
+  w.podmanRuns();
+  const job = w.act({ action: "stop", name: "web", force: true });
+  await until(() => steps(w).includes("exec"), "the programs are asked");
+  advance(PROGRAMS_END_MS + 5_000);
+  let state: string | null = null;
+  void job.then((ended) => (state = ended.state));
+  await until(() => state !== null, "the job goes on without an answer");
+  assert.equal(state, "done");
+  assertOneBox(w, "web", "exited", "stopped all the same");
+});
+
+test("B47: a start that was past the lock as a forced Stop began starts the box again: it is stopped again, until no session is left", async () => {
+  const w = world(undefined, undefined, false, { sessionsGoneMs: 60_000 });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  const state = () => containersOf(w)[0]?.[1];
+  const job = w.act({ action: "stop", name: "web", force: true });
+  for (let round = 0; round < 2; round++) {
+    await until(() => state() === "exited", "the box is stopped");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"exited"', '"running"'));
+  }
+  await until(() => state() === "exited", "and stopped again");
+  ends();
+  assert.equal((await job).state, "done");
+  assertOneBox(w, "web", "exited", "the box stays stopped");
 });
 
 test("B47: a start while the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", async (t) => {
@@ -1191,7 +1233,7 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
 
 const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
 
-test("B47: a force asks every program of the box but its first process and the command that one runs to end, and waits for them, five seconds at most", () => {
+test("B47: a force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to end, and waits for them, five seconds at most", () => {
   const argv = podmanEndProgramsArgv("web");
   assert.deepEqual(argv.slice(0, 6), [
     "exec",
@@ -1205,7 +1247,17 @@ test("B47: a force asks every program of the box but its first process and the c
   // The script with a box made up around it: it gets no process and no clock of this machine.
   const run = (stubborn: readonly number[]) => {
     const self = 40;
-    const running = new Set([1, 2, 7, 19, 33, self]);
+    // By pid, with its parent: 3 and 5 belong to the command the box was given (`tini -- sleep infinity`).
+    const running = new Map([
+      [1, 0],
+      [2, 1],
+      [3, 2],
+      [5, 3],
+      [7, 0],
+      [19, 7],
+      [33, 1],
+      [self, 0],
+    ]);
     const asked: Array<[number, string]> = [];
     let now = 0;
     const later: Array<() => void> = [];
@@ -1215,7 +1267,13 @@ test("B47: a force asks every program of the box but its first process and the c
         return {
           readdirSync: (folder: string) => {
             assert.equal(folder, "/proc");
-            return ["self", "net", "uptime", ...[...running].map(String)];
+            return ["self", "net", "uptime", ...[...running.keys()].map(String)];
+          },
+          readFileSync: (path: string) => {
+            const pid = Number(/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]);
+            // 19 ends while the look at it runs.
+            if (!running.has(pid) || pid === 19) throw new Error("ENOENT");
+            return `${pid} (a) b) S ${running.get(pid)} ${pid} ${pid} 0 -1`;
           },
         };
       },

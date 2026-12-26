@@ -26,7 +26,7 @@ export const HOME_CHOICES = ["takeOver", "setAside"] as const;
 export type HomeChoice = (typeof HOME_CHOICES)[number];
 
 /** The actions that may be forced: they end what runs in the box, but nothing of the box goes (B47). */
-export const FORCEABLE = ["stop", "restart"] as const;
+export const FORCEABLE = ["restart", "stop"] as const;
 export type Forceable = (typeof FORCEABLE)[number];
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);

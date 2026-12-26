@@ -17,7 +17,8 @@ import { errorCode, logLine, outside } from "./log-text";
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap or a restart, waits with its session file there until the job file is gone. A file whose process is gone
+ * refused or, at a swap or a restart, waits with its session file there until the job file is gone. A forced job does not
+ * give way: a start that saw no job goes on beside it (B47). A file whose process is gone
  * counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's). A
  * session file is removed only by whom it belongs to, the starter or its watcher, and by *Delete* with data with the
  * whole folder: one that a crash of both, or a starter ended before its watcher ran, left stays until then,
@@ -134,7 +135,8 @@ export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
  * starts while `work` runs: with `starts` `wait` one waits until it has ended, else it is refused. The job file goes
  * once `work` ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (failed,
  * `cannotStart`). With `sessions` `end` the sessions that hold the box are not asked: `work` ends them with the box
- * (B47), and none begins meanwhile all the same. Never throws when `work` does not.
+ * (B47). One of them that had read the job file before it was there may still start the box: `work` looks for that. Never
+ * throws when `work` does not.
  */
 export async function aloneOnBox(
   state: string,

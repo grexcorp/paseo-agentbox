@@ -298,8 +298,8 @@ writes its settings document and knows no request.
 
 A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
 can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
-read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
-reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
+read that began after the job ended. A *Restart* stands in the row then, also when it was pressed in the opened one.
+Only after that its outcome shows, as one fixed sentence under the row (a failure's fixed reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
 is read every 2 seconds, else every minute.
@@ -1443,7 +1443,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
-  or the last one failed (but for a box without a network, which is stopped first), else in the opened row. How a box
+  or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
   only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
@@ -1593,20 +1593,26 @@ stay, as with every *Stop*.
 - **Force** (`force: true`, only with `stop` and `restart`, B11) is asked for only in a dialog that says what ends and
   what stays. The tab offers it as the row's button after that box's *Stop* or *Restart* ended `inUse`, while that notice
   stands and the box runs. *Set Up Again* and *Delete* have none, and neither do the updates.
-- **What it does.** The job does not ask the sessions, but holds the box as without it, so none begins meanwhile. Before the
-  `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every process but the first two,
-  then a wait until none is left, `PROGRAMS_END_MS` at most. Those two are the container's first process and the command it
-  was given, whose end would end the container and so cut off all others in the middle of what they do. How the script ends
-  changes nothing: whatever is left ends with the container.
+- **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
+  refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
+  process but the container's first and the command that one was given, with all that command started, then a wait until
+  none is left, `PROGRAMS_END_MS` at most. The end of those spared would end the container and so cut off all others in
+  the middle of what they do. How the script ends changes nothing: whatever is left ends with the container, also when the
+  box does not answer (`ASK_SPARE_MS` more, then the `stop`).
+- **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
+  job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
+  runs. A forced *Restart* ends with the box running anyway: such a start runs in it.
 
 **Test:**
 
 - "B47: Restart stops and starts the box as one job that holds it alone: in use while a session holds it, and nothing
   stopped where the start could not get its network", "B47: a forced Stop or Restart asks what runs in the box to end
-  and then stops it, also while a session holds it; without the force it is in use", "B47: a start while the box is
-  restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a force asks
-  every program of the box but its first process and the command that one runs to end, and waits for them, five seconds
-  at most" (`test/built-in-boxes.test.ts`)
+  and then stops it, also while a session holds it; without the force it is in use", "B47: a force whose question the
+  box does not answer stops it all the same, five seconds after its programs' time", "B47: a start that was past the
+  lock as a forced Stop began starts the box again: it is stopped again, until no session is left", "B47: a start while
+  the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a
+  force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to
+  end, and waits for them, five seconds at most" (`test/built-in-boxes.test.ts`)
 - "B47: a Stop or Restart that found the box in use offers to force it, as the row's button and in the notice, until the
   notice is closed", "B47: the dialogs of Force Stop and Force Restart say what ends and what stays, and send that one
   box's forced step" (`test/boxes.view.test.ts`)

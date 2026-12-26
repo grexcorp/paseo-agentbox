@@ -537,7 +537,7 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
   const words: Array<[BoxJob["action"], string, string | null]> = [
     ["start", "Starting…", "Start"],
     ["stop", "Stopping…", null],
-    ["restart", "Restarting…", null],
+    ["restart", "Restarting…", "Restart"],
     ["renew", "Setting up…", null],
     ["rm", "Deleting…", null],
     ["new", "Creating…", "Create Box"],
@@ -549,19 +549,21 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
     const shop = row(boxesView(PROJECTS, list), "Web shop");
     assert.deepEqual(shop.line.state, { word, dot: "busy" }, action);
     assert.deepEqual(shop.button, button === null ? null : { label: button, act: null }, action);
+    // A button stands once: Restart in the row while it runs, so not in the opened row too.
+    const below = ["Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"].filter((label) => label !== button);
     assert.deepEqual(
       offers(shop),
-      [
-        ["Stop", false],
-        ["Restart", false],
-        ["Update…", false],
-        ["Set Up Again…", false],
-        ["Delete Box…", false],
-      ],
+      below.map((label) => [label, false]),
       action,
     );
     assert.deepEqual(shop.notices, [], action);
   }
+  // Between the stop and the start of a restart the box does not run: its button stays all the same.
+  const between = answer([box("web-shop", { state: "exited" })], {
+    jobs: [job("web-shop", { action: "restart", state: "running", endedAt: null })],
+  });
+  const halfway = row(boxesView(PROJECTS, between), "Web shop");
+  assert.deepEqual([halfway.line.state?.word, halfway.button], ["Restarting…", { label: "Restart", act: null }]);
   // Creating a project's missing box.
   const creating = row(
     boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] })),
@@ -3762,6 +3764,8 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     imageBuildDialog(false),
     imageBuildDialog(true),
     boxModeDialog("paseo.service"),
+    forceDialog("stop", "web-shop")!,
+    forceDialog("restart", "web-shop")!,
     { title: move.title, text: move.hint },
     { title: edit.title, text: edit.intro },
     { title: edit.title, text: edit.goes! },

@@ -51,9 +51,9 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    holds it as it is), where `--net-guard-*` say (the neutral start file's) or else at `NET_GUARD_PATHS`; no, or no
  *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
- *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
- *    `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* it says so once on its error output and
- *    waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
+ *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Restart*, *Stop* or *Delete* under
+ *    way, `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* and a *Restart* it says so once on
+ *    its error output and waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
  *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
  * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so

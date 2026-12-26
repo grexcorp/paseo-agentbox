@@ -438,7 +438,7 @@ function nextButton(
       ? null
       : { label: home !== null || asked ? BOX_TEXTS.createAsk : BOX_TEXTS.create, act: null };
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
-  if (busy === "restart" && restarts) return { label: BOX_TEXTS.restart, act: null };
+  if (busy === "restart") return { label: BOX_TEXTS.restart, act: null };
   if (busy === "update") return { label: BOX_TEXTS.update, act: null };
   if (busy !== null) return null;
   if (box === null && projectId !== null && needsAsk) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
@@ -572,12 +572,14 @@ function boxRow(
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
-  // Without a network the restart is what comes next, so it has its place already.
+  // Restart stands in the row while it runs, and without a network, as what comes next: once is enough.
   const states = !running
     ? []
     : [
         sends({ label: BOX_TEXTS.stop }, { action: "stop", name }),
-        boxNoNetwork(box) ? null : sends({ label: BOX_TEXTS.restart }, { action: "restart", name }),
+        boxNoNetwork(box) || busy === "restart"
+          ? null
+          : sends({ label: BOX_TEXTS.restart }, { action: "restart", name }),
       ].flatMap((one) => (one === null ? [] : [busy === null ? one : { ...one, act: null }]));
   return {
     ...plain,
