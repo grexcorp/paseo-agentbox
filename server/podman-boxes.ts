@@ -468,6 +468,7 @@ filesInBox({
   after: setTimeout,
   now: Date.now,
   start: spawn,
+  umask: process.umask(),
 });`;
 
 /**

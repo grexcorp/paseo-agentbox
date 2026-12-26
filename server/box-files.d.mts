@@ -6,4 +6,5 @@ export function filesInBox(world: {
   after: (then: () => void, ms: number) => unknown;
   now: () => number;
   start: (command: string, args: string[], options: object) => unknown;
+  umask: number;
 }): void;

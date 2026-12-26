@@ -164,7 +164,7 @@ async function read({ file, offset, stamp, max, part }) {
  * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
  * over anything else.
  */
-async function write({ folder, file, id, offset, size, replace, data, now }) {
+async function write({ folder, file, id, offset, size, replace, data, now, umask }) {
   const beside = `${folder}/.agentbox-upload-${id}`;
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
@@ -181,7 +181,7 @@ async function write({ folder, file, id, offset, size, replace, data, now }) {
         done += (await handle.write(data, done, data.length - done, offset + done)).bytesWritten;
       if (offset + data.length < size) return {};
       // The rights of the file it replaces; a new file's if that one is gone by now.
-      if (replace) await handle.chmod(there === null ? 0o666 & ~process.umask() : there.mode & 0o777);
+      if (replace) await handle.chmod(there === null ? 0o666 & ~umask : there.mode & 0o777);
     } finally {
       await handle.close();
     }
@@ -343,13 +343,13 @@ async function run({ input, ...rest }) {
 /**
  * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
  * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
- * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`.
+ * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`, `umask` what its new files are not open for.
  */
-export function filesInBox({ limitMs, input, end, after, now, start }) {
+export function filesInBox({ limitMs, input, end, after, now, start, umask }) {
   const answer = (value) => end(`${JSON.stringify(value)}\n`);
   const far = { did: 0, stayed: [] };
   after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), limitMs);
-  run({ input, now, start, limitMs, far }).then(
+  run({ input, now, start, umask, limitMs, far }).then(
     (result) => answer({ ok: true, ...result }),
     (error) => answer({ ok: false, why: whyOf(error) }),
   );

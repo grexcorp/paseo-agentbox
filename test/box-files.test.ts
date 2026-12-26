@@ -378,6 +378,7 @@ test("B43: a request for many entries that takes too long at one of them says ho
         // The time is up at the first look before an entry is begun, or right at the start.
         now: () => (looks++ === late && timeUp(), 0),
         start: () => assert.fail("nothing is started"),
+        umask: 0o022,
       }),
     );
     assert.deepEqual(JSON.parse(line), late === 0 ? no("late") : { ok: true, did: 1, stayed: [] });
@@ -398,6 +399,7 @@ test("B43: a request for many entries begins with none of them once its time is 
       after: () => undefined,
       now: () => (clock += 3_000),
       start: () => assert.fail("nothing is started"),
+      umask: 0o022,
     }),
   );
   assert.deepEqual(JSON.parse(line), { ok: true, did: 2, stayed: [] });
@@ -440,6 +442,7 @@ test("B43: marked entries go into one archive, links as links, which shows only 
       after: () => undefined,
       now: Date.now,
       start: (_command, args, options) => spawn(join(root, "no-tar"), args, options),
+      umask: 0o022,
     }),
   );
   assert.deepEqual(JSON.parse(line), no("failed"));
