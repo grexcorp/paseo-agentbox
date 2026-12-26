@@ -666,7 +666,7 @@ test("the git client of box mode's wrapper: its call runs the real starter, whos
   for (const stream of [client.stdout, client.stderr]) stream.on("data", (chunk) => (out += String(chunk)));
   const code = await new Promise((resolve) => client.on("close", resolve));
   // The stand-in for Podman has no network in the box to show, so the starter stops there.
-  assert.equal(out, "Agentbox: the box has no network, so nothing starts. Stop and start it in the Boxes tab.\n");
+  assert.equal(out, "Agentbox: the box has no network, so nothing starts. Restart it in the Boxes tab.\n");
   assert.equal(code, 1);
   await revoked();
 });
