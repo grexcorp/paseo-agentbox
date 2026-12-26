@@ -192,10 +192,15 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
 
 const eventsArb = fc.array(eventArb, { minLength: 1, maxLength: 24, size: "max" });
 
-async function property(which: Set<Invariant>, options: Partial<fc.Parameters<unknown>> = {}) {
+/** Runs the property and answers in what share of its runs each invariant had something to check. */
+async function property(which: Set<Invariant>): Promise<Map<Invariant, number>> {
+  const tried = new Map(ALL_INVARIANTS.map((inv) => [inv, 0]));
+  let runs = 0;
   await fc.assert(
     fc.asyncProperty(configArb, eventsArb, fc.scheduler(), async (config, events, s) => {
       const { violations, world } = await runScheduled(mocks, config, events, s, which);
+      runs++;
+      for (const inv of world.tried) tried.set(inv, tried.get(inv)! + 1);
       if (violations.length > 0) {
         throw new Error(
           [
@@ -209,12 +214,14 @@ async function property(which: Set<Invariant>, options: Partial<fc.Parameters<un
         );
       }
     }),
-    { ...params, ...options },
+    params,
   );
+  return new Map([...tried].map(([inv, n]) => [inv, n / runs]));
 }
 
 test("session model: S1, S2, S3, S4, S5-renew, S6 and S7 hold in full over random event sequences", async () => {
-  await property(new Set(ALL_INVARIANTS));
+  const tried = await property(new Set(ALL_INVARIANTS));
+  console.log(Object.fromEntries(tried), performance.now());
 });
 
 // ---- The smallest cases found, as fixed examples ----
