@@ -262,7 +262,7 @@ test("B48: a session in the same minute as a fetch of Paseo's own is a use, also
 
 test("B48: what is chosen or used while a look asks Podman counts, and a box a fetch runs in by then is stopped at the next look", async () => {
   type Looks = ReturnType<typeof looks>;
-  let over = () => undefined as void;
+  let fetched = Promise.resolve();
   for (const [what, meanwhile, next] of [
     ["used", (w: Looks) => w.idle.used("web"), []],
     ["a session", (w: Looks) => w.brief("web"), []],
@@ -270,10 +270,13 @@ test("B48: what is chosen or used while a look asks Podman counts, and a box a f
     ["off", (w: Looks) => (w.now.choice = off()), []],
     ["more hours", (w: Looks) => (w.now.choice = after(2)), []],
     ["settings that can't be read", (w: Looks) => (w.now.choice = null), []],
-    ["a fetch", (w: Looks) => w.idle.fetch("web", () => new Promise<void>((end) => (over = end))), ["web"]],
+    ["a fetch", (w: Looks) => w.idle.fetch("web", () => fetched), ["web"]],
   ] as const) {
     const w = looks({ web: "running" }, after(1));
     await w.look();
+    // Made before the fetch, which first looks at the box's sessions: it may not have begun when it is told to end.
+    let over = () => undefined as void;
+    fetched = new Promise((end) => (over = end));
     w.now.whileRead = () => void (w.now.reads === 1 && meanwhile(w));
     await w.pass(1);
     assert.equal(w.now.reads, 1, what);
