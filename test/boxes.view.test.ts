@@ -495,20 +495,27 @@ test("B246: an opened row says how much memory its box may use, and of a running
 });
 
 test("B44: a box in which programs were ended as memory ran out says so in its row while it is news, before an update it waits for; opened it says how many and the way out", () => {
-  const says = (programs: number | null, lately = false, patch: Partial<Box> = {}) => {
+  const says = (
+    programs: number | null,
+    lately = false,
+    patch: Partial<Box> = {},
+    settings: BoxSettings | null = DEFAULT_BOX_SETTINGS,
+  ) => {
     const ranOut = programs === null ? null : { programs, lately };
     const running: RunningMemory[] = [{ name: "web-shop", now: { has: 6 * GB, uses: GB }, refused: null, ranOut }];
     const list = answer([box("web-shop", patch)], { memory: { host: 32 * GB, running, moving: false } });
-    const row = boxesView(PROJECTS, list, undefined, undefined, DEFAULT_BOX_SETTINGS).projects[0]!;
+    const row = boxesView(PROJECTS, list, undefined, undefined, settings).projects[0]!;
     return { look: row.line?.look ?? null, line: fact(row, "Ran out of memory") };
   };
   const line = (ended: string) => [
-    `Since the box started, Linux ended ${ended} as memory ran out. Choose Memory… for a higher limit, or run less at once.`,
+    `Since the box started, Linux ended ${ended} as memory ran out. If the box was at its limit, Memory… gives it a higher one; else run less at once.`,
   ];
   assert.deepEqual(says(null), { look: null, line: [] });
   assert.deepEqual(says(1, true), { look: "Ran out of memory", line: line("1 program") });
   assert.deepEqual(says(12), { look: null, line: line("12 programs") });
   assert.deepEqual(says(2, true, { imageCurrent: false }).look, "Ran out of memory · Update available");
+  // The settings can't be read: what happened in the box does not depend on them.
+  assert.deepEqual(says(1, true, {}, null), { look: "Ran out of memory", line: line("1 program") });
 });
 
 test("B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its button changes that for this box alone", () => {
@@ -3901,6 +3908,15 @@ test("L27: a row of the Boxes tab is short: a title of its own has at most 40 ch
       const idleStopped = [{ name: b.name, at: ENDED, hours: 24 as const }];
       const waiting = [{ name: b.name, for: "use" as const }];
       return boxesView(PROJECTS, answer([b], { ...updatesOf({ waiting }), idleStopped }));
+    }),
+    ...states.flatMap((b) => {
+      const running: RunningMemory[] = [
+        { name: b.name, now: null, refused: null, ranOut: { programs: 1, lately: true } },
+      ];
+      const memory = { host: 32 * GB, running, moving: false };
+      return [{}, updatesOf({ waiting: [{ name: b.name, for: "use" }] })].map((updates) =>
+        boxesView(PROJECTS, answer([b], { ...updates, memory })),
+      );
     }),
     ...BOX_ACTIONS.map((action) =>
       boxesView(PROJECTS, answer([box("web-shop"), box(NO_BOX)]), {

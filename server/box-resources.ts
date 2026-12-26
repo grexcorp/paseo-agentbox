@@ -16,7 +16,7 @@ import { REAL_CLOCK } from "./time";
  * groups stand, every `RESOURCES_BOXES_MS` at most, whether it answers or fails; while it fails, what it said last
  * stands for `RESOURCES_NAMED_MS`.
  * The numbers themselves are read from the kernel's files. Nothing of a measurement is kept but the last one, for the
- * windows that ask right after.
+ * windows that ask right after, and what `RanOutBoxes` notes of a box in which memory ran out.
  */
 
 /** How long a measurement is given to whoever asks next. */

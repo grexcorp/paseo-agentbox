@@ -509,9 +509,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the boxes' memory (`server/box-memory.ts`) and the *Resources* screen (`server/box-resources.ts`) take a box's control
   group from `podman container inspect` (`server/box-cgroup.ts`: `.State.CgroupPath`, which ends at the `libpod-<id>` group
   that has the limits; it names the boxes it finds also when one is missing and it ends with an error), read the kernel's
-  `memory.stat` (`anon`, `shmem`), `memory.max` and `cpu.stat` (`usage_usec`) there, and change a running box with
-  `podman update --memory --memory-swap --pids-limit`. `test/box-mode/memory.test.ts` runs them with the Podman of the
-  CI's runner.
+  `memory.stat` (`anon`, `shmem`), `memory.max`, `memory.events` (`oom_kill`) and `cpu.stat` (`usage_usec`) there, and
+  change a running box with `podman update --memory --memory-swap --pids-limit`. `test/box-mode/memory.test.ts` runs them
+  with the Podman of the CI's runner.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and

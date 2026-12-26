@@ -283,9 +283,9 @@ test("B45, L25: a box's quiet line says what asks for a look and names the tab a
       { look: null, text: "Open in Boxes" },
       { look: T.full, text: "Open in Boxes" },
       { look: null, text: `${T.unread} · Open in Boxes` },
-      // What happened, unless it is about to happen again.
       { look: "Ran out of memory", text: "Open in Boxes" },
-      { look: T.full, text: "Open in Boxes" },
+      // What is about to happen again stands before what happened.
+      { look: `${T.full} · Ran out of memory`, text: "Open in Boxes" },
     ],
   );
 });

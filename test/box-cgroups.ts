@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -18,10 +18,17 @@ export interface GroupFixture {
 export const cgroupOf = (container: string): string =>
   `/user.slice/user-1000.slice/user@1000.service/user.slice/libpod-${createHash("sha256").update(container).digest("hex")}.scope`;
 
-/** Writes the kernel's files of the control group of `container` below `root`; null takes the group away. */
+/**
+ * Writes the kernel's files of the control group of `container` below `root`; null takes the group away, so the next one
+ * is another, as after a stop of the box.
+ */
 export function putCgroup(root: string, container: string, group: GroupFixture | null): void {
   const folder = join(root, cgroupOf(container));
-  if (group === null) return rmSync(folder, { recursive: true, force: true });
+  if (group === null) {
+    // Moved aside, not removed: a disk may give the number of a folder that is gone to the next one, the kernel does not.
+    if (existsSync(folder)) renameSync(folder, mkdtempSync(join(root, "gone-")));
+    return;
+  }
   mkdirSync(folder, { recursive: true });
   const { own, shared = 0, limit, ran = 0, ended = 0 } = group;
   // The files the kernel keeps in memory to read them faster (`file`) hold what is shared, too.

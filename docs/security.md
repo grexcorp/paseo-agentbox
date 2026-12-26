@@ -257,7 +257,10 @@ The *Resources* screen shows how much memory and processor time the host uses, a
 connected app can read these numbers, as it can the box list: how busy the host and a box are, by box name, and no word on which
 programs run there or what they do. They come from the kernel's counters: Podman, with fixed arguments, only says which
 boxes run and where a box's counters stand, and a path is taken only when it is that of a container's control group
-below the kernel's own folder. The daemon measures only while someone looks and keeps nothing (invariant B45).
+below the kernel's own folder. The daemon measures only while someone looks and keeps no measurement but the last one
+(invariant B45). Of a box in which Linux ended programs as memory ran out, connected apps also learn that and how many
+there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then, in memory
+only (invariant B44).
 
 <a id="box-files"></a>
 

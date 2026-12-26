@@ -522,18 +522,16 @@ function asksOf({ image }: Pick<BoxesResult, "image">): Asks {
   return { build, make: build && image?.present !== true };
 }
 
-/** The boxes' settings as saved, with how the daemon found the running boxes' memory (`shared/box-memory.ts`). */
-interface SettingsRead {
-  saved: BoxSettings;
-  memory: BoxMemoryView;
-}
-
-/** What `boxesView` found once for all rows: the settings, or null while they can't be read, and the boxes stopped as idle. */
+/**
+ * What `boxesView` found once for all rows: the settings as saved, or null while they can't be read, how the daemon found
+ * the running boxes' memory (`shared/box-memory.ts`), and the boxes stopped as idle.
+ */
 interface ForAll {
-  set: SettingsRead | null;
+  saved: BoxSettings | null;
+  memory: BoxMemoryView | null;
   idle: ReadonlyMap<string, IdleStopped[number]>;
 }
-const NOTHING: ForAll = { set: null, idle: new Map() };
+const NOTHING: ForAll = { saved: null, memory: null, idle: new Map() };
 
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
 function boxRow(
@@ -546,7 +544,7 @@ function boxRow(
   home: HomeWithoutRecord | null = null,
   asked = false,
   { build: askBuild, make: askMake }: Asks = NO_ASKS,
-  { set, idle }: ForAll = NOTHING,
+  { saved, memory: held, idle }: ForAll = NOTHING,
   { update, known, ending }: RowUpdate = UP_TO_DATE,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
@@ -562,12 +560,13 @@ function boxRow(
   const waits = update.kind === "waiting";
   const updateLook =
     update.kind === "failed" ? BOX_TEXTS.updateFailed : update.kind === "available" ? BOX_TEXTS.updateAvailable : null;
-  const ranOut = set === null ? null : ranOutLine(set.memory, name);
-  const looks = [set !== null && ranOutLately(set.memory, name) ? RAN_OUT : null, updateLook];
+  const ranOut = held === null ? null : ranOutLine(held, name);
+  const news = held !== null && ranOutLately(held, name);
+  const looks = [news ? RAN_OUT : null, updateLook];
   // Only of a box that stands still, and not while something is done with it.
   const stopped = running || busy !== null ? null : (idle.get(name) ?? null);
-  // In place of the hint, for which its line has no room then.
-  const says = stopped === null ? hint : idleStoppedText(stopped);
+  // In place of the hint, for which its line has no room then, nor beside what happened to its memory.
+  const says = stopped !== null ? idleStoppedText(stopped) : news ? null : hint;
   const plain = plainRow(base, {
     state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
     look: looks.filter((look) => look !== null).join(" · ") || null,
@@ -602,8 +601,8 @@ function boxRow(
   const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
-  const whenIdle = set === null || box === null || !acts ? null : idleLine(set.saved, stopped, name);
-  const keeps = set !== null && Object.hasOwn(set.saved.keepRunning, name);
+  const whenIdle = saved === null || box === null || !acts ? null : idleLine(saved, stopped, name);
+  const keeps = saved !== null && Object.hasOwn(saved.keepRunning, name);
   const keepRunning: RowButton = {
     label: keeps ? BOX_TEXTS.idle.stop : BOX_TEXTS.idle.keep,
     act: { kind: "keepRunning", name, keep: !keeps },
@@ -629,17 +628,17 @@ function boxRow(
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
       ...updateFacts(update, known),
       ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
-      ...(set === null || addresses.length === 0 || addresses.length === set.saved.previews
+      ...(saved === null || addresses.length === 0 || addresses.length === saved.previews
         ? []
         : [
             {
               label: BOX_TEXTS.facts.previews,
-              value: BOX_TEXTS.previewsDiffer(addresses.length, set.saved.previews),
+              value: BOX_TEXTS.previewsDiffer(addresses.length, saved.previews),
             },
           ]),
-      ...(set === null || box === null || !acts
+      ...(saved === null || held === null || box === null || !acts
         ? []
-        : [{ label: BOX_TEXTS.facts.memory, value: memoryLine(set.saved, set.memory, name) }]),
+        : [{ label: BOX_TEXTS.facts.memory, value: memoryLine(saved, held, name) }]),
       ...(ranOut === null ? [] : [{ label: BOX_TEXTS.facts.ranOut, value: ranOut }]),
       ...(whenIdle === null ? [] : [{ label: BOX_TEXTS.facts.idle, value: whenIdle }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
@@ -654,7 +653,7 @@ function boxRow(
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
       // Only settings: a box that is busy can have them chosen too.
-      ...(set !== null && box !== null && acts ? [memory, ...(set.saved.idleHours === 0 ? [] : [keepRunning])] : []),
+      ...(saved !== null && box !== null && acts ? [memory, ...(saved.idleHours === 0 ? [] : [keepRunning])] : []),
       ...plain.buttons,
       // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
@@ -963,7 +962,8 @@ export function boxesView(
   }
   const list = answer.value;
   const forAll: ForAll = {
-    set: settings === null ? null : { saved: settings, memory: list.memory },
+    saved: settings,
+    memory: list.memory,
     idle: new Map(list.idleStopped.map((one) => [one.name, one])),
   };
   const read = states.value;

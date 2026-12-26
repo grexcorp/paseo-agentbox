@@ -285,7 +285,7 @@ export const BOX_TEXTS = {
     unknown: (gb: number) => `Up to ${gb} GB is chosen. What the running box has can't be read right now.`,
     /** Linux ended programs in the box, whose own memory ran out or the host's. */
     ended: (programs: number) =>
-      `Since the box started, Linux ended ${count(programs, "program")} as memory ran out. Choose Memory… for a higher limit, or run less at once.`,
+      `Since the box started, Linux ended ${count(programs, "program")} as memory ran out. If the box was at its limit, Memory… gives it a higher one; else run less at once.`,
     dialogTitle: (title: string) => `Change Memory of ${quoted(title)}`,
     what: "The most memory everything in this box may use together; nothing is reserved. At its limit the box gets slow, and then Linux ends a program in it.",
     asAll: (gb: number) => `Same as all boxes (${gb} GB)`,

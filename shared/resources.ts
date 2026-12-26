@@ -3,9 +3,9 @@ import { BOX_NAME_PATTERN, MAX_BOXES } from "./boxes";
 import { cappedArray } from "./capped";
 
 /*
- * What the host and each running box use right now (invariant B45), as the *Resources* screen gets it: numbers and the
- * box names, nothing else. Processor time is a count that only grows (`ran`), so two answers and the time between them
- * (`at`) say how busy the processor was; the daemon keeps nothing of an answer.
+ * What the host and each running box use right now (invariant B45), as the *Resources* screen gets it: numbers, the box
+ * names, and whether memory ran out in a box lately, nothing else. Processor time is a count that only grows (`ran`), so
+ * two answers and the time between them (`at`) say how busy the processor was.
  */
 
 const amount = z.number().int().nonnegative();

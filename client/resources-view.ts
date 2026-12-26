@@ -281,7 +281,10 @@ function boxViews(
       title,
       project,
       full,
-      line: { look: full ? T.full : ranOut ? RAN_OUT : null, text: leading(use === null ? T.unread : null, "boxes") },
+      line: {
+        look: [full ? T.full : null, ranOut ? RAN_OUT : null].filter((look) => look !== null).join(" · ") || null,
+        text: leading(use === null ? T.unread : null, "boxes"),
+      },
       figures:
         use === null
           ? null

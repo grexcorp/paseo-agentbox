@@ -341,7 +341,7 @@ Some parts that open and close move softly (a quarter of a second); which places
 Each row shows the project's name after its [icon](#project-icons) (a box no project's folder names shows the box's
 name after the icon of a box). Under the name stands one quiet line: the box's state with its dot (*Running*, *Stopped*,
 *No network*, *Not working* when Podman reports the box as `dead`, or with a spinner what a job under way does, such as
-*Stopping…*), then for a day *Ran out of memory* when Linux ended a program in the box because of that, *Update available* while the box runs an older image or npm has a [newer Claude Code or Codex](setup.md#newer-tools), *Waiting to update* while its update waits, or
+*Stopping…*), then *Ran out of memory* when Linux ended a program in the box because of that (for a day, or until the box gets another limit), *Update available* while the box runs an older image or npm has a [newer Claude Code or Codex](setup.md#newer-tools), *Waiting to update* while its update waits, or
 *Update failed* until one succeeds. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
 At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
@@ -522,9 +522,8 @@ the *Boxes* tab.
 - **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured or kept
   otherwise, so the bars begin anew each time it is opened.
 
-A box or a host from nine tenths of its memory on says *Memory nearly full*, and a box in which Linux ended a program as
-memory ran out says so for a day, or until it gets another limit. While Podman fails, the boxes it named last
-stay for about a minute. What the numbers come from and who can read them:
+A box or a host from nine tenths of its memory on says *Memory nearly full*, and a box that ran out of memory says that
+for as long as [its row](#the-boxes-tab) does. While Podman fails, the boxes it named last stay for about a minute. What the numbers come from and who can read them:
 [Security](security.md#box-overview-and-actions).
 
 ## The Connections page
