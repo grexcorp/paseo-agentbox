@@ -924,20 +924,25 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           timeout(logLine`Infisical did not answer within 10 s`),
         );
     } catch {
-      // The snapshot carries the error, but for a refresh still under way.
-      unanswered = refresh === true;
+      // The snapshot carries the error, but for a read still under way.
+      unanswered = true;
     }
     // The connection as it is now: it may have changed during the read.
     const current = connection;
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
-    // The list from before is not passed off as read anew. Before the first list the app asks again by itself.
-    const late = unanswered && current?.vault === asked && snap?.error === null && snap.fetchedAt !== null;
+    const first = (snap?.fetchedAt ?? null) === null;
+    // Not known yet, so the app asks again by itself: no list so far, or the read this waited for still goes on.
+    const waiting =
+      problems.length === 0 && (snap?.error ?? null) === null && (first || (unanswered && current?.vault === asked));
+    // Whoever asked for the list anew is not given the one from before as if it were that.
+    const late = refresh === true && waiting && !first;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
       error: late ? logLine`Infisical did not answer in time` : (snap?.error ?? null),
       failure: late ? { kind: "unreachable" as const, status: null } : (snap?.failure ?? null),
+      waiting,
       configProblems: problems,
       hostId: manager.hostId,
     };

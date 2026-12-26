@@ -2853,7 +2853,15 @@ test("the service comes from Agent Vault's list: one that is gone, or no list at
   assert.deepEqual(problems(read(["github"])), {
     messagesService: "messages isn't among Agent Vault's services anymore",
   });
-  const answer = { services: [], fetchedAt: null, error: null, failure: null, configProblems: [], hostId: "srv" };
+  const answer = {
+    services: [],
+    fetchedAt: null,
+    error: null,
+    failure: null,
+    waiting: false,
+    configProblems: [],
+    hostId: "srv",
+  };
   const catalog = (patch: Partial<CatalogResult>) => serviceNames(read({ ...answer, ...patch }));
   // Not connected: the field says so, with a service saved before as without one, and the row for one saved before too.
   const apart = catalog({ configProblems: ["Set the proxy URL"] });

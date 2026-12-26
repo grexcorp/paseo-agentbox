@@ -17,6 +17,7 @@ import { ProjectServicesEditor } from "./project-services";
 import { readCatalogAnew } from "./read-again";
 import { known } from "./sb-route-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { askAgainMs } from "./service-list";
 import { resetOffered } from "./settings-update";
 import { ROW_PADDING, SPACE } from "./shapes";
 import { Notice } from "./visuals";
@@ -135,7 +136,11 @@ function ProjectPanel({
   /** What became of the last press, until it is dismissed. */
   const [said, setSaid] = useState<{ key: string; tone: RowNote["tone"]; text: string } | null>(null);
 
-  const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}), refetchInterval: 60_000 });
+  const catalog = useQuery({
+    queryKey: CATALOG_KEY,
+    queryFn: () => getCatalog({}),
+    refetchInterval: ({ state }) => askAgainMs(state.data) || 60_000,
+  });
   const status = useQuery({
     queryKey: [...statusKey(projectId), workspaceId],
     queryFn: () => getStatus({ projectId, workspaceId }),

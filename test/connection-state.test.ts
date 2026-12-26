@@ -50,6 +50,7 @@ const CONNECTED: CatalogResult = {
   fetchedAt: "2026-12-21T09:59:00.000Z",
   error: null,
   failure: null,
+  waiting: false,
   configProblems: [],
   hostId: "host-a",
 };
@@ -158,6 +159,7 @@ const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
     fetchedAt: fc.option(fc.constant("2026-12-21T09:59:00.000Z")),
     error: fc.option(fc.constantFrom("Infisical did not answer")),
     failure: fc.option(anyFailure),
+    waiting: fc.boolean(),
     configProblems: fc.array(fc.constantFrom("Set the Infisical URL"), { maxLength: 1 }),
     hostId: fc.constant("host-a"),
   }) as fc.Arbitrary<CatalogResult>,

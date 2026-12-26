@@ -26,6 +26,7 @@ const list = (hostId: string): CatalogResult => ({
   fetchedAt: "2026-12-23T11:59:00.000Z",
   error: null,
   failure: null,
+  waiting: false,
   configProblems: [],
   hostId,
 });
@@ -354,13 +355,11 @@ test("the answer of a press takes the place of a tab's read in one place only, w
   assert.deepEqual(places.sort(), ["connection-state.ts", "overview.tsx", "read-again.ts"]);
 });
 
-test("the service list is asked for again while Infisical has not answered yet, as its first read can take longer than the plugin waits for it; not once it is there, failed or can't be read", () => {
+test("the service list is asked for again while the plugin still waits for Infisical, whose answer can take longer than the plugin's; not once it is there, failed or can't be read", () => {
   const listed = list("host-a");
-  const waiting = askAgainMs({ ...listed, fetchedAt: null });
+  const waiting = askAgainMs({ ...listed, waiting: true });
   assert.ok(typeof waiting === "number" && waiting >= 1_000 && waiting <= 10_000, `${waiting}`);
   assert.equal(askAgainMs(listed), false);
-  assert.equal(askAgainMs({ ...listed, fetchedAt: null, error: "Infisical did not answer" }), false);
-  assert.equal(askAgainMs({ ...listed, fetchedAt: null, configProblems: ["Set the proxy URL"] }), false);
   // No answer of the plugin yet: the first one is still out.
   assert.equal(askAgainMs(undefined), false);
 });

@@ -80,6 +80,7 @@ const catalog = (patch: Partial<CatalogResult> = {}): CatalogResult => ({
   fetchedAt: "2026-12-21T09:59:00.000Z",
   error: null,
   failure: null,
+  waiting: false,
   configProblems: [],
   hostId: "host-a",
   ...patch,

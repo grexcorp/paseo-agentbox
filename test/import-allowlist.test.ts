@@ -1302,7 +1302,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "threadsRead",
       "threadsView",
     ],
-    "client/service-list.ts": ["useCatalog"],
+    "client/service-list.ts": ["askAgainMs", "useCatalog"],
     "client/settings-store.ts": ["useDeviceSetting", "useSettingsUpdater", "useVaultSettings"],
     "client/settings-update.ts": [
       "ResetOffer",

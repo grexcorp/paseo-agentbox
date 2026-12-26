@@ -525,7 +525,7 @@ test("N5: the page and its services dialog go by one list of services, the last 
     jsxIn(page, "ServicesDialog").map((e) => e.attributes.get("listed")),
     ["listed"],
   );
-  const given = { services: [service("github")], failure: null, configProblems: [], hostId: "host-1" };
+  const given = { services: [service("github")], failure: null, waiting: false, configProblems: [], hostId: "host-1" };
   const gone = (fetchedAt: string | null, error: string | null) =>
     focusView(connectionsModel(inputs()), listedServices(read({ ...given, fetchedAt, error })), FIRST).troubles.flatMap(
       ({ entry }) => (entry === null ? [] : [entry]),

@@ -9,13 +9,12 @@ import { CATALOG_KEY } from "./keys";
  */
 
 /**
- * How long until the service list is asked for again: a few seconds while Infisical has not answered yet, as its first
- * read can take longer than the plugin waits for it, so a tab that says Checking does check; false once it is there,
- * failed or can't be read.
+ * How long until the service list is asked for again: a few seconds while the plugin still waits for Infisical, whose
+ * answer can take longer than the plugin's. So a tab that says Checking does check, and one that shows the list from
+ * before soon says what became of the new one. False once that is known.
  */
 export function askAgainMs(cat: CatalogResult | undefined): number | false {
-  const waiting = cat !== undefined && cat.fetchedAt === null && cat.error === null && cat.configProblems.length === 0;
-  return waiting ? 3_000 : false;
+  return cat?.waiting === true ? 3_000 : false;
 }
 
 /** The service list as the settings tabs read it, asked for again until Infisical has answered. */

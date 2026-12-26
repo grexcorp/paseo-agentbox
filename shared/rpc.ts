@@ -77,6 +77,8 @@ export const catalogRpc = defineRpc({
     error: errorText.nullable(),
     /** The kind of the failure `error` names; null exactly when `error` is. */
     failure: catalogFailureSchema.nullable(),
+    /** The plugin still waits for Infisical's answer, so this is not the last word: the app asks again soon. */
+    waiting: z.boolean(),
     configProblems: z.array(z.string()),
     hostId: z.string(),
   }),
