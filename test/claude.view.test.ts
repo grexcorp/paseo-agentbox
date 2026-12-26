@@ -490,7 +490,7 @@ test("the gateway stands first while its address is missing or not usable, else 
   });
   assert.equal(
     gatewayView(settings({ probe: false })).line,
-    "Usage is checked when you ask for it, and when an agent may be at a limit",
+    "Usage is checked when you ask for it, and as agents open or reach a limit",
   );
   assert.equal(
     gatewayView(settings({ accounts: [], activeAccount: "" })).line,
@@ -941,7 +941,7 @@ test("C10: a model at its own limit says other models have room only while the g
   );
 });
 
-test("every text about the next check goes by the timer: in 10 minutes while it is on, when asked for or when an agent may be at a limit while it is off", () => {
+test("every text about the next check goes by the timer: in 10 minutes while it is on, when asked for and as agents open or reach a limit while it is off", () => {
   // Every failed check, a limit with a failed check after it, and no check at all.
   const cardText = (card: ReturnType<typeof usageReport>) => (card.status === "error" ? card.error : "");
   const failed = CHECK_ERRORS.map((error) => ({ at: NOW, kind: "error", error, status: 529, retryAt: null }) as const);
@@ -965,7 +965,7 @@ test("every text about the next check goes by the timer: in 10 minutes while it 
     // Paseo's usage list asks for its numbers, but the check of the last 10 minutes answers it.
     assert.ok(!texts.some((text) => /usage list/.test(text)));
     // With the timer off too, an agent's open, its failed turn and its wait check an account (`check` in the server).
-    assert.equal(texts.filter((text) => /when an agent may be at a limit/i.test(text)).length, probe ? 0 : 2);
+    assert.equal(texts.filter((text) => /and as agents open or reach a limit/.test(text)).length, probe ? 0 : 2);
   }
 });
 

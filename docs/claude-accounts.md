@@ -124,8 +124,7 @@ reset. Until the account is checked again it counts as not checked, and an agent
 fresh check first, 5 seconds at most. There is no shorter fixed interval: every check is a real request.
 Paseo's usage list shows what the last check found, and checks an account itself only when that check is
 older than 10 minutes, so opening the list now and then adds no checks while the timer runs. With the timed checks off,
-an account is still checked when an agent may be at a limit (as it opens after one ended, once it stopped, and while one waits
-for an account); the plugin's texts then name that and *Check Again* for the next check, not a time.
+the plugin's texts name *Check Again* for the next check, not a time.
 
 | What the check gets | What the plugin says |
 |---|---|

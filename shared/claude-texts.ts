@@ -26,12 +26,12 @@ export function inTime(ms: number): string {
 }
 
 /**
- * How the owner has an account checked while the timed checks are off. Paseo's usage list is no way to it: a check of the
- * last `CHECK_EVERY_MS`, also a failed one, answers it.
+ * How the owner has an account checked at once while the timed checks are off. Paseo's usage list is no sure way to it:
+ * a check of the last `CHECK_EVERY_MS`, also a failed one, answers it.
  */
 const WHEN_ASKED = "when you press Check Again under Settings, Claude accounts";
 /** When else an account is checked then: as an agent opens, once one stopped, and while one waits for an account. */
-export const FOR_AN_AGENT = "when an agent may be at a limit";
+export const FOR_AN_AGENT = "as agents open or reach a limit";
 
 /** Why an account shows no numbers, and what to do about it; `timed`: whether the timed checks are on. */
 export function checkErrorText(error: CheckError, status: number | null, timed: boolean): string {
