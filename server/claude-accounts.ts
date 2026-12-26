@@ -732,7 +732,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             log(
               logLine`agent ${outside(agentId)} could go on with Claude account ${outside(account)} but could not be opened again and told to: ${failure(outcome.error)}`,
             );
-            notify(`resume:${agentId}:${waiting.since}`, notifications.resumeFailed(label(account)), agentId);
+            notify(
+              `resume:${agentId}:${waiting.since}`,
+              newOverride
+                ? notifications.moveFailed(label(newOverride.from), label(account))
+                : notifications.resumeFailed(label(account)),
+              agentId,
+            );
             continue;
           }
           log(logLine`agent ${outside(agentId)} goes on with Claude account ${outside(account)}`);
@@ -1072,11 +1078,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             return;
           }
           log(logLine`agent ${outside(agentId)} moved from Claude account ${outside(from)} to ${outside(decision.to)}`);
-          // The notification says it goes on: not when it was not told for the decision no longer held.
+          // Not when it was not told for the decision no longer held.
           if (outcome.kind === "stale") return;
           notify(
             `switch:${agentId}:${decision.limitedUntil}`,
-            notifications.switched(label(from), label(decision.to), decision.limitedUntil, at),
+            continued
+              ? notifications.switched(label(from), label(decision.to), decision.limitedUntil, at)
+              : notifications.moveFailed(label(from), label(decision.to)),
             agentId,
           );
         });
@@ -1228,7 +1236,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       if (!entry) throw new RpcError(logLine`Claude account ${outside(account)} is no longer listed`);
       if (!probeUrl(settings.gatewayUrl, account)) return { status: "error" as const, error: NO_GATEWAY };
       await check(account);
-      return usageReport(entry, settings.activeAccount === account, store.history(account), now(), store.modelChecks());
+      return usageReport(
+        entry,
+        { active: settings.activeAccount === account, timed: settings.probe },
+        store.history(account),
+        now(),
+        store.modelChecks(),
+      );
     },
   });
 

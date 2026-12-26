@@ -35,8 +35,8 @@
   middle, with everything it is connected to around it, and changes a project's services, account and routes
   ([The Connections page](#the-connections-page)).
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
-  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
-  [Setup](setup.md#boxes).
+  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
+  the files of each running box ([The files of a box](#the-files-of-a-box)). See [Setup](setup.md#boxes).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -175,7 +175,8 @@ Paseo does not remove it when you uninstall the plugin.
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Stop* or *Delete* runs or *Set Up Again* swaps the container (then with the word `swap`), each with its
+  and one while *Stop*, *Restart* or *Delete* runs or *Set Up Again* swaps the container (at that swap and at *Restart* with
+  the word `swap`), each with its
   process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
   container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
@@ -312,13 +313,14 @@ name after the icon of a box). Under the name stands one quiet line: the box's s
 *Update failed* until one succeeds. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
 At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
-for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
+for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
 project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
+([The files of a box](#the-files-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
@@ -339,7 +341,9 @@ error ("The plugin stopped") in the opened row.
 
 *Preview addresses per box* at the end of the tab (1 to 5, 1 unless set) is saved at once, in a host settings document of
 its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
-([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
+([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log. The tab says so
+only where the saved values don't fit. After a failed read it says that what is saved stays as it is, and that what the
+boxes get isn't known: the app can't tell whether only its own read failed or the daemon's too.
 
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
@@ -391,9 +395,9 @@ instead, never a clear.
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
   field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on.
-- `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
-  `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
-  chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
+- `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
+  `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
+  chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
   of a box home already there without a record: `takeOver` or `setAside`. `rm` of `none` is refused. It
   starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a
@@ -413,6 +417,41 @@ instead, never a clear.
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
+
+## The files of a box
+
+*Files* in the opened row of a running box opens a screen of its own. It lists the box's folders first: *Project folder*,
+*Worktrees* where the box has that folder mounted, and *Home*, the box's own home (`/home/node`); the shared box and one
+without a record have only the home. A press on a folder opens it, *Up to …* leads back. Folders stand first, then by name, each file with
+its size and date.
+
+- **Above the list:** *Upload…* (one file or several), and in the opened row *New Folder…*, *Select*, and *Rename…* and
+  *Delete…* for the folder you are in. A press on a file opens its row with *Download*, *Rename…* and *Delete…*. *Delete…*
+  asks first, a folder goes with everything in it, and nothing brings it back.
+- **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
+  entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
+  home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
+  in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
+- **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
+  under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
+  move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
+  of its own above the list. What became of it stands there too, until you dismiss it, leave that
+  folder or start the next one. Leaving the screen ends it as well.
+- **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
+  file belongs to the box's user, and a replaced one keeps its rights.
+- **Links** are listed, and can be renamed, moved, packed and deleted themselves. They are never followed.
+- **Not shown:** Claude's and Codex's own files in the home (every name that begins with `.claude` or `.codex`), as their
+  logins and chats are among them; a line says so where there are some. Entries whose name is no readable text are only
+  counted.
+
+What the screen can't do (large files, whole folders, Paseo's phone app): [Limits](limits.md#files-of-a-box). Why it is built this
+way: [Security](security.md#box-files).
+
+The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and
+answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
+`agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
+(deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
+(a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
 
 ## The Connections page
 

@@ -231,11 +231,13 @@ const actionArb = fc.oneof(
   fc.string(),
 );
 const dataArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--data", 1, 0, null, "true"));
+const forceArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--force", 1, 0, null, "true"));
 const fieldsArb = fc.record(
   {
     action: actionArb,
     name: nameArb,
     data: dataArb,
+    force: forceArb,
     project: fc.constantFrom("prj_a", ""),
     home: fc.constantFrom("takeOver", "setAside", "", "keep", true, null),
     extra: fc.oneof(fc.string(), fc.constant(["--data"])),
@@ -248,12 +250,25 @@ const inheritedArb = fc
   .tuple(
     fc.oneof(
       fc.record(
-        { action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN), data: fc.boolean() },
+        {
+          action: fc.constantFrom(...BOX_ACTIONS),
+          name: fc.stringMatching(BOX_NAME_PATTERN),
+          data: fc.boolean(),
+          force: fc.boolean(),
+        },
         { requiredKeys: [] },
       ),
       fieldsArb,
     ),
-    fc.record({ action: actionArb, name: nameArb, data: fc.oneof(fc.constant(true), dataArb) }, { requiredKeys: [] }),
+    fc.record(
+      {
+        action: actionArb,
+        name: nameArb,
+        data: fc.oneof(fc.constant(true), dataArb),
+        force: fc.oneof(fc.constant(true), forceArb),
+      },
+      { requiredKeys: [] },
+    ),
   )
   .map(([own, inherited]) => Object.assign(Object.create(inherited), own) as object);
 const inputArb = fc.oneof(fieldsArb, inheritedArb, fc.anything());
@@ -264,43 +279,53 @@ const own = (input: unknown, key: string): unknown =>
     ? (input as Record<string, unknown>)[key]
     : undefined;
 
-test("B11: a plan is the request's own action, name and data (data only for rm), or the request is refused", () => {
+test("B11: a plan is the request's own action, name, data (only for rm) and force (only for stop and restart), or the request is refused", () => {
   fc.assert(
     fc.property(inputArb, (input) => {
       const out = boxActionPlan(input);
       if (!out.ok) return;
       // Read from the input's own properties: nothing inherited counts.
-      const [action, name, data] = ["action", "name", "data"].map((key) => own(input, key));
+      const [action, name, data, force] = ["action", "name", "data", "force"].map((key) => own(input, key));
       assert.ok(typeof action === "string" && (BOX_ACTIONS as readonly string[]).includes(action));
       assert.ok(typeof name === "string");
       assert.match(name, BOX_NAME_PATTERN);
       assert.ok(data !== true || action === "rm");
+      assert.ok(force === undefined || action === "stop" || action === "restart");
       // Nothing beyond the fields the input allows (`project` and `home` only with new).
       assert.deepEqual(
-        Object.keys(input as object).filter((k) => !["action", "name", "data", "project", "home"].includes(k)),
+        Object.keys(input as object).filter((k) => !["action", "name", "data", "force", "project", "home"].includes(k)),
         [],
       );
       // What becomes of a home without a record is only what the input says itself, and only for a new box.
       const home = own(input, "home");
       assert.ok(home === undefined || (action === "new" && (home === "takeOver" || home === "setAside")));
       assert.equal(out.home, home ?? null);
-      assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
+      assert.deepEqual([out.action, out.name, out.data, out.force], [action, name, data === true, force === true]);
     }),
     params,
   );
 });
 
-test("B11: rm of none is always refused, and data with any action but rm", () => {
+test("B11: rm of none is always refused, data with any action but rm, and force with any but stop and restart", () => {
   fc.assert(
     fc.property(
       fc.constantFrom(...BOX_ACTIONS),
       fc.stringMatching(BOX_NAME_PATTERN),
       fc.option(fc.boolean(), { nil: undefined }),
-      (action, name, data) => {
-        const out = boxActionPlan({ action, name, ...(data === undefined ? {} : { data }) });
-        const refused = (action === "rm" && name === NO_BOX) || (data === true && action !== "rm");
-        // A well-formed request is refused for these two rules only.
-        assert.equal(out.ok, !refused, JSON.stringify({ action, name, data }));
+      fc.option(fc.boolean(), { nil: undefined }),
+      (action, name, data, force) => {
+        const request = {
+          action,
+          name,
+          ...(data === undefined ? {} : { data }),
+          ...(force === undefined ? {} : { force }),
+        };
+        const refused =
+          (action === "rm" && name === NO_BOX) ||
+          (data === true && action !== "rm") ||
+          (force !== undefined && action !== "stop" && action !== "restart");
+        // A well-formed request is refused for these three rules only.
+        assert.equal(boxActionPlan(request).ok, !refused, JSON.stringify(request));
       },
     ),
     params,
@@ -323,6 +348,9 @@ test("B11: examples", () => {
     { action: "rm", name: "none" },
     { action: "rm", name: "none", data: true },
     { action: "start", name: "web-shop", data: true },
+    { action: "rm", name: "web-shop", force: true },
+    { action: "stop", name: "web-shop", force: "--force" },
+    { action: "restart", name: "web-shop", data: true, force: true },
     { action: "rm", name: "web-shop", data: "--data" },
     { action: "rm", name: "Web-Shop" },
     { action: "rm", name: "web-shop --data" },
@@ -340,6 +368,14 @@ test("B11: examples", () => {
     assert.equal(plan(refused), null, JSON.stringify(refused));
   }
   // Nothing is read through the prototype: an inherited data never sets the plan's data.
+  const forced = (input: unknown) => {
+    const out = boxActionPlan(input);
+    return out.ok ? out.force : null;
+  };
+  assert.deepEqual(
+    [{}, { force: false }, { force: true }].map((more) => forced({ action: "restart", name: "web-shop", ...more })),
+    [false, false, true],
+  );
   const inherited = (fields: object, proto: object) => Object.assign(Object.create(proto), fields) as object;
   for (const input of [
     inherited({ action: "rm", name: "web-shop" }, { data: true }),
@@ -349,6 +385,7 @@ test("B11: examples", () => {
   ]) {
     assert.ok(plan(input)?.[2] !== true, JSON.stringify(input));
   }
+  assert.ok(forced(inherited({ action: "stop", name: "web-shop" }, { force: true })) !== true);
   // An own key named __proto__ is a key beyond the three, too.
   assert.equal(plan(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
   // A plain object without a prototype is taken like any plain object.
@@ -420,12 +457,13 @@ test("B12: a request the builder refuses starts nothing", async () => {
 });
 
 test("B14: each outcome gives its kind; neither answer nor job holds Podman's output, the log only why Podman refused", async () => {
-  // The limits B14 names: 15 minutes for new and renew, 2 for the others.
+  // The limits B14 names: 15 minutes for new and renew, 4 for a restart, 2 for the others.
   assert.deepEqual(BOX_ACTION_TIMEOUT_MS, {
     new: 15 * 60_000,
     renew: 15 * 60_000,
     stop: 120_000,
     start: 120_000,
+    restart: 240_000,
     rm: 120_000,
   });
   const dir = runDir();
@@ -1109,6 +1147,38 @@ test("B27: through the plugin, the boxes answer lists the built-in boxes and Sto
   }, "the stop job is done");
   await stop();
   assert.ok(podmanRuns(dir).some((r) => r.argv.join(" ") === `stop ${containerName("web")}`));
+});
+
+test("B43: through the plugin, each call of the Files screen reaches the box it names, and one that names none runs nothing", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-containers"), `${JSON.stringify({ id: "1", name: containerName("web") })}\n`);
+  const { h, logs, stop } = startPlugin(env(dir));
+  // Without a record the box has its home alone.
+  assert.deepEqual(await h.rpc("agentbox.files.places", { box: "web" }), {
+    ok: true,
+    places: [{ place: "home", folder: "/home/node" }],
+  });
+  const id = "0123456789abcdef";
+  const file = { place: "home", path: ["a.txt"] };
+  const calls: Array<[string, Record<string, unknown>]> = [
+    ["list", { place: "home", path: [] }],
+    ["read", { ...file, offset: 0, stamp: null }],
+    ["write", { ...file, id, offset: 0, size: 0, replace: false, data: "" }],
+    ["entries", { does: "remove", place: "home", path: [], entries: [{ name: "a.txt", kind: "file" }] }],
+    ["change", { does: "rename", ...file, to: "b.txt" }],
+  ];
+  const execs = () => podmanRuns(dir).filter((run) => run.argv[0] === "exec");
+  for (const [call, rest] of calls) {
+    const before = execs().length;
+    assert.deepEqual(await h.rpc(`agentbox.files.${call}`, { box: "../web", ...rest }), { ok: false, why: "badName" });
+    assert.equal(execs().length, before, `${call} for no box`);
+    // The stand-in prints its marker, which is no answer.
+    assert.deepEqual(await h.rpc(`agentbox.files.${call}`, { box: "web", ...rest }), { ok: false, why: "failed" });
+    assert.ok(execs().at(-1)!.argv.includes(containerName("web")), call);
+    assert.equal(execs().length, before + 1, call);
+  }
+  assert.doesNotMatch(logs.join("\n"), new RegExp(`${MARKER}|\\.txt`));
+  await stop();
 });
 
 // The list (B3 to B5, B7, B8, B23) and Podman's environment.

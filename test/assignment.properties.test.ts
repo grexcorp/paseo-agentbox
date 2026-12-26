@@ -845,7 +845,7 @@ test("final review: switching on a service that clashes with one saved meanwhile
   assert.deepEqual(clash, { service: "svc-api2", with: ["svc-api"], keys: ["api.example:443"], leftOut: false });
   assert.match(
     describeSwitchOnClash(clash!),
-    /svc-api2 was not switched on: it shares api.example:443 with svc-api.*Switch svc-api off first/,
+    /svc-api2 wasn't switched on: it shares api.example:443 with svc-api.*Switch svc-api off first/,
   );
   // A member a whole bundle leaves out can be taken with "Use … instead".
   const whole = ["bundle:extra", "svc-api"];

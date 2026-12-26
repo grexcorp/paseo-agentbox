@@ -44,7 +44,7 @@ export const RUNS_TEXTS = {
   copied: "Copied",
   notCopied: "Could not copy; select the sentence instead.",
   unreadSettings:
-    "The settings of scheduled runs can't be read right now. Read them again; if that does not help, the plugin log says why.",
+    "The settings of scheduled runs can't be read right now. Read them again; if that doesn't help, the plugin log says why.",
   reload: "Reload",
   noProject: "None",
   unreadSummary: "Paseo's schedules can't be read",

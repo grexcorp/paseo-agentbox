@@ -6,7 +6,7 @@ import { checkProgram } from "./program-check";
  * The one module that starts a child process, for both runners: the boxes' (`server/box-command.ts`) and
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
- * environment, its input closed and its output read through pipes, each kept up to a limit. Before the start,
+ * environment, its input closed, or the caller's bytes and then closed, and its output read through pipes, each kept up to a limit. Before the start,
  * `server/program-check.ts` decides whether the program may run at all (B26); a program it refuses never starts. The
  * file it checked is started, never a name, with the path as written (or as found on PATH) as its argv[0]. A run ends
  * by its
@@ -64,6 +64,8 @@ export interface GroupRunSpec {
    * whatever `whenOver` says, never ends the run for more.
    */
   stderr: boolean | "tail";
+  /** What the program reads on its input, which then ends; without it the input is not even opened. */
+  input?: Buffer | undefined;
   /** The run's deadline, from the plugin's `Lifetime`; the run ends `timeout` once it has passed, at once if it has. */
   deadline: Deadline;
   /** The most bytes kept of each output read. */
@@ -126,6 +128,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
       ended();
       if (child && (spec.killGroup === "always" || end.kind !== "exit")) killGroup(child.pid);
       // Released on every path: a helper the program started out of the group's reach may still hold them.
+      child?.stdin?.destroy();
       child?.stdout?.destroy();
       child?.stderr?.destroy();
       if (child?.pid === undefined) left();
@@ -146,7 +149,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
           shell: false,
           // A process group of its own, so a deadline or a cancel kills the program with what it started in it.
           detached: true,
-          stdio: ["ignore", "pipe", spec.stderr ? "pipe" : "ignore"],
+          stdio: [spec.input === undefined ? "ignore" : "pipe", "pipe", spec.stderr ? "pipe" : "ignore"],
           windowsHide: true,
         });
       } catch (error) {
@@ -155,6 +158,9 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
         return;
       }
       child.unref();
+      // A program that ends without reading all of it closes the pipe: how the run ended says what came of it.
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(spec.input);
       const read = (into: Capped | Tail) => (chunk: Buffer) => {
         if (into.add(chunk) || spec.whenOver === "cut") return;
         finish({ kind: "tooMuchOutput" });
