@@ -989,9 +989,14 @@ test("RB3: a check of one Claude account answers within the request budget while
   // Someone checks account e on the page. The test never lets the request budget run out here.
   const answer = watched(h.rpc("agentbox.claude.check", { account: "e" }));
   const resumeWait = () => clock.dueIn().includes(CHECK_WAITS_FOR_RESUMES_MS);
-  await until(() => answer.done || resumeWait(), "the check answers, or waits for the resumes no longer than a bound");
-  if (resumeWait()) clock.advance(CHECK_WAITS_FOR_RESUMES_MS);
-  await until(() => answer.done, "the check answers once its wait for the resumes has passed");
+  const began = clock.clock.now();
+  // A run of Podman for the boxes' memory (B44) has a limit as long as that wait, so the first such timer may be its own:
+  // the time goes on by one wait as often as one begins, and all of it together stays within the budget.
+  await until(() => {
+    if (!answer.done && resumeWait()) clock.advance(CHECK_WAITS_FOR_RESUMES_MS);
+    return answer.done;
+  }, "the check answers once its wait for the resumes has passed");
+  assert.ok(clock.clock.now() - began <= PASEO_REQUEST_BUDGET_MS, "within the request budget");
   assert.equal(answer.error, undefined, `the check answers its status: ${answer.error?.message}`);
   assert.ok(
     (answer.value as { histories: Record<string, unknown[]> }).histories.e!.length > 0,
