@@ -157,6 +157,7 @@ export function BoxSettingsSection({
       {asking === "updates" ? (
         <TurnOn
           texts={T.weeklyDialog}
+          facts={T.weeklyDialog.facts}
           write={() => choose({ updates: "weekly" })}
           close={() => setAsking(null)}
           theme={theme}
@@ -164,7 +165,8 @@ export function BoxSettingsSection({
       ) : null}
       {asking === "snapshots" && saved.state === "read" ? (
         <TurnOn
-          texts={{ ...S.dialog, facts: S.dialog.facts(saved.value.snapshotGb) }}
+          texts={S.dialog}
+          facts={S.dialog.facts(saved.value.snapshotGb)}
           write={() => choose({ snapshots: "on" })}
           close={() => setAsking(null)}
           theme={theme}
@@ -180,17 +182,13 @@ export function BoxSettingsSection({
  */
 function TurnOn({
   texts,
+  facts,
   write,
   close,
   theme,
 }: {
-  texts: {
-    title: string;
-    text: string;
-    facts: ReadonlyArray<{ label: string; value: string }>;
-    confirm: string;
-    working: string;
-  };
+  texts: typeof BOX_TEXTS.settings.weeklyDialog | typeof SNAPSHOTS_TEXTS.settings.dialog;
+  facts: ReadonlyArray<{ label: string; value: string }>;
   write(): Promise<boolean>;
   close(): void;
   theme: PluginTheme;
@@ -199,7 +197,7 @@ function TurnOn({
   return (
     <Dialog title={texts.title} close={close}>
       <DialogText text={texts.text} theme={theme} />
-      <DialogFacts facts={texts.facts} theme={theme} />
+      <DialogFacts facts={facts} theme={theme} />
       <DialogButtons
         confirm={texts.confirm}
         work={{ word: texts.working, now: busy }}

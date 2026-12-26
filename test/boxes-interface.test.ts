@@ -1403,11 +1403,9 @@ test("B46: through the plugin, a box's project folder comes back from a snapshot
   // The clock of the snapshots is the wall's, which no test moves: only the user's own is there, and it is young.
   await does({ does: "remove", ids: (await read()).shots!.map(({ id }) => id) });
   writeFileSync(file, "third");
-  await until(async () => {
-    advance(SNAPSHOTS_LOOK_MS);
-    return ((await read()).shots ?? []).length > 0;
-  }, "one is taken by itself");
-  const own = await once(() => true, "it is done");
+  // Once: the same clock ends a run that takes too long.
+  advance(SNAPSHOTS_LOOK_MS);
+  const own = await once(({ shots }) => (shots ?? []).length > 0, "one is taken by itself");
   assert.deepEqual([own.shots!.map(({ why }) => why), own.limit, own.hourly], [["auto"], 5 * GB, true]);
 
   rmSync(sessions, { recursive: true });

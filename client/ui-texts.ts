@@ -21,8 +21,8 @@ export function titleCase(text: string): string {
 }
 
 /**
- * A name someone gave (a group's) inside a label, kept as they wrote it: Title Case leaves names as they are, and the
- * label check reads it as one word.
+ * A name someone gave (a group's), or a time in the reader's language, inside a label, kept as it is written: Title Case
+ * leaves both as they are, and the label check reads it as one word.
  */
 export function asWritten(name: string): string {
   return name;

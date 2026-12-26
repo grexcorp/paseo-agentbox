@@ -1857,7 +1857,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: while something is being done the screen asks every second, else once a minute for one taken by itself"
 - "B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link" (`test/built-in-boxes.test.ts`)
 - "B46: through the plugin, a box's project folder comes back from a snapshot, one is taken by itself for a box in use once the setting is on, and they go with the box's data" (`test/boxes-interface.test.ts`, with Podman's stand-in, which runs the program as it is)
-- "B46 with a real Podman: what the box deleted and changed comes back as the box's user had it, from a running box and a stopped one; a link leads to no file of the host's; they go with the box's data" (`test/box-mode/snapshots.test.ts`)
+- "B46 with a real Podman: what the box deleted and changed comes back as the box's user had it, from a running box and a stopped one; a link leads to no file of the host's; they go with the box's data" (`test/box-mode/snapshots-of-a-box.test.ts`)
 
 ### B47
 

@@ -18,7 +18,7 @@ import { clock, yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
 import type { RowNote } from "./list";
-import { quoted } from "./ui-texts";
+import { asWritten, quoted } from "./ui-texts";
 
 /*
  * What the Snapshots screen (`client/snapshots-screen.tsx`) says and shows of the snapshots of one box (B46), without
@@ -66,7 +66,7 @@ export const SNAPSHOTS_TEXTS = {
   groups: { project: "Project folder", chats: "Chats", worktree: (name: string) => `Worktree ${quoted(name)}` },
   noAnswer: "The plugin didn't answer. Try again.",
   restoreDialog: {
-    title: (when: string) => `Restore the Snapshot of ${when}`,
+    title: (when: string) => `Restore the Snapshot of ${asWritten(when)}`,
     text: "What you choose goes back to how it was then, and files made since are removed. A snapshot of now is taken first, so you can undo it.",
     looking: "Looking what has changed since…",
     same: "Nothing has changed since, so there is nothing to restore.",
@@ -79,7 +79,7 @@ export const SNAPSHOTS_TEXTS = {
     working: "Starting…",
   },
   removeDialog: {
-    title: (when: string) => `Delete the Snapshot of ${when}?`,
+    title: (when: string) => `Delete the Snapshot of ${asWritten(when)}?`,
     text: "It's gone for good. The files in the box stay as they are.",
     confirm: "Delete",
     working: "Deleting…",

@@ -1,6 +1,6 @@
 // The server's part of a box's snapshots (B46, server/snapshots.ts): what is asked for, one job of a box at a time, and
 // the ones taken by themselves, against a Podman the test holds. The program in the container: test/box-snapshots.test.ts;
-// through the plugin with Podman's stand-in: test/boxes-interface.test.ts; with a real Podman: test/box-mode/snapshots.test.ts.
+// through the plugin with Podman's stand-in: test/boxes-interface.test.ts; with a real Podman: test/box-mode/snapshots-of-a-box.test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoxCommand, RunLimits, RunResult } from "../server/box-command";
