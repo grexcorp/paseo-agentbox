@@ -699,7 +699,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "shared/claude-rpc.ts": ["ClaudeStatus"],
     "shared/claude-settings.ts": ["ClaudeAccount", "ClaudeSettings", "gatewayUrlProblem"],
-    "shared/claude-texts.ts": ["NOT_CHECKED", "NO_GATEWAY", "checkErrorText", "limitNotice"],
+    "shared/claude-texts.ts": ["NO_GATEWAY", "checkErrorText", "limitNotice", "notChecked"],
     "shared/one-line.ts": ["messageOf"],
     "shared/rpc.ts": [
       "BoxesResult",
@@ -896,7 +896,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/claude-account.ts": ["Standing", "accountJudge", "gatewaySet", "recommendation"],
     "client/claude-screen.tsx": ["useClaudeStatus"],
     "client/claude-view.ts": [
-      "ACCOUNTS_INFO",
       "ADD_ROW",
       "AT_THE_LIMIT_INFO",
       "AccountRow",
@@ -915,6 +914,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "accountOptions",
       "accountRows",
       "accountViews",
+      "accountsInfo",
       "checkedLine",
       "claudeTile",
       "gatewayEdit",

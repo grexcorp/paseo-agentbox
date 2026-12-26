@@ -809,7 +809,7 @@ test("C7: waiting agents stay put while automatic switching is off, and one that
   // Switched on again, it goes on with the account that has room by now, or says it could not.
   h.fail["agent.reload"] = h.fail["agent.send"] = true;
   h.setClaudeSettings({ autoSwitch: true });
-  const told = () => h.notifications.some((n) => /could not go on/.test(n.title));
+  const told = () => h.notifications.some((n) => /couldn't go on/.test(n.title));
   // Nothing but the settings change sets it off, so the test waits for it, a busy machine included.
   await until(told, "the failure is told");
   assert.deepEqual((await h.rpc("agentbox.claude.status", {})).waiting, []);
@@ -1997,7 +1997,7 @@ test("C7: a waiting agent whose message to go on fails while nothing its resume 
     `the log says it failed: ${run.logs.join(" | ")}`,
   );
   assert.ok(
-    run.h.notifications.some((n) => n.title === "Agent could not go on with Claude account Second"),
+    run.h.notifications.some((n) => n.title === "Agent couldn't go on with Claude account Second"),
     "the failure is told",
   );
   assert.ok(
@@ -2112,7 +2112,7 @@ test("C12: a reopening that fails once Paseo closed the agent is the resume's ow
     `the log says it failed: ${run.logs.join(" | ")}`,
   );
   assert.ok(
-    run.h.notifications.some((n) => n.title === "Agent could not go on with Claude account Second"),
+    run.h.notifications.some((n) => n.title === "Agent couldn't go on with Claude account Second"),
     "the failure is told",
   );
   assert.ok(
@@ -2199,6 +2199,29 @@ test("C12: the turn a moved agent's message to go on starts is its own, not some
     `the log says the message failed: ${logs.join(" | ")}`,
   );
   assert.ok(!logs.some((l) => /got a message/.test(l)), `no log line says someone wrote to it: ${logs.join(" | ")}`);
+});
+
+test("C12: a moved agent that couldn't be opened again, or told to go on, is told as such, never as going on", async () => {
+  for (const fails of ["reload", "send"] as const) {
+    const { h, stop } = start({ autoSwitch: true });
+    await h.rpc("agentbox.claude.check", {});
+    await h.runHook("agent.open.before", { request: claudeOpen() });
+    gateway.answers.a = usage(1, 0.7, 429);
+    const ref = h.paseo.agents.ref;
+    h.paseo.agents.ref = (id: string) => ({ ...ref(id), [fails]: () => Promise.reject(new Error("no")) });
+    await h.runHook("agent.turn.after", failedTurn());
+    await moveRecorded(h);
+    await until(() => h.notifications.length > 0, `${fails}: the owner is told`);
+    await stop();
+    assert.deepEqual(
+      h.notifications.map((n) => n.title),
+      ["Agent couldn't go on with Claude account Second"],
+      fails,
+    );
+    assert.match(h.notifications[0]!.body, /moved to Second/, fails);
+    assert.match(h.notifications[0]!.body, /open it and send a message\.$/, fails);
+    gateway.answers.a = usage(0.2, 0.3);
+  }
 });
 
 test("C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold", async () => {

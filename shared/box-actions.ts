@@ -195,7 +195,7 @@ export const PASTA_TOO_OLD =
 
 /** The daemon runs in a systemd user unit without `systemd-run`: the box would lose its network at its restart (B154). */
 export const NO_SYSTEMD_RUN =
-  "systemd-run is not on the daemon's PATH: without it the box would lose its network when Paseo restarts";
+  "systemd-run isn't on the daemon's PATH: without it the box would lose its network when Paseo restarts";
 
 /**
  * Built-in way: a step of Podman ended with an exit code other than 0 (B150), so the job ended refused: the step as a

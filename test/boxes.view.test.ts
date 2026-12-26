@@ -56,7 +56,7 @@ import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_PROJECTS } from "../shared/settings";
-import { NOT_CHECKED } from "../shared/claude-texts";
+import { notChecked } from "../shared/claude-texts";
 import {
   BOX_ACTIONS,
   BOX_JOB_FAILURES,
@@ -1647,7 +1647,7 @@ test("no Claude account for a project: said when accounts are listed; nothing wh
 test("an account not checked yet says so instead of numbers", () => {
   const view = claudeProjectView(claude(), usage({}), "p-shop", NOW);
   assert.equal(view?.kind === "account" && view.meters.length, 0);
-  assert.equal(view?.kind === "account" && view.notice?.text, NOT_CHECKED);
+  assert.equal(view?.kind === "account" && view.notice?.text, notChecked(true));
 });
 
 test("B9: a preview opens only as the address safePreview gives, checked again right before opening", () => {

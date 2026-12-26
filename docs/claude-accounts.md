@@ -123,7 +123,8 @@ for an account). A check whose limit has ended since says nothing any more: its 
 reset. Until the account is checked again it counts as not checked, and an agent that opens on it waits for a
 fresh check first, 5 seconds at most. There is no shorter fixed interval: every check is a real request.
 Paseo's usage list shows what the last check found, and checks an account itself only when that check is
-older than 10 minutes, so opening the list now and then adds no checks while the timer runs.
+older than 10 minutes, so opening the list now and then adds no checks while the timer runs. With the timed checks off,
+the plugin's texts name *Check Again* and that list for the next check, not a time.
 
 | What the check gets | What the plugin says |
 |---|---|
@@ -169,7 +170,8 @@ one whose token ends within 7 days.
   message failed (the notification above); one whose message fails after a settings change or as the plugin stops keeps
   waiting; when the plugin stops before Paseo answers that message, the next start finds it still waiting and may send
   `Continue.` once more. The tab lists the waiting agents under *At the limit*.
-- **Every switch is visible:** as a notification that opens the agent, and in *Recent switches* on the tab (the
+- **Every switch is visible:** as a notification that opens the agent (when the agent couldn't be opened again or told to go on,
+  it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
   which, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
   (a settings change, a message to the agent, closing or archiving it) is only in *Recent switches*: no

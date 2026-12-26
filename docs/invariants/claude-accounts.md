@@ -281,7 +281,8 @@ replaces an agent's wait only while the record there is the one expected, and do
 `wait` and `leave` hand it the wait their decision saw, so a wait written since stays; only a message
 (`agent.turn.before`) and an archive (`forget`) end whatever wait there is (`endWait`); a source check holds who writes
 and with what.
-A move whose reopening such a check stops is recorded as not gone on, and no notification says it goes on; a wait whose
+A move whose reopening such a check stops is recorded as not gone on, and no notification says it goes on; one whose
+reopening or message failed is told as failed, never as going on. A wait whose
 decision no longer holds once it is recorded gets no notification either.
 A waiting agent stays on the list unless it was told or its reopening or message failed while the decision held, and the
 log says it keeps waiting only while it does (otherwise that it is not told to go on).
@@ -295,6 +296,7 @@ The stop's begin does not undo a record already decided (P2).
   turn after it, or the stop's begin keeps what was decided before from moving it, opening it again, telling it to go on
   or leaving it waiting" (every step of the code: `step`, each one changed after in turn, in flows where the agent has
   had a turn)
+- "C12: a moved agent that couldn't be opened again, or told to go on, is told as such, never as going on"
 - "C12: a waiting agent whose message to go on fails after the settings changed stays on the list, and the log says so"
 - "C12: a waiting agent written to while it is opened again is not told to go on, and the log says it no longer waits"
 - "C12: a waiting agent archived while it is opened again is not told to go on, and the log says it was archived"

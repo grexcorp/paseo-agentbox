@@ -38,7 +38,7 @@ export const THREADS_TEXTS = {
   states: { working: "Busy", waiting: "Needs a look", done: "Done", error: "Not working", archived: "Archived" },
   meaning: {
     working: "The agent is working on the message or a reply.",
-    waiting: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
+    waiting: "The agent stopped and hasn't marked the thread done. Open it to see where it stands.",
     done: "The agent marked its last reply as done.",
     error: "The agent's last turn failed. Open it to see why.",
     archived: "The agent is archived; it can still be opened.",

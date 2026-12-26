@@ -127,7 +127,7 @@ test("what went wrong with the panel's session stands under its row in whole sen
   assert.deepEqual(notice(answered({ lastError: FAILED })), { text: last, tone: "warning" }, "the session still runs");
   // It can say why the workspace counts as blocked, such as a list of untrusted ones that can't be read.
   assert.deepEqual(notice(answered({ session: null, lastError: FAILED }), true), { text: last, tone: "danger" });
-  const whole = notice(answered({ lastError: { ...FAILED, message: "One session cannot hold both." } }));
+  const whole = notice(answered({ lastError: { ...FAILED, message: "One session can't hold both." } }));
   assert.match(whole!.text, /both\.$/, "a sentence keeps its one full stop");
   assert.equal(notice(answered()), null);
   assert.equal(notice(READING), null);
