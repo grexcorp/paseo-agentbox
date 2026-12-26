@@ -95,9 +95,60 @@ export const PODMAN_LIST_ARGV: PodmanArgv = podman([
   "json",
 ]);
 
-/** Stops or starts the box's container (*Stop*, *Start*). Pure. */
+/** Stops or starts the box's container (*Stop*, *Start*; *Restart* is both). Pure. */
 export function podmanStateArgv(action: "stop" | "start", name: string): PodmanArgv {
   return podman([action, containerName(name)]);
+}
+
+/** How long the programs in a box have to end by themselves before a forced *Stop* or *Restart* ends them. */
+export const PROGRAMS_END_MS = 5_000;
+
+/**
+ * Asks every program in a container to end (SIGTERM) and waits until none is left, at most `PROGRAMS_END_MS`. All but
+ * the first process and the second, which that one was given to run (`--init`), with all that one started: once the
+ * second ends, the container does, and the kernel then kills the others at once, in the middle of what they do. An own
+ * image's command may stay and run another (`tini -- sleep infinity`), whose end is its own.
+ */
+export const END_PROGRAMS_SCRIPT = `const { readdirSync, readFileSync } = require("node:fs");
+/** The parent of a process: the second value after its name, which may hold any character. 0 once it is gone. */
+const parent = (pid) => {
+  try {
+    const stat = readFileSync("/proc/" + pid + "/stat", "latin1");
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  } catch {
+    return 0;
+  }
+};
+const others = () => readdirSync("/proc").map(Number).filter((pid) => {
+  if (!(pid > 2) || pid === process.pid) return false;
+  let above = parent(pid);
+  while (above > 2) above = parent(above);
+  return above !== 2;
+});
+for (const pid of others()) {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    // Gone meanwhile, or not the box user's.
+  }
+}
+const until = Date.now() + ${PROGRAMS_END_MS};
+(function look() {
+  if (others().length > 0 && Date.now() < until) setTimeout(look, 50);
+})();`;
+
+/** `END_PROGRAMS_SCRIPT` in the box as its user, before a forced *Stop* or *Restart* (B47). Pure. */
+export function podmanEndProgramsArgv(name: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "node",
+    "--input-type=commonjs",
+    "-e",
+    END_PROGRAMS_SCRIPT,
+  ]);
 }
 
 /** Lets the box's paused container go on, as Podman stops none that is paused. Pure. */

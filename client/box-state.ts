@@ -77,7 +77,7 @@ export function jobEnded(job: BoxJob): Exclude<BoxJob["state"], "running"> | nul
   return job.state === "running" ? null : job.state;
 }
 
-/** Whether a box runs, by its own state (an action under way aside): its row offers *Start* or *Stop* by it. */
+/** Whether a box runs, by its own state (an action under way aside): its row offers *Start*, or *Stop* and *Restart*, by it. */
 export function boxRuns(box: Box): boolean {
   return box.state === "running";
 }

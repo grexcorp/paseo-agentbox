@@ -119,8 +119,8 @@ Severity:
   or of another box that docs/security.md says it cannot. For the box
   overview and actions: the daemon runs a program other than the `podman` on its PATH (through `systemd-run` only as
   invariant OS9 says), or with
-  arguments other than its fixed ones (invariants B27 to B30) built from what the plan builder
-  (shared/box-actions.ts) gives (action, name, data only for `rm`), with a box name outside the box
+  arguments other than its fixed ones (invariants B27 to B30 and B47) built from what the plan builder
+  (shared/box-actions.ts) gives (action, name, data only for `rm`, force only for `stop` and `restart`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log (other than why a call failed, as invariant LG4 says), an error, an RPC answer or a job
   (other than the checked fields of the box list, and of the Files screen the checked entries, sizes, dates and file

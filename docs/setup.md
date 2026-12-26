@@ -196,8 +196,8 @@ each project's folder a name of its own. The tab keeps at most the first
 at once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at once. A
 finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are kept, the oldest go
 first. *Create Box* and *Set Up Again* may take up to 15 minutes, *Set Up Again* also the image build's 30 before, and
-*Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Stop*, *Start*
-and *Delete Box* 2 minutes; then Podman's process group is killed. After a normal end nothing is killed, so the
+*Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Restart* 4 minutes, *Stop*, *Start*
+and *Delete Box* 2; then Podman's process group is killed. After a normal end nothing is killed, so the
 containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; none of it
 is shown, and only why Podman refused is logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
 Podman refused names the step, its exit code and Podman's reason there, and the step in the tab. The plugin never deletes the shared box
@@ -251,7 +251,7 @@ pasta; without `systemd-run` on the daemon's `PATH` no box is made or started th
 daemon in no user unit, or on a host without systemd, needs none. For a daemon in a system unit (`User=`), run
 `loginctl enable-linger <user>` once: Podman then keeps pasta in a scope of its own. A box that lost its network all the
 same (its pasta ended) starts no new agent or terminal: the start says so, and the *Boxes* tab shows *No network* from
-then on. Stop the box and start it again there; the plugin never restarts it itself, as other agents may run in it
+then on. Press *Restart* there; the plugin never restarts it itself, as other agents may run in it
 (invariant OS9).
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
@@ -296,13 +296,16 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
-- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
+- **Stop**, **Start** and **Restart** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
   done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
-  runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
+  runs in the box, *Stop*, *Restart*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
-  container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
+  container, or while *Restart* runs, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
   or a part of a file that is just going up or down on the *Files* screen,
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
+- **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
+  them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
+  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's
@@ -809,7 +812,7 @@ your local `podman` works as before. It sets `CONTAINER_HOST=unix://<socket>` in
 `podman` the daemon starts talks to the service (Podman runs remote when the variable is set). Restart the daemon
 after you restart the service: a new socket is your own again until the starter hands it over.
 A service unit of your own needs `KillMode=process`, as `box-mode/paseo-box-podman.service` has it: with systemd's
-default a restart of the service ends pasta too, and every running box loses its network until you stop and start it.
+default a restart of the service ends pasta too, and every running box loses its network until you restart it.
 
 It prints one sentence, exits 78 and starts nothing, and leaves the socket as it is, when the socket is no absolute
 path, no socket, a link, in a data root, in a folder others may write or below one that is neither root's nor yours

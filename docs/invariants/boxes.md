@@ -178,19 +178,20 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 ### B11
 
 For any input, the plan builder (`boxActionPlan`) refuses or gives the request's own `action` (one of `new`, `renew`,
-`stop`, `start`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with data, and
-the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
-so an inherited `data` never sets `data`); an input with any other key, `__proto__` too, is
+`stop`, `start`, `restart`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with
+data, `force` true only for `stop` and `restart` asked with it (B47), and the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
+so an inherited `data` or `force` never sets one); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
-`rm none` is always refused, with or without `data`, and so is `data` (true) with
-any action but `rm`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
+`rm none` is always refused, with or without `data`, and so are `data` (true) with
+any action but `rm` and `force` with any but `stop` and `restart`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
 input to the builder as it came: it answers `invalid` for every input the builder refuses, and of the ones it takes
 only for a new box for a project under the neutral box's name.
 
 **Test:**
 
-- "B11: a plan is the request's own action, name and data (data only for rm), or the request is refused"
-- "B11: rm of none is always refused, and data with any action but rm"
+- "B11: a plan is the request's own action, name, data (only for rm) and force (only for stop and restart), or the
+  request is refused"
+- "B11: rm of none is always refused, data with any action but rm, and force with any but stop and restart"
 - "B11: examples"
 - "B11: the interface refuses as invalid the inputs the plan builder refuses, and only those"
 
@@ -223,7 +224,7 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others; in built-in mode *Set Up Again*
+`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 4 for `restart`, 2 for the others; in built-in mode *Set Up Again*
 has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
@@ -265,18 +266,18 @@ A job under way is killed with its process group and ends `failed` with `stopped
 
 ### B17
 
-Every request the tab can send (a row's button, *Stop* in the opened row, the Create Box, Set Up Again and Delete dialogs), for any
-box list, jobs, projects and state of the tab, is
+Every request the tab can send (a row's button, *Stop* and *Restart* in the opened row, the Create Box, Set Up Again,
+Force Stop, Force Restart and Delete dialogs), for any box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
-`data: true`, for *Create Box* in a project's row also `project`, the
-id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` comes from nothing else.
+`data: true`, for the dialogs of a force `force: true` (B47), for *Create Box* in a project's row also `project`, the
+id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` and `force` come from nothing else.
 No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
 The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
 **Test:**
 
 - "B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete
-  option; never rm of none"
+  option, a force only from its dialog; never rm of none"
 - "B17: the shared box's row never offers Delete"
 
 ### B18
@@ -297,8 +298,8 @@ writes its settings document and knows no request.
 
 A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
 can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
-read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
-reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
+read that began after the job ended. A *Restart* stands in the row then, also when it was pressed in the opened one.
+Only after that its outcome shows, as one fixed sentence under the row (a failure's fixed reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
 is read every 2 seconds, else every minute.
@@ -486,7 +487,7 @@ state, `imageCurrent` when its image is the present one (B28), as preview `<base
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
+name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
@@ -540,7 +541,7 @@ button can't be pressed, and the list is read every 2 s.
 after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
 --network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
-*Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own
+*Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
 neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
 5 s is a failed box list with a log line, never boxes out of date.
@@ -1101,11 +1102,11 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 
 ### B32
 
-In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
+In built-in mode, *Set Up Again*, *Stop*, *Restart* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
-outcome, never a word in its output), and the job file goes.
-*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
+outcome, never a word in its output), and the job file goes. Only a forced *Stop* or *Restart* does not ask the sessions (B47).
+*Stop*, *Restart* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
 ` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
@@ -1116,7 +1117,7 @@ Containerfile's) and `sleep infinity`, such as a program started with `podman ex
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
 again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
-later. *Stop* and *Delete* do not ask that. Known limit: what
+later. *Stop*, *Restart* and *Delete* do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -1444,7 +1445,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
-  or the last one failed (but for a box without a network, which is stopped first), else in the opened row. How a box
+  or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
   only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
@@ -1672,3 +1673,42 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - "B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind"
   (`test/client.tree.test.ts`)
 - "B43 with a real Podman: files go into a box and out of it unchanged, as the box's user, and no link in it leads to the host's; also over Podman's socket" (`test/box-mode/files-of-a-box.test.ts`)
+
+### B47
+
+*Restart* stops the box and starts it again as one job on the same container; a *Stop* or *Restart* that found the box in
+use can be repeated with a force, which ends what runs in it. Nothing of the box goes: files, chats and preview ports
+stay, as with every *Stop*.
+
+- **Restart** runs exactly `stop` and then `start` (B27), from its begin to its end with the box alone (B32); a `stop`
+  Podman refused starts nothing. Its job file says ` swap`, so a start meanwhile waits for it (OS2). Where the start could not get
+  the scope its network needs (OS9), the job ends with that reason before the `stop`, and the box runs on.
+- **Force** (`force: true`, only with `stop` and `restart`, B11) is asked for only in a dialog that says what ends and
+  what stays. The tab offers it as the row's button after that box's *Stop* or *Restart* ended `inUse`, while that notice
+  stands and the box runs. *Set Up Again* and *Delete* have none, and neither do the updates.
+- **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
+  refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
+  process but the container's first and the command that one was given, with all that command started, then a wait until
+  none is left, `PROGRAMS_END_MS` at most. The end of that command would end the container and so cut off all others in
+  the middle of what they do; what it started itself, such as a service of an own image, ends with it as at every *Stop*.
+  How the script ends changes nothing: whatever is left ends with the container, also when the
+  box does not answer (`ASK_SPARE_MS` more, then the `stop`).
+- **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
+  job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
+  runs. A forced *Restart* ends with the box running anyway: such a start runs in it.
+
+**Test:**
+
+- "B47: Restart stops and starts the box as one job that holds it alone: in use while a session holds it, and nothing
+  stopped where the start could not get its network", "B47: a forced Stop or Restart asks what runs in the box to end
+  and then stops it, also while a session holds it; without the force it is in use", "B47: a force whose question the
+  box does not answer stops it all the same, five seconds after its programs' time", "B47: a start that was past the
+  lock as a forced Stop began starts the box again: it is stopped again, until no session is left", "B47: a start while
+  the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a
+  force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to
+  end, and waits for them, five seconds at most" (`test/built-in-boxes.test.ts`)
+- "B47: a Stop or Restart that found the box in use offers to force it, as the row's button and in the notice, until the
+  notice is closed", "B47: the dialogs of Force Stop and Force Restart say what ends and what stays, and send that one
+  box's forced step" (`test/boxes.view.test.ts`)
+- "B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that
+  ends with the box, and the box runs again with nothing else in it" (`test/box-mode/set-up-again.test.ts`)
