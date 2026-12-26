@@ -244,7 +244,7 @@ export const BOX_TEXTS = {
     unread: "The settings can't be read",
     /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
     unreadHint: {
-      invalid: `No weekly update, no snapshots; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
+      invalid: `No weekly update or snapshots; a box made or set up again gets 1 address and ${DEFAULT_BOX_MEMORY} GB`,
       error: "What is saved stays as it is; what the boxes get isn't known right now",
     },
     reload: "Reload",

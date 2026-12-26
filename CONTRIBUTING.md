@@ -265,7 +265,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   *a*, *an*, *the*, *and*, *or*, *of*, *in*, *on*, *to* and *for* small inside the label (*Check Again*, *Got It*,
   *Open in Claude Accounts*, *Delete Box and Chats*). `titleCase` in `client/ui-texts.ts` writes it.
 - Titles, pills, hints, notices and sentences stay in sentence case, and so do state words (a row's *Setting up…*). A
-  name someone gave (a group's) stays as written inside a label (`asWritten`).
+  name someone gave (a group's) and a time stay as written inside a label (`asWritten`).
 - A button in a list keeps its word while it works: its row says what is under way (L26). Where no row does (a dialog),
   the button says it itself, as a label (*Saving…*).
 - A row's title has at most 40 characters and its quiet line at most 80, names someone gave left out (L27). What is
@@ -302,7 +302,7 @@ and of what a section's head does (`HeadAction`), back to its text, through the 
 shorthand properties and names taken apart from an object, and fails on one that is not in Title Case or that it cannot
 follow (a template placeholder that is no text, a spread, a `let`, an object without a type). A literal given to `titleCase` or
 `asWritten` is checked as written, so the plugin's own words are written in Title Case and `asWritten` is only for
-names someone gave. It checks each screen's toggles for *Less* while open and *More* (or what it opens) while
+names someone gave and for a time. It checks each screen's toggles for *Less* while open and *More* (or what it opens) while
 closed: a `Button` with `expanded`, also on a negated state, any choice between two disclosure words, and `LearnMore`;
 a choice on another state than the toggle's is a label it cannot follow.
 

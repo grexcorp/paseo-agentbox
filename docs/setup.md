@@ -333,7 +333,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
     database's, is not checked, and the log names it (invariant B37). After that the plugin
-    never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
+    never changes owners or rights there, but for the rights of what you
+    [restore from a snapshot](#snapshots). The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never
     --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
@@ -408,7 +409,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
-  also removes its [snapshots](#snapshots) (`podman volume rm --force`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
+  also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),

@@ -521,7 +521,7 @@ back what an agent deleted or changed by mistake.
 
 The space counts what the snapshots really take: a file that did not change is stored once for all of them, packed. The first one of
 a project takes about as much as its files packed, a later one only what changed. When the space is full, the oldest taken by
-themselves go, but never the newest three; does the new one still not fit, it isn't taken. None is taken with less than 5 GB
+themselves go, but never the newest three; if the new one still doesn't fit, it isn't taken, and the screen says so. None is taken with less than 5 GB
 free on the disk.
 
 What they don't do: [Limits](limits.md#snapshots-of-a-box). Why they are built this way: [Security](security.md#box-snapshots).

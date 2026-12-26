@@ -99,7 +99,8 @@ What is loaded for the box image, and when, stands under *Setup* above.
   tab shows, uploads, downloads, renames, moves, compresses and deletes files of a running box, from inside that box.
 - **What it keeps.** Settings lie in Paseo; the Infisical client ID and secret and the plugin's records lie in its own
   data folder, readable only by that user. The boxes' homes, with logins and chats, lie there too, in box mode in a
-  folder you name ([every
+  folder you name. A box's snapshots, when you take or turn them on, are copies of its project folder and chats in a Podman
+  volume of that user ([every
   file](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md#files-the-plugin-keeps)).
 - **Where data goes.** To Infisical, when you connect it: the login of the machine identity, and sessions, whose names
   can hold the project's name. Your proxy is asked for its certificate, and your Claude gateway, when you use one, gets

@@ -8,8 +8,8 @@
 // server/lock-reader.mjs as it is ..." and "B129: the own starter holds server/net-guard-reader.mjs as it is ..."
 // and "OS10 B165: the own starter holds server/start-env.mjs as it is ..." and "OS12 B160: the own starter holds
 // server/service-forward.mjs as it is ..." (test/own-starter.test.ts), "B43: the program for a box's files is
-// server/box-files.mjs as it is" (test/box-files.test.ts) and "B46: the program for a box's snapshots is
-// server/box-snapshots.mjs as it is" (test/box-snapshots.test.ts) fail while they differ.
+// server/box-files.mjs as it is" (test/box-files.test.ts) and "B46: the program of the snapshots is
+// server/box-snapshots.mjs as it is ..." (test/box-snapshots.test.ts) fail while they differ.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { format, resolveConfig } from "prettier";

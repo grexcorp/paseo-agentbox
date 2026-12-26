@@ -130,8 +130,8 @@ Severity:
   (shared/box-actions.ts) gives (action, name, data only for `rm`, force only for `stop` and `restart`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log (other than why a call failed, as invariant LG4 says), an error, an RPC answer or a job
-  (other than the checked fields of the box list, and of the Files screen the checked entries, sizes, dates and file
-  parts it asked for, invariant B43), or is shown as anything but plain text; or a preview link that is not https
+  (other than the checked fields of the box list, of the Files screen the checked entries, sizes, dates and file
+  parts it asked for, invariant B43, and of a box's snapshots their numbers and the names of the worktrees, invariant B46), or is shown as anything but plain text; or a preview link that is not https
   (other than `<base>:<port>/` with a port from 47100 to 47199 or 27100 to 27499 and the preview base, `http://127.0.0.1`
   unless the daemon's `AGENTBOX_PREVIEW_BASE` names another) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, Podman or its jobs).
