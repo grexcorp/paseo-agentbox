@@ -202,19 +202,20 @@ close the moment between the check and the start.
 
 <a id="box-arguments"></a>
 
-An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name;
+An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start`, `restart` or `rm`, then the name;
 *Create Box* also names a project id, which is only looked up, and for a box home already there one of two words, take
-it over or set it aside), or `rm` with the option to delete the box's data too. One function builds it; the request can
-bring nothing else: no path, no further argument, no setting. The name has to match the box name pattern; the option
-comes only with `rm`. `rm none` is never run, with or without it. The Podman calls each action makes are fixed
-(invariants B27, B29 and B30).
+it over or set it aside), or `rm` with the option to delete the box's data too, or `stop` or `restart` with the one to end what runs in the box. One function builds it; the request can
+bring nothing else: no path, no further argument, no setting. The name has to match the box name pattern; each option
+comes only with its actions. `rm none` is never run, with or without it. The Podman calls each action makes are fixed
+(invariants B27, B29, B30 and B47).
 
 <a id="box-delete"></a>
 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's password can
 create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home and
-history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
-terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). With that option on, the app unlocks *Delete Box and Chats* only once the box
+history link for good (the project folder stays). *Set Up Again*, *Stop*, *Restart* and *Delete Box* are refused while a chat or
+terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). *Stop* and *Restart* can be
+forced, in a dialog that says that work under way is cut off (invariant B47). With that option on, the app unlocks *Delete Box and Chats* only once the box
 name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
 

@@ -438,7 +438,7 @@ user's Podman service leaves pasta running (`KillMode=process`).
 After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
 `no-network` in the box's state folder, ends with its sentence and starts no session, and never stops or restarts the
 box; a look that fails refuses nothing. The box list shows a running box with the mark as *No network*. A start that finds
-a network, *Stop*, *Start* and *Set Up Again* take the mark away.
+a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
 
 **Test:**
 
@@ -446,7 +446,8 @@ a network, *Stop*, *Start* and *Set Up Again* take the mark away.
   other step does", "B154: no scope outside a unit, systemd-run there or not, nor in box mode, where the network is the
   Podman service's", "B154: in a unit without systemd-run a box is neither made, set up again nor started, with the fixed
   reason and nothing changed; Stop still works", "B154: a user service counts whatever its name, and with a cgroup of
-  its own below it", "B154: Stop, Start and Set Up Again each take the mark of a box without a network away"
+  its own below it", "B154: Stop, Start, Restart and Set Up Again each take the mark of a box without a network
+  away"
   (`test/built-in-boxes.test.ts`)
 - "B154: a start in a systemd user unit gets its scope in the wrap, elsewhere none; in a unit without systemd-run it is
   refused with the sentence and nothing is created", "B154: the list names a running box the own starter found without a
@@ -456,8 +457,8 @@ a network, *Stop*, *Start* and *Set Up Again* take the mark away.
   IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark"
   (`test/own-starter.test.ts`)
 - "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is
-  Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to stop and start it,
-  and Stop as its button" (`test/boxes.view.test.ts`)
+  Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to restart it, and
+  Restart as its button" (`test/boxes.view.test.ts`)
 
 ### OS10
 
