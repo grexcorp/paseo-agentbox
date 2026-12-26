@@ -355,7 +355,9 @@ test("the web announces what is selected and what is checked: a switch of severa
       .filter(({ attributes }) => /\bchecked\b/.test(attributes.get("accessibilityState") ?? ""))
       .map(({ attributes }) => [attributes.get("accessibilityRole"), attributes.get("aria-checked")]),
   );
-  assert.deepEqual(checked.map(String).sort(), ['"checkbox",tick.on', '"radio",chosen', '"switch",on']);
+  // The ticks: a route's in a project's sheet, and a row's of a list.
+  const ticks = ['"checkbox",tick.on', '"checkbox",tick.on'];
+  assert.deepEqual(checked.map(String).sort(), [...ticks, '"radio",chosen', '"switch",on']);
 });
 
 /** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
@@ -446,9 +448,10 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The screens whose More panels the check reads: Boxes, Connections, Scheduled runs, Messages and the threads screen. */
+/** The screens whose More panels the check reads: Boxes, a box's files, Connections, Scheduled runs, Messages and the threads screen. */
 const MORE_SCREENS = [
   "client/boxes-screen.tsx",
+  "client/box-files-screen.tsx",
   "client/connections-page.tsx",
   "client/sb-runs-screen.tsx",
   "client/sb-messages-screen.tsx",
@@ -2664,6 +2667,25 @@ test("L26: a list's switch stands at the row's end with its full name read aloud
   );
 });
 
+test("L26: a row that is marked for what is done with several is one checkbox, its tick at the row's end where a chevron stands else", () => {
+  const row = functionIn("client/list.tsx", "Row");
+  assert.deepEqual(
+    jsxIn(row, "Pressable").map((p) => [p.attributes.get("accessibilityRole"), p.attributes.get("onPress")]),
+    [
+      ['"checkbox"', "tick.onToggle"],
+      ['"button"', "row.go ?? onToggle"],
+    ],
+  );
+  // The chevron's place holds the tick instead of it, never both.
+  const text = row.getText();
+  assert.match(text, /\{tick \? \([^]*?<TickBox on=\{tick\.on\}[^]*?\) : pressed \? \([^]*?<Chevron/);
+  // One box for every tick the client draws: a route's in a project's sheet, and a row's.
+  const boxes = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code), "TickBox").map((b) => `${file} ${b.attributes.get("on")}`),
+  );
+  assert.deepEqual(boxes.sort(), ["client/connections-sheet.tsx tick.on", "client/list.tsx tick.on"]);
+});
+
 const DISTANCE =
   /^(?:(?:padding|margin)(?:Top|Bottom|Left|Right|Start|End|Horizontal|Vertical)?|gap|rowGap|columnGap|minHeight)$/;
 
@@ -2817,15 +2839,20 @@ test("L28: a section being read shows its title and grey rows, each as high as a
   assert.deepEqual([blank.has("go"), blank.has("more"), blank.has("action")], [false, false, false]);
 });
 
-test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's: no page around a dialog says so", () => {
+test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names", () => {
   const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
   assert.deepEqual(
     facts.map((f) => Object.fromEntries(f.attributes)),
-    [{ facts: "facts", inset: "0", narrow: "width < PHONE_MAX", theme: "theme" }],
+    [{ facts: "facts", inset: "0", narrow: "stacked || width < PHONE_MAX", theme: "theme" }],
   );
   assert.deepEqual(initializers(functionIn("client/visuals.tsx", "Facts"), "stacked").map(printed), [
     "narrow ?? phone",
   ]);
+  // Only a list of names is always stacked: beside its middle the label would stand out of sight.
+  const stacked = [...sourcesIn(["client"])].flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code), "DialogFacts").some((f) => f.attributes.has("stacked")) ? [file] : [],
+  );
+  assert.deepEqual(stacked, ["client/box-files-screen.tsx"]);
 });
 
 test("L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it", () => {

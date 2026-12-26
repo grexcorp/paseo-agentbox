@@ -141,6 +141,8 @@ export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
   | { kind: "setUp" | "delete" | "update"; name: string }
+  /** The Files screen of the box (client/box-files-screen.tsx). */
+  | { kind: "files"; name: string }
   /** *Update All*'s dialog. */
   | { kind: "updateAll" }
   /** Asks the updates for something that takes no dialog: to end the waiting of a box or of all. */
@@ -552,6 +554,7 @@ function boxRow(
     label: BOX_TEXTS.setUp,
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
+  const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
   return {
@@ -573,11 +576,13 @@ function boxRow(
     buttons: [
       ...(updateNext && next !== null ? [next] : []),
       ...further,
+      // Its files are the box's to give, so only while it runs.
+      ...(running && acts ? [files] : []),
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
       ...plain.buttons,
-      // The shared box is never deleted: other projects need it.
+      // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
     ],
   };
@@ -793,6 +798,14 @@ export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesR
   const follows = T.next(dayClock(Date.parse(next)));
   return last === null ? follows : `${T.last[last.result](dayClock(Date.parse(last.at)))}. ${follows}.`;
 }
+
+/**
+ * What stands under the boxes' settings while they can't be read. `resetOffer`: held only while they are invalid, for the
+ * daemon too. Else a read failed, of the app (the daemon goes on with what is saved) or of the daemon's file (it takes the
+ * defaults), and the app can't tell which.
+ */
+export const unreadSettingsHint = (resetOffer: ResetOffer | null): string =>
+  BOX_TEXTS.settings.unreadHint[resetOffer === null ? "error" : "invalid"];
 
 /** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
 function updateAllButton(

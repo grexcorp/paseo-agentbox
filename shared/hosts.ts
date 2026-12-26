@@ -144,7 +144,7 @@ export function conflictsWith(candidate: Hosted, chosen: ReadonlyArray<Hosted>):
 }
 
 export function describeConflict(conflict: HostConflict): string {
-  return `${conflict.a} and ${conflict.b} both cover ${conflict.keys.join(", ")}; one session cannot hold both.`;
+  return `${conflict.a} and ${conflict.b} both cover ${conflict.keys.join(", ")}; one session can't hold both.`;
 }
 
 /** The `host:port` key of a URL: port 443 for https and 80 for http when omitted. */

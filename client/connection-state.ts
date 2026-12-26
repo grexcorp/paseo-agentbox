@@ -255,7 +255,7 @@ function verdictOf(
     const why = unreadReason(cat.failure ?? { kind: "other", status: null }, worked, settings);
     return { is: "wrong", label: "Can't read the services", ...why, detail: cat.error };
   }
-  if (cat.fetchedAt === null) return { is: "checking", line: "Infisical has not answered yet" };
+  if (cat.fetchedAt === null) return { is: "checking", line: "Infisical hasn't answered yet" };
   const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
   return { is: "connected", services: cat.services.length, bundles, readAt: cat.fetchedAt };
 }
@@ -575,7 +575,7 @@ export async function connect(
   }
   if (!overOwn) empty();
   if (!(await steps.write(files)))
-    return { trouble: notSaved("The settings could not be written"), stored: overOwn ? null : files };
+    return { trouble: notSaved("The settings couldn't be written"), stored: overOwn ? null : files };
   empty();
   return { trouble: null, stored: files };
 }

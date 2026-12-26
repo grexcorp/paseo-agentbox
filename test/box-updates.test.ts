@@ -623,6 +623,21 @@ test("B40: a file that is no queue is none, with a log line; one that can't be r
   assert.equal(h.builds, 0);
 });
 
+test("B40: a file of version 1.0.1 with a failure whose text the plugin has shown since then still holds the queue", async () => {
+  const h = host(["a", "b"]);
+  h.use("a");
+  // As 1.0.1 wrote it: the text is part of the file.
+  const failure =
+    "systemd-run is not on the daemon's PATH: without it the box would lose its network when Paseo restarts";
+  const at = new Date(0).toISOString();
+  const file = { run: null, clicks: [{ name: "a", since: at }], failures: [{ name: "b", reason: failure, at }] };
+  writeFileSync(join(h.dir, UPDATES_FILE), JSON.stringify(file));
+  const p = await plugin(h);
+  const { waiting, failures } = await p.view();
+  assert.deepEqual([waiting.map(({ name }) => name), failures], [["a"], [{ name: "b", reason: failure, at }]]);
+  assert.deepEqual(p.logs, []);
+});
+
 test("B40: an update is no action a request can name", () => {
   assert.deepEqual(boxActionPlan({ action: "update", name: "a" }), { ok: false });
 });

@@ -135,7 +135,7 @@ The tab offers a preview only as the address `safePreview` gives at the boxes an
 answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
 A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
-directly).
+directly); the link a download goes through is B43's and names only bytes the app made.
 
 **Test:**
 
@@ -207,7 +207,7 @@ variables of B4. A request the builder refuses starts no program and no job.
 
 ### B13
 
-Only `server/box-command.ts` starts Podman for the box list and the actions (a program starts only in
+Only `server/box-command.ts` starts Podman for the box list, the actions and the files of a box (B43; a program starts only in
 `server/child-run.ts`, which only it and the runner of Paseo's CLI, which starts only `paseo` (PC7), use; held by LG3's
 check of the shipped code, the one home of that rule), and only with a Podman argv (`PodmanArgv`), which is made only in
 `server/podman-boxes.ts` (its type cannot be made elsewhere without a cast, and there is none); the list runs the fixed
@@ -725,8 +725,8 @@ BM28).
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
-(links resolved), without following a link; one with anything but readable certificates, comments (`#`) and empty lines
-(a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
+(links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
+`openssl x509 -text`, and so is a certificate put out of use with a `#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
 plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
 file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
@@ -900,12 +900,14 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   helper runs" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
   already at the first Create Box" (`test/built-in-boxes.test.ts`)
-- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the
+- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the
   box gets none" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
   where a box writes" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it"
   (`test/built-in-boxes.test.ts`)
+- "B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box
+  exactly its certificates" (`test/built-in-boxes.test.ts`)
 - "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
   the data folder" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"
@@ -1579,3 +1581,94 @@ redirect and with nothing of this host in the request.
   plugin never runs for an hour", "B42: the versions are noted also when Podman gave no list of its images right after
   the build", "B42: a clean-up that began before a build ended leaves what was noted for its image", "B42: the plugin
   asks npm itself, at the build the user agreed to and not before" (`test/newest-tools.test.ts`)
+
+### B43
+
+The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-files.ts`; why it is built this way:
+[Security](../security.md#box-files)). The daemon opens, writes and removes no file of a box.
+
+- **One program in the box does all of it,** as the box's user (`1000:1000`), started by the one Podman argv
+  `podmanFilesArgv` makes, which holds the box's name and nothing else of a request. It imports only Node's own modules,
+  and starts nothing but the box's own `/usr/bin/tar` with fixed words (`pack`), which gets the names on its input.
+  The request comes on its input with its length in front; the answer is one line of JSON. It ends by itself after
+  `PROGRAM_MS`, Podman's run after `RUN_MS`, both within the time Paseo gives a call. Each call is a run of its own, so a
+  long transfer holds the box for no more than one part at a time (B32).
+- **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
+  begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
+  the rest, and *Cancel* ends between two calls. A call whose time (`PROGRAM_MS`) ends at one entry answers with those before it
+  (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
+  in it (`denied`). Uploads go one after the
+  other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
+  (`unread`). An archive is made within one call or not at all (`tooMuch`).
+- **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
+  not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
+  else runs nothing, whether Paseo checked the input or not.
+- **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
+  and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
+  without what they point to, and an archive holds a link as a link.
+- **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything: a file takes its
+  name by a hard link, which fails where something is, and only where the kernel or the file system allows none it looks and then
+  renames. What can't leave its folder is not left in both. A folder never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
+  by part, into a file of its own beside its place (`.agentbox-upload-…`) and takes its name in one step once it is whole, over a plain
+  file only with `replace`, which the app sends only for files its dialog named; what is to replace one is mode 0600 until then. An upload given up is removed at once, one cut off at
+  the next upload into that folder a day later.
+- **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
+  over `FILE_MAX_BYTES`.
+- **Claude's and Codex's own files** (`.claude*` and `.codex*` at the home's top) are neither listed nor read, changed, made or
+  taken as a new name, whichever of a request's names is one of them. A list says that some are there.
+- **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
+  it is kept. Names show on one line (`shown`), and a download is saved as `application/octet-stream` under a name of
+  `downloadName`; no client file but `client/box-files-transfer.ts` reaches for the page to pick or save one.
+- **The log** has one line for each finished or refused change (what, box, place, and why it was refused) and one when Podman failed,
+  never a name of a file.
+
+**Test:**
+
+- (`test/box-files.test.ts`, on real files, the program run as in the box)
+  - "B43: the program for a box's files is server/box-files.mjs as it is, and imports only Node's own modules"
+  - "B43: a folder's list has folders first, then by name, with kind, size and date; links and names that are no text are told apart"
+  - "B43: nothing follows a link: not the folder asked for, not one on the way, not the file, whatever is done"
+  - "B43: a deleted folder goes with all in it, but never with what a link in it points to"
+  - "B43: a file is read in parts, each from the same file as the first, and one that is no file is not opened"
+  - "B43: an upload shows under its name only once all of it is there, and takes a file's place only when asked to"
+  - "B43: a file made under the name while its upload ran stays, and the upload is refused without a rest"
+  - "B43: a part that does not follow the ones before it ends the upload, also one a link took the place of"
+  - "B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest"
+  - "B43: a new name never takes the place of what is there, for a file as for a folder"
+  - "B43: several entries are deleted or moved in one request, each on its own: what can't be stays and is named, and nothing takes another's place"
+  - "B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed"
+  - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
+  - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
+  - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
+  - "B43: an archive that takes too long is given up in time, without a rest"
+  - "B43: Claude's and Codex's own files in the home are not listed, read, changed, made or taken; elsewhere such names are files as any"
+  - "B43: the program answers once the whole request is there, without its input's end, and ends by itself in time"
+  - "B43: every request runs the same command in the box, as its user and from its top folder; a name is in no argument and no log line"
+  - "B43: a place is only one the box's record has, its home without a record too, and a box that is not there or does not run is told"
+  - "B43: the home is the box's own, asked for as the place whose Claude and Codex files are kept"
+  - "B43: what a box prints that is no answer is none, and why nothing ran is told from the box's state"
+  - "B43: a request that is not one of the form runs nothing, whether Paseo checked it or not"
+  - "B43: a file of the largest size goes both ways in full parts, a larger one is not read"
+- (`test/box-files.view.test.ts`)
+  - "B43: the places of a box lead to its folders, each with where it lies"
+  - "B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file"
+  - "B43: what a list leaves out is said, and an app that can't pick or save files says so instead of offering it"
+  - "B43: why nothing is shown stands in plain words, and only a box that is gone or stopped leads to Boxes"
+  - "B43: a name shows on one line without what would turn it round, and goes back to the box as it came"
+  - "B43: the way up ends at the places, and a folder is called as its place or by its name"
+  - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
+  - "B43: what is marked goes only to another folder of its place, and never into itself"
+  - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
+  - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
+  - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
+  - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
+  - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
+  - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
+  - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"
+  - "B43: a download gives nothing when a part is refused, is not the size the box said, or it is given up"
+  - "B43: each upload has a number of its own, in the form the box takes"
+- "B43: through the plugin, each call of the Files screen reaches the box it names, and one that names none runs nothing"
+  (`test/boxes-interface.test.ts`)
+- "B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind"
+  (`test/client.tree.test.ts`)
+- "B43 with a real Podman: files go into a box and out of it unchanged, as the box's user, and no link in it leads to the host's; also over Podman's socket" (`test/box-mode/files-of-a-box.test.ts`)

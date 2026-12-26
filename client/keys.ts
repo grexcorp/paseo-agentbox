@@ -7,6 +7,16 @@ export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
 export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
+/** What the Files screen reads of the boxes' files: a box's places, and the list of a folder in one. */
+export const BOX_FILES_KEY = ["agentbox", "box-files"];
+export const boxPlacesKey = (box: string) => [...BOX_FILES_KEY, box, "places"];
+export const boxFolderKey = (box: string, at: { place: string; path: readonly string[] } | null) => [
+  ...BOX_FILES_KEY,
+  box,
+  "folder",
+  at?.place ?? null,
+  ...(at?.path ?? []),
+];
 /** The setup checklist of the Boxes tab. */
 export const SETUP_KEY = ["agentbox", "setup"];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */

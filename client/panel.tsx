@@ -286,7 +286,7 @@ function ProjectPanel({
             (catalog.isError
               ? messageOf(catalog.error)
               : catalog.data && !catalog.data.fetchedAt
-                ? "The service list has not been read yet; refresh it below"
+                ? "The service list hasn't been read yet; refresh it below"
                 : null)
           }
           theme={theme}
