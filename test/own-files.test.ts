@@ -11,6 +11,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -646,6 +647,17 @@ test("B238 box mode: a read of the own Containerfile that Podman did not end in 
   assert.equal(await w.image.listImage(), ownImageName(OWN));
 });
 
+/** Podman lists one box, on an image that is none of the plugin's. */
+function oneBox(w: ReturnType<typeof world>): void {
+  const container = {
+    Names: [containerName("web")],
+    Labels: { [BOX_LABEL]: "web" },
+    State: "running",
+    ImageID: "f".repeat(64),
+  };
+  writeFileSync(join(w.run, "podman-ps.json"), JSON.stringify([container]));
+}
+
 /** The list while the own Containerfile cannot be read (`why` in the log), then once it was read and is not usable. */
 async function unreadThenUnusable(boxMode: boolean, why: string): Promise<void> {
   const w = world({ containerfile: OWN }, boxMode);
@@ -680,6 +692,46 @@ async function unreadThenUnusable(boxMode: boolean, why: string): Promise<void> 
   assert.deepEqual(await list(), [false, false]);
   assert.equal(w.logs.length, 1, w.logs.join("\n"));
 }
+
+test("B28 B76: an own Containerfile that is not there, or whose folder is closed, makes no box out of date either; one behind a link does", async () => {
+  const w = world({ containerfile: OWN });
+  const path = w.files.AGENTBOX_BOX_CONTAINERFILE!;
+  oneBox(w);
+  const current = async () => (await w.list.read()).boxes.map((box) => box.imageCurrent);
+  assert.deepEqual(await current(), [false], "its image is not the own one's");
+  renameSync(path, `${path}~`);
+  assert.deepEqual(await current(), [true]);
+  symlinkSync(`${path}~`, path);
+  assert.deepEqual(await current(), [false]);
+  rmSync(path);
+  renameSync(`${path}~`, path);
+  chmodSync(w.etc, 0);
+  try {
+    assert.deepEqual(await current(), [true]);
+  } finally {
+    chmodSync(w.etc, 0o755);
+  }
+  const line = `box list: the box image could not be read (own Containerfile ${path} is not there)`;
+  assert.deepEqual(w.logs, [line, line]);
+});
+
+test("B28 B76 box mode: once a build has made the plugin's image, the box list reads the own Containerfile with it, and the log tells of no failed read", async () => {
+  const w = world({ containerfile: OWN }, true);
+  oneBox(w);
+  rmSync(join(w.run, "podman-images"));
+  const current = async () => (await w.list.read()).boxes.map((box) => box.imageCurrent);
+  // Read while the image that reads it is not there, as after an update of the plugin.
+  assert.deepEqual(await current(), [false]);
+  const podman = w.command.podman.bind(w.command);
+  let during: boolean[] = [];
+  w.command.podman = async (argv, limits) => {
+    if (argv[0] === "build" && argv.some((arg) => arg.startsWith("--build-arg="))) during = await current();
+    return podman(argv, limits);
+  };
+  assert.equal((await w.build())?.state, "done");
+  assert.deepEqual(during, [false], "the image with the own additions is still to be made");
+  assert.deepEqual(w.logs, ["box image: build: done"]);
+});
 
 test("B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one that was read and is not usable does", () =>
   unreadThenUnusable(false, "cannot be read"));

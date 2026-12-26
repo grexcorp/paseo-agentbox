@@ -137,13 +137,12 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   assert.deepEqual(failing.logs, [`box image: build: failed (exit 125; last output: ${MARKER} | ${MARKER})`]);
 
   writeFileSync(join(dir, "podman-build"), "hang");
-  const builds = () => runs(dir).filter((r) => r.argv[0] === "build").length;
   // The limit passes once Podman builds, however long the steps before it take on this machine.
   const time = manualClock();
   const late = parts(env(dir), 300, undefined, undefined, time.clock);
   assert.deepEqual(late.image.build(), { ok: true });
   try {
-    await until(() => builds() === 2, "the second build started");
+    await until(() => builds(dir) === 2, "the second build started");
   } finally {
     time.advance(300);
   }
@@ -154,7 +153,7 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   const stopped = parts(env(dir));
   try {
     assert.deepEqual(stopped.image.build(), { ok: true });
-    await until(() => builds() === 3, "the third build started");
+    await until(() => builds(dir) === 3, "the third build started");
   } finally {
     // Also when the wait fails, so the stand-in that never ends does not outlive the test and hold the run open.
     stopped.command.stop();

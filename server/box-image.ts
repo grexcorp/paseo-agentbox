@@ -101,7 +101,7 @@ const CONTAINERFILE_NAME = OWN_CONTAINERFILE_NAME;
 export type ImageTarget =
   /** `own` the own Containerfile's text the own image is built from, null for none. */
   | { ok: true; image: string; own: string | null }
-  /** `unread`: the own Containerfile could not be read just now; else it was, and is not usable. */
+  /** `unread`: the own Containerfile could not be read just now; else it was, or its path is refused: not usable. */
   | { ok: false; failure: ImageJobFailure; detail: LogText; unread: boolean };
 
 /** The own Containerfile could not be read, so which image a box has to run from is not known (`BoxImage.currentId`). */
@@ -479,6 +479,8 @@ export class BoxImage {
         Object.keys(newest).length === 0 || (await this.store.built(image, newest, left));
       const plugin = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
       if (plugin.failure !== null) return { ...plugin, image: null };
+      // In box mode the image just made is the one the box list reads the own Containerfile with.
+      this.options.own?.forgetList();
       let noted = await noteBuilt(BOX_IMAGE);
       const target = await this.target(false, left);
       if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };

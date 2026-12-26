@@ -37,9 +37,12 @@ export const REFUSAL = Object.freeze({
   ownerUnknown: "owner cannot be checked on this system",
 } as const);
 
+/** How the refusal of a part a stat call refused begins (`cannotBeChecked`). */
+export const NOT_CHECKED = "cannot be checked";
+
 /** The refusal of a part a stat call refused, with its error code when that is a plain word. */
 export function cannotBeChecked(code: string): string {
-  return `cannot be checked (${/^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "unknown"})`;
+  return `${NOT_CHECKED} (${/^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "unknown"})`;
 }
 
 /** What is to be started: an absolute path, or a bare name looked up on `pathValue`. */

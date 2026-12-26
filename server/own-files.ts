@@ -7,7 +7,7 @@ import { logLine, outside, type LogText } from "./log-text";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { boxHomesOf, dataRootsOf, type HostProfile, type OwnFile } from "./host-profile";
 import { mountable, podmanOwnReadArgv } from "./podman-boxes";
-import { checkProgram } from "./program-check";
+import { checkProgram, NOT_CHECKED } from "./program-check";
 import { wallMs } from "./time";
 
 /*
@@ -149,8 +149,10 @@ export class OwnFiles {
     if (profile.kind === "refused") return fail(outside(profile.reason));
     let text: string;
     if (profile.kind === "host") {
-      const problem = await this.pathProblem(path, file !== "containerfile").catch(() => "cannot be checked");
-      if (problem !== null) return fail(outside(problem));
+      const problem = await this.pathProblem(path, file !== "containerfile").catch(() =>
+        notLooked("cannot be checked"),
+      );
+      if (problem !== null) return fail(outside(problem.why), null, problem.unread);
       const read = await readFile(path).catch(() => null);
       if (read === null) return fail(outside("cannot be read"), null, true);
       if (read.length > OWN_FILE_MAX_BYTES) return fail(outside(TOO_LARGE));
@@ -186,24 +188,34 @@ export class OwnFiles {
    * need not be). In box mode the starter's check outside
    * the namespace stands for it, and the box reads a copy.
    */
-  private async pathProblem(path: string, boxReads: boolean): Promise<string | null> {
-    if (!mountable(path)) return "is not an absolute path a box can mount";
+  private async pathProblem(path: string, boxReads: boolean): Promise<PathProblem | null> {
+    if (!mountable(path)) return refused("is not an absolute path a box can mount");
     const real = await realpath(path).catch(() => null);
-    if (real === null) return "is not there";
-    if (real !== path) return "is not reached without links";
+    if (real === null) return notLooked("is not there");
+    if (real !== path) return refused("is not reached without links");
     const closed = await closedProblem(path, this.options.daemonEnv, this.options.profile, this.options.dataDir);
-    if (closed !== null) return closed;
+    if (closed !== null) return refused(closed);
     const check = await checkProgram({ program: path, uid: process.getuid?.() });
     if (!check.ok) {
-      if (check.kind === "notFound") return "is not there";
-      return check.path === path ? check.reason : `${check.path} ${check.reason}`;
+      if (check.kind === "notFound") return notLooked("is not there");
+      const why = check.path === path ? check.reason : `${check.path} ${check.reason}`;
+      return check.reason.startsWith(NOT_CHECKED) ? notLooked(why) : refused(why);
     }
     if (boxReads) {
-      if (((await stat(path)).mode & 0o004) === 0) return "is not readable by others, as the box reads it";
+      if (((await stat(path)).mode & 0o004) === 0) return refused("is not readable by others, as the box reads it");
     }
     return null;
   }
 }
+
+/** Why a path may not be an own file; `unread` when that was not to be seen now, so what the file says is not known. */
+interface PathProblem {
+  why: string;
+  unread: boolean;
+}
+
+const refused = (why: string): PathProblem => ({ why, unread: false });
+const notLooked = (why: string): PathProblem => ({ why, unread: true });
 
 /**
  * Why `path` (links resolved) may not hold the admin's own files, or null: it is Paseo's home, the plugin's data

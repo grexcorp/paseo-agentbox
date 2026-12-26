@@ -577,9 +577,11 @@ registry is asked for it; the real Podman test builds so on a `localhost/` base)
 build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the present own image of the file's text now (in box mode read for the list at
-most every 30 s). While that file cannot be read (its helper container fails or gets no answer), which image is right
-is not known: no box is called out of date for it, and the log says so once; a file that was read and is not usable
-leaves no box up to date.
+most every 30 s, and anew once a build has made the plugin's image).
+While that file cannot be read (it is not there, its folder is closed, or its helper container fails or gets no answer),
+which image is right is not known: no box is called out of date for it, and the log says so once.
+A file that was read and is not usable, or whose path is refused, leaves no box up to date, and so does a plugin's image
+that is not there.
 Without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
 build dialog says so.
@@ -631,6 +633,9 @@ build dialog says so.
   seconds" (`test/own-files.test.ts`)
 - "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
   object" (`test/own-files.test.ts`)
+- "B28 B76: an own Containerfile that is not there, or whose folder is closed, makes no box out of date either; one
+  behind a link does", "B28 B76 box mode: once a build has made the plugin's image, the box list reads the own
+  Containerfile with it, and the log tells of no failed read" (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one
   that was read and is not usable does", "B28 B76 box mode: a helper container that cannot read the own Containerfile
   makes no box out of date, and the log says so once" (`test/own-files.test.ts`)
