@@ -24,7 +24,7 @@ import { serveAt } from "./unix-socket";
  * another ticket each chat's variables would differ, and Paseo would reload every one; a chat whose Claude process has
  * ended it never reloads, so that one's starts would be refused for good.
  *
- * Each side sends lines of JSON: the starter `{ ticket, took }`, with `late` when it gave up, the plugin `{ env }` or `{ refused }`, and later `{ end }`.
+ * Each side sends lines of JSON: the starter `{ ticket, took }`, with `gaveUp` when it starts nothing, the plugin `{ env }` or `{ refused }`, and later `{ end }`.
  */
 
 /** The socket's name in the plugin's data folder, which no box mounts. */
@@ -209,7 +209,7 @@ export class AgentStarts {
       }
       asked = true;
       late();
-      const { ticket, took, late: gaveUp } = questionIn(line.slice(0, end));
+      const { ticket, took, gaveUp } = questionIn(line.slice(0, end));
       if (gaveUp) {
         const of = this.tickets.get(ticket);
         if (of && took) this.sayWhenSlow(of.start.agentId, took, null);
@@ -259,18 +259,18 @@ export class AgentStarts {
   }
 }
 
-function questionIn(line: string): { ticket: string; took: Took | null; late: boolean } {
+function questionIn(line: string): { ticket: string; took: Took | null; gaveUp: boolean } {
   try {
-    const { ticket, took, late } = JSON.parse(line) as Partial<Record<string, unknown>> & {
+    const { ticket, took, gaveUp } = JSON.parse(line) as Partial<Record<string, unknown>> & {
       took?: Record<string, unknown>;
     };
     const known = STEPS.every((step) => Number.isSafeInteger(took?.[step]) && Number(took?.[step]) >= 0);
     return {
       ticket: typeof ticket === "string" ? ticket : "",
       took: known ? (took as Took) : null,
-      late: late === true,
+      gaveUp: gaveUp === true,
     };
   } catch {
-    return { ticket: "", took: null, late: false };
+    return { ticket: "", took: null, gaveUp: false };
   }
 }

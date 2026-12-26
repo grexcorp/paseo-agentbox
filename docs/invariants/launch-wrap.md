@@ -442,8 +442,9 @@ user's Podman service leaves pasta running (`KillMode=process`).
 After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
 `no-network` in the box's state folder, ends with its sentence and starts no session, and never stops or restarts the
 box; a look that fails refuses nothing, but an agent's start that is out of time by then ends (S13). `podman start` and
-the look each have two minutes: past them Podman is told to end and not waited for, as it heeds no signal while it
-brings a box up; a start that got no answer to `podman start` ends with a sentence that says so. The box list shows a running box with the mark as *No network*. A start that finds
+the look each have two minutes: past them Podman is told to end. An agent's start does not wait for that, as Podman heeds
+no such signal while it brings a box up; any other does after `podman start`, as a terminal's end would end Podman with it
+(SIGHUP), in the middle of the start. A start that got no answer to `podman start` ends with a sentence that says so. The box list shows a running box with the mark as *No network*. A start that finds
 a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
 
 **Test:**
@@ -461,7 +462,8 @@ a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
 - "B154: podman start runs through the words of the wrap, the session itself does not", "B154: a running box without a
   route starts no session: the one sentence, the mark, and nothing done to the box", "B154: a box with an IPv4 or only an
   IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark", "OS9: a Podman that brings
-  the box up and heeds no signal holds no start past its time; the plugin hears what an agent's waited for", "OS9: a look
+  the box up and heeds no signal holds no agent's start past its time, and the plugin hears what it waited for; a
+  terminal's waits for its end, which would else end Podman too", "OS9: a look
   at the box's network that gives no answer in its time refuses no start, a terminal's or an agent's"
   (`test/own-starter.test.ts`)
 - "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is

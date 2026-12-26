@@ -72,7 +72,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  * 2d. An agent's process (`--ask`, invariant S13) asks the plugin for the variables the plugin sets, as they are now
  *    (server/agent-starts.ts), and takes them in place of those its environment holds, which are of the time the chat
  *    was opened. Up to that answer all its steps share one end (`AGENT_START_MS`), and it says how long each took, also when
- *    it gives up there. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
+ *    it gives up there or the box does not start. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
  *    told to end over it, the starter ends the session as for a signal, and itself with 0: for Paseo a process that
  *    ended at rest, not one that crashed.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
@@ -134,7 +134,7 @@ const ASK_MS = 35_000;
 export const AGENT_START_MS = 100_000;
 /** What of it stays for the steps after the wait for a *Set Up Again* or *Restart*: the box may have to be started then. */
 const AFTER_SWAP_MS = 20_000;
-/** How long the starter tries to tell the plugin that it gave up. */
+/** How long the starter tries to tell the plugin that it starts nothing. */
 const TELL_MS = 1_000;
 
 /** The mode of the own starter and the neutral start file, as the plugin and box mode's setup write them. */
@@ -519,14 +519,25 @@ const next = (name) => {
 };
 /** The starter's line to the plugin (server/agent-starts.ts). */
 const question = (more) => JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "", took, ...more }) + "\\n";
-/** Starts nothing, as it took too long; an agent's starter tells the plugin first, whose log then has what took how long. */
-async function late(key) {
+/**
+ * Calls \`over\` after \`ms\`, or at the start's end where that comes first. A timer may fire a little early, so then the
+ * end has come, whatever the clock still leaves.
+ */
+function within(ms, over) {
+  const rest = left();
+  return setTimeout(() => {
+    if (rest <= ms) endsAt = Math.min(endsAt, performance.now());
+    over();
+  }, Math.max(0, Math.min(ms, rest)));
+}
+/** Starts nothing; an agent's starter tells the plugin first, whose log then has what took how long. */
+async function giveUp(key) {
   next(null);
   if (isAgent)
     await new Promise((resolve) => {
       const socket = connect(options.ask);
       setTimeout(resolve, TELL_MS);
-      socket.on("connect", () => socket.end(question({ late: true })));
+      socket.on("connect", () => socket.end(question({ gaveUp: true })));
       socket.on("error", resolve);
       socket.on("close", resolve);
       socket.resume();
@@ -583,8 +594,7 @@ const parentGone = () => {
   const since = Date.now();
   if (job !== null) say("swapping");
   while (job !== null) {
-    if (job === "alone" || Date.now() - since > SWAP_WAIT_MS) fail("busy");
-    if (left() < AFTER_SWAP_MS) await late("busy");
+    if (job === "alone" || Date.now() - since > SWAP_WAIT_MS || left() < AFTER_SWAP_MS) await giveUp("busy");
     if (parentGone()) quit();
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
     job = jobNow();
@@ -620,17 +630,19 @@ next("start");
 
 /**
  * Runs a program to its end: its status and output, or its error. One that takes longer than \`ms\`, or than is left of the
- * start, is \`late\`: it is told to end but not waited for, as Podman heeds that only once the box is up.
+ * start, is \`late\`: it is told to end but not waited for, as Podman heeds that only once the box is up; \`over\` is its
+ * end.
  */
 function run(program, args, ms) {
   return new Promise((resolve) => {
     const child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", "pipe", "ignore"] });
     let stdout = "";
-    child.stdout.setEncoding("utf8").on("data", (text) => (stdout = (stdout + text).slice(0, 1 << 20)));
-    const limit = setTimeout(() => {
+    // None where the program could not be started for want of file descriptors.
+    child.stdout?.setEncoding("utf8").on("data", (text) => (stdout = (stdout + text).slice(0, 1 << 20)));
+    const limit = within(ms, () => {
       child.kill("SIGTERM");
-      resolve({ late: true });
-    }, Math.min(ms, left()));
+      resolve({ late: true, over: new Promise((ended) => child.on("close", ended)) });
+    });
     const ended = (how) => {
       clearTimeout(limit);
       resolve(how);
@@ -643,18 +655,23 @@ function run(program, args, ms) {
 // 2. The box runs, or is started; a box that does not start starts nothing.
 // Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
 const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
-if (left() <= 0) await late("slow");
+if (left() <= 0) await giveUp("slow");
 const started = await run(starter, startArgs, STEP_MS);
-if (started.late) await late("slow");
+if (started.late) {
+  // Paseo starts a terminal's process as the leader of its session: once that ends, the kernel sends its programs
+  // SIGHUP, which would end Podman in the middle of the start. An agent's is no leader.
+  if (!isAgent) await started.over;
+  await giveUp("slow");
+}
 if (started.error?.code === "ENOENT") fail("podman");
-if (started.status !== 0) fail("start");
+if (started.status !== 0) await giveUp("start");
 next("network");
 
 // 2b. The box's network, by its routes: pasta gone leaves none but the loopback's (/proc/net/route names the interface
 // first, /proc/net/ipv6_route last).
 const ROUTES_SCRIPT = 'cat /proc/net/route && { cat /proc/net/ipv6_route 2>/dev/null || :; }';
 const routes = await run(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", ROUTES_SCRIPT], LOOK_MS);
-if (left() <= 0) await late("slow");
+if (left() <= 0) await giveUp("slow");
 if (routes.status === 0) {
   const lost = !routes.stdout.split("\\n").some((line) => {
     const fields = line.trim().split(/\\s+/);
@@ -666,7 +683,7 @@ if (routes.status === 0) {
     if (lost) writeFileSync(mark, "", { mode: 0o600 });
     else rmSync(mark, { force: true });
   } catch {}
-  if (lost) fail("noNetwork");
+  if (lost) await giveUp("noNetwork");
 }
 next(null);
 
@@ -678,7 +695,7 @@ let endNow = () => {};
 function askPlugin() {
   return new Promise((resolve) => {
     const socket = connect(options.ask);
-    const limit = setTimeout(() => socket.destroy(), Math.min(ASK_MS, left()));
+    const limit = within(ASK_MS, () => socket.destroy());
     const answered = (answer) => {
       clearTimeout(limit);
       resolve(answer);

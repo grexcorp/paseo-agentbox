@@ -312,16 +312,17 @@ test("OS2: a start that waits for a swap goes on by the box's mark when the daem
   assert.deepEqual(b.runs(), []);
 });
 
-/** What an agent's starter asks: a socket that takes its line and answers with no variables. */
-async function plugin(t: TestContext, b: Box) {
+/** What an agent's starter asks: a socket that takes its line and answers with no variables, or not at all. */
+async function plugin(t: TestContext, b: Box, answers = true) {
   const lines: string[] = [];
   const server = createServer((client) =>
     client.setEncoding("utf8").on("data", (line: string) => {
       lines.push(line);
-      client.on("error", () => undefined).write(`${JSON.stringify({ env: {} })}\n`);
+      client.on("error", () => undefined);
+      if (answers) client.write(`${JSON.stringify({ env: {} })}\n`);
     }),
   );
-  const ask = join(b.dir, "starts.sock");
+  const ask = join(b.dir, answers ? "starts.sock" : "silent.sock");
   await new Promise<void>((resolve) => server.listen(ask, resolve));
   t.after(() => server.close());
   return { ask, lines };
@@ -357,12 +358,16 @@ test("S13: an agent's start ends with the reason before Paseo gives up on it, be
   const terminal = background(other, argv(other, ["true"]));
   assert.equal(await ended(terminal.child), 0, terminal.stderr());
 
-  // A swap that goes on until too little is left to start the box.
-  writeFileSync(join(over.state, "job"), `${ME} swap`);
-  const waits = background(over, argv(over, ["true"], { ask }));
+  // A swap that goes on until too little is left to start the box: here from the beginning, 1 s short of the 20 s kept.
+  const swapped = boxWith([`const AGENT_START_MS = ${AGENT_START_MS};`, "const AGENT_START_MS = 19000;"]);
+  const swap = await plugin(t, swapped);
+  writeFileSync(join(swapped.state, "job"), `${ME} swap`);
+  const waits = background(swapped, argv(swapped, ["true"], { ask: swap.ask }));
+  t.after(() => waits.child.kill("SIGKILL"));
   assert.equal(await ended(waits.child), 1);
   assert.equal(waits.stderr(), said("swapping", "busy"));
-  rmSync(join(over.state, "job"));
+  const { gaveUp, took } = JSON.parse(swap.lines.join("")) as { gaveUp: boolean; took: Record<string, number> };
+  assert.ok(gaveUp && took.box! < 15_000, "it does not wait on until its time is over");
 
   writeFileSync(join(over.state, CREATING_FILE), ME);
   const first = background(over, argv(over, ["true"], { ask }));
@@ -372,21 +377,72 @@ test("S13: an agent's start ends with the reason before Paseo gives up on it, be
   assert.equal(await ended(first.child), 0, first.stderr());
 });
 
-test("OS9: a Podman that brings the box up and heeds no signal holds no start past its time; the plugin hears what an agent's waited for", async (t) => {
+test("OS9: a Podman that brings the box up and heeds no signal holds no agent's start past its time, and the plugin hears what it waited for; a terminal's waits for its end, which would else end Podman too", async (t) => {
   const b = boxWith(["const STEP_MS = 120000;", "const STEP_MS = 1000;"]);
   const { ask, lines } = await plugin(t, b);
   const hold = join(b.dir, "podman-start-hold");
   t.after(() => rmSync(hold, { force: true }));
   for (const name of [hold, join(b.dir, "podman-start-stubborn")]) writeFileSync(name, "");
-  for (const over of [{}, { ask }]) {
-    const hung = background(b, argv(b, ["true"], over));
-    assert.equal(await ended(hung.child), 1);
-    assert.equal(hung.stderr(), said("slow"));
-    assert.deepEqual(sessions(b), []);
-  }
-  const [told, ...more] = lines.map((line) => JSON.parse(line) as { late: boolean; took: Record<string, number> });
-  assert.deepEqual([told?.late, told?.took.network, more], [true, 0, []]);
+  const since = Date.now();
+  const hung = background(b, argv(b, ["true"], { ask }));
+  assert.equal(await ended(hung.child), 1);
+  assert.equal(hung.stderr(), said("slow"));
+  assert.deepEqual(sessions(b), []);
+  const [told, ...more] = lines.map((line) => JSON.parse(line) as { gaveUp: boolean; took: Record<string, number> });
+  assert.deepEqual([told?.gaveUp, told?.took.network, more], [true, 0, []]);
   assert.ok(told!.took.start! >= 1000, JSON.stringify(told));
+
+  const terminal = background(b, argv(b, ["true"]));
+  t.after(() => terminal.child.kill("SIGKILL"));
+  await waitAsLongAgain(Date.now() - since, { times: 2 });
+  assert.deepEqual([terminal.child.exitCode, terminal.stderr()], [null, ""]);
+  rmSync(hold);
+  assert.equal(await ended(terminal.child), 1);
+  assert.equal(terminal.stderr(), said("slow"));
+  assert.deepEqual(sessions(b), []);
+});
+
+test("S13: an agent's start whose time ends in the look at the network or in its question goes no further and says so, also when the timer fires just before the end", async (t) => {
+  const b = boxWith(
+    [`const AGENT_START_MS = ${AGENT_START_MS};`, "const AGENT_START_MS = 1500;"],
+    ["Math.max(0, Math.min(ms, rest))", "Math.max(0, Math.min(ms, rest) - 50)"],
+  );
+  const { ask, lines } = await plugin(t, b);
+  // The look at the network reads its answer here, and none comes.
+  const routes = join(b.dir, "podman-routes");
+  assert.equal(spawnSync("mkfifo", [routes]).status, 0);
+  const look = background(b, argv(b, ["true"], { ask }));
+  assert.equal(await ended(look.child), 1);
+  assert.equal(look.stderr(), said("slow"));
+  assert.deepEqual(
+    lines.map((line) => (JSON.parse(line) as { gaveUp?: boolean }).gaveUp),
+    [true],
+    "it asks for nothing any more",
+  );
+  rmSync(routes);
+  const question = background(b, argv(b, ["true"], { ask: (await plugin(t, b, false)).ask }));
+  assert.equal(await ended(question.child), 1);
+  assert.equal(question.stderr(), said("slow"));
+  assert.deepEqual(sessions(b), []);
+});
+
+test("S13: the plugin hears how long an agent's start took also when the box does not start or has no network", async (t) => {
+  const b = box();
+  const { ask, lines } = await plugin(t, b);
+  for (const [file, text, key] of [
+    ["podman-routes", "lo\t0\t0\t3\t0\t0\t0\t0\t0\t0\t0\n", "noNetwork"],
+    ["podman-fail", "start\n", "start"],
+  ] as const) {
+    lines.length = 0;
+    writeFileSync(join(b.dir, file), text);
+    const start = background(b, argv(b, ["true"], { ask }));
+    assert.equal(await ended(start.child), 1);
+    assert.equal(start.stderr(), said(key));
+    assert.deepEqual(
+      lines.map((line) => (JSON.parse(line) as { gaveUp?: boolean }).gaveUp),
+      [true],
+    );
+  }
 });
 
 test("OS9: a look at the box's network that gives no answer in its time refuses no start, a terminal's or an agent's", async (t) => {

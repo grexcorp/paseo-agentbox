@@ -66,6 +66,8 @@ An agent's start is no request of the plugin's, but has a caller that gives up a
 The own starter once gave each of its steps two minutes of its own, so a slow Podman ended in an error of Paseo's without a
 reason. All its steps now share one end (`AGENT_START_MS` in `server/own-starter.ts`, S13), and no step begins past it. A
 program told to end is not waited for: `spawnSync` with a `timeout` waits until it has ended, and Podman holds SIGTERM back.
+A timer may fire up to a millisecond before the clock says so, so what ended a step is told by the timer that fired, not by
+another look at the clock.
 
 **Covered by:**
 

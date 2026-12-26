@@ -322,7 +322,7 @@ test("S13: a start that took long has one log line with what took how long, also
   for (const ticket of [shop.env[TICKET_ENV], "unknown"])
     await new Promise<void>((resolve, reject) => {
       const took = { box: 0, start: 99_600, network: 0 };
-      const client = connect(paseo.socket, () => client.end(`${JSON.stringify({ ticket, took, late: true })}\n`));
+      const client = connect(paseo.socket, () => client.end(`${JSON.stringify({ ticket, took, gaveUp: true })}\n`));
       client.on("data", (answer) => reject(new Error(String(answer)))).on("close", () => resolve());
     });
   assert.deepEqual(paseo.logs, [

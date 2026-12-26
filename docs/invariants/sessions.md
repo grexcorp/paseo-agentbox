@@ -440,8 +440,9 @@ answer: for the wait for a *Set Up Again* or *Restart* (OS2), which ends 20 s so
 `podman start`, the look at the box's network and the question to the plugin; no step begins past the end. A creation the
 start waited for (OS7) comes on top, as it takes minutes and the message then still arrives. A terminal or command has no
 such end.
-The starter tells the plugin how long each of its steps took, also when it gives up, and a start of more than
-`SLOW_START_MS` (10 s) has one log line with them, unless the plugin does not know the chat or does not answer at all.
+The starter tells the plugin how long each of its steps took, also when it gives up or the box does not start or has no
+network, and a start of more than `SLOW_START_MS` (10 s) has one log line with them, unless the plugin does not know the
+chat or does not answer at all.
 Where the socket cannot be served, a chat keeps the variables of its open, the log says so, and S11 has Paseo reload it.
 
 **Test:**
@@ -460,4 +461,7 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
 - "S13: the plugin's answer replaces the plugin's own variables and no others, and each only in the form of the table",
   "S13: an agent's start ends with the reason before Paseo gives up on it, begins no step past its end and leaves room for
   the box's start after a swap; the wait for the box's creation comes on top",
-  "S13: an agent's starter tells the plugin how long each of its steps took" (`test/own-starter.test.ts`)
+  "S13: an agent's start whose time ends in the look at the network or in its question goes no further and says so, also
+  when the timer fires just before the end", "S13: an agent's starter tells the plugin how long each of its steps took",
+  "S13: the plugin hears how long an agent's start took also when the box does not start or has no network"
+  (`test/own-starter.test.ts`)
