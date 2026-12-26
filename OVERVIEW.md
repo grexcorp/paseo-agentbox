@@ -114,7 +114,7 @@ What is loaded for the box image, and when, stands under *Setup* above.
 - The login of Claude or Codex lies in the box, unless Claude runs through a gateway.
 - Without box mode an agent can get past its box through what Paseo runs in the project's folder ([what that
   is](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md#boxes-what-paseo-runs-on-the-host)).
-- Without box mode every box can read the files attached in Paseo, of all projects.
+- A box can't list the files attached in Paseo for other projects, but it can read one whose path it knows.
 - The choice of services per project is a boundary only because the boxes keep the agents apart
   ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 

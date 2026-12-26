@@ -1,15 +1,15 @@
 // Invariants B30 and B47 with a real rootless Podman: *Set Up Again* (`BuiltInBoxes.renew`) stops the old container and
 // puts it aside, starts the new one on the same ports and home and only then removes the old one; a new one that does not
 // start, as another program holds one of its preview ports, brings the old one back. A forced *Restart* lets the programs
-// in the box end by themselves first. The image is a stand-in for the plugin's. The renames and the list of a box's
+// in the box end by themselves first. A box made so opens a file attached in Paseo only by its path (B29). The image is a stand-in for the plugin's. The renames and the list of a box's
 // containers are also run over Podman's socket, as in box mode. Fails, never skips, without Podman. Not part of
 // `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ownImageName } from "../../server/box-image";
 import {
   asideName,
@@ -30,6 +30,7 @@ import { buildStandIn, LIMIT_MS, madeBox, removeAll } from "./made-box";
 
 const NAME = `b213-${process.pid}`;
 const FORCED = `b254-${process.pid}`;
+const ATTACHED = `b193-${process.pid}`;
 /** The stand-in's tag, one of this run's own in the form `podmanRunArgv` takes. */
 const IMAGE = ownImageName(`b213 ${process.pid}`);
 let base = "";
@@ -42,7 +43,7 @@ before(() => {
 
 after(() => {
   service?.kill("SIGTERM");
-  removeAll(base, IMAGE, [NAME, FORCED]);
+  removeAll(base, IMAGE, [NAME, FORCED, ATTACHED]);
 });
 
 /** The id and state of the container `name`. */
@@ -173,4 +174,23 @@ test("B47 with a real Podman: a forced Restart lets a program in the box write i
     assert.equal(inspect(containerName(FORCED)), id, "the same container, running");
     assert.ok(onlyIdles(sh("podman", [...podmanProcessesArgv(FORCED)])), "nothing else runs in it");
   }
+});
+
+test("B29 with a real Podman: outside box mode a box opens a file attached in Paseo by its path, and can't list what else is attached", async () => {
+  const uploads = join(base, ATTACHED, "paseo", "uploads");
+  const file = join(uploads, "upload_1", "note.txt");
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "attached\n");
+  // As Paseo makes them with the usual umask.
+  for (const folder of [uploads, dirname(file)]) chmodSync(folder, 0o755);
+  chmodSync(file, 0o644);
+  await madeBox(base, ATTACHED, IMAGE);
+  const inBox = (...argv: string[]) =>
+    spawnSync("podman", ["exec", "--user=1000:1000", containerName(ATTACHED), ...argv], { encoding: "utf8" });
+  const read = inBox("cat", file);
+  assert.equal(read.stdout, "attached\n", read.stderr);
+  const listed = inBox("ls", uploads);
+  assert.notEqual(listed.status, 0, listed.stdout);
+  assert.match(listed.stderr, /Permission denied/);
+  assert.deepEqual(readdirSync(uploads), ["upload_1"], "the daemon still lists it");
 });

@@ -323,8 +323,8 @@ box mode its check *Box mode* is yellow while the host's files are older than th
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
 boxes no project's folder names (the box `none` as *Shared box*, used by what starts without a project), left out
 while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
-there reads it again; left of it stands *Update All…* while there is a box and no such run is under way
-([Setup](setup.md#update-boxes)).
+there reads it again; left of it stands *Update All…* while there is a box it can update and no such run builds or
+updates one ([Setup](setup.md#update-boxes)).
 
 While *Update All* is under way a section *Updates* stands above the boxes, with one row: that the image is built, then how
 far it is (*12 of 41 updated, 3 waiting*), *Stop Waiting*, and opened which boxes are in use and which can't be
@@ -437,11 +437,12 @@ instead, never a clear.
 - `agentbox.boxes`, no input: the box list, read anew for each call, with what the tab's setup needs beside it (every
   field: `boxesRpc` in `shared/rpc.ts`), and `jobs`: the box actions under way and those that ended in the last 10
   minutes ([how long and how many](setup.md#boxes)), an update only while it runs or when it ended `done`, and not the stop of
-  an idle box that found it in use. A job's `state` is
+  an idle box that found it in use. One that ended while the answer was put together still runs in it, as `boxes` may show its
+  box halfway. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
-  field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
+  Podman refused. `updates` is what waits for an update, the last *Update All*, the boxes that can't be updated and each
+  box's failed update (every field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
 - `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
@@ -456,7 +457,7 @@ instead, never a clear.
 
 - `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
   name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
-  box waits already or an *Update All* is under way, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
+  box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
   box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notSaved` (the plugin
   could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.

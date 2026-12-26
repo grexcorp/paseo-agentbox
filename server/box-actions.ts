@@ -108,12 +108,22 @@ export interface BoxActionsOptions {
 export class BoxActions {
   /**
    * The latest job of each box, under way or finished; finished ones in the order they ended. `marked`: for a creation
-   * in built-in mode, once its creation mark is written or the box is there without one (null), or why neither.
+   * in built-in mode, once its creation mark is written or the box is there without one (null), or why neither. `began`:
+   * the job as it began. `nth`: its place among the jobs that ended, null while it is under way.
    */
   private readonly jobs = new Map<
     string,
-    { job: BoxJob; done: Promise<void>; marked: Promise<BoxOutcome | null>; project: string | null; idle: boolean }
+    {
+      job: BoxJob;
+      began: BoxJob;
+      nth: number | null;
+      done: Promise<void>;
+      marked: Promise<BoxOutcome | null>;
+      project: string | null;
+      idle: boolean;
+    }
   >();
+  private ended = 0;
   private readonly now: () => number;
 
   constructor(private readonly options: BoxActionsOptions) {
@@ -293,6 +303,7 @@ export class BoxActions {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
       Object.assign(job, { state, reason, ...port, endedAt: new Date(this.now()).toISOString() });
+      entry.nth = ++this.ended;
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
         result.kind === "failed" && result.failure === "refused"
@@ -307,7 +318,7 @@ export class BoxActions {
       this.trim();
       ended?.({ ...job }, result, entry.idle);
     });
-    const entry = { job, done, marked, project, idle: how === "idle" };
+    const entry = { job, began: { ...job }, nth: null as number | null, done, marked, project, idle: how === "idle" };
     this.jobs.delete(job.name);
     this.jobs.set(job.name, entry);
     this.trim();
@@ -328,14 +339,23 @@ export class BoxActions {
     return forStart && end?.failure === "nameTaken" ? { kind: "done" } : end;
   }
 
+  /** How many jobs have ended so far: what `list` takes as the moment a box list was read. */
+  get ends(): number {
+    return this.ended;
+  }
+
   /**
    * The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies;
    * without an update that ended other than done: the queue of updates says that the box waits or why it failed; and without
    * the stop of an idle box a session kept (`stopIdle`).
+   * `since`: the jobs ended (`ends`) before the box list was read that they stand beside. One that ended after that is
+   * under way as that list sees it, whatever it came to: the list may show its box halfway. By this count and not by the
+   * host's clock, which may be set back (B19).
    */
-  list(): BoxJob[] {
+  list(since: number = this.ended): BoxJob[] {
     this.trim();
     return [...this.jobs.values()]
+      .map(({ job, began, nth, idle }) => ({ job: nth === null || nth <= since ? job : began, idle }))
       .filter(({ job }) => job.action !== "update" || job.state === "running" || job.state === "done")
       .filter(({ job, idle }) => !(idle && job.state === "inUse"))
       .map(({ job }) => ({ ...job }));

@@ -40,7 +40,7 @@ with the projects](../setup.md#box-mode-built-in-boxes).
 - Paseo itself runs as you, and it runs Git and other programs in the project's folder. What an agent leaves there can
   so run on your computer, outside its box, and reach everything you can ([what runs
   there](../limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes this.
-- Every box can read the files attached in Paseo, of all projects.
+- A box can't list the files attached in Paseo for other projects, but it can read one whose path it knows.
 - An agent can still damage its own project. Keep it in Git, with a copy elsewhere.
 
 ## Boxes and Agent Vault

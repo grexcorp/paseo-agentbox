@@ -57,8 +57,8 @@ You can start with boxes alone and add the rest when you need it:
 <img alt="Three projects, each in its own box, send requests with a session to the Agent Vault proxy. The proxy adds the real token and passes them on to the services." src="https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/docs/images/how-it-works.svg">
 
 - **The boxes keep the projects apart, and the choice of services per project holds only as far as they do.** Without
-  box mode an agent can leave something in its project that Paseo then runs on your computer, outside the box, and every
-  box can read the files attached in Paseo, of all projects. Where an agent must not get out, use box mode
+  box mode an agent can leave something in its project that Paseo then runs on your computer, outside the box. Where an
+  agent must not get out, use box mode
   ([Separation](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 - **Containers share your computer's kernel.** That is a choice, with its price: [why no virtual
   machine](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/why.md).

@@ -48,7 +48,7 @@ import {
 } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { createHost, WRAP_HOOKS, workspace } from "./fake-host";
-import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import {
   BUILT_IN_REFUSED,
   NEUTRAL_START_FILE,
@@ -1041,11 +1041,7 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
 
 /** How often the stand-in Podman of the runtime folder `run` was started with `first` as its first argument. */
 const podmanStarts = (run: string, first: string): number =>
-  existsSync(join(run, "podman-runs"))
-    ? readFileSync(join(run, "podman-runs"), "utf8")
-        .split("\n")
-        .filter((line) => line !== "" && (JSON.parse(line) as { argv: string[] }).argv[0] === first).length
-    : 0;
+  notes<{ argv: string[] }>(join(run, "podman-runs")).filter(({ argv }) => argv[0] === first).length;
 
 test("LW3 B150: in box mode a failed image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from the tab the next tick creates the neutral box", async (t) => {
   const root = tempDir("av-lw-build-");
@@ -1577,12 +1573,7 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
     ["wrap", "podman", "image", "infisical", "proxy", "agentTools", "adminGroup", "gitIdentity", "boxMode"],
   );
   assert.equal(lines.find((l) => l.check === "podman")?.light, "green");
-  const runs = existsSync(join(run, "podman-runs"))
-    ? readFileSync(join(run, "podman-runs"), "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => (JSON.parse(line) as { argv: string[] }).argv.slice(0, 2).join(" "))
-    : [];
+  const runs = notes<{ argv: string[] }>(join(run, "podman-runs")).map(({ argv }) => argv.slice(0, 2).join(" "));
   assert.ok(runs.length > 0, "the image was read");
   for (const argv of runs) assert.match(argv, /^image (exists|inspect)$/, "the checklist only reads Podman");
 

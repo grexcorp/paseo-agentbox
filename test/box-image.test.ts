@@ -17,9 +17,10 @@ import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { boxesRpc } from "../shared/rpc";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
+import type { Clock } from "../server/time";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
@@ -35,12 +36,7 @@ const runDir = () => tempDir("av-image-");
 const env = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8", HOME: "/root" });
 
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
-  const file = join(dir, "podman-runs");
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
+  return notes(join(dir, "podman-runs"));
 }
 
 function parts(
@@ -48,9 +44,10 @@ function parts(
   timeoutMs?: number,
   dataDir = join(tempDir("av-image-data-"), "agentbox"),
   now?: () => number,
+  clock?: Clock,
 ) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime({ clock }) });
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs, now });
   return { image, command, logs, dataDir };
@@ -140,8 +137,15 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   assert.deepEqual(failing.logs, [`box image: build: failed (exit 125; last output: ${MARKER} | ${MARKER})`]);
 
   writeFileSync(join(dir, "podman-build"), "hang");
-  const late = parts(env(dir), 300);
+  // The limit passes once Podman builds, however long the steps before it take on this machine.
+  const time = manualClock();
+  const late = parts(env(dir), 300, undefined, undefined, time.clock);
   assert.deepEqual(late.image.build(), { ok: true });
+  try {
+    await until(() => builds(dir) === 2, "the second build started");
+  } finally {
+    time.advance(300);
+  }
   await late.image.settled();
   assert.equal((await late.image.read())?.job?.reason, "timed out");
   assert.deepEqual(late.logs, ["box image: build: failed (timeout after 300 ms)"]);
@@ -149,7 +153,7 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   const stopped = parts(env(dir));
   try {
     assert.deepEqual(stopped.image.build(), { ok: true });
-    await until(() => runs(dir).filter((r) => r.argv[0] === "build").length === 3, "the third build started");
+    await until(() => builds(dir) === 3, "the third build started");
   } finally {
     // Also when the wait fails, so the stand-in that never ends does not outlive the test and hold the run open.
     stopped.command.stop();

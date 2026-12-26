@@ -18,11 +18,15 @@ the list from before (`catalogRpc` in `server/plugin.ts`).
 
 An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
 never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
+An own Containerfile that could not be read has one too in the box list (`CONTAINERFILE_UNREAD`, `server/box-image.ts`),
+so no box is called out of date for it (B28).
 
 **Covered by:**
 
 - LW2: "B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman
   isn't answering, also when the start's own time ends first; the next start asks anew" (`test/setup-checklist.test.ts`)
+- B28: "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one
+  that was read and is not usable does" (`test/own-files.test.ts`)
 - SC6: "right after a start with the job here and a listen target, setting the token waits for the first bind and
   stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
 - the request model (`test/sb-request.model.test.ts`), which sets the token right at each start

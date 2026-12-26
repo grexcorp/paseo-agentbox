@@ -32,7 +32,7 @@ export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
-/** The label of a throwaway container of the plugin (`hostHelper`), so one Podman never started is found again. */
+/** The label of the plugin's throwaway containers (`hostHelper`, `podmanReadyArgv`), so one never started is found again. */
 export const HELPER_LABEL = "paseo-agentbox.helper";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
@@ -951,7 +951,8 @@ export function podmanRemoveImageArgv(id: string): PodmanArgv {
 
 /**
  * A throwaway container of `image` in a box's user namespace that only ends: the first one of an image has Podman
- * rewrite the owners of all its files (`storage-chown-by-maps`, some GB), which it keeps for every box after it. Pure.
+ * rewrite the owners of all its files (`storage-chown-by-maps`, some GB), which it keeps for every box after it. With
+ * the helpers' label, so one that Podman made after its call had ended goes with them. Pure.
  */
 export function podmanReadyArgv(image: string): PodmanArgv {
   if (!boxImageName(image)) throw new Error("not a box image");
@@ -961,6 +962,7 @@ export function podmanReadyArgv(image: string): PodmanArgv {
     "--pull=never",
     "--network=none",
     "--http-proxy=false",
+    `--label=${HELPER_LABEL}`,
     BOX_USERNS,
     `--user=${BOX_USER}`,
     "--cap-drop=all",
@@ -1168,10 +1170,10 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers but for those *Set Up Again*
  * put aside (`asideName`), which are neither. Output that is not a JSON
  * array gives no list. Never throws; names no part of the output itself. `image` is the id of the image boxes
- * start from now (`BoxImage.currentId`), or null when that cannot be told: then none is up to date. A box's previews are its ports' addresses
- * at `base` (the host profile's `preview`).
+ * start from now (`BoxImage.currentId`), null when no box is up to date, or undefined while that is not known: then none is
+ * called out of date. A box's previews are its ports' addresses at `base` (the host profile's `preview`).
  */
-export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null): BoxList {
+export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null | undefined): BoxList {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -1200,9 +1202,10 @@ function putAside(container: unknown): boolean {
 
 /**
  * One container as a box entry, or null when it is not a built-in box; up to date when it runs from the image
- * `image`, the id of the one boxes start from now: the name alone would also fit a box from before the last build.
+ * `image`, the id of the one boxes start from now, or while that is not known (undefined): the name alone would also
+ * fit a box from before the last build.
  */
-function boxFromContainer(container: unknown, base: PreviewBase, image: string | null): unknown {
+function boxFromContainer(container: unknown, base: PreviewBase, image: string | null | undefined): unknown {
   if (typeof container !== "object" || container === null) return null;
   const { Labels, State, ImageID } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
@@ -1214,7 +1217,7 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
     name,
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
-    imageCurrent: image !== null && ImageID === image,
+    imageCurrent: image === undefined || (image !== null && ImageID === image),
     preview: previews[0] ?? null,
     ...(previews.length > 1 ? { morePreviews: previews.slice(1) } : {}),
   };

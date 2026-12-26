@@ -19,7 +19,7 @@ import {
 import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
-import { paseoFixture, nodeFolder } from "./box-fixtures";
+import { paseoFixture, nodeFolder, notes } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
@@ -52,11 +52,7 @@ function host(behavior = "echo") {
 
 /** The runs the fixture noted: the arguments of each start. */
 function runs(home: string): string[][] {
-  const file = join(home, "runs");
-  if (!existsSync(file)) return [];
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.pop();
-  return lines.map((line) => JSON.parse(line) as string[]);
+  return notes(join(home, "runs"));
 }
 
 function cli(env: NodeJS.ProcessEnv, runner?: GroupRunner) {

@@ -8,7 +8,7 @@ import { PODMAN_LIST_ARGV } from "../server/podman-boxes";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { paseoFixture, nodeFolder, podmanFolder } from "./box-fixtures";
+import { paseoFixture, nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 import { tempDir } from "./temp-dir";
@@ -58,10 +58,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       stderr: false,
     });
     assert.deepEqual(result, { ok: true, code: 0, stdout: "[]", stderr: "" });
-    const [seen] = readFileSync(join(dir, "podman-runs"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as { env: Record<string, string> });
+    const [seen] = notes<{ env: Record<string, string> }>(join(dir, "podman-runs"));
     assert.deepEqual(seen?.env, boxCommandEnv(daemonEnv));
     assert.deepEqual(seen?.env, { PATH: path, XDG_RUNTIME_DIR: dir });
   });
