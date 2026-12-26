@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { memoryLine } from "../client/box-memory-view";
-import { readBoxUse } from "../server/box-cgroup";
+import { CGROUP_CALLS, readBoxUse } from "../server/box-cgroup";
 import type { BoxCommand, RunResult } from "../server/box-command";
 import { BoxMemoryLimits, MEMORY_LOOK_MS, UNREAD_LOOKS } from "../server/box-memory";
 import type { BoxSource } from "../server/box-source";
@@ -504,6 +504,39 @@ test("B246: a box that is gone when Podman is asked where the boxes stand keeps 
   putCgroup(w.cgroups, containerName("web"), { own: GB, limit: 6 * GB });
   await w.save(all(8));
   assert.equal(web.limit, 8 * GB);
+});
+
+test("B246: a box at which Podman ends without a word about any keeps none of the others from their limit, and the looks for it end", async () => {
+  const boxes = Object.fromEntries(
+    Array.from({ length: 40 }, (_, i): [string, Running] => [`b${i}`, { uses: GB, limit: 6 * GB }]),
+  );
+  const fails: RunResult = { ok: true, code: 125, stdout: "", stderr: "Error: getting graph driver info\n" };
+  const broken = "b17";
+  let failing = (argv: PodmanArgv) => argv.includes(containerName(broken));
+  const w = looks(boxes, all(8), (argv) => (argv[0] === "container" && failing(argv) ? fails : null));
+  const asked = () => w.calls.filter(([what]) => what === "container").length;
+  await w.save(all(8));
+  assert.deepEqual(
+    Object.keys(boxes).filter((name) => boxes[name]!.limit !== 8 * GB),
+    [broken],
+  );
+  assert.ok(asked() <= CGROUP_CALLS, `${asked()} calls`);
+  for (let i = 0; i < 10; i++) await w.pass(MEMORY_LOOK_MS);
+  const looked = asked();
+  await w.pass(10 * MEMORY_LOOK_MS);
+  assert.equal(asked(), looked, "the looks end");
+  assert.deepEqual(
+    w.logs.filter((line) => !line.includes("from now on")),
+    [
+      "the boxes' memory could not be read: exit 125: getting graph driver info",
+      `box ${broken}: its memory can't be read, so its limit stays as it is`,
+    ],
+  );
+
+  // One that fails at every box is not asked about each of them.
+  failing = () => true;
+  await w.answer();
+  assert.equal(asked() - looked, CGROUP_CALLS);
 });
 
 test("B246: looks never overlap, and one asked for meanwhile sees what was saved since", async () => {

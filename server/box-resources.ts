@@ -133,17 +133,13 @@ export class BoxResources {
     return list.available;
   }
 
-  /** The control groups of the running boxes `names`; null, with why in the log, when Podman does not say. */
+  /** The control groups of the running boxes `names`, why one is missing in the log; null when Podman gave no answer. */
   private async groupsOf(names: readonly string[]): Promise<ReadonlyMap<string, string> | null> {
-    const groups = await boxCgroups(this.options.command, names);
-    if (groups instanceof Map) {
-      this.failed = null;
-      return groups;
-    }
-    const line = logLine`what the boxes use could not be read: ${groups.failed}`;
-    if (line !== this.failed) this.options.log(line);
+    const { groups, failed } = await boxCgroups(this.options.command, names);
+    const line = failed === null ? null : logLine`what the boxes use could not be read: ${failed}`;
+    if (line !== null && line !== this.failed) this.options.log(line);
     this.failed = line;
-    return null;
+    return groups;
   }
 }
 

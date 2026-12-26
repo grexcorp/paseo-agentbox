@@ -29,19 +29,40 @@ export interface BoxUse {
   ran: number;
 }
 
+/** How often Podman is asked at most to find the boxes it fails at: one among 1000, or a few among 40. */
+export const CGROUP_CALLS = 24;
+
+/** Where the running boxes' control groups stand. */
+interface BoxCgroups {
+  /** By box name, without the boxes Podman does not say it of; null when it gave no answer. */
+  groups: ReadonlyMap<string, string> | null;
+  /** Podman's error, where it did not say it of all. */
+  failed: LogText | null;
+}
+
 /**
- * The control group of each of the running boxes `names`, by box name; or why Podman gave none. Podman ends with an error
- * when one of them is gone meanwhile, and names the groups of the others all the same: those count.
+ * The control group of each of the running boxes `names`. Podman ends with an error when one of them is gone meanwhile,
+ * and names the groups of the others all the same: those count. At a box it can't read it ends without a word about any:
+ * then each half is asked about alone, down to that box.
  */
-export async function boxCgroups(
-  command: Pick<BoxCommand, "podman">,
-  names: readonly string[],
-): Promise<Map<string, string> | { failed: LogText }> {
-  if (names.length === 0) return new Map();
-  const result = await command.podman(podmanCgroupsArgv(names), LIMITS);
-  if (!result.ok) return { failed: result.reason };
-  const groups = boxCgroupsFromPodman(result.stdout);
-  return result.code === 0 || groups.size > 0 ? groups : { failed: podmanExit(result) };
+export async function boxCgroups(command: Pick<BoxCommand, "podman">, names: readonly string[]): Promise<BoxCgroups> {
+  const groups = new Map<string, string>();
+  const parts = names.length === 0 ? [] : [names];
+  let failed: LogText | null = null;
+  for (let calls = 1; ; calls++) {
+    const part = parts.shift();
+    if (part === undefined) return { groups, failed };
+    const result = await command.podman(podmanCgroupsArgv(part), LIMITS);
+    if (!result.ok) return { groups: null, failed: result.reason };
+    if (result.code === 0 || result.stdout.trim() !== "") {
+      for (const [name, group] of boxCgroupsFromPodman(result.stdout)) groups.set(name, group);
+      continue;
+    }
+    const half = Math.ceil(part.length / 2);
+    if (part.length > 1) parts.push(part.slice(0, half), part.slice(half));
+    else failed = podmanExit(result);
+    if (calls >= CGROUP_CALLS) return { groups, failed: podmanExit(result) };
+  }
 }
 
 /** What the box with the control group `group` uses now; null when that can't be read, as the box stopped meanwhile. */

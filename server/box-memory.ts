@@ -195,15 +195,13 @@ export class BoxMemoryLimits {
     return result.ok;
   }
 
-  /** What each of the boxes `names` has and uses, without those that can't be read; null when Podman does not say. */
+  /** What each of the boxes `names` has and uses, without those that can't be read; null when Podman gave no answer. */
   private async read(names: readonly string[]): Promise<Map<string, { has: number; uses: number }> | null> {
     const { command, cgroups } = this.options;
-    const groups = await boxCgroups(command, names);
-    if (!(groups instanceof Map)) {
-      if (!command.stopping) this.say("", logLine`the boxes' memory could not be read: ${groups.failed}`);
-      return null;
-    }
-    this.said.delete("");
+    const { groups, failed } = await boxCgroups(command, names);
+    if (failed === null) this.said.delete("");
+    else if (!command.stopping) this.say("", logLine`the boxes' memory could not be read: ${failed}`);
+    if (groups === null) return null;
     const found = new Map<string, { has: number; uses: number }>();
     for (const [name, group] of groups) {
       const use = await readBoxUse(group, cgroups);

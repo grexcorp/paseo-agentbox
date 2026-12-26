@@ -28,7 +28,13 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
   const cgroups = tempDir("av-cgroups-");
   const calls: string[] = [];
   const logs: string[] = [];
-  const now = { listed: true, answer: null as RunResult | null, held: null as Promise<void> | null };
+  const now = {
+    listed: true,
+    answer: null as RunResult | null,
+    held: null as Promise<void> | null,
+    /** The box at which Podman ends with an error, without a word about any other. */
+    broken: null as string | null,
+  };
   /** Writes the kernel's files as `boxes` stands. */
   const put = () => {
     for (const [name, group] of Object.entries(boxes)) putCgroup(cgroups, containerName(name), group);
@@ -38,7 +44,10 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
   const command = {
     podman: async (argv: PodmanArgv): Promise<RunResult> => {
       calls.push(argv.slice(3).join(" "));
+      if (now.broken !== null && argv.includes(containerName(now.broken)))
+        return { ok: true, code: 125, stdout: "", stderr: "Error: getting graph driver info\n" };
       const stdout = running()
+        .filter((name) => argv.includes(containerName(name)))
         .map((name) => `${containerName(name)} ${cgroupOf(containerName(name))}\n`)
         .join("");
       return now.answer ?? { ok: true, code: 0, stdout, stderr: "" };
@@ -282,6 +291,17 @@ test("B45: a box that went away while Podman was asked, which ends with an error
     ],
   );
   assert.deepEqual(m.logs, []);
+});
+
+test("B45: a box at which Podman ends without a word about any takes the others' numbers from nobody", async () => {
+  const m = measuring(Object.fromEntries(["a", "b", "c", "d", "e"].map((name) => [name, { own: GB, limit: 6 * GB }])));
+  m.now.broken = "d";
+  const read = async () => (await m.read()).boxes?.map(({ name, use }) => [name, use !== null]);
+  const expected = ["a", "b", "c", "d", "e"].map((name) => [name, name !== "d"]);
+  assert.deepEqual(await read(), expected);
+  m.advance(RESOURCES_BOXES_MS);
+  assert.deepEqual(await read(), expected);
+  assert.deepEqual(m.logs, ["what the boxes use could not be read: exit 125: getting graph driver info"]);
 });
 
 test("B45: more running boxes than the answer holds are cut, so it still reads", async () => {

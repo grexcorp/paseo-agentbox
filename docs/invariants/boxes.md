@@ -1693,7 +1693,7 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
   What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
   Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
-  A box whose numbers can't be read keeps its limit, and holds up no other.
+  A box whose numbers can't be read keeps its limit, and holds up no other: where Podman ends at one box without a word about any, each half of them is asked about alone, down to that box, with `CGROUP_CALLS` calls at most.
 - **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
 - **Said.** The boxes answer has each running box's numbers as they are at that answer, and the limit Podman refused, if one.
   One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
@@ -1716,7 +1716,8 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   and is tried again at the next look only; an action at it ends that", "B246: what could not be read or done for a moment
   is done at a later look; without Podman none comes", "B246: a box that can't be read is asked about again a few times and
   holds up no other; then one log line says its limit stays", "B246: a box that is gone when Podman is asked where the
-  boxes stand keeps none of the others from their limit", "B246: looks never overlap, and one asked for meanwhile sees what
+  boxes stand keeps none of the others from their limit", "B246: a box at which Podman ends without a word about any keeps
+  none of the others from their limit, and the looks for it end", "B246: looks never overlap, and one asked for meanwhile sees what
   was saved since" (`test/box-memory.test.ts`)
 - "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
   settings that can't be read change nothing", "B246: after a start in a box and after an action at one a look comes, as a
@@ -1766,7 +1767,8 @@ The *Resources* screen shows what the host and each running box use, live, and o
   log says once", "B45: a Podman that fails, or gives no list, is asked no more often than one that answers", "B45: what
   Podman said last stands while it fails, so no box goes from the screen that still runs; one that stopped meanwhile
   does", "B45: what Podman said last stands no longer than RESOURCES_NAMED_MS: then which boxes run is not known", "B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", "B45: a
-  box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45:
+  box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45: a
+  box at which Podman ends without a word about any takes the others' numbers from nobody", "B45:
   more running boxes than the answer holds are cut, so it still reads", "B45: a processor time of the kernel is read in
   whole ms, and a file without its number gives nothing", "B45: only a path of a container's own control group counts"
 - in `test/boxes-interface.test.ts`: "B45: through the plugin, what the host and the running boxes use comes from the
