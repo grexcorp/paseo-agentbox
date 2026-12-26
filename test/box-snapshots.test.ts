@@ -51,7 +51,7 @@ function box() {
   const store = join(dir, "store");
   const at = (path: string) => join(dir, "box", path);
   for (const folder of [store, at("project"), at("worktrees"), at("home")]) mkdirSync(folder, { recursive: true });
-  const world = { free: 1000 * 1024 * MB, ahead: 0, looked: 0 };
+  const world = { free: 1000 * 1024 * MB, ahead: 0, looked: 0, synced: () => undefined as void };
   const options = {
     places: [
       { place: "project" as const, at: at("project") },
@@ -78,7 +78,7 @@ function box() {
         return Date.now() + world.ahead;
       },
       free: () => world.free,
-      sync: () => undefined,
+      sync: () => world.synced(),
     }) as Answer;
   const put = (path: string, text: string | Buffer, mode = 0o644) => {
     mkdirSync(dirname(at(path)), { recursive: true });
@@ -99,9 +99,7 @@ function box() {
     options,
     store,
     text: (path: string) => readFileSync(at(path), "utf8"),
-    /** Brings `id` back as the server does it: with one of how it is right before. */
-    restore: (id: string, groups: string[] = ["project"]) =>
-      ask({ does: "restore", id, groups, saved: take("restore") }),
+    restore: (id: string, groups: string[] = ["project"]) => ask({ does: "restore", id, groups }),
     parts: () => readdirSync(join(store, "parts"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()),
   };
 }
@@ -163,9 +161,9 @@ test("B46: a snapshot costs only what is new: each piece once, whatever file hol
   const same = b.ask({ does: "take", why: "own" });
   assert.deepEqual([same.ok, same.same, same.shots.length], [true, grown.taken, 2]);
   // What one that goes alone held goes with it; the rest stays.
-  b.ask({ does: "remove", id: first!.id });
+  b.ask({ does: "remove", ids: [first!.id] });
   assert.equal(b.parts().length, 4);
-  b.ask({ does: "remove", id: grown.taken });
+  b.ask({ does: "remove", ids: [grown.taken] });
   assert.deepEqual([b.parts().length, readdirSync(join(b.store, "lists"))], [0, []]);
 });
 
@@ -240,12 +238,15 @@ test("B46: nothing is overwritten or removed that is not in a snapshot as it is,
   b.put("project/a.txt", "two");
   b.put("project/b.txt", "two");
   b.put("project/c.txt", "new");
-  const saved = b.take("restore");
-  // An agent goes on working after the one from right before.
-  b.put("project/a.txt", "three");
-  b.put("project/c.txt", "newer");
-  b.put("project/d.txt", "just made");
-  const done = b.ask({ does: "restore", id, groups: ["project"], saved });
+  // An agent goes on working once the one from right before is on the disk, with its list and its head.
+  let synced = 0;
+  b.world.synced = () => {
+    if (++synced !== 2) return;
+    b.put("project/a.txt", "three");
+    b.put("project/c.txt", "newer");
+    b.put("project/d.txt", "just made");
+  };
+  const done = b.restore(id);
   assert.deepEqual([done.back, done.gone, done.stays], [1, 0, 3]);
   assert.deepEqual(
     ["a", "b", "c", "d"].map((name) => b.text(`project/${name}.txt`)),
@@ -358,6 +359,35 @@ test("B46: at the limit the oldest automatic ones make room, but the newest 3 an
   assert.ok(used <= b.options.limit);
 });
 
+test("B46: bringing one back begins with one of how it is now, for which the one asked for never makes room, and then goes through whatever its limits", () => {
+  const b = box();
+  const [put, HOUR] = [(text: string) => b.put("project/a.txt", text), 60 * 60_000 + 1];
+  const ids = Array.from({ length: 9 }, (_, i) => {
+    put(`${i}`);
+    b.world.ahead += HOUR / 100;
+    return b.take("restore");
+  });
+  const oldest = b.ask({ does: "read" }).shots.at(-1)!.id;
+  assert.notEqual(oldest, ids[0], "the older ones are gone");
+  put("now");
+  for (let i = 0; i < 20; i++) b.put(`project/more/${i}.txt`, "more");
+  // As many entries as there may be, and its time is over once the one from right before is on the disk.
+  Object.assign(b.options, { entriesMax: 24 });
+  b.world.synced = () => void (b.world.ahead += b.options.limitMs);
+  const done = b.restore(oldest);
+  assert.deepEqual([done.ok, done.why, done.gone, done.stays], [true, undefined, 20, 0]);
+  assert.equal(b.text("project/a.txt"), `${ids.indexOf(oldest)}`);
+  const left = b.ask({ does: "read" }).shots.map(({ id }) => id);
+  assert.ok(left.includes(oldest) && left[0] === done.saved, "both stay");
+  b.world.synced = () => undefined;
+  assert.equal(b.restore(done.saved).ok && b.text("project/a.txt"), "now");
+  // Without one of how it is now nothing is brought back.
+  b.world.free = 0;
+  put("later");
+  const refused = b.restore(done.saved);
+  assert.deepEqual([refused.why, b.text("project/a.txt")], ["disk", "later"]);
+});
+
 test("B46: none is taken with little left on the disk, with too many entries or past its time, and nothing is left of one cut off", () => {
   const b = box();
   b.put("project/a.txt", "one");
@@ -390,12 +420,11 @@ test("B46: a piece that is damaged brings nothing back: the file it belongs to s
   const id = b.take();
   b.put("project/a.txt", "two");
   b.put("project/b.txt", "another");
-  const saved = b.take("restore");
   for (const part of b.parts()) {
     const path = join(part.parentPath, part.name);
     if (readFileSync(path).equals(readFileSync(path)) && statSync(path).size < 30) writeFileSync(path, "damaged");
   }
-  const done = b.ask({ does: "restore", id, groups: ["project"], saved });
+  const done = b.restore(id);
   assert.deepEqual([done.back, done.stays, b.text("project/a.txt")], [0, 2, "two"]);
   assert.deepEqual(readdirSync(b.at("project")).sort(), ["a.txt", "b.txt"], "nothing half-written is left");
   writeFileSync(join(b.store, "lists", `${id}.gz`), "damaged");

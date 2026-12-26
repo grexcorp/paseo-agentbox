@@ -8,7 +8,7 @@ export interface SnapshotPlace {
 }
 export type SnapshotRequest = {
   places: readonly SnapshotPlace[];
-  /** The most ms it may take, but for bringing one back, which goes through. */
+  /** The most ms it may take; bringing one back goes through once there is one of how it is right before. */
   limitMs: number;
   /** The most entries a snapshot may hold, and the most bytes of one file in it. */
   entriesMax: number;
@@ -29,8 +29,9 @@ export type SnapshotRequest = {
 } & (
   | { does: "read" }
   | { does: "take"; why: "own" | "auto" | "restore" }
-  | { does: "compare" | "remove"; id: string }
-  | { does: "restore"; id: string; groups: readonly string[]; saved: string }
+  | { does: "compare"; id: string }
+  | { does: "remove"; ids: readonly string[] }
+  | { does: "restore"; id: string; groups: readonly string[] }
 );
 export function boxSnapshots(
   request: SnapshotRequest,

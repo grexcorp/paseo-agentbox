@@ -96,8 +96,10 @@ export function boxSnapshots(request, { store, now, free, sync }) {
   const CUT = folder("taking");
   for (const name of ["parts", "lists", "heads"]) mkdirSync(folder(name), { recursive: true, mode: 0o700 });
 
+  /** Whether the time and the number of entries are held to their limits: not while one is brought back. */
+  let bounded = true;
   const inTime = () => {
-    if (now() - began > request.limitMs) throw new Refused("late");
+    if (bounded && now() - began > request.limitMs) throw new Refused("late");
   };
 
   // ---- The store ----
@@ -143,6 +145,16 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     }
   }
 
+  /** What the newest of `there` holds, which only spares reading a file again: nothing when its list can't be read. */
+  function newestOf([newest]) {
+    try {
+      return newest === undefined ? new Map() : load(newest.id);
+    } catch (error) {
+      if (error instanceof Broken) return new Map();
+      throw error;
+    }
+  }
+
   function writeWhole(path, bytes) {
     const fresh = `${path}.new`;
     const fd = openSync(fresh, "w", 0o600);
@@ -154,6 +166,9 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     }
     renameSync(fresh, path);
   }
+
+  /** Whether one is being taken, or was until it was cut off. */
+  const isTaking = () => statSync(CUT, { throwIfNoEntry: false }) !== undefined;
 
   function drop(id) {
     rmSync(headFile(id), { force: true });
@@ -256,7 +271,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const found = new Map();
     const left = (path, why) => found.set(path, ["x", 0, 0, "", why]);
     const look = (path, name) => {
-      if (++counted > request.entriesMax) throw new Refused("many");
+      if (++counted > request.entriesMax && bounded) throw new Refused("many");
       if (counted % 256 === 0) inTime();
       const st = lstat(within(at, path));
       if (st === null) return;
@@ -369,22 +384,18 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     return true;
   };
 
-  function take(why) {
+  /** Takes one, for `why`; `keep` is the snapshot that stays whatever else goes to make room for it. */
+  function take(why, keep) {
     const there = heads();
     const [newest] = there;
     if (why === "auto" && newest !== undefined && began - newest.at < request.youngMs && newest.at <= began)
       return { young: newest.id };
     if (why === "own" && there.filter((head) => head.why === "own").length >= request.ownMax) throw new Refused("own");
     if (free() < request.freeMin) throw new Refused("disk");
-    let have = statSync(CUT, { throwIfNoEntry: false }) === undefined ? pieces() : tidy();
+    let have = isTaking() ? tidy() : pieces();
     writeWhole(CUT, "");
     let used = sizeOf(have);
-    let last = new Map();
-    try {
-      if (newest !== undefined) last = load(newest.id);
-    } catch (error) {
-      if (!(error instanceof Broken)) throw error;
-    }
+    const last = newestOf(there);
 
     const groups = new Map([...groupsNow()].map(([name, group]) => [name, { ...group, entries: walk(group) }]));
     const listed = () => new Map([...groups].map(([name, { entries }]) => [name, entries]));
@@ -433,7 +444,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     fill(() => true);
     if (over !== null) {
       // Older ones make room, but only when that is enough: else each stays, and the new one is none.
-      makeRoom(there, listed(), have, used + [...over.values()].reduce((all, size) => all + size, 0));
+      makeRoom(there, listed(), have, used + [...over.values()].reduce((all, size) => all + size, 0), keep);
       have = tidyFor(listed());
       used = sizeOf(have);
       over = null;
@@ -463,7 +474,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     rmSync(CUT, { force: true });
     const automatic = heads().filter((shot) => shot.why !== "own");
     const stay = new Set(thinned(automatic).map((shot) => shot.id));
-    const old = automatic.filter((shot) => !stay.has(shot.id));
+    const old = automatic.filter((shot) => !stay.has(shot.id) && shot.id !== keep);
     for (const shot of old) drop(shot.id);
     if (old.length > 0) tidy();
     return { taken: id };
@@ -484,12 +495,14 @@ export function boxSnapshots(request, { store, now, free, sync }) {
 
   /**
    * Drops the oldest automatic snapshots until `need` bytes, what the store would hold with the one being taken, are
-   * within the limit. The newest `request.floor` stay whatever comes, so one that is too large never takes the way back.
+   * within the limit. The newest `request.floor` stay whatever comes, so one that is too large never takes the way back,
+   * and so does `keep`.
    */
-  function makeRoom(there, taking, have, need) {
+  function makeRoom(there, taking, have, need, keep) {
     const old = there
       .filter(({ why }) => why !== "own")
       .slice(request.floor)
+      .filter(({ id }) => id !== keep)
       .reverse();
     const uses = new Map();
     const partsOf = new Map();
@@ -558,8 +571,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
 
   function compare(id) {
     const then = load(id);
-    const [newest] = heads();
-    const last = load(newest.id);
+    const last = newestOf(heads());
     const groups = [];
     for (const [name, entries] of then) {
       const place = placeOf(name);
@@ -572,10 +584,14 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     return { compared: id, groups };
   }
 
-  /** Brings the groups `names` back to the snapshot `id`; `saved` is one of how they were right before. */
-  function restore(id, names, saved) {
+  /** Brings the groups `names` back to the snapshot `id`, once there is one of how they are right before: none, no change. */
+  function restore(id, names) {
     const then = load(id);
+    const { taken, same: unchanged } = take("restore", id);
+    const saved = taken ?? unchanged;
     const before = load(saved);
+    // From here on it goes through: cut off by a limit, some files would be brought back and others not.
+    bounded = false;
     const done = { back: 0, gone: 0, again: 0, stays: 0 };
     for (const name of names) {
       const [place, entries, kept] = [placeOf(name), then.get(name), before.get(name) ?? new Map()];
@@ -583,7 +599,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
       restoreGroup(place, entries, kept, done);
     }
     sync();
-    return { restored: id, ...done };
+    return { restored: id, saved, ...done };
   }
 
   function restoreGroup(place, then, kept, done) {
@@ -680,9 +696,9 @@ export function boxSnapshots(request, { store, now, free, sync }) {
       case "compare":
         return compare(request.id);
       case "restore":
-        return restore(request.id, request.groups, request.saved);
+        return restore(request.id, request.groups);
       case "remove":
-        drop(request.id);
+        for (const id of request.ids) drop(id);
         tidy();
         return {};
       default:
@@ -697,7 +713,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const why = error instanceof Refused ? error.why : error instanceof Broken ? "broken" : "failed";
     done = { ok: false, why, code: String(errno(error) ?? "") };
     // What was written of one that is none goes, so it takes no space.
-    if (request.does === "take") quietly(tidy);
+    if (isTaking()) quietly(tidy);
   }
   const shots = heads().map(({ v: _, ...head }) => head);
   return { ...done, shots, used: sizeOf(pieces()) };
