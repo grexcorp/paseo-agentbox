@@ -1381,11 +1381,12 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
     assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
 });
 
-test("B206: under settings that can't be read stands what the boxes get without them only where the daemon can't use them either, as only the app's read may have failed", () => {
+test("B206: under settings that can't be read stands what the boxes get without them only while the values are invalid; after a failed read nobody knows it", () => {
   const hint = (status: string) => unreadSettingsHint(resetOffered({ status, reset: async () => true }));
   assert.match(hint("invalid"), new RegExp(`gets ${DEFAULT_BOX_SETTINGS.previews} preview address\\b`));
-  // The app could not read them: the daemon reads them by itself, so neither a number nor the weekly update is claimed.
-  assert.doesNotMatch(hint("error"), /\d|weekly|preview/i);
+  // A failed read: the connection of this app (the daemon goes on with the saved values) or the daemon's file (it takes the
+  // defaults). The app can't tell which, so neither what the boxes get nor whose fault it is may be claimed.
+  assert.doesNotMatch(hint("error"), /\d|weekly|preview|this app|daemon/i);
   for (const said of [hint("invalid"), hint("error")]) assert.ok(said.length <= 80, `${said}: ${said.length}`);
 });
 

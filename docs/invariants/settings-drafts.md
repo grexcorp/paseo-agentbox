@@ -121,7 +121,8 @@ expression of type `ResetOffer \| null` (or `\| undefined`), and outside `client
 `resetDocument` checks the status again at the moment it is called: a document not invalid by then is not reset, and the
 reset answers false without writing; so does an object cast to an offer.
 Where the boxes' settings can't be read, what the boxes get without them is said only under an offer: the daemon can't use
-invalid values either, but reads by itself the ones only the app failed to read (`unreadSettingsHint`).
+invalid values either, while after a failed read the app can't tell whether the daemon still has them
+(`unreadSettingsHint`).
 The limit: `resetOffered` trusts the status of the state it is handed (Paseo's `SettingsState`); a screen that hands it
 an object of its own with `status: "invalid"` gets an offer for that object.
 So a screen hands it the document's state as read (`useSettings`), never an object it builds; this is read in review,
@@ -136,8 +137,8 @@ not checked.
   status compared with the literal invalid outside client/settings-update.ts"
 - "D5: the offer check finds the reviewer's shape, an offer taken with ! where there may be none, and a status compared
   with the literal invalid however written"
-- "B206: under settings that can't be read stands what the boxes get without them only where the daemon can't use them
-  either, as only the app's read may have failed" (`test/boxes.view.test.ts`)
+- "B206: under settings that can't be read stands what the boxes get without them only while the values are invalid; after
+  a failed read nobody knows it" (`test/boxes.view.test.ts`)
 
 Not covered by an automated test: that the settings screen locks its fields while a save runs
 (`client/settings-screen.tsx`). D1 relies on the lock: steps run one at a time.

@@ -796,10 +796,11 @@ export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesR
 
 /**
  * What stands under the boxes' settings while they can't be read. `resetOffer`: held only while they are invalid, for the
- * daemon too; else only the app's own read failed, which says nothing of what the daemon reads.
+ * daemon too. Else a read failed, of the app (the daemon goes on with what is saved) or of the daemon's file (it takes the
+ * defaults), and the app can't tell which.
  */
 export const unreadSettingsHint = (resetOffer: ResetOffer | null): string =>
-  BOX_TEXTS.settings.unreadHint[resetOffer === null ? "app" : "invalid"];
+  BOX_TEXTS.settings.unreadHint[resetOffer === null ? "error" : "invalid"];
 
 /** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
 function updateAllButton(
