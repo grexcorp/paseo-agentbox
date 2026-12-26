@@ -496,7 +496,7 @@ name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first).
-That last one ends the job of a box that never ran (`made` false in its record) only after `PORT_TRIES` ports: each refused
+That last one ends the *Create Box* job of a box that never ran (`made` false in its record) only after `PORT_TRIES` ports: each refused
 try's container goes, a log line names both ports, and the next port no box has is tried, as nobody knows that box's address yet
 (B231). A refused try whose container could not be removed is the last one. After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,

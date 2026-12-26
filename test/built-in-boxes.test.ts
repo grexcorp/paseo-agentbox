@@ -1819,11 +1819,19 @@ test("B231 B27: a box that never ran gets the next preview port also at a later 
 test("B231 B27: a refused try whose container can't be removed is the last one, and the job names the port", async () => {
   const w = world();
   w.project("web");
-  writeFileSync(join(w.run, "podman-taken-ports"), "27500\n");
+  const held = join(w.run, "podman-taken-ports");
+  writeFileSync(held, "27500\n");
   writeFileSync(join(w.run, "podman-fail"), "made\n");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, 27500]);
   assert.equal(portOf(w, "web"), 27500);
+  // It is that box until it ran: Set Up Again brings back a container that never did, Start then runs it.
+  const neverRan = () => readFileSync(w.record("web"), "utf8").includes('"made":false');
+  assert.equal((await w.act({ action: "renew", name: "web" })).port, 27500);
+  assert.ok(neverRan());
+  writeFileSync(held, "");
+  assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+  assert.ok(!neverRan());
 });
 
 test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and while another program holds it, and no new box gets a port that goes with it", async () => {

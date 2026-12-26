@@ -1747,9 +1747,11 @@ export class BuiltInBoxes {
       failure: "cannotStart",
       reason: outside(errorCode(error)),
     }));
+    // The container that is back may be one a refused run left, which never ran; a new one did.
+    if (typeof ended === "string" && ended !== "gone" && (swap.done || !swap.there)) await this.keepsPort(name);
     if (typeof ended === "string" && !swap.done) ended = (await this.keepNow(name, swap)) ?? ended;
     if (own || (await creationMark(state)) !== "running") {
-      if (ended === "there" || ended === "withOld") await this.boxRan(name);
+      if (ended === "there" || ended === "withOld") await boxRuns(state);
       // Once the new container ran, a failure only leaves the old one lying there.
       else if (ended === "gone" || !swap.done) await markMissing(state, missing);
     }
@@ -2178,6 +2180,7 @@ export class BuiltInBoxes {
       const last = action === "restart" ? "start" : action;
       const ended = await this.step(last, podmanStateArgv(last, name), left);
       if (ended !== null) return ended;
+      if (last === "start") await this.keepsPort(name);
       const again = ask === "force" && action === "stop" ? await this.staysStopped(name, left) : null;
       if (again !== null) return again;
       networkRenewed(boxStateFolder(this.options.data, name));
@@ -2285,13 +2288,18 @@ export class BuiltInBoxes {
     return chosen.catch(() => full);
   }
 
-  /** Notes that the box `name` runs: it is no longer one being created (`boxRuns`), and from now on it keeps its port. */
-  private async boxRan(name: string): Promise<void> {
-    await boxRuns(boxStateFolder(this.options.data, name));
+  /** Notes that a container of the box `name` ran, so its preview port stays its own from now on (`BoxRecord.made`). */
+  private async keepsPort(name: string): Promise<void> {
     const record = await this.record(name);
     if (record?.made !== false) return;
     const { port, project, worktrees } = record;
     await this.writeRecord(name, { port, project, worktrees }).catch(() => undefined);
+  }
+
+  /** Notes that the box `name` runs: it keeps its port and is no longer one being created (`boxRuns`). */
+  private async boxRan(name: string): Promise<void> {
+    await this.keepsPort(name);
+    await boxRuns(boxStateFolder(this.options.data, name));
   }
 
   private writeRecord(name: string, record: BoxRecord): Promise<void> {
