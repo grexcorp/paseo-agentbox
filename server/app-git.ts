@@ -27,6 +27,8 @@ export const FETCH_EVERY_MS = 15 * 60_000;
 export const FETCH_PAUSE_MAX_MS = 60 * 60_000;
 /** The longest a call takes, its wait for its turn included: below the 120 s after which Paseo kills a pull or push. */
 export const APP_GIT_MS = 110_000;
+/** The longest a look through all projects' boxes takes: it waits only for Paseo's lists and the boxes' records. */
+export const APP_LOOK_MS = 10_000;
 /**
  * Git's own variables for a call: it never asks for a login, and it speaks English whatever the box's language is, as
  * `failedBecause` reads its text. UTF-8, as the hooks get it too.
@@ -49,6 +51,8 @@ export const APP_GIT_REFUSED = Object.freeze({
   starting:
     "the plugin has just started and doesn't know the projects yet. Try again in a moment; if it stays so, open the Boxes tab first.",
   noProject: "this folder belongs to no project with a box, so nothing was fetched or sent.",
+  noLook:
+    "the project of this folder could not be looked up in time, so nothing was fetched or sent. Try again in a moment.",
   noBox: "this project has no box yet. Press Create Box in the Boxes tab, then try again.",
   late: "Git took too long and was ended. Try again; if it happens again, run it in a terminal of the project.",
   cannotRun: "Git could not be started in the box. The daemon log says why.",
@@ -123,15 +127,17 @@ export class AppGit {
 
   /**
    * The folders of all projects' boxes, read once for the calls that come at the same time, as those of Paseo's round do.
-   * Bounded, so one read that does not end holds up no call after its own.
+   * Bounded well below a call's own limit (`APP_LOOK_MS`), as a read that does not end holds up all calls behind it.
    */
-  private readonly mounted = new SharedRead(() => {
+  private readonly mounted = new SharedRead(async () => {
     const { boxes, projects } = this.options;
-    const read = async () => {
-      const paseo = this.options.paseo();
-      return paseo === null ? [] : boxes.mounted(await projects(paseo));
-    };
-    return this.lifetime.within(APP_GIT_MS, read(), { reject: () => new Error(NOT_MADE) });
+    const paseo = this.options.paseo();
+    // One queued behind another begins only once that has ended.
+    if (paseo === null || this.lifetime.begun) throw new Error(NOT_MADE);
+    const read = async () => boxes.mounted(await projects(paseo));
+    return this.lifetime.within(APP_LOOK_MS, read(), {
+      reject: () => new RpcError(logLine`Agentbox: ${APP_GIT_REFUSED.noLook}`),
+    });
   });
 
   constructor(private readonly options: AppGitOptions) {

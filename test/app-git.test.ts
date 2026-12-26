@@ -5,7 +5,7 @@ import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { connect } from "node:net";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
-import { APP_GIT_MS, APP_GIT_REFUSED, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
+import { APP_GIT_MS, APP_GIT_REFUSED, APP_LOOK_MS, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
 import { BoxCommand, type WrappedCommand, type WrappedRunner } from "../server/box-command";
 import { JOB_FILE } from "../server/box-lock";
 import { Boxes } from "../server/boxes";
@@ -14,6 +14,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { holderOf } from "../server/lock-reader.mjs";
 import { OWN_STARTER_SENTENCES } from "../server/own-starter";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
+import { SharedRead } from "../server/shared-read";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 import { sayConnected } from "../client/connected";
@@ -185,7 +186,24 @@ async function boxMode(
     assert.ok(answer, "an answer");
     return answer;
   };
-  return { h, logs, manual, runs, auto, at, project, worktrees, socket, data, setState, call, click, open, daemonEnv };
+  return {
+    stop: () => stopOnManualClock(stop, manual.advance),
+    h,
+    logs,
+    manual,
+    runs,
+    auto,
+    at,
+    project,
+    worktrees,
+    socket,
+    data,
+    setState,
+    call,
+    click,
+    open,
+    daemonEnv,
+  };
 }
 
 const said = (sentence: string) => ({ code: 128, stdout: "", stderr: `Agentbox: ${sentence}\n` });
@@ -641,13 +659,41 @@ test("git commands that come at the same time share the look through all project
   assert.equal(looks.mock.callCount(), 2, "one more for the eleven that came while the first went on");
   await m.click();
   assert.equal(looks.mock.callCount(), 3, "a call on its own looks once");
-  // A look that never ends holds up the calls that wait for it, and none after their time.
+});
+
+test("a look through the projects' boxes that never ends is given up soon: a click behind it still runs, its own click says why it did not", async (t) => {
+  const m = await boxMode(t);
+  const looks = t.mock.method(Boxes.prototype, "mounted");
+  const listed = t.mock.method(SharedRead.prototype, "latest");
   looks.mock.mockImplementationOnce(() => new Promise<never>(() => undefined));
   const held = m.call(["pull"]);
-  await until(() => looks.mock.callCount() === 4, "it looks");
-  m.manual.advance(APP_GIT_MS);
-  assert.deepEqual(await held.answer, said(APP_GIT_REFUSED.late));
-  assert.equal((await m.click()).code, 0);
+  await until(() => looks.mock.callCount() === 1, "it looks");
+  const before = listed.mock.callCount();
+  const next = m.call(["pull"]);
+  await until(() => listed.mock.callCount() > before, "the next one waits for it");
+  m.manual.advance(APP_LOOK_MS);
+  assert.deepEqual(await held.answer, said(APP_GIT_REFUSED.noLook));
+  assert.equal((await next.answer)?.code, 0);
+  assert.equal(m.runs.length, 1);
+});
+
+test("a git command of the app that waits for another's look begins none once the plugin stops", async (t) => {
+  const m = await boxMode(t);
+  const looks = t.mock.method(Boxes.prototype, "mounted");
+  const listed = t.mock.method(SharedRead.prototype, "latest");
+  let goOn = () => {};
+  const first = new Promise<[]>((resolve) => (goOn = () => resolve([])));
+  looks.mock.mockImplementationOnce(() => first);
+  const calls = [m.call(["pull"])];
+  await until(() => looks.mock.callCount() === 1, "it looks");
+  const before = listed.mock.callCount();
+  calls.push(m.call(["pull"]));
+  await until(() => listed.mock.callCount() > before, "the next one waits for it");
+  await m.stop();
+  goOn();
+  await Promise.all(calls.map(({ answer }) => answer));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(looks.mock.callCount(), 1);
 });
 
 test("one git command of the app at a time per project, a click before the background fetch", async (t) => {

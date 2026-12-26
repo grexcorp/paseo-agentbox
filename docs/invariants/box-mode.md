@@ -153,7 +153,8 @@ ends with git, with its client or after 110 seconds; its token is in no argument
 client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
 new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
 a click or a box action ends it first, and one a busy box refuses is no failure: the next round fetches. A failure is put
-down to missing access only when Git failed at the access. After a restart of the plugin a click runs once an app is
+down to missing access only when Git failed at the access. Calls that come at the same time share one look for their
+projects through all boxes' records, never one that began before the call; one that takes longer than 10 seconds is given up. After a restart of the plugin a click runs once an app is
 connected, without a tab opened.
 
 **Test:**
@@ -189,6 +190,8 @@ connected, without a tab opened.
   the next round fetches", "the background fetch starts nothing for a stopped or missing box or a repository without a
   remote", "a background fetch in a repository without a remote looks for no project and no box",
   "git commands that come at the same time share the look through all projects' boxes; each sees one that began after it",
+  "a look through the projects' boxes that never ends is given up soon: a click behind it still runs, its own click says
+  why it did not", "a git command of the app that waits for another's look begins none once the plugin stops",
   "one git command of the app at a time per project, a click before the background fetch", "a box
   action ends the background fetch in its box first, which nobody could close", "the git client of box
   mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in
