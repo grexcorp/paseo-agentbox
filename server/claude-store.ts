@@ -78,6 +78,12 @@ const modelChecksSchema = z
   .strict();
 
 /**
+ * The gateway address the checks were made at, in a file of its own (`claude-gateway.json`), so an earlier plugin
+ * version still reads the other two after going back.
+ */
+const gatewaySchema = z.object({ version: z.literal(1), gatewayUrl: z.string().max(512) }).strict();
+
+/**
  * `claude-accounts.json` in the plugin's data folder. A record that cannot be read is set aside
  * (the log says why): it holds no decision about access, only checks that the next round makes
  * again, and switches the page shows. Writes run one after another.
@@ -86,9 +92,12 @@ export class ClaudeStore {
   readonly path: string;
   readonly waitingPath: string;
   readonly modelChecksPath: string;
+  readonly gatewayPath: string;
   private record: Record_ = { version: 1, readings: {}, overrides: {}, switches: [] };
   private waitingAgents: Record<string, Waiting> = {};
   private modelReadings: Record<string, Record<string, Reading[]>> = {};
+  /** The address the checks here were made at; null when that isn't known. */
+  private gateway: string | null = null;
   /** Whether the last write of the waiting agents failed, so the file is older than the record here. */
   private waitingUnsaved = false;
   private chain: Promise<unknown> = Promise.resolve();
@@ -100,6 +109,7 @@ export class ClaudeStore {
     this.path = join(folder.dir, "claude-accounts.json");
     this.waitingPath = join(folder.dir, "claude-waiting.json");
     this.modelChecksPath = join(folder.dir, "claude-model-checks.json");
+    this.gatewayPath = join(folder.dir, "claude-gateway.json");
   }
 
   async load(): Promise<void> {
@@ -108,6 +118,8 @@ export class ClaudeStore {
       (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
     this.modelReadings =
       (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
+    this.gateway =
+      (await this.read(this.gatewayPath, gatewaySchema, "the address of the earlier checks"))?.gatewayUrl ?? null;
   }
 
   private async read<T>(path: string, schema: z.ZodType<T>, what: string): Promise<T | null> {
@@ -160,6 +172,26 @@ export class ClaudeStore {
     }
     this.modelReadings = next;
     return this.saveModelChecks();
+  }
+
+  /**
+   * Whose checks are kept from now on: those made at `gatewayUrl`. The ones of another address say nothing of this one's
+   * accounts and are dropped in the same run of code. They stay when it isn't known where they were made, as after the
+   * update from a version that did not note it. Answers whether there was another address.
+   */
+  keepGateway(gatewayUrl: string): boolean {
+    if (gatewayUrl === this.gateway) return false;
+    const moved = this.gateway !== null;
+    this.gateway = gatewayUrl;
+    if (moved) {
+      this.record = { ...this.record, readings: {} };
+      this.modelReadings = {};
+      void this.save();
+      void this.saveModelChecks();
+    }
+    // Last, so a plugin that ends in between finds the address from before and drops them at its next start.
+    void this.write(this.gatewayPath, () => ({ version: 1, gatewayUrl: this.gateway }));
+    return moved;
   }
 
   /** Drops the checks of accounts no longer listed. */

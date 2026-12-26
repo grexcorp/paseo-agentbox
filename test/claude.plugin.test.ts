@@ -331,6 +331,104 @@ test("C1: a check counts only for the gateway address it ran for: with another o
   }
 });
 
+test("C1: a dropped answer has the other address checked only when nobody did meanwhile", async () => {
+  const asked: string[] = [];
+  let answerOld!: () => void;
+  const old = new Promise<void>((resolve) => (answerOld = resolve));
+  const run = start(
+    { gatewayUrl: "https://old.example.com/{account}" },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url) => {
+            const before = asked.filter((one) => one === url).length;
+            asked.push(url);
+            if (url.startsWith("https://old.")) await old;
+            // Asked once more, it would show an error where the check found the account in order.
+            return { status: before === 0 ? 200 : 503, headers: {} };
+          },
+        }),
+    },
+  );
+  const check = () => run.h.rpc("agentbox.claude.check", { account: "a" });
+  const account = (name: string) => ({ name, label: "", tokenCreated: "", autoSelect: true });
+  try {
+    const first = check();
+    await until(() => asked.length === 1, "the old gateway is asked");
+    await changeSettings(run, { accounts: [account("b")], activeAccount: "b" });
+    await changeSettings(run, {
+      gatewayUrl: "https://new.example.com/{account}",
+      accounts: [account("a"), account("b")],
+    });
+    await until(async () => (await check()).histories.a?.length === 1, "the new gateway answered");
+    answerOld();
+    const { histories } = await first;
+    assert.deepEqual(asked, ["https://old.example.com/a/v1/messages", "https://new.example.com/a/v1/messages"]);
+    assert.deepEqual(
+      histories.a.map(({ kind }: { kind: string }) => kind),
+      ["ok"],
+    );
+  } finally {
+    answerOld();
+    await run.stop();
+  }
+});
+
+test("C1: once the gateway address changes no check of the one before counts, general or with a model, also after a restart; the new one is asked at once while the timed checks are on", async () => {
+  const asked: string[] = [];
+  const probed: typeof createPlugin = (host, deps) =>
+    createPlugin(host, {
+      ...deps,
+      claudeProbe: async (url, _signal, model) => {
+        asked.push(`${new URL(url).host}${model ? " with a model" : ""}`);
+        return { status: 200, headers: {} };
+      },
+    });
+  const at = (host: string) => ({ gatewayUrl: `https://${host}.example.com/{account}` });
+  const files = (dataDir: string) =>
+    ["claude-accounts.json", "claude-model-checks.json"].map((name) => {
+      const { readings } = JSON.parse(readFileSync(join(dataDir, name), "utf8")) as { readings: object };
+      return Object.keys(readings);
+    });
+  const checked = async (run: ReturnType<typeof start>) =>
+    Object.values((await run.h.rpc("agentbox.claude.status", {})).histories).flat().length;
+
+  const first = start(at("old"), { plugin: probed });
+  await first.h.rpc("agentbox.claude.check", {});
+  assert.equal(await checked(first), 2);
+  // The checks with a model, as an agent's open leaves them.
+  await first.stop();
+  const reading = JSON.parse(readFileSync(join(first.dataDir, "claude-accounts.json"), "utf8")).readings.a;
+  writeFileSync(
+    join(first.dataDir, "claude-model-checks.json"),
+    JSON.stringify({ version: 1, readings: { a: { "claude-fable-5-1": reading } } }),
+  );
+
+  // The same address after a restart: they still count. No address, then another one: they don't.
+  const second = start(at("old"), { plugin: probed, dataDir: first.dataDir });
+  await until(async () => (await checked(second)) === 2, "the checks of the same address count");
+  await changeSettings(second, { gatewayUrl: "" });
+  assert.equal(await checked(second), 2);
+  await changeSettings(second, at("new"));
+  await until(async () => (await checked(second)) === 0, "none counts at another address");
+  await second.stop();
+  assert.deepEqual(files(first.dataDir), [[], []]);
+
+  // Changed while the plugin did not run.
+  const third = start(at("new"), { plugin: probed, dataDir: first.dataDir });
+  await third.h.rpc("agentbox.claude.check", {});
+  await third.stop();
+  const fourth = start(at("newer"), { plugin: probed, dataDir: first.dataDir });
+  await until(() => fourth.settingsReads() > 0, "the settings are read");
+  await until(async () => (await checked(fourth)) === 0, "none counts at another address");
+  asked.length = 0;
+  await changeSettings(fourth, { ...at("newest"), probe: true });
+  await until(() => asked.length === 2, "each account is checked");
+  assert.deepEqual(asked, ["newest.example.com", "newest.example.com"]);
+  await fourth.stop();
+});
+
 test("C1: a gateway address set while the check after a failed turn runs does not leave the agent at its limit", async () => {
   let hold = false;
   const held: Array<() => void> = [];

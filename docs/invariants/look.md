@@ -653,7 +653,8 @@ does not try: *Connect* waits until all five values are there, and its row names
 ID and secret drop the last test's result, which was for the ones before, and that of a test still running
 (`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
 (`outlived`). What says *Checking* is being checked: the service
-list is asked for again until Infisical has answered (`useCatalog` in `client/service-list.ts`). The services of the list are known
+list is asked for again until Infisical has answered, also while the one from before is shown (`waiting` in the plugin's
+answer, `useCatalog` in `client/service-list.ts`). The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
 to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).
@@ -671,8 +672,8 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   new client ID and secret drop the last test's result, and that of a test still running, as it was for the ones before
   though no setting shows it", "the services of the list Infisical gave: an answer of the plugin before Infisical's first
   one is no empty list"
-- In `test/read-again.test.ts`: "the service list is asked for again while Infisical has not answered yet, as its first
-  read can take longer than the plugin waits for it; not once it is there, failed or can't be read"
+- In `test/read-again.test.ts`: "the service list is asked for again while the plugin still waits for Infisical, whose
+  answer can take longer than the plugin's; not once it is there, failed or can't be read"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words

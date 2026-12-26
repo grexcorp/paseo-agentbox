@@ -32,6 +32,7 @@ import {
   claudeSettingsDefinition,
   DEFAULT_CLAUDE_SETTINGS,
   gatewayRoute,
+  gatewayUrlProblem,
   probeUrl,
   type ClaudeSettings,
 } from "../shared/claude-settings";
@@ -378,7 +379,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       return false;
     }
     settings = state.values as ClaudeSettings;
+    // While no address is set, or none that can be asked, there are no other checks: those of the last one stay.
+    const { gatewayUrl } = settings;
+    const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl);
+    if (moved) forgetResets();
     await store.keepAccounts(settings.accounts.map((a) => a.name));
+    // Nothing is known of the new one's accounts: neither what to show nor where to move an agent to.
+    if (moved && (settings.probe || settings.autoSwitch))
+      void (round ?? Promise.resolve()).then(() => {
+        if (!lifetime.begun) void runRound();
+      });
     return true;
   }
   /** Whether the checks that follow the first settings applied were begun (`beginChecks`). */
@@ -463,7 +473,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * The newest check of `account`, made now unless one is younger than `maxAgeMs`: the general
    * check, or one with `model` (an agent's, whose own limits only a request for it shows). Checks
    * of one address and model never run side by side. Null when the account or the gateway address
-   * is not set. The answer of an address no longer set is dropped, and the one set now is checked.
+   * is not set. The answer of an address no longer set is dropped; the one set now is checked then, unless someone did
+   * since this one began.
    */
   function check(account: string, maxAgeMs = CHECK_EVERY_MS, model: string | null = null): Promise<Reading | null> {
     const url = probeUrl(settings.gatewayUrl, account);
@@ -471,7 +482,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const latest = historyOf(account, model).at(-1);
     if (latest && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
     const key = model ? `${url} ${model}` : url;
-    const again = (reading: Reading | null) => reading ?? check(account, maxAgeMs, model);
+    const began = now();
+    // Every check there is by then was made at the address set now (`keepGateway`).
+    const again = (reading: Reading | null) => reading ?? check(account, Math.max(maxAgeMs, now() - began + 1), model);
     const running = inFlight.get(key);
     if (running) return running.then(again);
     const work = (async () => {
@@ -553,6 +566,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       );
     });
     resetChecks.set(key, { at: until, cancel });
+  }
+
+  /** Plans no check after a reset any more: the limits were another gateway's. */
+  function forgetResets(): void {
+    for (const { cancel } of resetChecks.values()) cancel();
+    resetChecks.clear();
   }
 
   /**

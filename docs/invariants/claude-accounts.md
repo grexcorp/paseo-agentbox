@@ -10,7 +10,9 @@ request against a stand-in gateway (a local HTTP server). See [Claude accounts](
 A check goes only to the gateway address of the settings, follows no redirect and carries a placeholder token; a reading
 holds numbers and an error kind, never text of the answer, a request ID or a token, also on disk.
 A check counts only for the address it ran for: an answer that comes once the account is gone or has another address is
-dropped, and the other address is checked instead.
+dropped, and the other address is checked instead, unless someone did meanwhile. The checks kept are of one address
+(`keepGateway` in `server/claude-store.ts`): with another one, set also while the plugin did not run, they are dropped
+in the same run of code. Without an address they stay, and so do those of a version that did not note theirs.
 
 **Test:**
 
@@ -19,6 +21,9 @@ dropped, and the other address is checked instead.
 - "C1: a gateway address set while the check after a failed turn runs does not leave the agent at its limit"
 - "C1: a check counts only for the gateway address it ran for: with another one set meanwhile, that one is checked
   and the old answer is dropped"
+- "C1: a dropped answer has the other address checked only when nobody did meanwhile"
+- "C1: once the gateway address changes no check of the one before counts, general or with a model, also after a
+  restart; the new one is asked at once while the timed checks are on"
 - "C1: a check's answer: numbers from Anthropic's headers, else the error the answer shows"
 - "C1: a reading holds no text of the answer, whatever the headers say"
 

@@ -14,7 +14,10 @@ The client takes a listener answer as settled only by one comparison with the sa
 `client/sb-routes.ts`, MT2): listening counts only on the saved address and port, an answer that differs is read again
 as one from before the apply, and a lasting failure ends the reading again only once a second answer says the same.
 A refresh of the service list waits past its read's own time limit, and one still without an answer then says so beside
-the list from before (`catalogRpc` in `server/plugin.ts`).
+the list from before (`catalogRpc` in `server/plugin.ts`). A tab's own read doesn't wait that long: its answer says that
+the plugin still waits for Infisical (`waiting`), and the tab asks again 3 seconds later. The panel's and the setup's
+answers wait 5 seconds and say nothing of it: they are asked for again within a minute, when that read has ended with
+its list or its error.
 
 An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
 never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
