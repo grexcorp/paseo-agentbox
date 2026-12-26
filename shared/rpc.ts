@@ -7,6 +7,7 @@ import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
 import type { LogText } from "./log-text";
+import { resourcesSchema } from "./resources";
 import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
 /**
@@ -322,6 +323,17 @@ export const boxesRpc = defineRpc({
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;
+
+/**
+ * What the host and each running box use right now (`shared/resources.ts`), for the *Resources* screen, which asks every
+ * few seconds while it is open. Only reads, and measures only when asked. Never an error: `boxes` is null while Podman
+ * gives no list, and the daemon log says why.
+ */
+export const resourcesRpc = defineRpc({
+  name: "agentbox.resources",
+  input: z.object({}).strict(),
+  output: resourcesSchema,
+});
 
 /**
  * Starts a box action (`shared/box-actions.ts`) and answers at once, since Paseo gives up on a

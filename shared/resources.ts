@@ -1,0 +1,43 @@
+import { z } from "zod";
+import { BOX_NAME_PATTERN, MAX_BOXES } from "./boxes";
+import { cappedArray } from "./capped";
+
+/*
+ * What the host and each running box use right now (invariant B45), as the *Resources* screen gets it: numbers and the
+ * box names, nothing else. Processor time is a count that only grows (`ran`), so two answers and the time between them
+ * (`at`) say how busy the processor was; the daemon keeps nothing of an answer.
+ */
+
+const amount = z.number().int().nonnegative();
+
+export const resourcesSchema = z.object({
+  /** When this was measured, in ms on a clock of the daemon's that never goes back; of use only beside another answer's. */
+  at: amount,
+  host: z.object({
+    /** Bytes in use, without what the kernel gives back by itself, and all there are. */
+    memory: z.object({ uses: amount, all: amount }),
+    cores: z.number().int().positive(),
+    /** How long the host's cores were busy since it started, all together, in ms. */
+    ran: amount,
+  }),
+  /** The running boxes; null while Podman does not say which run. */
+  boxes: cappedArray(
+    z.object({
+      name: z.string().regex(BOX_NAME_PATTERN),
+      /** Null while it can't be read. */
+      use: z
+        .object({
+          /** Bytes its programs hold. */
+          uses: amount,
+          /** The most it may use, never more than the host has. */
+          limit: amount,
+          /** How long its programs ran since it started, all cores together, in ms. */
+          ran: amount,
+        })
+        .nullable(),
+    }),
+    MAX_BOXES,
+  ).nullable(),
+});
+export type Resources = z.output<typeof resourcesSchema>;
+export type ResourceBox = NonNullable<Resources["boxes"]>[number];

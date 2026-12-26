@@ -27,6 +27,8 @@
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
+// `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
+// (`<container> <path>`).
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
@@ -144,6 +146,8 @@ const containers = () =>
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+/** The control groups of the file podman-cgroups, by container. */
+const cgroupLines = () => new Map((read("podman-cgroups") ?? "").split("\n").map((line) => line.split(" ")));
 /** Waits `ms`, with nothing else going on in this program. */
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // Changes the containers to what `change` makes of them now, one start of this program after another: two boxes are
@@ -235,6 +239,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
       `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
     );
   rmSync(join(dir, "podman-top-once"), { force: true });
+} else if (args[0] === "container" && option("format") === "{{.Name}} {{.State.CgroupPath}}") {
+  const groups = cgroupLines();
+  if (failing("container")) process.exitCode = 125;
+  else for (const name of args.slice(3)) process.stdout.write(`${name} ${groups.get(name) ?? ""}\n`);
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))

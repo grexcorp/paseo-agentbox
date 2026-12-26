@@ -1,5 +1,6 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
+import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
+import { BoxResources } from "./box-resources";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
@@ -70,6 +72,8 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
+  cgroups?: string | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
@@ -140,6 +144,7 @@ export class Boxes {
   private readonly actions: BoxActions;
   private readonly updates: BoxUpdates;
   private readonly weekly: BoxWeekly;
+  private readonly resources: BoxResources;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -155,6 +160,7 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
+    this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,
@@ -174,7 +180,10 @@ export class Boxes {
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
-      ended: (job, outcome) => this.updates.ended(job, outcome),
+      ended: (job, outcome) => {
+        this.updates.ended(job, outcome);
+        this.resources.changed();
+      },
       ...timing,
     });
     this.updates = new BoxUpdates({
@@ -228,6 +237,11 @@ export class Boxes {
     return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly };
   }
 
+  /** What the host and each running box use now, for the *Resources* screen. Never throws. */
+  resourcesNow(): Promise<Resources> {
+    return this.resources.answer();
+  }
+
   /**
    * Starts the action `input` asks for, or says why not; the input goes to the plan builder as it came. `projects`
    * lists Paseo's projects, for a new box. Answers at once; the job's progress comes with the answer.
@@ -264,6 +278,7 @@ export class Boxes {
   async settled(): Promise<void> {
     await this.tools?.settled();
     await this.weekly.settled();
+    await this.resources.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     // What the ended actions left to the queue; boxes it updates next are not waited for.
