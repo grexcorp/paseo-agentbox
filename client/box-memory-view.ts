@@ -1,6 +1,7 @@
 import { BOX_MEMORY, GB, memoryOf, ownMemoryOf, type BoxMemory, type BoxMemoryView } from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import { BOX_TEXTS } from "./boxes-texts";
+import { SAVE_TEXTS } from "./ui-texts";
 
 /*
  * What the Boxes tab says of the boxes' memory (invariant B44): the limits to choose from, the line of an opened row, and
@@ -51,8 +52,8 @@ export function memoryDialog(settings: BoxSettings, host: number | null, name: s
     ],
     current,
     hint: T.running,
-    confirm: T.save,
-    working: T.saving,
+    confirm: SAVE_TEXTS.saveButton,
+    working: SAVE_TEXTS.saving,
   };
 }
 

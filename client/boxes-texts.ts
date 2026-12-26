@@ -266,8 +266,6 @@ export const BOX_TEXTS = {
     asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
     running:
       "A running box gets it within seconds, without a restart. If it uses too much for a lower limit, it keeps the old one until it uses less.",
-    save: "Save",
-    saving: "Saving…",
   },
 
   facts: {

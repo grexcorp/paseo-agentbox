@@ -489,7 +489,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           title={dialog.title}
           settings={boxesSet}
           host={hostMemory}
-          save={changeMemory}
+          apply={changeMemory}
           close={close}
           theme={theme}
         />

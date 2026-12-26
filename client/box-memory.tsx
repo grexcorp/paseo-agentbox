@@ -14,7 +14,7 @@ export function MemoryModal({
   title,
   settings,
   host,
-  save,
+  apply,
   close,
   theme,
 }: {
@@ -25,7 +25,7 @@ export function MemoryModal({
   /** The host's memory in bytes; null while it is not known. */
   host: number | null;
   /** Saves the change over the settings as saved by then; answers true once it is written. */
-  save(change: (saved: BoxSettings) => BoxSettings): Promise<boolean>;
+  apply(change: (saved: BoxSettings) => BoxSettings): Promise<boolean>;
   close(): void;
   theme: PluginTheme;
 }) {
@@ -51,7 +51,7 @@ export function MemoryModal({
       <DialogButtons
         confirm={dialog.confirm}
         work={{ word: dialog.working, now: busy }}
-        onConfirm={() => send(() => save(withOwnMemory(name, chosen)))}
+        onConfirm={() => send(() => apply(withOwnMemory(name, chosen)))}
         close={close}
         theme={theme}
       />
