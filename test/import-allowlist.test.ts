@@ -424,6 +424,8 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
   ],
   screens: [
     "box-groups-dialogs.ts",
+    "box-memory-view.ts",
+    "box-memory.tsx",
     "box-settings.tsx",
     "boxes-screen.tsx",
     "boxes-texts.ts",
@@ -830,6 +832,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "saveCheck",
       "writeGroups",
     ],
+    "client/box-memory-view.ts": ["memoryChoices", "memoryDialog", "memoryLine", "withOwnMemory"],
+    "client/box-memory.tsx": ["MemoryModal"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [
@@ -1325,6 +1329,15 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxActionPlan",
     ],
     "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
+    "shared/box-memory.ts": [
+      "BOX_MEMORY",
+      "BoxMemory",
+      "BoxMemoryView",
+      "DEFAULT_BOX_MEMORY",
+      "GB",
+      "memoryOf",
+      "ownMemoryOf",
+    ],
     "shared/box-record.ts": ["BOX_NAME_PATTERN", "MORE_PREVIEW_PORTS", "NO_BOX", "PREVIEWS_MAX"],
     "shared/box-settings.ts": ["BoxSettings", "DEFAULT_BOX_SETTINGS", "boxSettingsDefinition"],
     "shared/box-groups.ts": [

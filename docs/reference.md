@@ -341,6 +341,11 @@ error ("The plugin stopped") in the opened row.
 its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
 ([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
 
+*Memory per box* (`memory` in the same document, 6 unless set) is the most memory a box may use, in GB: 2, 4, 6, 8, 12, 16,
+24, 32, 48 or 64, as far as the host has it. *Memory…* in a box's opened row gives that box a number of its own (`ownMemory`,
+by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
+boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
+
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
 read the document nothing runs.

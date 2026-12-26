@@ -17,6 +17,7 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
+import type { BoxMemoryView } from "../shared/box-memory";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
@@ -27,6 +28,7 @@ import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
+import { memoryLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { dayClock, yearClock } from "./clock";
 import { count, listOf } from "./count";
@@ -147,6 +149,8 @@ export type RowAct =
   | { kind: "ask"; input: BoxUpdateInput }
   | { kind: "create"; project: string; home: HomeWithoutRecord }
   | { kind: "move"; group: string; title: string }
+  /** The memory the box may use. */
+  | { kind: "memory"; name: string; title: string }
   /** The image's build dialog, which a new box's button opens while the user was not asked yet (B38). */
   | { kind: "image" }
   | { kind: "clearGroups" }
@@ -493,6 +497,12 @@ function asksOf({ image }: Pick<BoxesResult, "image">): Asks {
   return { build, make: build && image?.present !== true };
 }
 
+/** The boxes' settings as saved, with how the daemon found the running boxes' memory (`shared/box-memory.ts`). */
+interface SettingsRead {
+  saved: BoxSettings;
+  memory: BoxMemoryView;
+}
+
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
 function boxRow(
   base: RowBase,
@@ -504,7 +514,7 @@ function boxRow(
   home: HomeWithoutRecord | null = null,
   asked = false,
   { build: askBuild, make: askMake }: Asks = NO_ASKS,
-  previewsSet: number | null = null,
+  set: SettingsRead | null = null,
   { update, known, ending }: RowUpdate = UP_TO_DATE,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
@@ -553,6 +563,7 @@ function boxRow(
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
+  const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
   const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
   return {
     ...plain,
@@ -564,9 +575,17 @@ function boxRow(
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
       ...updateFacts(update, known),
       ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
-      ...(previewsSet === null || addresses.length === 0 || addresses.length === previewsSet
+      ...(set === null || addresses.length === 0 || addresses.length === set.saved.previews
         ? []
-        : [{ label: BOX_TEXTS.facts.previews, value: BOX_TEXTS.previewsDiffer(addresses.length, previewsSet) }]),
+        : [
+            {
+              label: BOX_TEXTS.facts.previews,
+              value: BOX_TEXTS.previewsDiffer(addresses.length, set.saved.previews),
+            },
+          ]),
+      ...(set === null || box === null || !acts
+        ? []
+        : [{ label: BOX_TEXTS.facts.memory, value: memoryLine(set.saved, set.memory, name) }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
@@ -576,6 +595,8 @@ function boxRow(
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
+      // Only a setting: a box that is busy can have it chosen too.
+      ...(set !== null && box !== null && acts ? [memory] : []),
       ...plain.buttons,
       // The shared box is never deleted: other projects need it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
@@ -812,8 +833,8 @@ export function boxesView(
   answer: Known<BoxesResult>,
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
-  /** How many previews a box made now gets (`shared/box-settings.ts`); null while that is not read. */
-  previewsSet: number | null = null,
+  /** The boxes' settings as saved (`shared/box-settings.ts`); null while they are not read. */
+  settings: BoxSettings | null = null,
 ): BoxesView {
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
   const twice =
@@ -875,6 +896,7 @@ export function boxesView(
     );
   }
   const list = answer.value;
+  const set: SettingsRead | null = settings === null ? null : { saved: settings, memory: list.memory };
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
   const asks = asksOf(list);
@@ -901,7 +923,7 @@ export function boxesView(
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
       asks,
-      previewsSet,
+      set,
       updateOf(box),
     );
   });
@@ -916,7 +938,7 @@ export function boxesView(
       null,
       false,
       asks,
-      previewsSet,
+      set,
       updateOf(box),
     ),
   );

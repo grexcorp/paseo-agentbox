@@ -328,7 +328,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never
     --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
-    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, then `--security-opt seccomp=<data
+    --security-opt no-new-privileges --pids-limit 4096`, then `--memory` (below) and `--security-opt seccomp=<data
     folder>/box-seccomp.json`, the plugin's profile that blocks new namespaces, written there each time a box is made or
     set up again ([Security](security.md#box-seccomp)), the label and name above, from the image of this plugin version; nothing
     from a setting or a name.
@@ -358,6 +358,12 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where another program
     holds one of them, the box can't be made, with that port named; at *Set Up Again* the box then stays as it was, with
     the previews it had (invariants B30 and B39).
+  - **Memory.** A box may use up to 6 GB of memory, and as much swap again where the host has some, or what
+    [*Memory per box*](reference.md#the-boxes-setting) or its own *Memory…* says. That is only a ceiling: nothing is
+    reserved, and all boxes together may be allowed more than the host has. A box that runs gets a new number within
+    seconds, without a restart. One that uses more than four fifths of a lower number keeps the one it has, which its opened
+    row says, and gets the lower one by itself once it uses less. That takes Podman 4.4.0 or later; with an older one the number
+    holds from *Set Up Again* on (invariant B44).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
     runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also

@@ -11,6 +11,7 @@ import type { Pending } from "../client/box-state";
 import type { TabProject } from "../client/boxes-view";
 import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
+import { GB } from "../shared/box-memory";
 import { boxNameOf, type Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, CatalogService } from "../shared/rpc";
@@ -54,6 +55,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], failures: [] },
     weekly: null,
+    memory: { host: 64 * GB, held: [] },
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },

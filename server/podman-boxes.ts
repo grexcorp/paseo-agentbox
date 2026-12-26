@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
@@ -275,6 +276,9 @@ export function takenPort(stderr: string, ports: readonly number[]): number {
 /** The user namespace of every built-in box, which also decides whose files Podman makes the image's (`podmanReadyArgv`). */
 const BOX_USERNS = "--userns=nomap";
 
+/** How many processes a box may have. */
+const BOX_PIDS = "4096";
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
@@ -287,11 +291,64 @@ export const BOX_OPTIONS = Object.freeze([
   "--cap-drop=all",
   "--security-opt",
   "no-new-privileges",
-  "--memory",
-  "6g",
   "--pids-limit",
-  "4096",
+  BOX_PIDS,
 ] as const);
+
+/** A box's memory limit as Podman's option: only one of the numbers that can be chosen (`BOX_MEMORY`). */
+function memoryOption(memory: BoxMemory): string[] {
+  if (!BOX_MEMORY.includes(memory)) throw new Error("not a memory limit");
+  return ["--memory", `${memory}g`];
+}
+
+/**
+ * Changes the memory limit of the box's running container (invariant B44), without a restart. The swap goes with it, twice
+ * the memory with the memory itself in it, as Podman sets it at `run`; and so does the limit of the processes, as Podman
+ * before 5.4 otherwise puts back its own. From Podman 4.4 on; an older one refuses it. Pure.
+ */
+export function podmanMemoryArgv(name: string, memory: BoxMemory): PodmanArgv {
+  return podman([
+    "update",
+    ...memoryOption(memory),
+    "--memory-swap",
+    `${2 * memory}g`,
+    "--pids-limit",
+    BOX_PIDS,
+    containerName(name),
+  ]);
+}
+
+/** What the running containers use and may use of the memory, a line each (`boxStatsFromPodman`). */
+export const PODMAN_STATS_ARGV: PodmanArgv = podman([
+  "stats",
+  "--no-stream",
+  "--no-reset",
+  "--format",
+  "{{.Name}} {{.ContainerStats.MemUsage}} {{.ContainerStats.MemLimit}}",
+]);
+
+/** What a running box uses of the memory and its limit, in bytes. */
+export interface BoxStats {
+  uses: number;
+  limit: number;
+}
+
+/**
+ * The running boxes in the output of `PODMAN_STATS_ARGV`, by box name. A line that is not such a one, of another container
+ * or with a number that is none, is left out. `uses` is what the box's programs hold, without the files the kernel keeps in
+ * memory and gives back by itself; `limit` is the host's memory where the box's is higher. Pure.
+ */
+export function boxStatsFromPodman(stdout: string): Map<string, BoxStats> {
+  const stats = new Map<string, BoxStats>();
+  for (const line of stdout.split("\n")) {
+    const [container = "", ...numbers] = line.trim().split(" ");
+    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
+    const [uses, limit] = numbers.map((number) => (/^[0-9]{1,15}$/.test(number) ? Number(number) : undefined));
+    if (!BOX_NAME_PATTERN.test(name) || numbers.length !== 2 || uses === undefined || limit === undefined) continue;
+    stats.set(name, { uses, limit });
+  }
+  return stats;
+}
 
 /**
  * Whether `path` may be a mount's source or target: absolute and normalized, with no `:` or `,` (which `--volume`
@@ -335,6 +392,8 @@ export interface BoxSetup {
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
+  /** How much memory the box may use, in GB. */
+  memory: BoxMemory;
   /** How many preview addresses the box gets, 1 to `PREVIEWS_MAX`: `port`, and what follows from it (`previewPorts`). */
   previews: number;
   /**
@@ -365,6 +424,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     home,
     readOnly,
     port,
+    memory,
     previews,
     preview = true,
     previewBase: base,
@@ -394,6 +454,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     ...(preview ? [`--label=${PREVIEW_PORT_LABEL}=${port}`] : []),
     ...(several ? [`--label=${MORE_PREVIEW_PORTS_LABEL}=${ports.slice(1).join(",")}`] : []),
     ...BOX_OPTIONS,
+    ...memoryOption(memory),
     "--security-opt",
     `seccomp=${seccomp}`,
     ...(preview ? [...ports.map((p) => `--publish=127.0.0.1:${p}:${p}`), `--env=PREVIEW_URL=${urls[0]}`] : []),

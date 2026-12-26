@@ -260,13 +260,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const previewsNow = async (): Promise<number> => {
     const state = await boxSettings.read().catch(() => null);
     if (state?.status === "ready") return (state.values as BoxSettings).previews;
-    log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
+    log(
+      logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview and ${outside(DEFAULT_BOX_SETTINGS.memory)} GB of memory`,
+    );
     return DEFAULT_BOX_SETTINGS.previews;
   };
   /** Whether the boxes are updated every week, as saved; null where that cannot be read. */
   const weeklyNow = async (): Promise<boolean | null> => {
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings).updates === "weekly" : null;
+  };
+  /** How much memory the boxes may use, as saved; null where that cannot be read. */
+  const memoryNow = async (): Promise<BoxSettings | null> => {
+    const state = await boxSettings.read().catch(() => null);
+    return state?.status === "ready" ? (state.values as BoxSettings) : null;
   };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
@@ -286,6 +293,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     caFile: boxCaFile,
     previews: previewsNow,
     weekly: weeklyNow,
+    memory: memoryNow,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
     npm: fetch,

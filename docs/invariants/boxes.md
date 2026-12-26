@@ -1,6 +1,7 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
+`server/box-memory.ts`, `shared/box-memory.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -1579,3 +1580,50 @@ redirect and with nothing of this host in the request.
   plugin never runs for an hour", "B42: the versions are noted also when Podman gave no list of its images right after
   the build", "B42: a clean-up that began before a build ended leaves what was noted for its image", "B42: the plugin
   asks npm itself, at the build the user agreed to and not before" (`test/newest-tools.test.ts`)
+
+### B44
+
+How much memory a box may use is one of the fixed numbers of `BOX_MEMORY` (`shared/box-memory.ts`, 2 to 64 GB, by default
+6): one for all boxes and, by box name, one of its own, both in the boxes' settings document, which the daemon checks as it
+reads it. A document it can't read counts as the default where a box is made (*Create Box*, *Set Up Again*, a missing
+box's start) and changes nothing at a box that runs. The number reaches Podman only through `podmanRunArgv` and
+`podmanMemoryArgv`, which refuse any other, and is only a ceiling: nothing of it is reserved. The swap follows it: as much
+again.
+
+A box that runs gets another number without a restart, by a look (`server/box-memory.ts`): the daemon reads what is chosen,
+which boxes run and what each uses and may use (`podman stats`), and has `podman update` change those that differ.
+
+- **When.** At once when the settings are saved; `MEMORY_LOOK_MS` after the plugin's start, after each start in a box and
+  after each box action, as Podman before 5.1 starts a box with its number of before; and again after as long while a look
+  could not do all. With nothing left to do there is none. Looks never overlap, and one asked for during another sees what
+  was saved since.
+- **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends
+  programs of a box over its limit. Until then the box keeps the one it has. What it uses is what its programs hold, as
+  Podman counts it: files the kernel keeps in memory don't count, it gives those back by itself.
+- **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to
+  its own.
+- **Said.** The boxes answer names each running box that does not have its number yet, with the one it has, what it uses and
+  why: `inUse`, or `refused` where Podman did not change it (before 4.4 it can't), which one log line says once and *Set Up
+  Again* solves. An opened row says it; without that it names the number chosen.
+- **To choose from** are the numbers up to the host's memory, and always the one chosen now.
+
+**Test:**
+
+- "B246: a limit is one of the fixed ones, for all boxes or for one; a document from before it reads as 6 GB for all",
+  "B246: Podman's update names the memory, the swap with it, the processes' limit as at the box's start, and the box; no
+  other number gets through", "B246: of Podman's stats only whole lines of a box count", "B246: a limit saved reaches each
+  running box that has another, at once and without a restart; a stopped one gets it in the look after its start", "B246: a
+  start asked for while a look is planned gets one of its own after it", "B246: a box that uses too much for a lower limit
+  keeps the one it has, the answer says so, and it gets the new one once it uses less", "B246: whatever is chosen and used,
+  no box gets a limit it does not fit in, and after a look each running box has its limit or is named with why", "B246: a
+  limit above the host's memory, which Podman gives as the host's, is not set over and over", "B246: a box Podman does not
+  change is named as refused, with one log line, and is tried again at the next look only", "B246: what could not be read
+  or done for a moment is done at a later look; without Podman none comes", "B246: looks never overlap, and one asked for
+  meanwhile sees what was saved since" (`test/box-memory.test.ts`)
+- "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
+  settings that can't be read change nothing" (`test/boxes-interface.test.ts`)
+- "B246: an opened row says how much memory its box may use, why a running box does not have a new limit yet, and nothing
+  while the settings are not read", "B246: the limits to choose from end at the host's memory, but the one chosen stays; the
+  dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
+- "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
+  down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)

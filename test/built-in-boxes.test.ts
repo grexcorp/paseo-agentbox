@@ -320,10 +320,10 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--cap-drop=all",
       "--security-opt",
       "no-new-privileges",
-      "--memory",
-      "6g",
       "--pids-limit",
       "4096",
+      "--memory",
+      "6g",
       "--security-opt",
       `seccomp=${join(w.dataDir, SECCOMP_FILE)}`,
       "--publish=127.0.0.1:47100:47100",
@@ -349,7 +349,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
     ],
   ]);
   // The fixed options, all of them, and nothing names paseo.json on its own.
-  assert.equal(BOX_OPTIONS.length, 14);
+  assert.equal(BOX_OPTIONS.length, 12);
   // The seccomp profile the box runs with is the package's, as Podman reads it (B31).
   const profile = join(w.dataDir, SECCOMP_FILE);
   assert.equal(readFileSync(profile, "utf8"), SECCOMP_PROFILE_TEXT);

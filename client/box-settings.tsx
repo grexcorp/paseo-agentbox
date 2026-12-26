@@ -2,8 +2,10 @@ import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
+import { memoryChoices } from "./box-memory-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { useDialogWrite } from "./dialog-write";
 import { loaded } from "./known";
@@ -40,10 +42,16 @@ export function BoxSettingsSection({
   reload,
   resetOffer,
   updatesHint,
+  hostMemory,
+  memorySaved,
   theme,
 }: ReturnType<typeof useBoxSettings> & {
   /** What stands under *Update boxes automatically*, by its choice (`weeklyHint`). */
   updatesHint(updates: BoxSettings["updates"]): string;
+  /** The host's memory in bytes; null while it is not known. */
+  hostMemory: number | null;
+  /** Called once a new limit is saved, which the daemon gives the running boxes. */
+  memorySaved(): void;
   theme: PluginTheme;
 }) {
   const toast = useToast();
@@ -54,12 +62,16 @@ export function BoxSettingsSection({
     if (!saved) toast.error(T.notSaved);
     return saved;
   };
+  const chooseMemory = async (value: string) => {
+    const memory = BOX_MEMORY.find((gb) => String(gb) === value);
+    if (memory !== undefined && (await choose({ memory }))) memorySaved();
+  };
   // Off at once; on only from its dialog, which says what that downloads every week.
   const chooseUpdates = (value: string) => {
     if (value === "weekly") setAsking(true);
     else void choose({ updates: "off" });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={2} lines="strong" theme={theme} />;
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={3} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -73,6 +85,17 @@ export function BoxSettingsSection({
               value={String(saved.value.previews)}
               options={COUNTS.map((count) => ({ label: count, value: count }))}
               onValueChange={(count) => void choose({ previews: Number(count) })}
+            />,
+            <SettingsSelect
+              key="memory"
+              label={T.memory}
+              hint={T.memoryHint}
+              value={String(saved.value.memory)}
+              options={memoryChoices(hostMemory, saved.value.memory).map((gb) => ({
+                label: BOX_TEXTS.memory.size(gb),
+                value: String(gb),
+              }))}
+              onValueChange={(value) => void chooseMemory(value)}
             />,
             <SettingsSelect
               key="updates"

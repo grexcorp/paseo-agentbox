@@ -27,6 +27,8 @@
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
+// `stats` prints the file $XDG_RUNTIME_DIR/podman-stats, a line `<container> <bytes used> <limit in bytes>` each, and an
+// `update` that ends 0 writes the limit of its `--memory` (in g) there for its container.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
@@ -235,6 +237,22 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
       `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
     );
   rmSync(join(dir, "podman-top-once"), { force: true });
+} else if (args[0] === "stats") {
+  if (failing("stats")) process.exitCode = 125;
+  else process.stdout.write(read("podman-stats") ?? "");
+} else if (args[0] === "update") {
+  if (failing("update")) {
+    process.stderr.write(`Error: unknown flag: --pids-limit ${MARKER}\n`);
+    process.exitCode = 125;
+  } else {
+    const limit = parseInt(args[args.indexOf("--memory") + 1], 10) * 1024 ** 3;
+    const lines = (read("podman-stats") ?? "").split("\n").filter(Boolean);
+    const next = lines.map((line) => {
+      const [name, uses] = line.split(" ");
+      return name === args.at(-1) ? `${name} ${uses} ${limit}` : line;
+    });
+    writeFileSync(join(dir, "podman-stats"), `${next.join("\n")}\n`);
+  }
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))

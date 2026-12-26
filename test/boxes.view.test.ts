@@ -86,6 +86,9 @@ import {
 } from "../shared/box-updates";
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
+import { BOX_MEMORY, GB, type BoxMemory, type HeldMemory } from "../shared/box-memory";
+import { memoryChoices, memoryDialog, withOwnMemory } from "../client/box-memory-view";
+import { boxSettingsSchema, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
@@ -149,6 +152,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], failures: [] },
     weekly: null,
+    memory: { host: 64 * GB, held: [] },
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -381,7 +385,7 @@ test("B197 B9: every preview of a running box shows as a line of the opened row;
       answer([box("web-shop", { preview: at(47100), morePreviews: [at(27100), at(27101)], ...patch })], list),
       undefined,
       undefined,
-      set,
+      set === null ? null : { ...DEFAULT_BOX_SETTINGS, previews: set },
     ).projects[0]!;
   const lines = (r: BoxRow) =>
     r.facts.filter((f) => f.label.startsWith("Preview address")).map((f) => [f.label, f.value]);
@@ -415,7 +419,13 @@ test("B197 B9: every preview of a running box shows as a line of the opened row;
 test("B197: a box with another number of previews than set says so in its opened row; one without a preview, or while the setting is not read, says nothing", () => {
   const says = (patch: Partial<Box>, set: number | null) =>
     fact(
-      boxesView(PROJECTS, answer([box("web-shop", patch)]), undefined, undefined, set).projects[0]!,
+      boxesView(
+        PROJECTS,
+        answer([box("web-shop", patch)]),
+        undefined,
+        undefined,
+        set === null ? null : { ...DEFAULT_BOX_SETTINGS, previews: set },
+      ).projects[0]!,
       "Preview addresses",
     );
   const preview = "http://127.0.0.1:47100/";
@@ -429,6 +439,58 @@ test("B197: a box with another number of previews than set says so in its opened
     [{}, 5],
   ] as const)
     assert.deepEqual(says(patch, set), []);
+});
+
+test("B246: an opened row says how much memory its box may use, why a running box does not have a new limit yet, and nothing while the settings are not read", () => {
+  const says = (settings: BoxSettings | null, held: HeldMemory[] = [], boxes = [box("web-shop"), box("research")]) => {
+    const list = answer(boxes, { memory: { host: 32 * GB, held } });
+    const view = boxesView(PROJECTS, list, undefined, undefined, settings);
+    const row = view.projects[0]!;
+    return { line: fact(row, "Memory"), acts: row.buttons.flatMap(({ act }) => (act?.kind === "memory" ? [act] : [])) };
+  };
+  const set = (memory: BoxMemory, ownMemory: Record<string, BoxMemory> = {}): BoxSettings =>
+    boxSettingsSchema.parse({ memory, ownMemory });
+  const acts = [{ kind: "memory", name: "web-shop", title: "Web shop" }];
+  assert.deepEqual(says(set(6)), { line: ["Up to 6 GB"], acts });
+  assert.deepEqual(says(set(6, { "web-shop": 12, research: 2 })), { line: ["Up to 12 GB, set for this box"], acts });
+  const late = (why: HeldMemory["why"]): HeldMemory[] => [
+    { name: "research", has: 2 * GB, uses: GB, why },
+    { name: "web-shop", has: 6 * GB, uses: 5.23 * GB, why },
+  ];
+  assert.deepEqual(says(set(4), late("inUse")).line, [
+    "Up to 6 GB for now: with 5.2 GB in use, the box is too full for 4 GB. The limit changes by itself once it uses less.",
+  ]);
+  assert.deepEqual(says(set(4), late("refused")).line, [
+    "Up to 6 GB for now: Podman couldn't change the running box. Choose Set Up Again… to get 4 GB.",
+  ]);
+  assert.deepEqual(says(null), { line: [], acts: [] });
+  // A project without a box has none to say it of.
+  assert.deepEqual(says(set(6), [], []), { line: [], acts: [] });
+});
+
+test("B246: the limits to choose from end at the host's memory, but the one chosen stays; the dialog starts at the box's own choice and saves only that box's", () => {
+  assert.deepEqual(memoryChoices(null, null), [...BOX_MEMORY]);
+  assert.deepEqual(memoryChoices(15.5 * GB, 6), [2, 4, 6, 8, 12]);
+  assert.deepEqual(memoryChoices(16 * GB, 48), [2, 4, 6, 8, 12, 16, 48]);
+  assert.deepEqual(memoryChoices(GB, 6), [6]);
+  const saved: BoxSettings = { ...DEFAULT_BOX_SETTINGS, previews: 3, memory: 8, ownMemory: { shop: 2 } };
+  const web = memoryDialog(saved, 8 * GB, "web", "Web");
+  assert.equal(web.title, "Memory of “Web”");
+  assert.deepEqual(
+    web.choices.map(({ memory, label }) => [memory, label]),
+    [
+      [null, "Same as all boxes (8 GB)"],
+      [2, "2 GB"],
+      [4, "4 GB"],
+      [6, "6 GB"],
+      [8, "8 GB"],
+    ],
+  );
+  assert.equal(web.current, null);
+  assert.equal(memoryDialog(saved, 8 * GB, "shop", "Shop").current, 2);
+  assert.deepEqual(withOwnMemory("web", 4)(saved), { ...saved, ownMemory: { shop: 2, web: 4 } });
+  assert.deepEqual(withOwnMemory("shop", null)(saved), { ...saved, ownMemory: {} });
+  assert.deepEqual(withOwnMemory("web", null)(saved), saved);
 });
 
 test("B197: a further preview port that is taken names the other way out, a lower number; the first one does not", () => {

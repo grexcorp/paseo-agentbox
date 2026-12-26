@@ -8,6 +8,7 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
+import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import {
   WEEKLY_AFTER_START_MS,
@@ -196,6 +197,8 @@ export const BOX_TEXTS = {
     title: "Settings",
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
+    memory: "Memory per box",
+    memoryHint: "The most a box may use, nothing is reserved; running boxes don't restart",
     notSaved: "The setting wasn't saved. Try again.",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
@@ -231,19 +234,40 @@ export const BOX_TEXTS = {
       working: "Saving…",
     },
     unread: "The settings can't be read",
-    unreadHint: "No weekly update until then; a box made or set up again gets 1 preview address",
+    unreadHint: `Until then no weekly update; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB of memory`,
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: "Back to 1 preview address and no weekly update; the boxes stay as they are",
+    restoreHint: `Back to 1 preview address, no weekly update and ${DEFAULT_BOX_MEMORY} GB of memory per box`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        "The number of preview addresses goes back to 1, and the weekly update is off. Your boxes keep their addresses until they are set up again.",
+        `The number of preview addresses goes back to 1, the weekly update is off, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
     },
+  },
+
+  /** How much memory a box may use (B44). */
+  memory: {
+    open: "Memory…",
+    size: (gb: number) => `${gb} GB`,
+    upTo: (gb: number) => `Up to ${gb} GB`,
+    ownUpTo: (gb: number) => `Up to ${gb} GB, set for this box`,
+    /** The running box uses too much for its new limit, a lower one. */
+    inUse: (has: string, gb: number, uses: string) =>
+      `Up to ${has} for now: with ${uses} in use, the box is too full for ${gb} GB. The limit changes by itself once it uses less.`,
+    /** Podman did not change the running box. */
+    refused: (has: string, gb: number) =>
+      `Up to ${has} for now: Podman couldn't change the running box. Choose Set Up Again… to get ${gb} GB.`,
+    dialogTitle: (title: string) => `Memory of ${quoted(title)}`,
+    what: "The most memory that everything in this box may use together. Nothing is reserved for it. A box that reaches its limit gets slow, and then Linux ends a program in it.",
+    asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
+    running:
+      "A running box gets it within seconds, without a restart. If it uses too much for a lower limit, it keeps the old one until it uses less.",
+    save: "Save",
+    saving: "Saving…",
   },
 
   facts: {
@@ -253,6 +277,7 @@ export const BOX_TEXTS = {
     /** Its last update, which failed, where `update` says something else. */
     updateLast: "Last update",
     previews: "Preview addresses",
+    memory: "Memory",
     state: "Reported state",
     error: "Last error",
     services: "Agent Vault services",

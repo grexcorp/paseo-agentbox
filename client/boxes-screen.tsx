@@ -12,6 +12,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -36,6 +37,7 @@ import {
   type MoveChoice,
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
+import { MemoryModal } from "./box-memory";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -116,7 +118,10 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "update" | "updateAll" | "move" | "image" | "clearGroups" }>
+  | Extract<
+      RowAct,
+      { kind: "create" | "setUp" | "delete" | "update" | "updateAll" | "move" | "memory" | "image" | "clearGroups" }
+    >
   | { kind: "groups" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
@@ -188,13 +193,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     collapsed: collapsedIn(folded.value, host.id),
   };
   const boxSettings = useBoxSettings();
-  const view = boxesView(
-    projects,
-    answer,
-    tab,
-    groups,
-    boxSettings.saved.state === "read" ? boxSettings.saved.value.previews : null,
-  );
+  const boxesSet = boxSettings.saved.state === "read" ? boxSettings.saved.value : null;
+  const hostMemory = answer.state === "read" ? answer.value.memory.host : null;
+  const view = boxesView(projects, answer, tab, groups, boxesSet);
   const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
@@ -291,6 +292,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     noteAsked("boxMode", false, refusal);
   }
+  /** The next read says what the running boxes made of a new memory limit (B44). */
+  const readMemory = () => void queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+  /** Saves the memory limit of one box; says so when it could not. Answers true once it is written. */
+  const changeMemory = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
+    const ok = await boxSettings.update(change);
+    if (ok) readMemory();
+    else toast.error(BOX_TEXTS.settings.notSaved);
+    return ok;
+  };
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const readGroups = async () => {
     setGroupsAgain(true);
@@ -429,7 +439,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   return (
     <>
       {setupLeads(checks.last, last) ? [setupPart, boxesPart] : [boxesPart, setupPart]}
-      <BoxSettingsSection {...boxSettings} updatesHint={(updates) => weeklyHint(updates, answer)} theme={theme} />
+      <BoxSettingsSection
+        {...boxSettings}
+        updatesHint={(updates) => weeklyHint(updates, answer)}
+        hostMemory={hostMemory}
+        memorySaved={readMemory}
+        theme={theme}
+      />
       {dialog?.kind === "create" ? (
         <CreateModal
           key={dialog.home.name}
@@ -464,6 +480,18 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           close={close}
           apply={changeGroups}
           onEdit={() => setDialog({ kind: "groups" })}
+        />
+      ) : null}
+      {dialog?.kind === "memory" && boxesSet !== null ? (
+        <MemoryModal
+          key={dialog.name}
+          name={dialog.name}
+          title={dialog.title}
+          settings={boxesSet}
+          host={hostMemory}
+          save={changeMemory}
+          close={close}
+          theme={theme}
         />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (

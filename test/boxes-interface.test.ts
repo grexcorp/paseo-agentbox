@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
@@ -10,6 +11,7 @@ import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command
 import { BOX_IMAGE } from "../server/box-image";
 import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { weeklyAfter } from "../server/box-weekly";
+import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
@@ -1074,6 +1076,43 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
   }
 });
 
+test("B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and settings that can't be read change nothing", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  const { h, stop, logs } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  h.setBoxSettings({ memory: 4, ownMemory: { web: 2 } });
+  const rootPath = join(dir, "web");
+  mkdirSync(rootPath);
+  h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+  await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
+  const { jobs } = await untilIdle(h);
+  assert.deepEqual([jobs[0]?.state, jobs[0]?.reason], ["done", null], logs.join("\n"));
+  const run = podmanRuns(dir).find(({ argv }) => argv[0] === "run" && argv[1] === "--detach")!.argv;
+  assert.equal(run[run.indexOf("--memory") + 1], "2g");
+
+  const stats = (limit: number, uses = 5 * GB) =>
+    writeFileSync(join(dir, "podman-stats"), `${containerName("web")} ${uses} ${limit * GB}\n`);
+  const updates = () =>
+    podmanRuns(dir).flatMap(({ argv }) => (argv[0] === "update" ? [argv[argv.indexOf("--memory") + 1]] : []));
+  const held = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).memory.held;
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
+  stats(2, GB / 2);
+  h.setBoxSettings({ memory: 4 });
+  await until(() => updates().length === 1, "the running box gets the new limit");
+  assert.deepEqual(updates(), ["4g"]);
+  assert.deepEqual(await held(), []);
+  // Too full for a lower one.
+  stats(4, 3 * GB);
+  h.setBoxSettings({ memory: 2 });
+  await until(async () => (await held()).length === 1, "the answer names the box");
+  assert.deepEqual(await held(), [{ name: "web", has: 4 * GB, uses: 3 * GB, why: "inUse" }]);
+  // An app may send anything: a document that is none is no choice.
+  h.setBoxSettings({ memory: 5 });
+  await h.rpc("agentbox.boxes", {});
+  await stop();
+  assert.deepEqual(updates(), ["4g"]);
+});
+
 test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {
   const dir = runDir();
   const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
@@ -1379,7 +1418,7 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
 });
 
 test("B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and its answer says when", async () => {
-  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off" });
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off", memory: 6, ownMemory: {} });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
   const file = join(h.dir, "data", "box-updates.json");
@@ -1447,6 +1486,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       updates: { run: null, waiting: [], failures: [] },
       // The manual clock stands at the start of 2026.
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
+      memory: { host: totalmem(), held: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );
