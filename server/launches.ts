@@ -300,7 +300,7 @@ export class Launches {
       }),
       session(request.reason, limit, null),
     ]);
-    // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
+    // The account's way through the gateway, beside its name.
     const variables = (of: Granted | null): Record<string, string> => {
       const env = of?.env ?? given;
       if (!opened) return env;
