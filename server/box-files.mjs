@@ -105,7 +105,13 @@ async function place(from, to) {
     await rename(from, to);
     return;
   }
-  await unlink(from);
+  try {
+    await unlink(from);
+  } catch (error) {
+    // It may not leave where it is, so it is not in both.
+    await unlink(to).catch(() => undefined);
+    throw error;
+  }
 }
 
 /** What the folder holds: folders first, each with its size and date, up to `shown`; how many more, and unnamable. */
@@ -155,7 +161,8 @@ async function read({ file, offset, stamp, max, part }) {
 
 /**
  * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
- * there only with `replace`, whose rights it takes over; never over anything else.
+ * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
+ * over anything else.
  */
 async function write({ folder, file, id, offset, size, replace, data, now }) {
   const beside = `${folder}/.agentbox-upload-${id}`;
@@ -164,7 +171,8 @@ async function write({ folder, file, id, offset, size, replace, data, now }) {
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
   if (offset === 0) await endCutOff(folder, now);
   const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
-  const handle = await open(beside, constants.O_WRONLY | constants.O_NOFOLLOW | begin, 0o666);
+  const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | begin;
+  const handle = await open(beside, flags, there === null ? 0o666 : 0o600);
   try {
     try {
       const stat = await handle.stat();
@@ -214,39 +222,40 @@ async function renameTo({ folder, file, to }) {
 }
 
 /**
- * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over: how many it came to, from the first
- * on, and which of them stayed as they were and why.
+ * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over. `far` holds how many it came to, from
+ * the first on, and which of them were not done and why; it is the answer too when the program's time ends at a later one.
  */
-async function each(entries, now, one) {
+async function each(entries, { now, far }, one) {
   const end = now() + SPELL_MS;
-  const stayed = [];
-  let did = 0;
   for (const entry of entries) {
-    if (did > 0 && now() > end) break;
-    await one(entry).catch((error) => stayed.push({ name: entry.name, why: whyOf(error) }));
-    did++;
+    if (far.did > 0 && now() > end) break;
+    await one(entry).catch((error) => far.stayed.push({ name: entry.name, why: whyOf(error) }));
+    far.did++;
   }
-  return { did, stayed };
+  return far;
 }
 
 /**
  * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
  * gone already is as good as removed.
  */
-function remove({ folder, entries, now }) {
-  return each(entries, now, async ({ name, kind }) => {
+function remove({ folder, entries, ...world }) {
+  return each(entries, world, async ({ name, kind }) => {
     const file = `${folder}/${name}`;
     const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
     if (stat === null) return;
     if (kindOf(stat) !== kind) throw new Refusal("changed");
-    await rm(file, { recursive: kind === "folder", force: true });
+    if (kind !== "folder") return rm(file, { force: true });
+    await rm(file, { recursive: true, force: true }).catch(() => {
+      throw new Refusal("partly");
+    });
   });
 }
 
 /** Moves entries into another folder of the same place, each under its own name. */
-async function move({ folder, root, entries, into, now }) {
+async function move({ folder, root, entries, into, ...world }) {
   const target = await folderAt(root, into);
-  return each(entries, now, async ({ name }) => {
+  return each(entries, world, async ({ name }) => {
     const from = `${folder}/${name}`;
     if (`${target}/`.startsWith(`${from}/`)) throw new Refusal("intoItself");
     await moveTo(from, `${target}/${name}`);
@@ -335,8 +344,9 @@ async function run({ input, ...rest }) {
  */
 export function filesInBox({ limitMs, input, end, after, now, start }) {
   const answer = (value) => end(`${JSON.stringify(value)}\n`);
-  after(() => answer({ ok: false, why: "late" }), limitMs);
-  run({ input, now, start, limitMs }).then(
+  const far = { did: 0, stayed: [] };
+  after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), limitMs);
+  run({ input, now, start, limitMs, far }).then(
     (result) => answer({ ok: true, ...result }),
     (error) => answer({ ok: false, why: whyOf(error) }),
   );

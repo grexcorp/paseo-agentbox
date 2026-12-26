@@ -16,6 +16,7 @@ import {
   fromBase64,
   toBase64,
   upload,
+  uploadEach,
   uploadId,
   type EachEnded,
   type Marked,
@@ -26,6 +27,8 @@ import {
   above,
   archiveName,
   carriedTo,
+  isSame,
+  isWithin,
   downloadName,
   eachText,
   FILES_TEXTS,
@@ -148,7 +151,7 @@ test("B43: the way up ends at the places, and a folder is called as its place or
   assert.deepEqual([above(deep), above(SRC), above(TOP)], [SRC, TOP, null]);
 });
 
-test("B43: an upload asks before it takes the place of a listed file, and Delete says what goes", () => {
+test("B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name", () => {
   const view = folderView(listing([file("a.txt"), file("docs", { kind: "folder" })]), TOP, true);
   assert.ok(view.state === "read");
   assert.deepEqual(replaced([{ name: "a.txt" }, { name: "docs" }, { name: "new" }], view.rows), ["a.txt"]);
@@ -164,7 +167,7 @@ test("B43: an upload asks before it takes the place of a listed file, and Delete
   assert.equal(FILES_TEXTS.removeDialog.title([marked("folder")]), "Delete “src”?");
   assert.equal(namesText(["a", "b\nc"]), "a, b c");
   const many = Array.from({ length: 1000 }, (_, i) => `f${i}`);
-  assert.equal(namesText(many), "f0, f1, f2, f3, f4, f5, f6, f7, f8, f9 and 990 more");
+  assert.deepEqual(namesText(many).split(", "), many);
   assert.deepEqual(
     [nameRefusal("a.txt"), nameRefusal("a/b"), nameRefusal("..")],
     [null, REFUSAL_TEXTS.badName, REFUSAL_TEXTS.badName],
@@ -191,6 +194,12 @@ test("B43: what is marked goes only to another folder of its place, and never in
     [into(into(TOP, "docs"), "app"), null],
   ];
   for (const [at, why] of cases) assert.equal(carriedTo(carried, at), why, JSON.stringify(at));
+  // The same tells whether the screen stands in a folder that was deleted, and in which row something was pressed.
+  const within = [SRC, into(SRC, "app"), TOP, into(TOP, "sr"), { place: "home", path: ["src"] } as const, null];
+  assert.deepEqual(
+    within.map((at) => [isWithin(at, SRC), isSame(at, SRC)]),
+    [[true, true], [true, false], ...Array.from({ length: 4 }, () => [false, false])],
+  );
   assert.equal(FILES_TEXTS.carried(carried.entries), "Move 2 entries");
   assert.equal(FILES_TEXTS.carried(carried.entries.slice(1)), "Move “x”");
 });
@@ -209,13 +218,14 @@ test("B43: many entries are asked for again and again until all are dealt with, 
   const entries: Marked[] = ["a", "b", "c", "d", "e"].map((name) => ({ name, kind: "file" }));
   const names = (list: readonly Marked[]) => list.map(({ name }) => name).join("");
   const LATE = { ok: false, why: "late" } as const;
-  const run = async (give: number, answers: (typeof LATE | null)[] = []) => {
+  const run = async (give: number, answers: (typeof LATE | "lost" | null)[] = []) => {
     const asked: string[] = [];
     const shares: number[] = [];
     const ended = await doEach(
       async (rest) => {
         asked.push(names(rest));
         const refused = answers[asked.length - 1];
+        if (refused === "lost") throw new Error("the connection to Paseo closed");
         if (refused) return refused;
         const stayed = rest.slice(0, 2).filter(({ name }) => name === "b");
         return { ok: true, did: Math.min(2, rest.length), stayed: stayed.map(({ name }) => ({ name, why: "exists" })) };
@@ -233,17 +243,53 @@ test("B43: many entries are asked for again and again until all are dealt with, 
   });
   assert.deepEqual((await run(1)).ended, { did: 2, stayed, early: "cancelled" });
   assert.deepEqual((await run(9, [null, LATE])).ended, { did: 2, stayed, early: "late" });
+  assert.deepEqual((await run(9, [null, "lost"])).ended, { did: 2, stayed, early: "unread" });
 });
 
-test("B43: what became of deleting or moving entries says how many, and names the first that stayed and why", () => {
+test("B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all", async () => {
+  const run = async (answers: Record<string, "exists" | "lost">, cancelAt?: string) => {
+    const wrote: string[] = [];
+    const files = ["a", "b", "c", "d"].map((name): PickedFile => ({
+      name,
+      size: 1,
+      slice: () => ({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }),
+    }));
+    const calls: TransferCalls = {
+      read: () => assert.fail("nothing is read"),
+      write: ({ path, replace }) => {
+        const name = path.at(-1)!;
+        wrote.push(replace ? `${name} over` : name);
+        const answer = answers[name];
+        if (answer === "lost") return Promise.reject(new Error("the connection to Paseo closed"));
+        return Promise.resolve(answer === undefined ? { ok: true } : { ok: false, why: answer });
+      },
+      drop: () => Promise.resolve({ ok: true }),
+    };
+    const ended = await uploadEach(
+      calls,
+      files,
+      ({ name }) => ({ entry: { box: "a", place: "project", path: [name] }, replace: name === "c" }),
+      ({ name }) => ({ given: () => name === cancelAt, progress: () => undefined }),
+    );
+    return { wrote, ended };
+  };
+  assert.deepEqual(await run({ b: "exists" }), {
+    wrote: ["a", "b", "c over", "d"],
+    ended: { did: 4, stayed: [{ name: "b", why: "exists" }], early: null },
+  });
+  assert.deepEqual(await run({}, "c"), { wrote: ["a", "b"], ended: { did: 2, stayed: [], early: "cancelled" } });
+  assert.deepEqual(await run({ b: "lost" }), { wrote: ["a", "b"], ended: { did: 1, stayed: [], early: "unread" } });
+});
+
+test("B43: what became of several things says how many were done, also after Cancel, and each reason why others were not", () => {
   const entries: Marked[] = ["a", "b", "c"].map((name) => ({ name, kind: "file" }));
   const text = (n: number, ended: Partial<EachEnded>) => {
     const some = entries.slice(0, n);
     const { tone, text } = eachText("move", some, { did: n, stayed: [], early: null, ...ended });
     return `${tone}: ${text}`;
   };
-  const stay = (name: string) => ({ name, why: "exists" as const });
-  const exists = "Something with this name is there already.";
+  const stay = (name: string, why: FileRefusal = "exists") => ({ name, why });
+  const { exists, denied } = REFUSAL_TEXTS;
   assert.deepEqual(
     [
       text(1, {}),
@@ -251,22 +297,36 @@ test("B43: what became of deleting or moving entries says how many, and names th
       text(1, { stayed: [stay("a")] }),
       text(3, { stayed: [stay("b")] }),
       text(3, { stayed: [stay("b"), stay("c")] }),
+      text(3, { stayed: [stay("a"), stay("b", "denied"), stay("c")] }),
       text(1, { did: 0, early: "late" }),
       text(3, { did: 1, early: "notRunning" }),
+      text(1, { did: 0, early: "cancelled" }),
       text(3, { did: 1, early: "cancelled" }),
+      text(3, { did: 2, stayed: [stay("b")], early: "cancelled" }),
+      text(1, { did: 0, early: "unread" }),
+      text(3, { did: 1, early: "unread" }),
     ],
     [
       "success: Moved “a”.",
       "success: Moved 3 entries.",
       `danger: “a” wasn't moved. ${exists}`,
-      `danger: “b” wasn't moved. ${exists}`,
-      `danger: 2 of 3 entries weren't moved, such as “b”. ${exists}`,
+      `danger: 2 of 3 entries moved. “b”: ${exists}`,
+      `danger: 1 of 3 entries moved. “b” and 1 more: ${exists}`,
+      `danger: 0 of 3 entries moved. “a” and 1 more: ${exists} “b”: ${denied}`,
       `danger: “a” wasn't moved. ${REFUSAL_TEXTS.late}`,
       `danger: 1 of 3 entries moved. ${REFUSAL_TEXTS.notRunning}`,
+      "warning: “a” wasn't moved.",
       "warning: Stopped: 1 of 3 entries moved.",
+      `danger: Stopped: 1 of 3 entries moved. “b”: ${exists}`,
+      "danger: The box didn't answer. Look in the list whether “a” was moved.",
+      "danger: 1 of 3 entries moved. Then the box didn't answer, so more may be moved. Look in the list.",
     ],
   );
   assert.equal(eachText("remove", entries, { did: 3, stayed: [], early: null }).text, "Deleted 3 entries.");
+  assert.equal(
+    eachText("upload", entries, { did: 1, stayed: [], early: "cancelled" }).text,
+    "Stopped: 1 of 3 files uploaded.",
+  );
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {

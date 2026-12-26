@@ -128,9 +128,9 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   assert.ok(Buffer.concat([first, second].map((part) => Buffer.from(part.data, "base64"))).equals(bytes));
 
   // What the box's user may not do there, nobody does for them; and a link of the box's leads nowhere.
-  inBox(`mkdir -m 700 '${project}/roots' && touch '${project}/roots/file'`, "0:0");
-  assert.deepEqual(await files.list({ ...at, path: ["roots"] }), no("denied"));
-  assert.deepEqual(await files.change({ ...at, does: "makeFolder", path: ["roots", "a"] }), no("denied"));
+  inBox(`mkdir -p '${project}/closed/in' && chmod 0 '${project}/closed'`);
+  assert.deepEqual(await files.list({ ...at, path: ["closed"] }), no("denied"));
+  assert.deepEqual(await files.change({ ...at, does: "makeFolder", path: ["closed", "a"] }), no("denied"));
   inBox(`cd '${project}' && ln -s '${secret}' host && ln -s /etc/passwd own && ln -s '${join(base, "code")}' way`);
   for (const link of ["host", "own"])
     assert.deepEqual(await files.read({ ...at, path: [link], offset: 0, stamp: null }), no("otherKind"));
@@ -158,7 +158,7 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   ];
   assert.deepEqual(await files.entries({ ...at, does: "remove", path: [], entries: rest }), all(2));
   const listed = await files.list({ ...at, path: [] });
-  assert.deepEqual(listed.ok && listed.entries.map((e) => e.name).sort(), ["own", "roots", "way"]);
+  assert.deepEqual(listed.ok && listed.entries.map((e) => e.name).sort(), ["closed", "own", "way"]);
   const atHome = await files.list({ ...at, place: "home", path: [] });
   assert.equal(atHome.ok && atHome.kept, 1, "Claude's folder is counted, not named");
   assert.ok(onlyIdles(sh("podman", [...podmanProcessesArgv(NAME)])), "nothing of it is left running in the box");

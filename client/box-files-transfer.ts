@@ -113,7 +113,7 @@ export interface Going {
 /** How a transfer ended; `cancelled`: given up before its end, with nothing of it left. */
 export type Ended<T = null> = { ok: true; value: T } | { ok: false; why: FileRefusal | "cancelled" };
 
-/** Uploads one file, part by part; whatever ends it early, what came of it so far is removed. */
+/** Uploads one file, part by part; whatever ends it early, what came of it so far is removed. Rejects as its calls do. */
 export async function upload(
   calls: TransferCalls,
   to: Entry,
@@ -133,9 +133,11 @@ export async function upload(
     // An empty file is one part too.
     for (let offset = 0; offset === 0 || offset < size; offset += FILE_PART_BYTES) {
       if (going.given()) return await give("cancelled");
-      const bytes = new Uint8Array(await file.slice(offset, Math.min(offset + FILE_PART_BYTES, size)).arrayBuffer());
-      // A file that got shorter on this device since it was picked.
-      if (bytes.length !== Math.min(FILE_PART_BYTES, size - offset)) return await give("changed");
+      const part = file.slice(offset, Math.min(offset + FILE_PART_BYTES, size));
+      // Null, or shorter, for a file that was changed or taken away on this device since it was picked.
+      const read = await part.arrayBuffer().catch(() => null);
+      if (read?.byteLength !== Math.min(FILE_PART_BYTES, size - offset)) return await give("changed");
+      const bytes = new Uint8Array(read);
       const done = await calls.write({ ...to, id, offset, size, replace, data: toBase64(bytes) });
       if (!done.ok) return await give(done.why);
       going.progress(size === 0 ? 1 : Math.min(1, (offset + bytes.length) / size));
@@ -175,12 +177,35 @@ export interface Marked {
   kind: FileKind;
 }
 
-/** What became of many entries: how many it came to, which of them stayed as they were, and why it ended early. */
+/** What became of many things: how many it came to, which of them were not done, and why it ended early. */
 export interface EachEnded {
   did: number;
   stayed: readonly { name: string; why: FileRefusal }[];
-  /** Null at its end; the entries after `did` are as they were, but the first of them may be half done. */
-  early: FileRefusal | "cancelled" | null;
+  /**
+   * Null at its end. What comes after `did` was not begun, but the first of it may be half done; with `unread`, where the
+   * box's answer did not come, more of it may be done.
+   */
+  early: FileRefusal | "cancelled" | "unread" | null;
+}
+
+/** Uploads one file after the other; one the box refuses holds up none after it. */
+export async function uploadEach(
+  calls: TransferCalls,
+  files: readonly PickedFile[],
+  /** Where a file goes, and whether over the one that is there. */
+  to: (file: PickedFile) => { entry: Entry; replace: boolean },
+  going: (file: PickedFile, index: number) => Going,
+): Promise<EachEnded> {
+  const stayed: EachEnded["stayed"][number][] = [];
+  for (const [did, file] of files.entries()) {
+    const { entry, replace } = to(file);
+    const ended = await upload(calls, entry, file, replace, going(file, did)).catch(() => null);
+    if (ended === null) return { did, stayed, early: "unread" };
+    if (ended.ok) continue;
+    if (ended.why === "cancelled") return { did, stayed, early: "cancelled" };
+    stayed.push({ name: file.name, why: ended.why });
+  }
+  return { did: files.length, stayed, early: null };
 }
 
 /** Has `ask` do something to all of `entries`, call after call, each from where the last one ended. */
@@ -193,7 +218,8 @@ export async function doEach(
   let did = 0;
   while (did < entries.length) {
     if (going.given()) return { did, stayed, early: "cancelled" };
-    const answer = await ask(entries.slice(did));
+    const answer = await ask(entries.slice(did)).catch(() => null);
+    if (answer === null) return { did, stayed, early: "unread" };
     if (!answer.ok) return { did, stayed, early: answer.why };
     did += answer.did;
     stayed.push(...answer.stayed);

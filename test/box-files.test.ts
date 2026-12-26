@@ -9,10 +9,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
+  readdirSync,
   symlinkSync,
   truncateSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -221,6 +222,11 @@ test("B43: an upload shows under its name only once all of it is there, and take
   assert.deepEqual(await files.write(["new"], "xyz", { replace: true }), DONE);
   assert.equal(readFileSync(join(root, "new"), "utf8"), "xyz");
   assert.equal(lstatSync(join(root, "new")).mode & 0o777, 0o750, "with the rights of the file it replaced");
+  // One only its owner may read is not open to others while its next content comes in.
+  chmodSync(join(root, "new"), 0o600);
+  assert.deepEqual(await files.write(["new"], "abc", { size: 5, replace: true }), DONE);
+  assert.equal(lstatSync(join(root, UPLOAD)).mode & 0o777, 0o600);
+  assert.deepEqual(await files.write(["new"], "de", { offset: 3, size: 5, replace: true }), DONE);
   assert.deepEqual(await files.write(["empty"], ""), DONE);
   assert.deepEqual(await files.write(["new", "below"], "x"), no("otherKind"));
   mkdirSync(join(root, "folder"));
@@ -252,6 +258,10 @@ test("B43: a part that does not follow the ones before it ends the upload, also 
   symlinkSync(join(outer, "secret"), join(root, UPLOAD));
   assert.deepEqual(await files.write(["new"], "def", { offset: 3, size: 6 }), no("otherKind"));
   assert.equal(readFileSync(join(outer, "secret"), "utf8"), "abc");
+  // Nor does a pipe nobody reads hold the program up.
+  unlinkSync(join(root, UPLOAD));
+  execFileSync("mkfifo", [join(root, UPLOAD)]);
+  assert.deepEqual(await files.write(["new"], "def", { offset: 3, size: 6 }), no("otherKind"));
 });
 
 test("B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest", async () => {
@@ -321,6 +331,46 @@ test("B43: several entries are deleted or moved in one request, each on its own:
   const removed = await files.entries("remove", ["to"], { a: "file", way: "folder", gone: "file", full: "folder" });
   assert.deepEqual(removed, { ok: true, did: 4, stayed: [{ name: "way", why: "changed" }] });
   assert.deepEqual([readdirSync(join(root, "to")).sort(), readdirSync(outer)], [["taken", "way"], ["in"]]);
+});
+
+test("B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed", async () => {
+  const root = tempDir("av-files-");
+  for (const dir of ["ro", "to", "half", "half/ro"]) mkdirSync(join(root, dir));
+  for (const file of ["ro/a", "half/x", "half/ro/y"]) writeFileSync(join(root, file), "");
+  const closed = ["ro", "half/ro"].map((dir) => join(root, dir));
+  for (const dir of closed) chmodSync(dir, 0o555);
+  try {
+    const files = programIn(root);
+    const denied = { ok: true, did: 1, stayed: [{ name: "a", why: "denied" }] };
+    assert.deepEqual(await files.entries("move", ["ro"], { a: "file" }, { into: ["to"] }), denied);
+    assert.deepEqual([readdirSync(join(root, "ro")), readdirSync(join(root, "to"))], [["a"], []]);
+    assert.deepEqual(await files.remove(["half"], "folder"), no("partly"));
+    assert.deepEqual(readdirSync(join(root, "half")), ["ro"]);
+  } finally {
+    for (const dir of closed) chmodSync(dir, 0o755);
+  }
+});
+
+test("B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one", async () => {
+  const root = tempDir("av-files-");
+  const entries = ["a", "b", "c"].map((name) => ({ name, kind: "file" }));
+  for (const late of [1, 0]) {
+    for (const { name } of entries) writeFileSync(join(root, name), "");
+    let timeUp = () => {};
+    let looks = 0;
+    const line = await new Promise<string>((end) =>
+      filesInBox({
+        limitMs: 15_000,
+        input: [framed({ root, home: false, does: "remove", path: [], entries })],
+        end,
+        after: (then) => (timeUp = then),
+        // The time is up at the first look before an entry is begun, or right at the start.
+        now: () => (looks++ === late && timeUp(), 0),
+        start: () => assert.fail("nothing is started"),
+      }),
+    );
+    assert.deepEqual(JSON.parse(line), late === 0 ? no("late") : { ok: true, did: 1, stayed: [] });
+  }
 });
 
 test("B43: a request for many entries begins with none of them once its time is over, and says how far it came", async () => {

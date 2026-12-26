@@ -51,9 +51,9 @@ export interface NameTexts {
   working: string;
 }
 
-/** Entries as a sentence names them: one by its name, several by how many they are. */
-const theseEntries = (entries: readonly Marked[]): string =>
-  entries.length === 1 ? quoted(shown(entries[0]!.name)) : count(entries.length, "entry", "entries");
+/** Things as a sentence names them: one by its name, several by how many they are. */
+const these = (things: readonly { name: string }[], one = "entry", many = "entries"): string =>
+  things.length === 1 ? quoted(shown(things[0]!.name)) : count(things.length, one, many);
 
 export const FILES_TEXTS = {
   title: (box: string) =>
@@ -77,7 +77,7 @@ export const FILES_TEXTS = {
   move: "Move",
   moveHere: "Move Here",
   pack: "Compress…",
-  carried: (entries: readonly Marked[]) => `Move ${theseEntries(entries)}`,
+  carried: (entries: readonly Marked[]) => `Move ${these(entries)}`,
   from: "From",
   carriedTo: {
     open: "Open the folder to move to",
@@ -97,16 +97,14 @@ export const FILES_TEXTS = {
   noTransferText: "Open Paseo in a browser for them",
   unread: "The box didn't answer.",
   uploading: (name: string) => `Uploading ${name}`,
-  downloading: (name: string) => `Downloading ${name}`,
+  downloading: "Downloading",
+  deleting: "Deleting",
   progress: (percent: number) => `${percent}%`,
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
-  uploaded: (names: readonly string[]) =>
-    names.length === 1 ? `Uploaded ${quoted(names[0]!)}.` : `Uploaded ${count(names.length, "file")}.`,
-  notUploaded: (name: string, why: string) => `${quoted(name)} wasn't uploaded. ${why}`,
   notDownloaded: (name: string, why: string) => `${quoted(name)} wasn't downloaded. ${why}`,
   newFolderDialog: {
-    title: "New Folder",
+    title: "Create a Folder",
     label: "Name",
     confirm: "Create",
     working: "Creating…",
@@ -174,6 +172,7 @@ export const REFUSAL_TEXTS: Readonly<Record<FileRefusal, string>> = {
   badName: "This name can't be used.",
   otherDisk: "It lies on another disk. Move it in a terminal of the box.",
   intoItself: "A folder can't go into itself.",
+  partly: "Something in it can't be deleted. The rest of it may be gone.",
   tooMuch: "It's too much to compress here. Use a terminal in the box.",
   late: "It took too long and may be half done. Look at it again.",
   failed: "It didn't work. The daemon log says why.",
@@ -317,14 +316,8 @@ export function removeText(entries: readonly Marked[]): string {
   return FILES_TEXTS.removeDialog[first!.kind === "folder" ? "folder" : first!.kind === "link" ? "link" : "file"];
 }
 
-/** The most names a dialog lists. */
-const NAMES_LISTED = 10;
-/** Names in a dialog: as many as can be read, then how many more there are. */
-export function namesText(names: readonly string[]): string {
-  const first = names.slice(0, NAMES_LISTED).map((name) => asWritten(shown(name)));
-  const more = names.length - first.length;
-  return more === 0 ? first.join(", ") : `${first.join(", ")} and ${more} more`;
-}
+/** All the names a dialog asks about, so nothing goes that it did not name. */
+export const namesText = (names: readonly string[]): string => names.map((name) => asWritten(shown(name))).join(", ");
 
 /** The entry `target` names, as a request and a dialog take it. */
 export const markedAt = ({ at, kind }: Target): Marked => ({ name: at.path.at(-1)!, kind });
@@ -337,6 +330,12 @@ export function archiveName(entries: readonly Marked[], at: At): string {
   return name !== undefined && isNewName(whole) ? whole : `files${ARCHIVE}`;
 }
 
+/** Whether `at` is the folder or entry `of`, or lies below it. */
+export const isWithin = (at: At | null, of: At): boolean =>
+  at !== null && at.place === of.place && of.path.every((name, i) => at.path[i] === name);
+export const isSame = (at: At | null, of: At | null): boolean =>
+  of !== null && isWithin(at, of) && at!.path.length === of.path.length;
+
 /** Entries on their way to another folder of their place. */
 export interface Carried {
   from: At;
@@ -348,43 +347,55 @@ export function carriedTo({ from, entries }: Carried, at: At | null): string | n
   const T = FILES_TEXTS.carriedTo;
   if (at === null) return T.open;
   if (at.place !== from.place) return T.otherPlace(FILES_TEXTS.places[from.place]);
-  const within = from.path.every((name, i) => at.path[i] === name);
-  if (within && at.path.length === from.path.length) return T.open;
-  return within && entries.some(({ name }) => name === at.path[from.path.length]) ? T.itself : null;
+  if (isSame(at, from)) return T.open;
+  return entries.some(({ name }) => isWithin(at, into(from, name))) ? T.itself : null;
 }
 
 const DOING = {
-  remove: { now: "Deleting", done: "Deleted", not: "deleted" },
-  move: { now: "Moving", done: "Moved", not: "moved" },
+  remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
+  move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
+  upload: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["file", "files"] },
 } as const;
 
 /** What stands in the list while entries are deleted or moved. */
-export const doingText = (does: keyof typeof DOING, entries: readonly Marked[]): string =>
-  `${DOING[does].now} ${theseEntries(entries)}`;
+export const doingText = (does: "remove" | "move", entries: readonly Marked[]): string =>
+  `${DOING[does].now} ${these(entries)}`;
 
-/** What became of deleting or moving entries. */
+/** Which things were not done, each reason once: the first it holds for, and how many more. */
+function stayedTexts(stayed: EachEnded["stayed"]): string[] {
+  const names = new Map<FileRefusal, string[]>();
+  for (const { name, why } of stayed) {
+    const same = names.get(why);
+    if (same === undefined) names.set(why, [name]);
+    else same.push(name);
+  }
+  return [...names].map(([why, [first, ...more]]) => {
+    const others = more.length === 0 ? "" : ` and ${more.length} more`;
+    return `${quoted(shown(first!))}${others}: ${REFUSAL_TEXTS[why]}`;
+  });
+}
+
+/** What became of deleting, moving or uploading things: how many were done, and why each of the others was not. */
 export function eachText(
   does: keyof typeof DOING,
-  entries: readonly Marked[],
+  things: readonly { name: string }[],
   { did, stayed, early }: EachEnded,
 ): { tone: "success" | "warning" | "danger"; text: string } {
   const { done, not } = DOING[does];
-  const all = entries.length;
-  const refused = early !== null && early !== "cancelled" ? early : null;
-  if (all === 1 && (stayed.length > 0 || refused !== null))
-    return {
-      tone: "danger",
-      text: `${theseEntries(entries)} wasn't ${not}. ${REFUSAL_TEXTS[refused ?? stayed[0]!.why]}`,
-    };
-  if (refused !== null)
-    return { tone: "danger", text: `${did - stayed.length} of ${all} entries ${not}. ${REFUSAL_TEXTS[refused]}` };
-  if (stayed.length > 0) {
-    const { name, why } = stayed[0]!;
-    const others = stayed.length === 1 ? "" : `${stayed.length} of ${all} entries weren't ${not}, such as `;
-    const verb = stayed.length === 1 ? ` wasn't ${not}` : "";
-    return { tone: "danger", text: `${others}${quoted(shown(name))}${verb}. ${REFUSAL_TEXTS[why]}` };
+  const all = these(things, ...DOING[does].things);
+  if (early === null && stayed.length === 0) return { tone: "success", text: `${done} ${all}.` };
+  const tone = early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
+  const why = early === null || early === "cancelled" || early === "unread" ? null : REFUSAL_TEXTS[early];
+  if (things.length === 1) {
+    if (early === "unread") return { tone, text: `The box didn't answer. Look in the list whether ${all} was ${not}.` };
+    const because = why ?? (stayed.length === 0 ? null : REFUSAL_TEXTS[stayed[0]!.why]);
+    return { tone, text: `${all} wasn't ${not}.${because === null ? "" : ` ${because}`}` };
   }
-  if (early === "cancelled")
-    return { tone: "warning", text: `Stopped: ${did} of ${count(all, "entry", "entries")} ${not}.` };
-  return { tone: "success", text: `${done} ${theseEntries(entries)}.` };
+  const sentences = [
+    `${early === "cancelled" ? "Stopped: " : ""}${did - stayed.length} of ${all} ${not}.`,
+    ...stayedTexts(stayed),
+    ...(why === null ? [] : [why]),
+    ...(early === "unread" ? [`Then the box didn't answer, so more may be ${not}. Look in the list.`] : []),
+  ];
+  return { tone, text: sentences.join(" ") };
 }

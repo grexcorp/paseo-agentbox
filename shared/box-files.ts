@@ -71,7 +71,7 @@ const place = z.enum(FILE_PLACES);
 const uploadId = z.string().regex(/^[0-9a-f]{16}$/);
 const bytes = z.number().int().min(0).max(FILE_MAX_BYTES);
 
-/** Why nothing was done, or not all of it; `FILES_TEXTS` in client/box-files-view.ts has the words. */
+/** Why nothing was done, or not all of it; `REFUSAL_TEXTS` in client/box-files-view.ts has the words. */
 export const FILE_REFUSALS = [
   /** There is no such box, or the place is none of its. */
   "noBox",
@@ -95,6 +95,8 @@ export const FILE_REFUSALS = [
   "otherDisk",
   /** A folder can't go into itself. */
   "intoItself",
+  /** Something in a folder can't be deleted, so the folder is still there; the rest of it may be gone. */
+  "partly",
   /** Too much to pack within a call's time; nothing of it is left. */
   "tooMuch",
   /** It took longer than a call may; some of it may be done. */
@@ -142,7 +144,7 @@ export const fileEachSchema = z.object({
   ok: z.literal(true),
   /** How many it came to, from the first on. */
   did: z.number().int().min(1).max(FILES_LISTED_MAX),
-  /** Which of those stayed as they were, and why. */
+  /** Which of those were not done, and why; they are as they were, but a folder that is `partly` gone. */
   stayed: z.array(z.object({ name: entryName, why: z.enum(FILE_REFUSALS) })).max(FILES_LISTED_MAX),
 });
 export const fileRefusedSchema = refused;
