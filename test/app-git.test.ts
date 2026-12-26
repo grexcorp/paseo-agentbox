@@ -627,15 +627,16 @@ test("git commands that come at the same time share the look through all project
   const looks = t.mock.method(Boxes.prototype, "mounted");
   // The first look goes on until all calls are there.
   const arrived = t.mock.method(BoxCommand.prototype, "repoWithOrigin");
-  const first = Promise.withResolvers<void>();
+  let goOn = () => {};
+  const first = new Promise<void>((resolve) => (goOn = resolve));
   looks.mock.mockImplementationOnce(async function (this: Boxes, projects) {
-    await first.promise;
+    await first;
     return mounted.call(this, projects);
   });
   const calls = Array.from({ length: 12 }, () => m.click(BACKGROUND));
   await until(() => arrived.mock.callCount() === 12 && looks.mock.callCount() === 1, "all calls are there");
   await Promise.all(arrived.mock.calls.map((call) => call.result));
-  first.resolve();
+  goOn();
   for (const answer of await Promise.all(calls)) assert.deepEqual(answer, { code: 0, stdout: "", stderr: "" });
   assert.equal(looks.mock.callCount(), 2, "one more for the eleven that came while the first went on");
   await m.click();
