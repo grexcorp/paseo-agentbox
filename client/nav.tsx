@@ -9,6 +9,10 @@ import { collapsedSchema } from "./collapsed";
 export const CONNECTIONS_SCREEN = "connections";
 export const CONNECTIONS_ICON = "Network";
 
+/** The Resources screen's ID and Lucide icon: a screen of Paseo's main window, opened from the Boxes tab. */
+export const RESOURCES_SCREEN = "resources";
+export const RESOURCES_ICON = "Gauge";
+
 /**
  * The plugin's settings tabs, in their order; the first opens when the plugin's settings open. `connections` is a page
  * of its own (`isPage`): it has no tab, and `openTab("connections")` opens the page, so a line that leads there says
@@ -32,7 +36,7 @@ export const isPage = (id: TabId): id is "connections" => id === "connections";
 export const navOf = (client: {
   openSettings(id: string): void;
   openScreen(input: { screenId: string }): void;
-}): Omit<Nav, "openThreads"> => ({
+}): Omit<Nav, "openThreads" | "openResources"> => ({
   openTab: (id) => (isPage(id) ? client.openScreen({ screenId: CONNECTIONS_SCREEN }) : client.openSettings(id)),
 });
 
@@ -59,13 +63,14 @@ export function openPushTab({
 }
 
 /**
- * Where a settings tab or the threads screen can send the owner. Paseo gives settings screens no navigation of their
- * own, so `openTab` is the client's `openSettings` and `openThreads` its `openScreen`, set at registration
+ * Where a settings tab or a screen can send the owner. Paseo gives settings screens no navigation of their own, so
+ * `openTab` is the client's `openSettings`, and `openThreads` and `openResources` its `openScreen`, set at registration
  * (`index.client.tsx`).
  */
 export interface Nav {
   openTab(id: TabId): void;
   openThreads(): void;
+  openResources(): void;
 }
 
 const NavContext = createContext<Nav | null>(null);

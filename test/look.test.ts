@@ -624,7 +624,12 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
 }
 
 /** The screens whose first section says how old they are, but Boxes, whose first section changes (below). */
-const HEAD_SCREENS = ["client/sb-messages-screen.tsx", "client/sb-runs-screen.tsx", "client/sb-threads-screen.tsx"];
+const HEAD_SCREENS = [
+  "client/sb-messages-screen.tsx",
+  "client/sb-runs-screen.tsx",
+  "client/sb-threads-screen.tsx",
+  "client/resources-screen.tsx",
+];
 const L2_FILES = (): [string, Map<string, string>] => [
   readFileSync(join(ROOT, "client/visuals.tsx"), "utf8"),
   new Map(HEAD_SCREENS.map((file) => [file, readFileSync(join(ROOT, file), "utf8")])),
@@ -2838,7 +2843,9 @@ test("L26: a choice of a dialog is pressed over its whole line, as high as the t
 
 /** The building blocks, whose pieces have inner shapes of their own (a pill's padding, a field's, half a height). */
 const OWN_SHAPES = new Set(
-  ["badge.tsx", "list.tsx", "route-pill.tsx", "soft.tsx", "visuals.tsx", "words.tsx"].map((f) => `client/${f}`),
+  ["badge.tsx", "list.tsx", "route-pill.tsx", "soft.tsx", "use-figure.tsx", "visuals.tsx", "words.tsx"].map(
+    (f) => `client/${f}`,
+  ),
 );
 
 /**

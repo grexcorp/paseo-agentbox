@@ -7,6 +7,8 @@ export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
 export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
+/** What the host and the running boxes use, for the Resources screen. */
+export const RESOURCES_KEY = ["agentbox", "resources"];
 /** The setup checklist of the Boxes tab. */
 export const SETUP_KEY = ["agentbox", "setup"];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */

@@ -1,0 +1,82 @@
+import { View } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { faintLineColor, meterColor, quietTextColor } from "./colors";
+import type { Bar, Figure } from "./resources-view";
+import { BARS, SPACE } from "./shapes";
+import { typeScale } from "./type-scale";
+import { Words } from "./words";
+
+/**
+ * How much of something is used, now and over the last minutes: its name, the figure in words, and thin bars from old to
+ * new. The words say how it stands, so the bars are not read out. Where a bar has two parts, what each is now stands under
+ * them beside its colour.
+ */
+export function UseFigure({ figure, full, theme }: { figure: Figure; full: boolean; theme: PluginTheme }) {
+  const { label, now, bars, parts } = figure;
+  const { px } = typeScale(theme.fontSize);
+  const { colors } = theme;
+  const quiet = quietTextColor(colors);
+  const [boxes, rest] = [meterColor(full ? "warning" : "ok", colors), meterColor("default", colors)];
+  const said = [`${label}: ${now}`, ...parts.map((part) => `${part.word}: ${part.now}`)].join(". ");
+  return (
+    <View accessible accessibilityLabel={said} style={{ flex: 1, gap: SPACE.xs }}>
+      <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+        {label}
+      </Words>
+      <Words theme={theme} size="base" line="base" weight="medium" style={{ color: colors.foreground }}>
+        {now}
+      </Words>
+      <View
+        style={{
+          height: px(BARS.height),
+          flexDirection: "row",
+          alignItems: "flex-end",
+          gap: BARS.gap,
+          borderBottomWidth: 1,
+          borderBottomColor: faintLineColor(colors),
+        }}
+      >
+        {bars.map((bar, i) => (
+          // A bar has its place, whatever stands in it.
+          <Column key={i} bar={bar} boxes={boxes} rest={rest} />
+        ))}
+      </View>
+      {parts.map((part, i) => (
+        <View key={part.word} style={{ flexDirection: "row", alignItems: "center", gap: SPACE.s }}>
+          <View
+            style={{
+              width: BARS.sign,
+              height: BARS.sign,
+              backgroundColor: i === 0 ? boxes : rest,
+              opacity: i === 0 ? 1 : REST,
+            }}
+          />
+          <Words theme={theme} size="small" line="small" style={{ flex: 1, color: quiet }}>
+            {part.word}
+          </Words>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {part.now}
+          </Words>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** How strong everything else is drawn beside the boxes' part. */
+const REST = 0.45;
+
+const height = (share: number) => `${Math.round(share * 1000) / 10}%` as const;
+
+function Column({ bar, boxes, rest }: { bar: Bar; boxes: string; rest: string }) {
+  return (
+    <View style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}>
+      {bar === null ? null : (
+        <>
+          <View style={{ height: height(bar.rest), backgroundColor: rest, opacity: REST }} />
+          <View style={{ height: height(bar.boxes), minHeight: 1, backgroundColor: boxes }} />
+        </>
+      )}
+    </View>
+  );
+}

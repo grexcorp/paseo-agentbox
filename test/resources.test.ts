@@ -195,6 +195,20 @@ test("B45: without a box list, or when Podman does not say where the groups stan
   assert.equal((await m.read()).boxes?.length, 1);
 });
 
+test("B45: a box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", async () => {
+  const m = measuring({ a: { own: GB, limit: 6 * GB }, b: { own: GB, limit: 6 * GB } });
+  const stdout = `${containerName("b")} ${cgroupOf(containerName("b"))}\n`;
+  m.now.answer = { ok: true, code: 125, stdout, stderr: "Error: no such container\n" };
+  assert.deepEqual(
+    (await m.read()).boxes?.map(({ name, use }) => [name, use !== null]),
+    [
+      ["a", false],
+      ["b", true],
+    ],
+  );
+  assert.deepEqual(m.logs, []);
+});
+
 test("B45: more running boxes than the answer holds are cut, so it still reads", async () => {
   const boxes = Object.fromEntries(
     Array.from({ length: MAX_BOXES + 2 }, (_, i) => [`b${i}`, { own: 1, limit: GB } as GroupFixture]),

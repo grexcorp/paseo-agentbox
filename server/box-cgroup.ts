@@ -29,7 +29,10 @@ export interface BoxUse {
   ran: number;
 }
 
-/** The control group of each of the running boxes `names`, by box name; or why Podman gave none. */
+/**
+ * The control group of each of the running boxes `names`, by box name; or why Podman gave none. Podman ends with an error
+ * when one of them is gone meanwhile, and names the groups of the others all the same: those count.
+ */
 export async function boxCgroups(
   command: Pick<BoxCommand, "podman">,
   names: readonly string[],
@@ -37,8 +40,8 @@ export async function boxCgroups(
   if (names.length === 0) return new Map();
   const result = await command.podman(podmanCgroupsArgv(names), LIMITS);
   if (!result.ok) return { failed: result.reason };
-  if (result.code !== 0) return { failed: podmanExit(result) };
-  return boxCgroupsFromPodman(result.stdout);
+  const groups = boxCgroupsFromPodman(result.stdout);
+  return result.code === 0 || groups.size > 0 ? groups : { failed: podmanExit(result) };
 }
 
 /** What the box with the control group `group` uses now; null when that can't be read, as the box stopped meanwhile. */
