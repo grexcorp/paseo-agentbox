@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boxUseOf } from "../server/box-cgroup";
 import type { BoxCommand, RunResult } from "../server/box-command";
-import { BoxResources, RESOURCES_BOXES_MS, RESOURCES_FRESH_MS } from "../server/box-resources";
+import { BoxResources, RESOURCES_BOXES_MS, RESOURCES_NAMED_MS, RESOURCES_FRESH_MS } from "../server/box-resources";
 import type { BoxSource } from "../server/box-source";
 import { logLine } from "../server/log-text";
 import { boxCgroupsFromPodman, containerName, type PodmanArgv } from "../server/podman-boxes";
@@ -246,6 +246,21 @@ test("B45: what Podman said last stands while it fails, so no box goes from the 
     await m.read();
     assert.ok(m.calls.length <= asked + 2, "the box gone asks Podman once more, not at each answer");
   }
+});
+
+test("B45: what Podman said last stands no longer than RESOURCES_NAMED_MS: then which boxes run is not known", async () => {
+  // Podman named `a`; then it fails, and meanwhile `a` stops, which nothing says of a box that can't be read, or `b` starts.
+  const m = measuring({ a: { own: GB, limit: 6 * GB } });
+  m.now.answer = { ok: false, kind: "timeout", reason: logLine`timeout` };
+  assert.deepEqual((await m.read()).boxes, [{ name: "a", use: null }]);
+  m.now.listed = false;
+  m.advance(RESOURCES_NAMED_MS - 1_000);
+  assert.equal((await m.read()).boxes?.length, 1);
+  m.advance(RESOURCES_BOXES_MS);
+  assert.equal((await m.read()).boxes, null);
+  m.now.listed = true;
+  m.advance(RESOURCES_BOXES_MS);
+  assert.equal((await m.read()).boxes?.length, 1, "it answers again");
 });
 
 test("B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", async () => {

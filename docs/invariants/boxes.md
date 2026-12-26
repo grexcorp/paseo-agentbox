@@ -1598,14 +1598,15 @@ The *Resources* screen shows what the host and each running box use, live, and o
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
 - **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
-  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, once a busier box comes.
+  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when a busier box comes or the busiest goes.
+  A bar of the host has its two parts where both are known over all of its time; else it stands in one, as an outline, as while a box comes or can't be read.
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
 - **States.** A box, or the host, is *Memory nearly full* from nine tenths on.
   A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
-  While Podman fails, the boxes it named last stand as long as they run.
-  When it never gave a list the host's numbers still come, and a row leads to the *Boxes* tab, which says why there is none.
+  While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
+  Without a list the host's numbers still come, and a row leads to the *Boxes* tab, which says why there is none.
 - **Names.** A box has its project's title and mark, or the name the *Boxes* tab gives it (`called`), and its quiet line names the tab (L25).
 
 **Test:**
@@ -1618,7 +1619,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
   list, or when Podman does not say where the groups stand, the host's numbers still come; why the groups are missing the
   log says once", "B45: a Podman that fails, or gives no list, is asked no more often than one that answers", "B45: what
   Podman said last stands while it fails, so no box goes from the screen that still runs; one that stopped meanwhile
-  does", "B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", "B45: a
+  does", "B45: what Podman said last stands no longer than RESOURCES_NAMED_MS: then which boxes run is not known", "B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", "B45: a
   box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45:
   more running boxes than the answer holds are cut, so it still reads", "B45: a processor time of the kernel is read in
   whole ms, and a file without its number gives nothing", "B45: only a path of a container's own control group counts"
@@ -1626,7 +1627,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
   kernel's files; Podman only says which run"
 - in `test/resources.view.test.ts`: "B45: the figures are the last answer's memory and the cores busy between the last
   two; until a second answer the processor is being measured", "B45: what a box used that can't be read, or was not there
-  before, is never counted as nothing or as everything else's", "B45: beside the figure stands, for a screen reader, what
+  before, is never counted as nothing or as everything else's", "B45: a bar of the host has its two parts only where both are known over all of its time; else it stands in one", "B45: beside the figure stands, for a screen reader, what
   the highest bar is", "B45: a processor time that went back, as after a restart, and a time nobody looked at say nothing,
   never a wrong number", "B45: the answers held are those of the bars, each once; those of another start of the plugin
   begin them anew", "B45: a bar stands for its time whatever comes after it: as time goes on the bars only move to the

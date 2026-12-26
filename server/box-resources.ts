@@ -12,7 +12,8 @@ import { REAL_CLOCK } from "./time";
 /*
  * What the *Resources* screen shows (invariant B45): the host's use and each running box's, measured when an app asks and
  * never by itself. All windows share one measurement, and Podman runs only to say which boxes run and where their control
- * groups stand, every `RESOURCES_BOXES_MS` at most, whether it answers or fails; while it fails, what it said last stands.
+ * groups stand, every `RESOURCES_BOXES_MS` at most, whether it answers or fails; while it fails, what it said last
+ * stands for `RESOURCES_NAMED_MS`.
  * The numbers themselves are read from the kernel's files. Nothing of a measurement is kept but the last one, for the
  * windows that ask right after.
  */
@@ -21,6 +22,8 @@ import { REAL_CLOCK } from "./time";
 export const RESOURCES_FRESH_MS = 1_000;
 /** How long Podman is not asked again which boxes run; a box action, or a box that is gone, ends it early. */
 export const RESOURCES_BOXES_MS = 15_000;
+/** How long the boxes Podman named last stand while it fails: long enough for a hiccup, too short for a wrong picture. */
+export const RESOURCES_NAMED_MS = 60_000;
 
 export interface BoxResourcesOptions {
   command: Pick<BoxCommand, "podman">;
@@ -42,8 +45,15 @@ export class BoxResources {
   /** Tells the answers of this start of the plugin from those of another one. */
   private readonly start = randomInt(2 ** 47);
   private last: Resources | null = null;
-  /** The boxes Podman named last, null while it never did, and when it was asked; `asked` null: it is asked next. */
-  private readonly podman: { asked: number | null; boxes: Running | null } = { asked: null, boxes: null };
+  /**
+   * The boxes Podman named last and when it did (`named`), null without a list that still counts; and when it was asked,
+   * null when it is asked next.
+   */
+  private readonly podman: { asked: number | null; named: number; boxes: Running | null } = {
+    asked: null,
+    named: 0,
+    boxes: null,
+  };
   /** How many box actions ended, so Podman's word from before one does not count after it. */
   private changes = 0;
   /** The log's last line, said again only after the control groups could be read in between. */
@@ -101,7 +111,7 @@ export class BoxResources {
 
   /**
    * Has Podman say which boxes run, unless it was asked within `RESOURCES_BOXES_MS`. True when it just did; while it does
-   * not, the boxes it named last stand.
+   * not, the boxes it named last stand for `RESOURCES_NAMED_MS`.
    */
   private async askPodman(): Promise<boolean> {
     const { podman, changes } = this;
@@ -112,10 +122,11 @@ export class BoxResources {
       const names = list.boxes.filter(({ state }) => state === "running").map(({ name }) => name);
       const groups = await this.groupsOf(names);
       const known = podman.boxes;
+      podman.named = began;
       podman.boxes = new Map(
         names.slice(0, MAX_BOXES).map((name) => [name, groups?.get(name) ?? known?.get(name) ?? null] as const),
       );
-    }
+    } else if (began - podman.named > RESOURCES_NAMED_MS) podman.boxes = null;
     // A Podman that fails may take its whole time limit: its span begins when it is through. An action that ended
     // meanwhile has it asked anew.
     podman.asked = changes !== this.changes ? null : list.available ? began : this.now();

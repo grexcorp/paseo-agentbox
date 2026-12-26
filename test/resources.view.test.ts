@@ -7,6 +7,7 @@ import { RESOURCES_TEXTS } from "../client/resources-texts";
 import {
   BAR_MS,
   BARS,
+  type Bar,
   boxTitles,
   inSides,
   resourcesPace,
@@ -31,6 +32,8 @@ const params = propertyOptions({ seed: 20261227, numRuns: 200 });
 
 type Use = Partial<NonNullable<ResourceBox["use"]>> | null;
 
+/** The boxes' part of a bar that has two. */
+const boxesPart = (bar: NonNullable<Bar>): number => ("whole" in bar ? NaN : bar.boxes);
 /** An answer at `at` ms: a host of 64 GB and 16 cores, and the boxes given, each of 6 GB unless it says so. */
 const answer = (
   at: number,
@@ -101,6 +104,25 @@ test("B45: what a box used that can't be read, or was not there before, is never
   assert.deepEqual(view(steps).host.figures[1]!.bars.at(-1), { boxes: 1 / 32, rest: 0 });
 });
 
+test("B45: a bar of the host has its two parts only where both are known over all of its time; else it stands in one", () => {
+  const last = (steps: readonly Resources[], figure: number) => view(steps).host.figures[figure]!.bars.at(-1);
+  // The box `a` works for the first 2 s and everything else for the next 2 s, while `b` comes: whose work the second half
+  // was is not known, so the bar must not give all of it to the boxes, nor to everything else.
+  const a = { a: { uses: GB, ran: 0 } };
+  const worked = { a: { uses: GB, ran: 16_000 } };
+  const steps = [
+    answer(BAR_MS, { ran: 0 }, a),
+    answer(BAR_MS + 2_000, { ran: 16_000 }, worked),
+    answer(BAR_MS + 4_000, { ran: 32_000 }, { ...worked, b: { uses: GB, ran: 0 } }),
+  ];
+  assert.deepEqual(last(steps, 1), { whole: 0.5 });
+  assert.deepEqual(last(steps.slice(0, 2), 1), { boxes: 0.5, rest: 0 });
+  // A box that can't be read in the bar's last answer: its memory is somewhere in the whole.
+  const unread = [answer(BAR_MS, { uses: 32 * GB }, { a: null }), answer(2 * BAR_MS, { uses: 32 * GB }, a)];
+  const [before, now] = view(unread).host.figures[0]!.bars.slice(-2);
+  assert.deepEqual([before, now], [{ whole: 0.5 }, { boxes: 1 / 64, rest: 31 / 64 }]);
+});
+
 test("B45: beside the figure stands, for a screen reader, what the highest bar is", () => {
   const steps = [
     answer(0, { ran: 0, uses: 30 * GB }, { a: { ran: 0, uses: 3 * GB } }),
@@ -112,6 +134,12 @@ test("B45: beside the figure stands, for a screen reader, what the highest bar i
   assert.deepEqual(most(shown.host.figures), ["Highest bar: 30.0 GB", "Highest bar: 8.0 cores"]);
   assert.deepEqual(most(boxOf(shown, "a").figures), ["Highest bar: 3.0 GB", "Highest bar: 2.0 cores"]);
   assert.deepEqual(most(view(steps.slice(0, 1)).host.figures), ["Highest bar: 30.0 GB", null]);
+  // The bars of a box's memory are shares of its limit then: the highest is not the one of the most memory.
+  const raised = [
+    answer(0, {}, { a: { uses: 3.6 * GB, limit: 4 * GB } }),
+    answer(BAR_MS, {}, { a: { uses: 4 * GB, limit: 16 * GB } }),
+  ];
+  assert.equal(most(boxOf(view(raised), "a").figures)![0], "Highest bar: 3.6 GB");
 });
 
 test("B45: a processor time that went back, as after a restart, and a time nobody looked at say nothing, never a wrong number", () => {
@@ -190,7 +218,9 @@ test("B45: whatever is measured, a bar is never higher than its place, the boxes
           assert.ok(part.now === T.measuring || /^\d+\.\d (GB|cores)$/.test(part.now), part.now);
         for (const bar of bars)
           if (bar !== null) {
-            assert.ok(bar.boxes >= 0 && bar.rest >= 0 && bar.boxes + bar.rest <= 1 + 1e-9, JSON.stringify(bar));
+            const shares = "whole" in bar ? [bar.whole] : [bar.boxes, bar.rest];
+            const all = shares.reduce((sum, share) => sum + share, 0);
+            assert.ok(shares.every((share) => share >= 0) && all <= 1 + 1e-9, JSON.stringify(bar));
           }
       }
       for (const { stream } of shown.boxes ?? [])
@@ -203,7 +233,7 @@ test("B45: whatever is measured, a bar is never higher than its place, the boxes
 test("B45: the processors of all boxes share one scale, so a higher bar is a busier box, also one of before once a busier one comes; an idle box looks idle", () => {
   const steady = [0, 1, 2].map((i) => answer(i * BAR_MS, {}, { a: { ran: i * BAR_MS }, b: { ran: 0 } }));
   const heights = (answers: readonly Resources[]) =>
-    boxOf(view(answers), "a").figures![1]!.bars.map((bar) => bar?.boxes);
+    boxOf(view(answers), "a").figures![1]!.bars.map((bar) => bar && boxesPart(bar));
   assert.deepEqual(heights(steady).slice(-2), [1, 1]);
   const busier = answer(3 * BAR_MS, {}, { a: { ran: 3 * BAR_MS }, b: { ran: 4 * BAR_MS } });
   assert.deepEqual(heights([...steady, busier]).slice(-3), [1 / 4, 1 / 4, 1 / 4]);
@@ -211,10 +241,10 @@ test("B45: the processors of all boxes share one scale, so a higher bar is a bus
     answer(0, {}, { busy: { ran: 0 }, half: { ran: 0 }, idle: { ran: 0 } }),
     answer(2_000, { ran: 32_000 }, { busy: { ran: 8_000 }, half: { ran: 4_000 }, idle: { ran: 20 } }),
   ]);
-  const high = (name: string) => boxOf(last, name).figures![1]!.bars.at(-1)!.boxes;
+  const high = (name: string) => boxesPart(boxOf(last, name).figures![1]!.bars.at(-1)!);
   assert.deepEqual([high("busy"), high("half"), high("idle")], [1, 0.5, 0.0025]);
   const idle = view([answer(0, {}, { idle: { ran: 0 } }), answer(2_000, {}, { idle: { ran: 20 } })]);
-  assert.equal(boxOf(idle, "idle").figures![1]!.bars.at(-1)!.boxes, 0.01, "alone it is not drawn as busy");
+  assert.equal(boxesPart(boxOf(idle, "idle").figures![1]!.bars.at(-1)!), 0.01, "alone it is not drawn as busy");
 });
 
 test("B45: the boxes stand by title, each with its project's mark; a folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as in the Boxes tab", () => {

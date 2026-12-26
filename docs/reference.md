@@ -444,7 +444,7 @@ the *Boxes* tab.
   otherwise, so the bars begin anew each time it is opened.
 
 A box or a host from nine tenths of its memory on says *Memory nearly full*. While Podman fails, the boxes it named last
-stay as long as they run. What the numbers come from and who can read them:
+stay for a minute. What the numbers come from and who can read them:
 [Security](security.md#box-overview-and-actions).
 
 ## The Connections page

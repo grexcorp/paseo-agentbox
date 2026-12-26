@@ -34,8 +34,11 @@ export function withAnswer(held: readonly Resources[], next: Resources): readonl
   return [...held.filter(({ at }) => next.at - at < (BARS + 1) * BAR_MS), next];
 }
 
-/** One bar: the share of its height that is the boxes' and that of everything else; null where nothing was measured. */
-export type Bar = { boxes: number; rest: number } | null;
+/**
+ * One bar: the share of its height that is the boxes' and that of everything else, or in one (`whole`) where that is not
+ * known over all of its time; null where nothing was measured.
+ */
+export type Bar = { boxes: number; rest: number } | { whole: number } | null;
 
 /** A part of a figure's bars, in words. */
 export interface Part {
@@ -119,11 +122,17 @@ function boxesMemory({ host, boxes }: Resources): number | null {
   const all = sum(boxes?.map(({ use }) => use?.uses ?? null));
   return all === null ? null : Math.min(host.memory.uses, all);
 }
-/** What the highest of the bars of `amounts` is, in words. */
-function mostOf(amounts: readonly (number | null)[], said: (amount: number) => string): string | null {
+/** What the highest of the bars of `amounts` is, in words; `high` says how high the bar of an amount is. */
+function mostOf<A>(
+  amounts: readonly (A | null)[],
+  said: (amount: A) => string,
+  high: (amount: A) => number,
+): string | null {
   const known = amounts.filter((amount) => amount !== null);
-  return known.length === 0 ? null : T.most(said(Math.max(...known)));
+  if (known.length === 0) return null;
+  return T.most(said(known.reduce((most, next) => (high(next) > high(most) ? next : most))));
 }
+const itself = (amount: number) => amount;
 
 /** What the bars and the figures are made of: the answers by their bar, and the steps between them. */
 interface Times {
@@ -195,11 +204,15 @@ function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
   /** The boxes' part of it; null for a step in which one of them can't be read, or came. */
   const boxes: Worked = (step) =>
     sum(step.to.boxes?.map(({ name }) => grown((answer) => useIn(answer, name)?.ran ?? null)(step)));
-  /** The cores of a time, and the boxes' part of them. */
-  const cores = bars.map(({ steps }) => ({ all: busy(steps, all), boxes: busy(steps, boxes) }));
-  /** A part and what is left of `all` beside it, as shares of `top`; a part not known is drawn in one with the rest. */
+  /** The cores of a time, and the boxes' part of them: known only when each of its steps says both. */
+  const cores = bars.map(({ steps }) => {
+    const told = steps.filter((step) => all(step) !== null);
+    return { all: busy(told, all), boxes: told.some((step) => boxes(step) === null) ? null : busy(told, boxes) };
+  });
+  /** A part and what is left of `all` beside it, as shares of `top`. */
   const bar = (all: number, part: number | null, top: number): Bar => {
-    const own = Math.min(all, part ?? 0);
+    if (part === null) return { whole: share(all, top) };
+    const own = Math.min(all, part);
     return { boxes: share(own, top), rest: share(all - own, top) };
   };
   const { memory, cores: there } = last.host;
@@ -215,6 +228,7 @@ function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
       most: mostOf(
         bars.map(({ last: at }) => at?.host.memory.uses ?? null),
         T.memoryOnly,
+        itself,
       ),
       parts: told ? partsOf(memory.uses, boxesMemory(last), T.memoryOnly) : [],
     },
@@ -225,6 +239,7 @@ function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
       most: mostOf(
         cores.map((then) => then.all),
         T.cores,
+        itself,
       ),
       parts: told
         ? partsOf(busyNow, busyNow === null || busyBoxes === null ? null : Math.min(busyNow, busyBoxes), T.cores)
@@ -273,8 +288,9 @@ function boxViews(
                   then === null ? null : { boxes: share(then.uses, then.limit), rest: 0 },
                 ),
                 most: mostOf(
-                  held.map((then) => then?.uses ?? null),
-                  T.memoryOnly,
+                  held,
+                  ({ uses }) => T.memoryOnly(uses),
+                  ({ uses, limit }) => share(uses, limit),
                 ),
                 parts: [],
               },
@@ -282,7 +298,7 @@ function boxViews(
                 label: T.processor,
                 now: cores === null ? T.measuring : T.cores(cores),
                 bars: past.map((then): Bar => (then === null ? null : { boxes: share(then, top), rest: 0 })),
-                most: mostOf(past, T.cores),
+                most: mostOf(past, T.cores, itself),
                 parts: [],
               },
             ],

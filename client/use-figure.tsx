@@ -9,7 +9,7 @@ import { Words } from "./words";
 /**
  * How much of something is used, now and over the last minutes: its name, the figure in words, and thin bars from old to
  * new. A screen reader hears the figure and what the highest bar is. Where a bar has two parts, what each is now stands
- * under them beside its colour.
+ * under them beside its colour; one whose parts are not known stands in one, as an outline.
  */
 export function UseFigure({ figure, full, theme }: { figure: Figure; full: boolean; theme: PluginTheme }) {
   const { label, now, bars, most, parts } = figure;
@@ -75,7 +75,11 @@ const height = (share: number) => `${Math.round(share * 1000) / 10}%` as const;
 function Column({ bar, boxes, rest }: { bar: Bar; boxes: string; rest: string }) {
   return (
     <View style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}>
-      {bar === null ? null : (
+      {bar === null ? null : "whole" in bar ? (
+        <View
+          style={{ height: height(bar.whole), minHeight: 1, borderWidth: 1, borderBottomWidth: 0, borderColor: rest }}
+        />
+      ) : (
         <>
           <View style={{ height: height(bar.rest), backgroundColor: rest, opacity: REST }} />
           <View style={{ height: height(bar.boxes), minHeight: 1, backgroundColor: boxes }} />

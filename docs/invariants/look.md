@@ -543,7 +543,7 @@ Every text of the client writes "…", never three dots, and its plurals out ("3
 No settings tab and no screen draws a page title: Paseo names the tab and writes a screen's title over it (the threads
 screen's, in its main window). A sentence that says what the tab or the screen is for is the first sentence of its first
 card (Messages while it is a form), or of the card behind the info sign of its first section (Messages, Scheduled runs,
-the threads screen). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
+the threads screen, Resources). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
 size or line goes, or `TypeScale.title`/`titleLine` read), and no screen takes `ScreenTitle`, the one text at that size.
 
 **Test:**
