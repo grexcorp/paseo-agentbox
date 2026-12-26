@@ -428,10 +428,11 @@ its size and date.
 - **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
   entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
   home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
-  in the same folder, a way to download a whole folder. *Delete…* asks once and names what goes. A line says what stayed and why.
+  in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
 - **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
-  under its name only once all of it is there. One upload, download, move or deletion runs at a time, with a row that says how far it is
-  and *Cancel*; leaving the screen ends it too.
+  under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
+  move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
+  of its own above the list. What became of it stands there too, until you dismiss it. Leaving the screen ends it as well.
 - **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
   file belongs to the box's user, and a replaced one keeps its rights.
 - **Links** are listed, and can be renamed, moved, packed and deleted themselves. They are never followed.

@@ -26,7 +26,7 @@ no line is read as the tab alone.
 What a row of Boxes opens, what a schedule's row opens in Scheduled runs and what *Everything works* opens in Messages
 draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
 a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
-`MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Connections, Scheduled runs,
+`MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Files, Connections, Scheduled runs,
 Messages and threads screens a More's lines, found by type, go only to `Facts` or `ProjectFacts`, which draws one
 `Facts`.
 
@@ -171,7 +171,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
-(Boxes, Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border
+(Boxes, Connections, Scheduled runs, Messages), the Files screen and the threads screen; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
@@ -192,7 +192,7 @@ const that stands for them. The check stays beside the allowlist: a line named b
 Paseo's border) is no import.
 The stronger colours' line, also through a name that holds them, and an opened card's edge are read only in a strong
 tab; elsewhere the stronger colours handed on (an argument, a return, a property) are refused as untraceable.
-No client file of the Boxes, Connections, Scheduled runs, Messages and threads screens' import graph draws a card edge
+No client file of the Boxes, Files, Connections, Scheduled runs, Messages and threads screens' import graph draws a card edge
 in the theme's border by hand, found with the type checker through any name that holds the theme's colours (a prop
 `colors`, a parameter `theme.colors` is passed to, a copy, a const, a shorthand).
 
@@ -682,7 +682,7 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
-Scheduled runs and the threads screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+Scheduled runs, the threads screen and the Files screen are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
 list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
 each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
@@ -718,6 +718,10 @@ A row may have a switch in its button's place (`RowSwitch`): the word for all of
 Where several rows are marked for one press (`RowTick`), each is one checkbox, pressed over its whole line, with the
 tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are. How many are marked and
 what can be done with them stands in one row above them.
+What takes a while and was started from a row (a file's download, an entry's deletion) says in that row how far it is, with
+*Cancel* as its button, and under it what became of it. What was started for a folder (an upload, several entries), or from a
+row that shows no more, has a row of its own above the entries while it runs; what became of it stands under the folder's row,
+or, once another folder is open, under one that leads back there (`client/box-files-screen.tsx`).
 A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes

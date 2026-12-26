@@ -257,13 +257,14 @@ deletes files of a running box (invariant B43). What keeps to the separation the
   an option. The archive stays in the box, and the app opens none.
 - **The box's answer is only data.** It is a line of a fixed form and limited size, checked strictly; anything else is
   dropped. Names show as plain text on one line. A downloaded file goes to the browser as bytes without a kind, under a
-  name without path signs or invisible characters; the app opens and shows no content. The file itself is as
+  name without path signs, control characters and characters that turn the reading direction; the app opens and shows no content. The file itself is as
   trustworthy as the box it comes from.
 - **Nothing gets lost by a slip.** *Delete* always asks and says what goes, for several entries with their names. A new name, a
-  move and an archive never replace anything. An
-  upload replaces a file only after a dialog that names it, and shows under its name only once all of it is there.
-- **The log** says that files were uploaded, renamed, moved, compressed or deleted, how many, and in which box and place, never a
-  name or a content.
+  move and an archive never replace anything that was there when they began ([one short moment](limits.md#files-of-a-box) is left
+  for some files). An upload replaces a file only after a dialog that names it, and shows under its name only once all of it is
+  there; until then only the box's user can read what is to replace a file.
+- **The log** says that files were uploaded, renamed, moved, compressed or deleted, how many, and in which box and place, also
+  when the box refused it, and why. It never holds a name or a content.
 
 This gives nobody more than before: whoever has the daemon's password can open a terminal in every project's box and do
 the same there. Two things differ all the same. The files of a home and of a box without a project get within reach of

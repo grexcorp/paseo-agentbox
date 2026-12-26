@@ -260,7 +260,8 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 - **A name that is no readable text** (not UTF-8) is only counted. Rename such a file in a terminal of the box.
 - **More than 1000 entries in one folder:** the first 1000 are listed, folders first, then by name. *Select All* marks only those.
 - **At a rename, move or upload in the same moment** as a program of the box makes a file of that name, what is there stays; only on a file
-  system without hard links a very short moment is left in which the other file is replaced.
+  system without hard links, and for a file that belongs to another user, a very short moment is left in which the other file is
+  replaced.
 
 ## Box mode: what the network guard costs
 

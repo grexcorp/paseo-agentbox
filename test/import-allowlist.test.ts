@@ -832,7 +832,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "download",
       "pickFiles",
       "saveFile",
-      "upload",
+      "uploadEach",
     ],
     "client/box-files-view.ts": [
       "At",
@@ -852,6 +852,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "folderName",
       "folderView",
       "into",
+      "isSame",
+      "isWithin",
       "markedAt",
       "nameRefusal",
       "namesText",
@@ -1274,7 +1276,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "setupLeads",
       "setupView",
     ],
-    "client/shapes.ts": ["ROW_PADDING", "SPACE"],
+    "client/shapes.ts": ["DIALOG_NAMES", "ROW_PADDING", "SPACE"],
     "client/soft.tsx": ["SoftPart"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/ui-texts.ts": [

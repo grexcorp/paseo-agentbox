@@ -1593,17 +1593,21 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   long transfer holds the box for no more than one part at a time (B32).
 - **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
   begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
-  the rest, and *Cancel* ends between two calls. An archive is made within one call or not at all (`tooMuch`).
+  the rest, and *Cancel* ends between two calls. A call whose time (`PROGRAM_MS`) ends at one entry answers with those before it
+  (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone. Uploads go one after the
+  other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
+  (`unread`). An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
 - **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
   and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
   without what they point to, and an archive holds a link as a link.
-- **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything; a folder
-  never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
+- **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything: a file takes its
+  name by a hard link, which fails where something is, and only where the kernel or the file system allows none it looks and then
+  renames. What can't leave its folder is not left in both. A folder never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
   by part, into a file of its own beside its place (`.agentbox-upload-…`) and takes its name in one step once it is whole, over a plain
-  file only with `replace`, which the app sends only for files its dialog named. An upload given up is removed at once, one cut off at
+  file only with `replace`, which the app sends only for files its dialog named; what is to replace one is mode 0600 until then. An upload given up is removed at once, one cut off at
   the next upload into that folder a day later.
 - **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
   over `FILE_MAX_BYTES`.
@@ -1612,7 +1616,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
   it is kept. Names show on one line (`shown`), and a download is saved as `application/octet-stream` under a name of
   `downloadName`; no client file but `client/box-files-transfer.ts` reaches for the page to pick or save one.
-- **The log** has one line for each finished change (what, box and place) and one when Podman failed, never a name of a file.
+- **The log** has one line for each finished or refused change (what, box, place, and why it was refused) and one when Podman failed,
+  never a name of a file.
 
 **Test:**
 
@@ -1628,6 +1633,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest"
   - "B43: a new name never takes the place of what is there, for a file as for a folder"
   - "B43: several entries are deleted or moved in one request, each on its own: what can't be stays and is named, and nothing takes another's place"
+  - "B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed"
+  - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
   - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
   - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
   - "B43: an archive that takes too long is given up in time, without a rest"
@@ -1646,11 +1653,12 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: why nothing is shown stands in plain words, and only a box that is gone or stopped leads to Boxes"
   - "B43: a name shows on one line without what would turn it round, and goes back to the box as it came"
   - "B43: the way up ends at the places, and a folder is called as its place or by its name"
-  - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes"
+  - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
   - "B43: what is marked goes only to another folder of its place, and never into itself"
   - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
-  - "B43: what became of deleting or moving entries says how many, and names the first that stayed and why"
+  - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
+  - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"
