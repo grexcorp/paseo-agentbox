@@ -67,8 +67,11 @@ export function jsonObject(text: string): boolean {
 /** An own file as read and checked: its path and text, or why it cannot be used (for the log only). */
 export type OwnRead =
   | { ok: true; path: string; text: string }
-  /** `run` is the helper's run when the runner ended it (the stop, the time), so a job ends as that run did. */
-  | { ok: false; path: string; detail: LogText; run: (RunResult & { ok: false }) | null };
+  /**
+   * `run` is the helper's run when the runner ended it (the stop, the time), so a job ends as that run did. `unread`: it
+   * gave no text, so whether the file can be used is not known; else it can't.
+   */
+  | { ok: false; path: string; detail: LogText; run: (RunResult & { ok: false }) | null; unread: boolean };
 
 export interface OwnFilesOptions {
   /** The runner of Podman, for box mode's helper container. */
@@ -136,12 +139,11 @@ export class OwnFiles {
   async read(file: OwnFile, left?: Deadline, capMs = READ_TIMEOUT_MS): Promise<OwnRead | null> {
     const path = this.path(file);
     if (path === null) return null;
-    const fail = (detail: LogText, run: (RunResult & { ok: false }) | null = null): OwnRead => ({
-      ok: false,
-      path,
-      detail,
-      run,
-    });
+    const fail = (
+      detail: LogText,
+      run: (RunResult & { ok: false }) | null = null,
+      unread: boolean = run !== null,
+    ): OwnRead => ({ ok: false, path, detail, run, unread });
     // Box mode the plugin refuses reads nothing: no box gets the file.
     const { profile } = this.options;
     if (profile.kind === "refused") return fail(outside(profile.reason));
@@ -150,7 +152,7 @@ export class OwnFiles {
       const problem = await this.pathProblem(path, file !== "containerfile").catch(() => "cannot be checked");
       if (problem !== null) return fail(outside(problem));
       const read = await readFile(path).catch(() => null);
-      if (read === null) return fail(outside("cannot be read"));
+      if (read === null) return fail(outside("cannot be read"), null, true);
       if (read.length > OWN_FILE_MAX_BYTES) return fail(outside(TOO_LARGE));
       text = read.toString("utf8");
     } else {
@@ -165,7 +167,8 @@ export class OwnFiles {
       });
       if (!run.ok && run.kind === "tooMuchOutput") return fail(outside(TOO_LARGE));
       if (!run.ok) return fail(logLine`the helper container: ${run.reason}`, run);
-      if (run.code !== 0) return fail(logLine`the helper container could not read it (exit ${outside(run.code)})`);
+      if (run.code !== 0)
+        return fail(logLine`the helper container could not read it (exit ${outside(run.code)})`, null, true);
       text = run.stdout;
     }
     if (file === "containerfile" && !containerfileStartsRight(text))

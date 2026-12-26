@@ -97,10 +97,17 @@ export const OWN_IMAGE_FOLDER = "own";
 export const OWN_CONTAINERFILE_NAME = "Containerfile";
 const CONTAINERFILE_NAME = OWN_CONTAINERFILE_NAME;
 
-/** The image boxes start from now, or why it cannot be told (the own Containerfile is not usable). */
+/** The image boxes start from now, or why it cannot be told. */
 export type ImageTarget =
   /** `own` the own Containerfile's text the own image is built from, null for none. */
-  { ok: true; image: string; own: string | null } | { ok: false; failure: ImageJobFailure; detail: LogText };
+  | { ok: true; image: string; own: string | null }
+  /** `unread`: the own Containerfile could not be read just now; else it was, and is not usable. */
+  | { ok: false; failure: ImageJobFailure; detail: LogText; unread: boolean };
+
+/** The own Containerfile could not be read, so which image a box has to run from is not known (`BoxImage.currentId`). */
+export const CONTAINERFILE_UNREAD = Symbol("own Containerfile not read");
+/** What the box list compares each box's image with (`BoxImage.currentId`). */
+export type CurrentImage = string | null | undefined | typeof CONTAINERFILE_UNREAD;
 
 /** How long after its build an image is still taken instead of a new build (`BoxImage.recent`). */
 export const RECENT_IMAGE_MS = 24 * 60 * 60_000;
@@ -207,7 +214,8 @@ export class BoxImage {
     if (read === null) return { ok: true, image: BOX_IMAGE, own: null };
     if (!read.ok) {
       const failure = read.run === null ? OWN_CONTAINERFILE_INVALID : FAILURES[read.run.kind];
-      return { ok: false, failure, detail: logLine`own Containerfile ${outside(read.path)} ${read.detail}` };
+      const detail = logLine`own Containerfile ${outside(read.path)} ${read.detail}`;
+      return { ok: false, failure, detail, unread: read.unread };
     }
     return { ok: true, image: ownImageName(read.text), own: read.text };
   }
@@ -221,15 +229,20 @@ export class BoxImage {
   /**
    * The id of the image a box has to run from to be up to date, for the box list: the one boxes start from now. Null
    * when no box is: that image is not there, its Containerfile is not usable, or npm has newer tools than at its build
-   * (B42). Undefined when Podman did not say (`failed` gets why). Never throws.
+   * (B42). Undefined when Podman did not say, `CONTAINERFILE_UNREAD` when the own Containerfile could not be read though
+   * the plugin's image, which reads it, is there (`failed` gets why). Never throws.
    */
-  async currentId(failed?: (why: LogText) => void): Promise<string | null | undefined> {
-    const name = await this.listImage();
-    if (name === null) return null;
+  async currentId(failed?: (why: LogText) => void): Promise<CurrentImage> {
+    const target = await this.target(true);
+    if (!target.ok && !target.unread) return null;
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
     try {
-      const image = await this.store.named(name, left, failed);
+      const image = await this.store.named(target.ok ? target.image : BOX_IMAGE, left, failed);
       if (image === undefined) return undefined;
+      if (image !== null && !target.ok) {
+        failed?.(target.detail);
+        return CONTAINERFILE_UNREAD;
+      }
       return image === null || (await this.outdated(image.id)) ? null : image.id;
     } finally {
       left.release();

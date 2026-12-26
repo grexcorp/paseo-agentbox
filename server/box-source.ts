@@ -1,5 +1,6 @@
 import type { BoxesResult } from "../shared/rpc";
 import type { BoxCommand, RunLimits } from "./box-command";
+import { CONTAINERFILE_UNREAD, type CurrentImage } from "./box-image";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxListFromPodman, PODMAN_LIST_ARGV } from "./podman-boxes";
 import { podmanExit } from "./podman-exit";
@@ -16,9 +17,10 @@ export interface BoxSourceOptions {
   command: BoxCommand;
   /**
    * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as
-   * without this, undefined when Podman did not say, with why to `failed`: then there is no list either.
+   * without this. With why to `failed`: undefined when Podman did not say, and then there is no list either;
+   * `CONTAINERFILE_UNREAD` when only that is not known, and then the list calls no box out of date.
    */
-  currentImage?: (failed: (why: LogText) => void) => Promise<string | null | undefined>;
+  currentImage?: (failed: (why: LogText) => void) => Promise<CurrentImage>;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces the 5 s limit of a run, for tests. */
@@ -95,12 +97,15 @@ export class BoxSource {
       if (!command.stopping) log(unread);
       return none;
     }
-    const list = boxListFromPodman(outcome.stdout, previewBase, image);
+    const containerfileUnread = image === CONTAINERFILE_UNREAD;
+    const list = boxListFromPodman(outcome.stdout, previewBase, containerfileUnread ? undefined : image);
     if (!list.ok) {
       log(logLine`box list: ${outside(list.reason)}`);
       return none;
     }
-    this.failed = null;
+    // The file may be unreadable for long: the boxes are listed all the same, and the log says so once.
+    if (containerfileUnread) log(unread);
+    else this.failed = null;
     return {
       available: true,
       boxes: list.boxes,
