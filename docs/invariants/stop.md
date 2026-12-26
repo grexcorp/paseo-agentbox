@@ -110,7 +110,8 @@ it last, and a pair that does not match its fingerprint is refused with "The sto
 together; store them again" in the catalog, the status and the connection test, holding neither value. A half-deleted
 pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
 and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
-The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart.
+The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart, unless the record names it as the CA before the changed one.
+Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed.
 
 **Test:**
 

@@ -394,6 +394,47 @@ test("a changed CA whose file could not be moved into place is still told as cha
   assert.equal(again.status("", "http://a:1").changed?.previous, before, "the change is told");
 });
 
+test("a changed CA whose file did not land beside its record is told as changed after a restart, also when the record from before could not be brought back or the process ended in between", async (t) => {
+  for (const ended of [false, true]) {
+    const dir = join(tempDir("av-ca-"), "store");
+    const pem = join(dir, "proxy-ca.pem");
+    mock.caPem = CA_A;
+    const first = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+    await first.refresh("http://a:1");
+    const before = first.status("", "http://a:1");
+    mock.caPem = CA_B;
+    if (ended) {
+      await first.refresh("http://a:1");
+      // As if the process had ended once the new record was in place, and before its file was.
+      writeFileSync(pem, CA_A);
+    } else {
+      const write = DataFolder.prototype.writeTogether;
+      const failing = t.mock.method(
+        DataFolder.prototype,
+        "writeTogether",
+        function (this: DataFolder, files: Parameters<typeof write>[0]) {
+          // Of the two files only the record lands; bringing the one from before back fails, too.
+          const [record, file] = files;
+          const lands = file === undefined ? Promise.resolve() : write.call(this, [record!]);
+          return lands.then(() => Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" })));
+        },
+      );
+      await assert.rejects(first.refresh("http://a:1"));
+      failing.mock.restore();
+    }
+
+    const again = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+    await again.load();
+    assert.equal(again.pathFor("http://a:1"), pem, "launches still get the CA from before");
+    const now = again.status("", "http://a:1");
+    assert.deepEqual([now.fingerprint, now.validTo, now.changed], [before.fingerprint, before.validTo, null]);
+    assert.ok(Math.abs(Date.parse(now.fetchedAt!) - Date.now()) < 60_000, `${now.fetchedAt}`);
+    assert.ok(again.due("http://a:1"), "the proxy's is fetched again at once");
+    await again.refresh("http://a:1");
+    assert.equal(again.status("", "http://a:1").changed?.previous, before.fingerprint, `the change is told: ${ended}`);
+  }
+});
+
 test("ci: a stop waits for a CA write under way", async () => {
   const one = start();
   await one.open();

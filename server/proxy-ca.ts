@@ -1,5 +1,5 @@
 import { X509Certificate } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaAnswer } from "../shared/rpc";
@@ -165,10 +165,28 @@ export class ProxyCaStore {
       const raw = JSON.parse(await readFile(this.statePath, "utf8")) as Partial<StoredCa>;
       const pem = await readFile(this.pemPath, "utf8");
       const cert = new X509Certificate(pem);
-      if (typeof raw.proxyUrl !== "string" || `SHA256:${cert.fingerprint256}` !== raw.fingerprint) return;
+      const fingerprint = `SHA256:${cert.fingerprint256}`;
+      if (typeof raw.proxyUrl !== "string") return;
+      if (fingerprint !== raw.fingerprint && fingerprint === raw.previousFingerprint) {
+        // The record of a changed CA landed and its file did not: launches still have the one from before. The changed one
+        // is fetched again at once, and then told as changed.
+        const fetchedAt = (await stat(this.pemPath)).mtime.toISOString();
+        const validTo = new Date(cert.validTo).toISOString();
+        this.state = {
+          proxyUrl: raw.proxyUrl,
+          fingerprint,
+          validTo,
+          fetchedAt,
+          changedAt: null,
+          previousFingerprint: null,
+        };
+        this.failedAt.set(raw.proxyUrl, 0);
+        return;
+      }
+      if (fingerprint !== raw.fingerprint) return;
       this.state = {
         proxyUrl: raw.proxyUrl,
-        fingerprint: raw.fingerprint,
+        fingerprint,
         validTo: typeof raw.validTo === "string" ? raw.validTo : new Date(cert.validTo).toISOString(),
         fetchedAt: typeof raw.fetchedAt === "string" ? raw.fetchedAt : new Date(0).toISOString(),
         changedAt: typeof raw.changedAt === "string" ? raw.changedAt : null,
