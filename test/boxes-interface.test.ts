@@ -40,6 +40,7 @@ import {
   IN_UNIT,
   NO_UNIT,
   nodeFolder,
+  notes,
   podmanFolder,
   SCOPE_OPTIONS,
   systemdRunFolder,
@@ -75,12 +76,7 @@ type Run = { argv: string[]; cwd: string; env: Record<string, string> };
 
 /** What the stand-in was started with, one entry per start. */
 function podmanRuns(dir: string): Run[] {
-  const file = join(dir, "podman-runs");
-  if (!existsSync(file)) return [];
-  // Programs may still be writing: only lines ended by a newline are complete, the tail is dropped.
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.pop();
-  return lines.filter(Boolean).map((line) => JSON.parse(line) as Run);
+  return notes(join(dir, "podman-runs"));
 }
 
 /** The actions Podman was started for (stop and start); the list's `ps` and the image's check are not counted. */

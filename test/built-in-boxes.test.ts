@@ -92,6 +92,7 @@ import {
   IN_UNIT,
   NO_UNIT,
   nodeFolder,
+  notes,
   podmanFolder,
   SCOPE_OPTIONS,
   systemdRunFolder,
@@ -234,22 +235,14 @@ function world(
   /** What Podman was started with since the last call, one argv per start. */
   let seen = 0;
   const podmanRuns = (): string[][] => {
-    const file = join(run, "podman-runs");
-    if (!existsSync(file)) return [];
-    const all = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    const fresh = all.slice(seen).map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+    const all = notes<{ argv: string[] }>(join(run, "podman-runs"));
+    const fresh = all.slice(seen).map(({ argv }) => argv);
     seen = all.length;
     return fresh;
   };
   /** The variable `name` every Podman start got so far, null where it got none. */
-  const podmanVariable = (name: string): Array<string | null> => {
-    const file = join(run, "podman-runs");
-    if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { env: Record<string, string> }).env[name] ?? null);
-  };
+  const podmanVariable = (name: string): Array<string | null> =>
+    notes<{ env: Record<string, string> }>(join(run, "podman-runs")).map(({ env }) => env[name] ?? null);
   /** The `CONTAINER_HOST` every Podman start got so far, null where it got none. */
   const podmanHosts = () => podmanVariable("CONTAINER_HOST");
   const boxHome = (name: string) => (boxMode ? join(boxHomes, name) : join(dataDir, "boxes", name, "home"));
@@ -951,6 +944,29 @@ test("B32: no job removes the session file of a starter that was killed, as the 
   assert.deepEqual(readdirSync(sessions), ["4194305"]);
 });
 
+test("B32: a start that comes in as Delete with data ends keeps its session file, and the box is deleted all the same; anything else left in the box's folder fails it", async () => {
+  for (const [file, state] of [
+    [join(SESSIONS_FOLDER, String(process.pid)), "done"],
+    ["a file of its own", "failed"],
+  ] as const) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const folder = join(w.dataDir, "boxes", "web");
+    // Right after the job file went, the last thing that keeps a start out.
+    const remove = w.data.remove.bind(w.data);
+    w.data.remove = async (...paths) => {
+      await remove(...paths);
+      if (!paths.includes(join(folder, JOB_FILE))) return;
+      mkdirSync(join(folder, SESSIONS_FOLDER), { recursive: true });
+      writeFileSync(join(folder, file), holderOf(process.pid)!);
+    };
+    assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, state, file);
+    assert.ok(existsSync(join(folder, file)), file);
+    assert.equal(existsSync(join(folder, "box.json")), false, file);
+  }
+});
+
 test("B32: Set Up Again holds the box while it swaps the container: the job file names the daemon by pid and start time and says that a start may wait; it goes with the job", async (t) => {
   const w = world();
   // Also after a failed assertion: the run that waits for it would keep the test process running.
@@ -1316,20 +1332,24 @@ test("B32: starts and Set Up Again in any order: each start runs in a box that r
       w.podmanRuns();
       let jobEnded = false;
       const job = w.act({ action: "renew", name: "web" }).finally(() => (jobEnded = true));
-      const ended = await Promise.all(
-        starts.map(async ({ steps: after, ms }) => {
-          // A job that ended in use takes fewer steps.
-          await until(() => (steps += w.podmanRuns().length) >= after || jobEnded, "the step", { everyMs: 5 });
-          await pause(ms);
-          const starter = starterIn(w, "web");
-          return { code: await starter.code, stderr: starter.stderr() };
-        }),
-      );
-      const { state } = await job;
-      assert.ok(state === "done" || state === "inUse", state);
-      for (const { code, stderr } of ended) assert.equal(code, 0, stderr);
-      assert.equal(existsSync(join(w.run, "podman-broken")), false, "no swap under a session");
-      assertOneBox(w, "web", "running", state);
+      const sessions = starts.map(async ({ steps: after, ms }) => {
+        // A job that ended in use takes fewer steps.
+        await until(() => (steps += w.podmanRuns().length) >= after || jobEnded, "the step", { everyMs: 5 });
+        await pause(ms);
+        const starter = starterIn(w, "web");
+        return { code: await starter.code, stderr: starter.stderr() };
+      });
+      try {
+        const ended = await Promise.all(sessions);
+        const { state } = await job;
+        assert.ok(state === "done" || state === "inUse", state);
+        for (const { code, stderr } of ended) assert.equal(code, 0, stderr);
+        assert.equal(existsSync(join(w.run, "podman-broken")), false, "no swap under a session");
+        assertOneBox(w, "web", "running", state);
+      } finally {
+        // The next run takes the same box: over before it, this one's failure is the one that is reported.
+        await Promise.allSettled([job, ...sessions]);
+      }
     }),
     SWAP_RUNS,
   );
@@ -1903,15 +1923,44 @@ test("B29: through the plugin, Create Box makes the box for the project Paseo li
   assert.ok(w.podmanRuns().some((argv) => argv[0] === "run" && argv.includes(`--volume=${web}:${web}`)));
 });
 
+/** The limit of a job or a build that `pastLimit` lets pass. */
+const LIMIT_MS = 1_500;
+
+/**
+ * Runs the action `request` and lets `LIMIT_MS` pass on `time`, the world's clock, once Podman's `step` runs, so the
+ * steps before it have all the time they take on this machine. How the job ended, and every step of Podman's.
+ */
+async function pastLimit(
+  w: ReturnType<typeof world>,
+  time: ReturnType<typeof manualClock>,
+  step: string,
+  request: Record<string, unknown>,
+) {
+  const podman: Array<string | undefined> = [];
+  const reached = () => {
+    podman.push(...w.podmanRuns().map(([word]) => word));
+    return podman.includes(step);
+  };
+  const acted = w.act(request);
+  try {
+    await until(reached, `Podman's ${step}`);
+  } finally {
+    // Also when the wait fails, so a stand-in that never ends does not outlive the test.
+    time.advance(LIMIT_MS);
+  }
+  const { state, reason } = await acted;
+  reached();
+  return { ended: [state, reason], podman };
+}
+
 test("B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it", async () => {
-  const w = world(undefined, 1_500);
+  const time = manualClock();
+  const w = world(undefined, LIMIT_MS, false, { clock: time.clock });
   w.project("hang");
-  const job = await w.act({ action: "new", name: "hang", project: "prj_hang" });
-  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
-  assert.deepEqual(
-    w.podmanRuns().map((argv) => argv[0]),
-    ["image", "unshare", "run"],
-  );
+  assert.deepEqual(await pastLimit(w, time, "run", { action: "new", name: "hang", project: "prj_hang" }), {
+    ended: ["failed", "timed out"],
+    podman: ["image", "unshare", "run"],
+  });
 });
 
 test("B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there no build runs", async () => {
@@ -1952,16 +2001,15 @@ test("B150: a build that fails ends Create Box failed with the build's reason, a
 });
 
 test("B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it", async () => {
-  const w = world(undefined, undefined, false, { buildMs: 1_500 });
+  const time = manualClock();
+  const w = world(undefined, undefined, false, { buildMs: LIMIT_MS, clock: time.clock });
   w.project("web");
   rmSync(join(w.run, "podman-images"));
   writeFileSync(join(w.run, "podman-build"), "hang\n");
-  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
-  assert.deepEqual(
-    w.podmanRuns().map((argv) => argv[0]),
-    ["image", "build"],
-  );
+  assert.deepEqual(await pastLimit(w, time, "build", { action: "new", name: "web", project: "prj_web" }), {
+    ended: ["failed", "timed out"],
+    podman: ["image", "build"],
+  });
 });
 
 test("B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then", async () => {
@@ -4036,17 +4084,16 @@ test("B30: a build under way is joined, never a second one started, and Set Up A
 });
 
 test("B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it", async () => {
-  const w = world(undefined, 1_500);
+  const time = manualClock();
+  const w = world(undefined, LIMIT_MS, false, { clock: time.clock });
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   writeFileSync(join(w.run, "podman-build"), "hang\n");
-  const job = await w.act({ action: "renew", name: "web" });
-  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
-  assert.deepEqual(
-    w.podmanRuns().map((argv) => argv[0]),
-    ["build"],
-  );
+  assert.deepEqual(await pastLimit(w, time, "build", { action: "renew", name: "web" }), {
+    ended: ["failed", "timed out"],
+    podman: ["build"],
+  });
 });
 
 test("B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was left when it began", async () => {
@@ -4461,14 +4508,7 @@ function isLink(path: string): boolean {
 }
 
 /** What Podman was asked for beside the box's steps (test/fixtures/podman.mjs, podman-upkeep). */
-const upkeep = (run: string): Array<{ argv: string[]; after: number }> => {
-  const file = join(run, "podman-upkeep");
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as { argv: string[]; after: number });
-};
+const upkeep = (run: string) => notes<{ argv: string[]; after: number }>(join(run, "podman-upkeep"));
 const firstContainers = (run: string) => upkeep(run).filter(({ argv }) => argv.includes("--entrypoint=/bin/true"));
 const removedImages = (run: string) =>
   upkeep(run)
@@ -4569,7 +4609,7 @@ test("B214: a build ends with the first container of its image, in a box's user 
   const before = firstContainers(w.run).length;
   const done = w.podmanRuns().length;
   assert.equal(done, 0);
-  const total = readFileSync(join(w.run, "podman-runs"), "utf8").split("\n").filter(Boolean).length;
+  const total = notes(join(w.run, "podman-runs")).length;
   assert.equal((await w.builtIn.renew("web", 60_000)).kind, "done");
   const steps = w.podmanRuns();
   const [ready, ...rest] = firstContainers(w.run).slice(before);
@@ -4580,6 +4620,7 @@ test("B214: a build ends with the first container of its image, in a box's user 
     "--pull=never",
     "--network=none",
     "--http-proxy=false",
+    "--label=paseo-agentbox.helper",
     "--userns=nomap",
     "--user=1000:1000",
     "--cap-drop=all",

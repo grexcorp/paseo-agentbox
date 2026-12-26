@@ -2,7 +2,7 @@
 // wrap, with a stand-in for Claude Code and one for Podman, whose box is this machine. See B255.
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
 import { STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
@@ -10,7 +10,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
-import { agreeToBuilds } from "./box-fixtures";
+import { agreeToBuilds, notes } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until } from "./harness";
 import { MockInfisical } from "./mock-infisical";
@@ -94,13 +94,7 @@ async function chat({ h, project }: ReturnType<typeof plugin>, agentId = "a1") {
   });
   const file = join(dir, "claude-starts");
   /** Each start of Claude Code in the box so far: its pid there and its variables. */
-  const starts = (): Array<{ pid: number; env: Record<string, string> }> =>
-    existsSync(file)
-      ? readFileSync(file, "utf8")
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line))
-      : [];
+  const starts = () => notes<{ pid: number; env: Record<string, string> }>(file);
   /** The session the start `i` got, as Infisical has it; null without one. */
   const sessionOf = (i: number) => {
     const address = nth(starts(), i).env.AGENT_VAULT_PROXY;

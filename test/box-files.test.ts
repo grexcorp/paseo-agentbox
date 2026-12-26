@@ -44,7 +44,7 @@ import {
   podmanFilesArgv,
   type PodmanArgv,
 } from "../server/podman-boxes";
-import { nodeFolder } from "./box-fixtures";
+import { nodeFolder, notes } from "./box-fixtures";
 import { tempDir } from "./temp-dir";
 
 const ID = "0123456789abcdef";
@@ -517,11 +517,7 @@ function boxHere(record: BoxRecord | null, state: string | null = "running") {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const files = new BoxFiles({ command, record: async () => record, log: (line) => logs.push(line) });
-  const argvs = () =>
-    readFileSync(join(run, "podman-runs"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+  const argvs = () => notes<{ argv: string[] }>(join(run, "podman-runs")).map(({ argv }) => argv);
   return { files, logs, argvs, command };
 }
 const recordOf = (project: string | null, worktrees: string | null = null): BoxRecord => ({
