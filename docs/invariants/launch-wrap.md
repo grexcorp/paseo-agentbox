@@ -87,7 +87,8 @@ to read the history), `terminal.create.before` (each source, also without a comm
 worktree's setup and teardown and a service's port script, purpose `port`) runs behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
-(outside box mode), --service-port <port> (a service of `paseo.json`, invariant OS12), --container-host (in box mode),
+(outside box mode), --service-port <port> (a service of `paseo.json`, invariant OS12), --ask <data folder>/starts.sock
+(an agent opened to work, invariant S13), --container-host (in box mode),
 --]`.
 The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
 start (invariants OS6 and OS10), never a value; the starter file is written anew before each
@@ -230,7 +231,7 @@ daemon's `HOME` and `TMPDIR`, `BOX_MODE_PODMAN_ENV`) and the named ones, whose v
 carries a value, the daemon's own variables (`HOME` outside box mode, `PASEO_HOME`) never reach Podman, and none of
 them reaches the box.
 The starter ends with the session's exit code, once nothing the session started runs in the box (OS4). An agent's starter
-the plugin tells to end (S11 in [Sessions](sessions.md#s11)) ends the session as for a signal and then itself with 0.
+the plugin tells to end (invariant S11) ends the session as for a signal and then itself with 0.
 
 **Test:**
 
@@ -370,8 +371,8 @@ The badge is named only while the daemon's environment holds none, so a box neve
 start without a hook, where no handler sets one.
 The starter passes a named variable only when its own environment holds it, and a named `TZ` it lacks as the host's
 zone (Node's, from `/etc/localtime`).
-For an agent it takes the plugin's own variables from the plugin's answer at each start instead, by the same table (S13 in
-[Sessions](sessions.md#s13)).
+For an agent it takes the plugin's own variables from the plugin's answer at each start instead, by the same table
+(invariant S13).
 An account name the account name rule refuses fails the open.
 Claude's route and token: invariant OS8.
 Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSION` (invariant OS4).

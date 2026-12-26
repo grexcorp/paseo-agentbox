@@ -31,9 +31,10 @@
   was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
   shows *New services* with a button that reopens the agents started before, once a session with those services is
   there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running
-  agents and terminals of the project lose access within about a minute. The agents get another session by themselves once
-  they rest, one that works until its turn has ended; the panel shows *Access ended* until then. *Reopen Agents* there
-  doesn't wait: it interrupts a running step. After *Revoke* they stay without access until you press it or their
+  agents and terminals of the project lose access within about a minute. An agent at rest then gets another session by
+  itself, one at work as soon as its turn has ended; the panel shows *Access ended* until then. *Reopen Agents* there
+  doesn't wait: it interrupts a running step. A background agent changes over when Paseo ends its process after an hour
+  without work, or with *Reopen Agents*. After *Revoke* they stay without access until you press it or their
   process starts again; the panel shows *Restart needed*. Reopen terminals yourself.
 - **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
   open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
@@ -41,9 +42,10 @@
   again. A wakeup Claude planned for itself ends with its process.
 - **A session the proxy refuses:** the plugin asks the proxy about a session before a start reuses it, and every 5 minutes
   about those in use. One that is refused, whoever ended it, is replaced. When the proxy refuses the next one too, the
-  panel says to check in Infisical which Agent Vault project the proxy belongs to.
-- **New session on request:** *Renew* in the panel's row *Session in use* fetches a new session. The old one stays valid
-  until its agents have changed over, once they rest.
+  panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
+- **New session on request:** *Renew* in the panel's row *Session in use* fetches a new session, and the agents change over
+  to it once they rest. The old one stays valid until it expires, as terminals and commands may still use it. To end it at
+  once, press *Revoke*.
 - <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
   `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with the
   name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
@@ -196,8 +198,8 @@ Paseo does not remove it when you uninstall the plugin.
   *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/` is what a
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
-- `starts.sock`: the socket where the starters of agents ask for the session of each start
-  ([Security](security.md#sessions-of-an-agents-later-starts)).
+- `starts.sock`: the socket where the starters of agents ask for the session of each start, and `starts.key` (mode 600),
+  the key of the tickets they show there ([Security](security.md#sessions-of-an-agents-later-starts)).
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
   and one while *Stop* or *Delete* runs or *Set Up Again* swaps the container (then with the word `swap`), each with its
   process's pid and start time (invariant B32).

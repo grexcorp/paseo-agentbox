@@ -356,14 +356,17 @@ Before a start gets a session from before, the plugin asks the proxy whether it 
 every 5 minutes about the session the next start would get and about each one an agent runs with.
 A session the proxy refuses is dropped and revoked, and the start gets another. Only that refusal counts: with any other
 answer, or none within 2 seconds, the session stays, so a proxy that is down holds no start up for longer.
-When the proxy refuses the project's next session too, that one stays, and no fetch follows another: the panel and the
-log say to check in Infisical which Agent Vault project the proxy belongs to.
+Sessions refused one after another are each dropped. Only when the proxy refuses one that was fetched after a refusal
+does that one stay, for an hour, so no fetch follows another: the panel and the log say to check in Infisical which
+Agent Vault project the proxy belongs to. Until the proxy accepts one, it is asked at every round of the upkeep.
 *Rest window:* the proxy itself learns of a revocation within about a minute and accepts the session until then.
 
 **Test:**
 
 - In `test/rejected-sessions.test.ts`: "S10: a session the proxy refuses is dropped at the next start, which gets
-  another, whoever ended it", "S10: a proxy that says nothing holds a start up for at most two seconds, and the session
+  another, whoever ended it", "S10: a session the proxy refuses beside another from before does not stay in use: only one
+  fetched after a refusal can say that new ones are refused too", "S10: while the proxy refuses new sessions too, it is
+  asked at every round, and another is fetched an hour later", "S10: a proxy that says nothing holds a start up for at most two seconds, and the session
   stays", "S10: while the proxy refuses new sessions too, starts don't fetch one after another, and the panel says it",
   "S10: sessions agents run with are asked about every five minutes, also when nothing starts", "S10: what the proxy's
   answer to a CONNECT means: only its own refusal of the session counts as one"
@@ -372,10 +375,14 @@ log say to check in Infisical which Agent Vault project the proxy belongs to.
 
 An agent whose session ended gets another by itself once it rests (`server/agent-reopen.ts`), and so does one whose
 session *Renew* in the panel replaced. After *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or
-the next start of its process.
-It rests when nothing of its own runs, waits for an answer or comes next, and its workspace neither runs, needs input nor
-failed: a chat's subagent that runs on shows only there. What cannot be read counts as working. The look comes a second
-after a session's end or a turn's, and at every round of the upkeep.
+the next start of its process; that also holds for one whose session had ended before.
+Each process of an agent counts with its own session (`ProjectState.agents` in `server/sessions.ts`): some providers start
+others beside the main one, and one of them with a new session hides nothing.
+An agent rests when nothing of its own runs, waits for an answer or comes next, and its workspace neither runs, needs
+input nor failed: a chat's subagent that runs on shows only there. So one whose turn failed counts as at rest only once
+someone has looked at it. A background agent never does, as its workspace says nothing of it: Paseo itself ends its
+process after an hour without work. What cannot be read counts as working. The look comes a second after a session's end
+or a turn's, and at every round of the upkeep.
 Claude's process is ended, and Paseo starts another with the chat's next message (S13). Any other provider's chat Paseo
 reloads: it does not start their process again. Claude's chats are never reloaded, also not by *Reopen Agents*, because a
 reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)).
@@ -387,7 +394,9 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
 
 - In `test/rejected-sessions.test.ts`: "S11: an agent at rest whose session ended is opened again by itself, with the
   next session", "S11: an agent is never opened again while it or anything it started still works", "S11: after Revoke
-  in the panel nothing gives agents their access back but someone's press", "S11: without a session to be had no agent is
+  in the panel nothing gives agents their access back but someone's press", "S11: Revoke in the panel also holds for an
+  agent whose session had ended before, by itself or by a change", "S11: an agent changes over while any of its processes
+  has an ended session, whatever session another one got", "S11: without a session to be had no agent is
   opened again, and it is tried again five minutes later", "S11: a reload that fails, or changes nothing, is not repeated
   at every round", "S11: an agent whose session expired is opened again by itself", "S11: Renew in the panel fetches a new
   session; the old one goes on until its agents changed over"
@@ -408,15 +417,20 @@ started from a terminal of the plugin's holds that terminal's session.
 
 ### S13
 
-Each start of an agent's process has the variables of that moment, never those its chat was opened with.
+Each start of an agent's process has the plugin's variables of that moment, never those its chat was opened with. The one
+exception is the Claude account with its gateway route, which stays that of the open: the chat changes it with a reload.
 Paseo runs `agent.open.before` when it opens a chat, keeps the answer, and starts the chat's process again later without
 the hook: after its box was restarted, after a crash, for a changed option.
 So the own starter asks the plugin at every start (`--ask`, step 2d in `server/own-starter.ts`) over a socket in the
 plugin's data folder (`server/agent-starts.ts`), and takes the answer in place of the plugin's variables it was given. The
 session goes through S10 first; with none assigned, no trace of one is left.
 A ticket in the starter's environment names the agent. It never reaches the box, and closing or archiving the chat ends it.
-Refused, or without an answer, the process does not start, and the chat shows why. After the plugin was loaded again it
-knows no ticket from before; Paseo opens the chat anew before its next message.
+It is made of the agent's ID with a key kept in the data folder (`starts.key`), so it stays the same when the plugin is
+loaded again. Paseo then runs the open hook once more before the chat's next message, which makes the ticket known. A new
+ticket would have Paseo reload every chat, also without services, and refuse for good each start of a Claude chat whose
+process has ended: such a chat Paseo never reloads by itself.
+Refused, or without an answer, the process does not start, and the chat shows why. A start whose process is gone before its
+answer changes nothing and says nothing.
 The agent's instructions stay those of the open, so `AGENTBOX_SERVICES` names the services the process has.
 Where the socket cannot be served, a chat keeps the variables of its open, the log says so, and S11 has Paseo reload it.
 
@@ -424,9 +438,12 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
 
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client and the own starter: "S13: the process Paseo starts again
   after its end gets the project's session of that moment, never the revoked one", "S13: a later start has exactly
-  today's variables: more services, or none and no trace of a session", "S13: a start the plugin refuses, does not know or
-  does not answer starts nothing, with a sentence that says so", "S13: after Revoke in the panel a chat's process runs on
+  today's variables: more services, or none and no trace of a session", "S13: after the plugin was loaded again a
+  chat's next process starts as before, also when its last one had ended", "S13: a start the plugin refuses, does not know
+  or does not answer starts nothing, with a sentence that says so", "S13: after Revoke in the panel a chat's process runs on
   without access, and the chat's next one gets a session", "S13: where the socket cannot be served, chats start with the
   session of their open, and a new one takes Paseo's reload"
+- "S13: a start whose process is gone before its answer says nothing under the project, and holds no session"
+  (`test/rejected-sessions.test.ts`)
 - "S13: the plugin's answer replaces the plugin's own variables and no others, and each only in the form of the table"
   (`test/own-starter.test.ts`)

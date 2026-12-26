@@ -19,7 +19,7 @@
   more on a busy computer; the CLI gives up after 60 seconds, while the reload goes on. So the plugin never reloads a
   Claude chat to give it another session ([How an agent changes over](reference.md#what-it-does)).
 - The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
-  bytes: with a longer path of that folder chats keep the session they were opened with, the log says so, and Paseo's
+  bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session they were opened with, the log says so, and Paseo's
   reload gives them another.
 - An agent's instructions name the services it had when its chat was opened. When they change, `AGENTBOX_SERVICES` in its
   environment names those of its process.

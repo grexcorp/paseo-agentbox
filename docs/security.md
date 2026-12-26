@@ -55,10 +55,11 @@ Every connected app can change the Infisical URL and the paths of credential fil
 ## Sessions of an agent's later starts
 
 Paseo starts an agent's process again without asking the plugin, so the starter asks for the session of that moment
-(invariant S13). It does so over a Unix socket in the plugin's data folder (mode 700), which no box mounts. It shows a
-random ticket of the agent, 32 bytes that stand in the starter's own environment and nowhere in the box; without the
-ticket of an open chat there is no answer. Whoever can read that environment is the daemon's user, who can read the
-session there too. The log has a session's ID and the start of its token's hash, which call no service.
+(invariant S13). It does so over a Unix socket in the plugin's data folder (mode 700), which no box mounts. It shows
+the agent's ticket, 32 bytes that stand in the starter's own environment and nowhere in the box; without the ticket of an
+open chat there is no answer. A ticket is the agent's ID signed with a random key in the data folder (`starts.key`, mode
+600), so it outlives a restart of the plugin and can't be told from the ID. Whoever can read that key or environment is
+the daemon's user, who can read the session there too. The log has a session's ID and the start of its token's hash, which call no service.
 
 ## Harden the host identity
 

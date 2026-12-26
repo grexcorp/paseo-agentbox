@@ -944,7 +944,7 @@ export class SessionManager {
 
   /**
    * The agents whose session is valid but was asked for before some of `reach` was assigned, and those services: they
-   * get them once reopened; with the terminals that lack one of the same services. Null without such an agent.
+   * get them with another session; with the terminals that lack one of the same services. Null without such an agent.
    */
   private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
     const lacks = (id: string) => this.lacks(state.sessions.get(id), api, reach);

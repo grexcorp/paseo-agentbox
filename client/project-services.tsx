@@ -31,12 +31,12 @@ const BUNDLES_INFO =
 const REVOKE_INFO =
   "Changes apply right away. Agents and terminals that run keep their access when you add a service; they get it once " +
   "reopened, new starts at once. Taking out a service they have revokes their session: they lose access within about a " +
-  "minute and need a restart.";
+  "minute. Agents get another session once idle, terminals once reopened.";
 
 const DEFAULTS_INFO =
   "Changes apply right away in every project that follows the defaults. Agents and terminals that run there keep their " +
   "access when you add a service; they get it once reopened, new starts at once. Taking out a service they have revokes " +
-  "their session: they lose access within about a minute and need a restart.";
+  "their session: they lose access within about a minute. Agents get another session once idle, terminals once reopened.";
 
 /**
  * The one-line summary; without a readable catalog it lists the entries as they are stored. A list of summaries passes
