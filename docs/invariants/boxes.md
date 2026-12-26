@@ -1598,8 +1598,8 @@ The *Resources* screen shows what the host and each running box use, live, and o
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
 - **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
-  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when a busier box comes or the busiest goes.
-  A bar of the host has its two parts where both are known over all of its time; else it stands in one, as an outline, as while a box comes or can't be read.
+  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when the highest of them all comes or goes.
+  A processor bar of the host has its two parts where both are known over all of its time, a memory bar where its last answer says both; else it stands in one, as an outline, as while a box comes, goes or can't be read.
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.

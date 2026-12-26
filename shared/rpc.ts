@@ -326,8 +326,8 @@ export type BoxesResult = z.output<typeof boxesRpc.output>;
 
 /**
  * What the host and each running box use right now (`shared/resources.ts`), for the *Resources* screen, which asks every
- * few seconds while it is open. Only reads, and measures only when asked. Never an error: `boxes` is null until Podman gave
- * a list, and the *Boxes* tab says why it gives none.
+ * few seconds while it is open. Only reads, and measures only when asked. Never an error: `boxes` is null while
+ * Podman gives no list, and the *Boxes* tab says why.
  */
 export const resourcesRpc = defineRpc({
   name: "agentbox.resources",

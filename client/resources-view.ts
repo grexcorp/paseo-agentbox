@@ -201,9 +201,12 @@ function partsOf(all: number | null, boxes: number | null, said: (amount: number
 
 function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
   const all = grown(({ host }) => host.ran);
-  /** The boxes' part of it; null for a step in which one of them can't be read, or came. */
-  const boxes: Worked = (step) =>
-    sum(step.to.boxes?.map(({ name }) => grown((answer) => useIn(answer, name)?.ran ?? null)(step)));
+  /** The boxes' part of it; null for a step in which one of them can't be read, came or went. */
+  const boxes: Worked = (step) => {
+    const names = new Set([step.from, step.to].flatMap((answer) => answer.boxes?.map(({ name }) => name) ?? []));
+    const told = step.from.boxes !== null && step.to.boxes !== null;
+    return told ? sum([...names].map((name) => grown((answer) => useIn(answer, name)?.ran ?? null)(step))) : null;
+  };
   /** The cores of a time, and the boxes' part of them: known only when each of its steps says both. */
   const cores = bars.map(({ steps }) => {
     const told = steps.filter((step) => all(step) !== null);

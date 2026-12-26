@@ -22,7 +22,7 @@ export const resourcesSchema = z.object({
     /** How long the host's cores were busy since it started, all together, in ms. */
     ran: amount,
   }),
-  /** The running boxes, as Podman said last; null while it never did. */
+  /** The running boxes, as Podman said last; null while it never did, or not for a while. */
   boxes: cappedArray(
     z.object({
       name: z.string().regex(BOX_NAME_PATTERN),

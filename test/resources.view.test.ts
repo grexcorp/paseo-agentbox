@@ -95,13 +95,16 @@ test("B45: what a box used that can't be read, or was not there before, is never
     [T.boxes, T.measuring],
     [T.rest, T.measuring],
   ]);
-  // A box that stopped counts up to the answer it was in last.
-  const steps = [
-    answer(BAR_MS, {}, { a: { ran: 0 }, b: { ran: 0 } }),
-    answer(BAR_MS + 2_000, { ran: 2_000 }, { a: { ran: 0 }, b: { ran: 2_000 } }),
-    answer(BAR_MS + 4_000, { ran: 2_000 }, { a: { ran: 0 } }),
-  ];
-  assert.deepEqual(view(steps).host.figures[1]!.bars.at(-1), { boxes: 1 / 32, rest: 0 });
+  // A box that stopped: what it worked since the answer it was in last is not known.
+  const stopped = view([
+    answer(BAR_MS, { ran: 0 }, { a: { ran: 0 }, b: { ran: 0 } }),
+    answer(BAR_MS + 2_000, { ran: 15_000 }, { a: { ran: 0 } }),
+  ]);
+  assert.deepEqual(parts(stopped)[1], [
+    [T.boxes, T.measuring],
+    [T.rest, T.measuring],
+  ]);
+  assert.deepEqual(stopped.host.figures[1]!.bars.at(-1), { whole: 7.5 / 16 });
 });
 
 test("B45: a bar of the host has its two parts only where both are known over all of its time; else it stands in one", () => {
