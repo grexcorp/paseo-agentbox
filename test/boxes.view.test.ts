@@ -57,7 +57,6 @@ import type { Known } from "../client/known";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
-import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { MAX_PROJECTS } from "../shared/settings";
 import { notChecked } from "../shared/claude-texts";
 import {
