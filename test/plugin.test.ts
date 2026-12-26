@@ -491,7 +491,7 @@ test("S1-over: a service added to the assignment ends no running agent's access,
   const reopened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
   assert.equal(tokenOf(reopened.env), latest.token, "the session the other start got: no second one");
   const { behind } = await h.rpc("agentbox.status", { projectId: "prj-a" });
-  assert.deepEqual(behind, { agents: 0, terminals: 1, services: ["test-b"] });
+  assert.equal(behind, null, "the terminal alone: nothing here can reopen it");
   await stop();
 });
 
@@ -505,6 +505,7 @@ test("S1-over: a whole bundle added whose service takes a host from another bund
   const latest = nth(mock.sessions, -1);
   assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
   assert.equal(tokenOf(next.env), latest.token, "a new start gets what the assignment reaches now");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, null);
   assert.equal(session.revokedAt, null, "bundle-b is still assigned whole: nothing was taken away");
   await stop();
 });
@@ -528,7 +529,85 @@ test("S1-over: a service added to a bundle in Infisical ends no running agent's 
   await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
   assert.deepEqual(nth(mock.sessions, -1).services.sort(), ["test-a", "test-b0", "test-c"]);
   assert.equal(session.revokedAt, null, "both bundles are still assigned whole");
-  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind?.agents, 0);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null);
+  await stop();
+});
+
+/** The bundle of prj-a gains `names` in Infisical, and the plugin reads the list again. */
+const gain = (h: ReturnType<typeof start>["h"], ...names: string[]) => {
+  mock.services.push(...names.map((name) => ({ name, hostPattern: `${name}.example`, bundles: ["bundle-b"] })));
+  return h.rpc("agentbox.catalog", { refresh: true });
+};
+const LOOSE = { name: "test-d", hostPattern: "d.example" };
+const WHOLE_BUNDLE = { assignments: { "prj-a": ["bundle:bundle-b"] } };
+
+/** After `change`, "Reopen Agents" fails with `why`, and every agent goes on with the session there is. */
+async function keepsAccess(change: (h: ReturnType<typeof start>["h"]) => unknown, why: RegExp) {
+  const { h, stop, session } = await runningThrough(WHOLE_BUNDLE, change);
+  await assert.rejects(h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), why);
+  assert.deepEqual(h.reloaded, [], "no agent is interrupted for a session that is not there");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind?.agents, 1, "the row stays");
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  assert.equal(tokenOf(next.env), session.token, "the next start gets the session there is");
+  await stop();
+}
+
+test("S1-over: no agent is reopened for added services while Infisical gives no session with them", () =>
+  keepsAccess((h) => {
+    mock.sessionError = "not now";
+    return gain(h, "test-c");
+  }, /not now/));
+
+test("S1-over: no agent is reopened for added services that are more than a session holds", () =>
+  keepsAccess(
+    (h) => gain(h, ...Array.from({ length: 50 }, (_, i) => `more-${i}`)),
+    /reaches 52 services; a session holds at most 50/,
+  ));
+
+test("S1-over: once a start got the services of a change, one a bundle gains later holds up no start", async () => {
+  mock.services.push(LOOSE);
+  const { h, stop } = await runningThrough(WHOLE_BUNDLE, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-d"] } }),
+  );
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  // The same services, written otherwise.
+  h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-b", "test-d"] } });
+  await gain(h, "test-c");
+  mock.sessionError = "not now";
+  const later = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
+  assert.equal(tokenOf(later.env), tokenOf(next.env), "it goes on with the session there is");
+  await stop();
+});
+
+test("S2-latest: a renewal under way while agents are reopened for a bundle's new service does not stand in for theirs", async () => {
+  let now = Date.now();
+  mock.now = () => now;
+  const { h, stop } = start({ ...WHOLE_BUNDLE, sessionTtlHours: 2 }, { time: wallAt(() => new Date(now)) });
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  now += 61 * 60_000;
+  mock.delays = { "/api/v1/agent-vault/sessions": 150 };
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  await sessionAsked(2);
+  await gain(h, "test-c");
+  await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  assert.deepEqual(h.reloaded, ["a1"]);
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind, null, "a1 has test-c now");
+  await stop();
+});
+
+test("the panel's row for added services names only what an agent lacks", async () => {
+  mock.services.push(LOOSE);
+  const { h, stop } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
+  h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
+  const behind = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
+  await until(async () => (await behind()) !== null, "the panel tells of the change");
+  assert.deepEqual(await behind(), { agents: 1, terminals: 1, services: ["test-d"] });
   await stop();
 });
 

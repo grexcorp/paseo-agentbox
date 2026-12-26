@@ -20,15 +20,17 @@
 - **Revocation:** when a service a session holds is taken out of the project's assignment (in the settings or the
   panel), from the panel's *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
   Taking a service out of a whole bundle in Infisical counts too, once the plugin has read the service list again; so
-  does choosing a single service for the host of a bundle's service, which that choice puts out. Adding a service or a
-  bundle revokes nothing. *Revoke* waits for the project's own
+  does choosing a single service for the host of a bundle's service, which that choice puts out (switching one service
+  of a bundle off makes the rest of that bundle single services). Adding a service or a bundle revokes nothing.
+  *Revoke* waits for the project's own
   session requests under way and does not hold up launches of other projects; a stop and a change of the
   connection or the credentials wait for every launch under way. Either way, sessions those launches fetch are
   revoked too. When credentials are replaced or deleted while Infisical cannot be reached, the app says how many
   sessions stay valid.
 - **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
   was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
-  shows *New services* with a button that reopens the agents started before. After a revocation or expiry, running
+  shows *New services* with a button that reopens the agents started before, once a session with those services is
+  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running
   agents and terminals of the project lose access within about a minute, and the panel shows *Restart needed* with a
   button that reopens the agents concerned. Reopening interrupts a running step. Reopen terminals yourself.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed

@@ -78,10 +78,12 @@ interface ProjectState {
    */
   changes: number;
   /**
-   * The next launch waits for a session with exactly what the assignment reaches: after a change of the assignment, and
-   * once agents are reopened for added services. The current session is not revoked for it: agents go on with it.
+   * What the assignment reached at its last change: a launch waits for a session with those of them it still reaches,
+   * and one that lacks some is not revoked for it. What a whole bundle gained in Infisical since is not waited for.
    */
-  exactNext: boolean;
+  due: readonly string[];
+  /** The project's name at its last launch, for the session agents are reopened with (`agentsBehind`). */
+  projectName: string | null;
   lastError: { message: LogText; at: number } | null;
   /**
    * What the last fetch found dropped and in conflict, for the panel while the catalog of the
@@ -179,13 +181,27 @@ export class SessionManager {
    * has ended the launch decides and changes nothing (it gets `LeaseEndedError`). A fetch it
    * started holds a lease of its own and ends in its turn.
    */
-  async acquire(projectId: string, projectName: string | null, lease: Lease): Promise<Granted | null> {
-    const quick = held(lease, (own) => this.decide(this.state(projectId), projectId, projectName, own));
+  acquire(projectId: string, projectName: string | null, lease: Lease): Promise<Granted | null> {
+    return this.sessionFor(projectId, projectName, lease, false);
+  }
+
+  /** `acquire`; with `upToDate` it waits for a session with all the assignment reaches with the catalog as last read. */
+  private async sessionFor(
+    projectId: string,
+    projectName: string | null,
+    lease: Lease,
+    upToDate: boolean,
+  ): Promise<Granted | null> {
+    const quick = held(lease, (own) => {
+      const state = this.state(projectId);
+      state.projectName = projectName;
+      return this.decide(state, projectId, projectName, own, upToDate);
+    });
     if (quick !== "wait") return quick;
     const state = this.state(projectId);
     return state.queue.run(() =>
       held(lease, async (own) => {
-        const turn = this.decide(state, projectId, projectName, own);
+        const turn = this.decide(state, projectId, projectName, own, upToDate);
         if (turn !== "wait") return turn;
         const connection = this.usable();
         const entries = assignedServices(connection.settings, projectId);
@@ -235,6 +251,7 @@ export class SessionManager {
     projectId: string,
     projectName: string | null,
     lease: Lease,
+    upToDate: boolean,
   ): Granted | null | "wait" {
     const connection = this.usable();
     if (assignedServices(connection.settings, projectId).length === 0) {
@@ -247,11 +264,17 @@ export class SessionManager {
     // Exactly what the assignment reaches, however its entries are written.
     const exact = sameList(current.minted, reach);
     // An assignment change still to come in this project's turn may revoke it; after one, a launch gets what was added.
-    if (!exact && (state.changes > 0 || state.exactNext)) return "wait";
+    if (!exact && (upToDate || state.changes > 0 || this.lacksDue(state, current, reach))) return "wait";
     // Otherwise only the catalog differs (a whole bundle gained a service): a fetch in the
     // background brings the rest for later launches.
     if (this.needsRenewal(current) || !exact) this.renew(state, projectId, projectName, lease);
     return { session: current, connection };
+  }
+
+  /** The session was not asked for a service that was assigned at the last change of the assignment and still is. */
+  private lacksDue(state: ProjectState, session: LiveSession, reach: readonly string[]): boolean {
+    const due = new Set(state.due);
+    return missing(session, reach).some((name) => due.has(name));
   }
 
   /**
@@ -314,13 +337,12 @@ export class SessionManager {
     try {
       const session = await this.create(connection, state, projectId, projectName, entries);
       state.current = session;
-      state.exactNext = false;
-      const missing = session.minted.filter((name) => !session.services.includes(name));
+      const left = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
-      if (missing.length > 0) {
+      if (left.length > 0) {
         // Every name it left out, so the list is held only by the line's own cap; the project goes first in the log
         // line, so that cap never cuts it off.
-        const message = logLine`Infisical left services out of the session: ${outside(missing.join(", "), LOG_LINE_MAX)}`;
+        const message = logLine`Infisical left services out of the session: ${outside(left.join(", "), LOG_LINE_MAX)}`;
         state.lastError = { message, at: this.now() };
         this.log(logLine`project ${outside(projectId)}: ${message}`);
       }
@@ -467,7 +489,7 @@ export class SessionManager {
    * out of the assignment as it is when that turn comes (a later change may have put it back). One
    * that only lacks services stays, so running agents keep their access: Infisical cannot add a service to a
    * session, and their variables hold its token. In projects the change `touched`, the next launch gets a session
-   * with exactly what the assignment reaches.
+   * with what the assignment then reaches (`ProjectState.due`).
    */
   async revokeChanged(
     reason: string,
@@ -482,7 +504,9 @@ export class SessionManager {
     return this.inEachTurn(reason, (projectId, state) => {
       if (marked.has(projectId)) {
         state.changes--;
-        state.exactNext = true;
+        const connection = this.connection();
+        // Without a list of services there is no session of this connection, so every launch fetches one.
+        if (connection?.vault) state.due = this.reach(connection as Connection & { vault: Vault }, projectId) ?? [];
       }
       return this.misfits(projectId);
     });
@@ -718,49 +742,52 @@ export class SessionManager {
   }
 
   /**
-   * The agents and terminals whose session is valid but was asked for before some of `reach` was assigned, and those
-   * services: they get them once reopened. Null when there are none.
+   * The agents whose session is valid but was asked for before some of `reach` was assigned, and those services: they
+   * get them once reopened; with the terminals that lack one of the same services. Null without such an agent.
    */
   private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
     const added = new Set<string>();
     let agents = 0;
-    let terminals = 0;
-    for (const session of state.sessions.values()) {
-      const lacks = this.lacks(session, api, reach);
-      if (lacks.length === 0) continue;
-      const users = [...state.agents.values()].filter((id) => id === session.id).length;
-      const opened = state.terminals.get(session.id) ?? 0;
-      if (users + opened === 0) continue;
-      agents += users;
-      terminals += opened;
+    for (const id of state.agents.values()) {
+      const lacks = this.lacks(state.sessions.get(id), api, reach);
+      if (lacks.length > 0) agents++;
       for (const name of lacks) added.add(name);
     }
-    return agents + terminals === 0 ? null : { agents, terminals, services: [...added].sort() };
+    if (agents === 0) return null;
+    let terminals = 0;
+    for (const [id, opened] of state.terminals) {
+      if (this.lacks(state.sessions.get(id), api, reach).some((name) => added.has(name))) terminals += opened;
+    }
+    return { agents, terminals, services: [...added].sort() };
   }
 
   /** What `reach` has and a live session of `api` was not asked for. */
-  private lacks(session: LiveSession, api: VaultApi, reach: readonly string[]): string[] {
-    if (session.api !== api || !this.isLive(session)) return [];
-    const minted = new Set(session.minted);
-    return reach.filter((name) => !minted.has(name));
+  private lacks(session: LiveSession | undefined, api: VaultApi, reach: readonly string[]): string[] {
+    return session && session.api === api && this.isLive(session) ? missing(session, reach) : [];
   }
 
   /**
-   * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now:
-   * from here on its next launch waits for a session that has them, also where a bundle gained them in Infisical.
+   * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now. A
+   * session with those services is fetched first, also where a bundle gained them in Infisical: when none can be, this
+   * throws, and the agents and the next launches go on with the one they have. `lease` as for `acquire`.
    */
-  agentsBehind(projectId: string): string[] {
+  async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
     const state = this.projects.get(projectId);
+    if (!state || this.agentsLacking(projectId, state).length === 0) return [];
+    await this.sessionFor(projectId, state.projectName, lease, true);
+    return this.agentsLacking(projectId, state);
+  }
+
+  /** The agents whose session is valid but lacks a service assigned since, as of now. */
+  private agentsLacking(projectId: string, state: ProjectState): string[] {
     const connection = this.connection();
-    const reach = connection?.vault ? this.reach(connection as Connection & { vault: Vault }, projectId) : null;
-    if (!state || !connection?.vault || reach === null) return [];
+    if (!connection?.vault) return [];
+    const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
+    if (reach === null) return [];
     const { api } = connection.vault;
-    const old = new Set(
-      [...state.sessions.values()].filter((s) => this.lacks(s, api, reach).length > 0).map((s) => s.id),
-    );
-    const agents = [...state.agents].filter(([, sessionId]) => old.has(sessionId)).map(([agentId]) => agentId);
-    if (agents.length > 0) state.exactNext = true;
-    return agents;
+    return [...state.agents]
+      .filter(([, sessionId]) => this.lacks(state.sessions.get(sessionId), api, reach).length > 0)
+      .map(([agentId]) => agentId);
   }
 
   /** Agents of a project that run with a revoked or expired session. */
@@ -812,7 +839,8 @@ export class SessionManager {
         queue: new SerialQueue(),
         renewing: false,
         changes: 0,
-        exactNext: false,
+        due: [],
+        projectName: null,
         lastError: null,
         found: null,
         agents: new Map(),
@@ -847,6 +875,12 @@ function held<T>(lease: Lease, work: (own: Lease) => T): T {
 /** The session holds a service outside `reach`. */
 function holdsMore(session: LiveSession, reach: readonly string[]): boolean {
   return session.services.some((name) => !reach.includes(name));
+}
+
+/** What `reach` has and the session was not asked for. */
+function missing(session: LiveSession, reach: readonly string[]): string[] {
+  const minted = new Set(session.minted);
+  return reach.filter((name) => !minted.has(name));
 }
 
 export function sameList(a: readonly string[], b: readonly string[]): boolean {

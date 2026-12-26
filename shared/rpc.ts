@@ -100,7 +100,7 @@ export const projectStatusSchema = z.object({
   liveSessions: z.number().int(),
   lastError: z.object({ message: errorText, at: z.string() }).nullable(),
   restartNeeded: restartSchema.nullable(),
-  /** Agents and terminals that go on with their session, and the services assigned since: they get them once reopened. */
+  /** Agents that go on with their session, the services assigned since, and terminals that lack one of these too. */
   behind: z.object({ agents: z.number().int(), terminals: z.number().int(), services: z.array(z.string()) }).nullable(),
   /** The workspace asked about gets no session until someone allows it. */
   untrusted: z.boolean(),
@@ -123,7 +123,10 @@ export const revokeRpc = defineRpc({
 
 export const restartRpc = defineRpc({
   name: "agentbox.restart",
-  /** `ended` reopens the agents whose session ended, `behind` those that lack services assigned since. */
+  /**
+   * `ended` reopens the agents whose session ended, `behind` those that lack services assigned since, once a session
+   * with those is there: it fails, and reopens none, when none can be fetched.
+   */
   input: z.object({ projectId: z.string().min(1), which: z.enum(["ended", "behind"]).default("ended") }),
   output: z.object({ reloaded: z.number().int(), failed: z.number().int() }),
 });

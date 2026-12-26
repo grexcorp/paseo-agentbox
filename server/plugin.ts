@@ -901,9 +901,30 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return r;
   });
 
+  /** The agents to reopen for services added since they started, within a start's budget (`agentsBehind`). */
+  async function agentsBehind(projectId: string): Promise<string[]> {
+    const limit = limitOf(hookBudget, "start");
+    try {
+      const work = lock.shared(limit.signal(Infinity)).then(async (lease) => {
+        try {
+          return await manager.agentsBehind(projectId, lease);
+        } finally {
+          lease.release();
+        }
+      });
+      return await stop.wait(
+        work,
+        limit,
+        timeout(logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`),
+      );
+    } finally {
+      limit.release();
+    }
+  }
+
   host.handle(restartRpc, async ({ projectId, which }, { paseo }) => {
     const behind = which === "behind";
-    const agents = behind ? manager.agentsBehind(projectId) : manager.staleAgents(projectId);
+    const agents = behind ? await agentsBehind(projectId) : manager.staleAgents(projectId);
     const failures = await Promise.all(
       agents.map(async (id) => {
         try {

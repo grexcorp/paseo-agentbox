@@ -119,6 +119,8 @@ A session is not revoked while every service it holds stayed assigned (`stillAss
 nothing else (an operation, another connection) ended it.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
 service of another whole bundle: running agents keep their access, and the next launch gets it.
+*Reopen Agents* for added services fetches a session with them first: when none can be fetched, no agent is reopened, and
+the next launches go on with the session there is.
 Half the model's runs start with a session in use in each project, and its events also add one entry at a time.
 
 **Tests:**
@@ -130,7 +132,9 @@ Half the model's runs start with a session in use in each project, and its event
 - `test/plugin.test.ts`: "S1-over: a service added to the assignment ends no running agent's access, and the next start
   gets it", "S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's
   access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets
-  it"
+  it", "S1-over: no agent is reopened for added services while Infisical gives no session with them", "S1-over: no agent
+  is reopened for added services that are more than a session holds", "S1-over: once a start got the services of a
+  change, one a bundle gains later holds up no start"
 
 ### S2
 
@@ -158,6 +162,8 @@ Added in PR 2: S2 alone allows an older consistent snapshot.
 - "example: a credential change during a connection change keeps the settings as saved"
 - "example: a stop during a credential change"
 - "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
+- `test/plugin.test.ts`: "S2-latest: a renewal under way while agents are reopened for a bundle's new service does not
+  stand in for theirs"
 
 ### S3
 
