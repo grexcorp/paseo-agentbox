@@ -441,10 +441,13 @@ test("taking a service out of the assignment revokes, flags restart, and the nex
   await stop();
 });
 
-/** Opens an agent and a terminal of prj-a, applies `change`, and gives the session both started with. */
+/**
+ * Opens an agent and a terminal of prj-a, applies `change`, and gives the session both started with, once the panel
+ * tells of the change. The project's turn for it may still come: a start after it waits for that.
+ */
 async function runningThrough(before: Record<string, unknown>, change: (h: ReturnType<typeof start>["h"]) => unknown) {
   const { h, stop } = start(before);
-  await settle();
+  await until(() => listed(mock), "the check for leftovers at start has read its list");
   const { env } = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
   await h.runHook("terminal.create.before", {
     request: {
@@ -459,7 +462,10 @@ async function runningThrough(before: Record<string, unknown>, change: (h: Retur
     },
   });
   await change(h);
-  await settle(150);
+  await until(async () => {
+    const { behind, restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
+    return behind !== null || restartNeeded !== null;
+  }, "the panel tells of the change");
   const session = mock.sessions.find((s) => s.token === tokenOf(env))!;
   return { h, stop, session };
 }
@@ -468,7 +474,6 @@ test("S1-over: a service added to the assignment ends no running agent's access,
   const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
     h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
   );
-  assert.equal(session.revokedAt, null, "the running agent keeps its session");
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.restartNeeded, null, "nothing lost its access");
   assert.deepEqual(status.behind, { agents: 1, terminals: 1, services: ["test-b"] }, "what it gets once reopened");
@@ -476,7 +481,7 @@ test("S1-over: a service added to the assignment ends no running agent's access,
   const latest = nth(mock.sessions, -1);
   assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
   assert.equal(tokenOf(next.env), latest.token, "a new start gets the added service at once");
-  assert.equal(session.revokedAt, null, "also once a newer session is there");
+  assert.equal(session.revokedAt, null, "the running agent keeps its session");
 
   assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 0, failed: 0 });
   assert.deepEqual(h.reloaded, [], "an agent that has access is reopened only when that is asked for");
@@ -496,11 +501,11 @@ test("S1-over: a whole bundle added whose service takes a host from another bund
     h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "bundle:bundle-a"] } }),
   );
   assert.deepEqual(session.services.sort(), ["test-a2", "test-b"]);
-  assert.equal(session.revokedAt, null, "bundle-b is still assigned whole: nothing was taken away");
   const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   const latest = nth(mock.sessions, -1);
   assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
   assert.equal(tokenOf(next.env), latest.token, "a new start gets what the assignment reaches now");
+  assert.equal(session.revokedAt, null, "bundle-b is still assigned whole: nothing was taken away");
   await stop();
 });
 
@@ -517,12 +522,12 @@ test("S1-over: a service added to a bundle in Infisical ends no running agent's 
     },
   );
   assert.deepEqual(session.services.sort(), ["test-a", "test-b"]);
-  assert.equal(session.revokedAt, null, "both bundles are still assigned whole");
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual(status.behind, { agents: 1, terminals: 1, services: ["test-b0", "test-c"] });
   await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
   await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
   assert.deepEqual(nth(mock.sessions, -1).services.sort(), ["test-a", "test-b0", "test-c"]);
+  assert.equal(session.revokedAt, null, "both bundles are still assigned whole");
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind?.agents, 0);
   await stop();
 });
@@ -531,7 +536,7 @@ test("S7: a single service picked for the host of a bundle's service ends the se
   const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["bundle:bundle-b"] } }, (h) =>
     h.setSettings({ assignments: { "prj-a": ["bundle:bundle-b", "test-a"] } }),
   );
-  assert.notEqual(session.revokedAt, null, "test-a was put in the place of test-a2");
+  await until(() => session.revokedAt !== null, "test-a was put in the place of test-a2");
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded?.agents, 1);
   await stop();
 });
