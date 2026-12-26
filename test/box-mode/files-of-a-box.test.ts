@@ -99,12 +99,17 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
     sh("podman", ["exec", `--user=${user}`, containerName(NAME), "sh", "-c", script]).trim();
   const files = new BoxFiles({ command, record: (name) => boxes.record(name), log });
   const at = { box: NAME, place: "project" as const };
+  const worktrees = (await boxes.record(NAME))!.worktrees!;
   assert.deepEqual(await files.places({ box: NAME }), {
     ok: true,
     places: [
       { place: "project", folder: project },
+      { place: "worktrees", folder: worktrees },
       { place: "home", folder: BOX_HOME },
     ],
+  });
+  assert.deepEqual(await files.list({ box: NAME, place: "worktrees", path: [] }), {
+    ...{ ok: true, entries: [], more: 0, unnamable: 0, kept: 0 },
   });
 
   // Up and down, in more than one part, and it is the box user's.
@@ -130,11 +135,28 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   for (const link of ["host", "own"])
     assert.deepEqual(await files.read({ ...at, path: [link], offset: 0, stamp: null }), no("otherKind"));
   assert.equal((await files.read({ ...at, path: ["way", "secret"], offset: 0, stamp: null })).ok, false);
-  assert.deepEqual(await files.change({ ...at, does: "remove", path: ["host"], kind: "link" }), DONE);
+  const all = (did: number) => ({ ok: true, did, stayed: [] });
+  // Packed by the image's own tar, a link as a link: the host's file is not in it.
+  const both = [
+    { name: "up load", kind: "file" as const },
+    { name: "host", kind: "link" as const },
+  ];
+  assert.deepEqual(await files.change({ ...at, does: "pack", path: [], entries: both, as: "all.tar.gz" }), DONE);
+  assert.equal(
+    inBox(`cd '${project}' && tar -tvzf all.tar.gz | cut -c1 | tr -d '\\n' && tar -xOzf all.tar.gz host | wc -c`),
+    "-l0",
+  );
+  assert.deepEqual(await files.change({ ...at, does: "makeFolder", path: ["sub"] }), DONE);
+  assert.deepEqual(await files.entries({ ...at, does: "move", path: [], entries: both, into: ["sub"] }), all(2));
+  assert.deepEqual(await files.entries({ ...at, does: "remove", path: ["sub"], entries: both.slice(1) }), all(1));
   assert.ok(existsSync(secret));
 
-  assert.deepEqual(await files.change({ ...at, does: "rename", path: ["up load"], to: "b" }), DONE);
-  assert.deepEqual(await files.change({ ...at, does: "remove", path: ["b"], kind: "file" }), DONE);
+  assert.deepEqual(await files.change({ ...at, does: "rename", path: ["sub", "up load"], to: "b" }), DONE);
+  const rest = [
+    { name: "sub", kind: "folder" as const },
+    { name: "all.tar.gz", kind: "file" as const },
+  ];
+  assert.deepEqual(await files.entries({ ...at, does: "remove", path: [], entries: rest }), all(2));
   const listed = await files.list({ ...at, path: [] });
   assert.deepEqual(listed.ok && listed.entries.map((e) => e.name).sort(), ["own", "roots", "way"]);
   const atHome = await files.list({ ...at, place: "home", path: [] });

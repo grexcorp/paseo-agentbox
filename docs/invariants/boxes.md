@@ -1586,24 +1586,29 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 [Security](../security.md#box-files)). The daemon opens, writes and removes no file of a box.
 
 - **One program in the box does all of it,** as the box's user (`1000:1000`), started by the one Podman argv
-  `podmanFilesArgv` makes, which holds the box's name and nothing else of a request. It imports only Node's own modules.
+  `podmanFilesArgv` makes, which holds the box's name and nothing else of a request. It imports only Node's own modules,
+  and starts nothing but the box's own `/usr/bin/tar` with fixed words (`pack`), which gets the names on its input.
   The request comes on its input with its length in front; the answer is one line of JSON. It ends by itself after
   `PROGRAM_MS`, Podman's run after `RUN_MS`, both within the time Paseo gives a call. Each call is a run of its own, so a
   long transfer holds the box for no more than one part at a time (B32).
+- **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
+  begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
+  the rest, and *Cancel* ends between two calls. An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
 - **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
-  and read only when it is a plain file. Rename and delete work on the link itself, and a deleted folder's links go
-  without what they point to.
-- **Nothing takes another's place unasked.** A rename and a new folder never replace anything. An upload goes, part
+  and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
+  without what they point to, and an archive holds a link as a link.
+- **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything; a folder
+  never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
   by part, into a file of its own beside its place (`.agentbox-upload-…`) and takes its name in one step once it is whole, over a plain
   file only with `replace`, which the app sends only for files its dialog named. An upload given up is removed at once, one cut off at
   the next upload into that folder a day later.
 - **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
   over `FILE_MAX_BYTES`.
 - **Claude's and Codex's own files** (`.claude*` and `.codex*` at the home's top) are neither listed nor read, changed, made or
-  taken as a new name. A list says that some are there.
+  taken as a new name, whichever of a request's names is one of them. A list says that some are there.
 - **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
   it is kept. Names show on one line (`shown`), and a download is saved as `application/octet-stream` under a name of
   `downloadName`; no client file but `client/box-files-transfer.ts` reaches for the page to pick or save one.
@@ -1622,6 +1627,10 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a part that does not follow the ones before it ends the upload, also one a link took the place of"
   - "B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest"
   - "B43: a new name never takes the place of what is there, for a file as for a folder"
+  - "B43: several entries are deleted or moved in one request, each on its own: what can't be stays and is named, and nothing takes another's place"
+  - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
+  - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
+  - "B43: an archive that takes too long is given up in time, without a rest"
   - "B43: Claude's and Codex's own files in the home are not listed, read, changed, made or taken; elsewhere such names are files as any"
   - "B43: the program answers once the whole request is there, without its input's end, and ends by itself in time"
   - "B43: every request runs the same command in the box, as its user and from its top folder; a name is in no argument and no log line"
@@ -1638,6 +1647,10 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a name shows on one line without what would turn it round, and goes back to the box as it came"
   - "B43: the way up ends at the places, and a folder is called as its place or by its name"
   - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes"
+  - "B43: what is marked goes only to another folder of its place, and never into itself"
+  - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
+  - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
+  - "B43: what became of deleting or moving entries says how many, and names the first that stayed and why"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"

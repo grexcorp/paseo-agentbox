@@ -715,6 +715,9 @@ What there is to explain about a section stands behind an info sign after its ti
 open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
 (`over`), and a screen reader reads each with its full name.
+Where several rows are marked for one press (`RowTick`), each is one checkbox, pressed over its whole line, with the
+tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are. How many are marked and
+what can be done with them stands in one row above them.
 A part that has to come first (the setup with a step no box starts without) stands at the top from the first answer
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
@@ -727,7 +730,8 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
   box-none, so what lies over the row takes none and its button and switch take theirs", "L26: a list's row is as Paseo's settings row, with one place each for its mark, its texts, its
   pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
   stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
-  stands behind the info sign after a section's title", "L26: the distance check
+  stands behind the info sign after a section's title", "L26: a row that is marked for what is done with several is one
+  checkbox, its tick at the row's end where a chevron stands else", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"

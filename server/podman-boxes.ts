@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import { fileDoneSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
+import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
 import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
@@ -460,12 +460,14 @@ export function podmanGitIdentityArgv(
 
 /** The program of `podmanFilesArgv`, which ends by itself `limitMs` after its start: nothing on the host ends it. Pure. */
 export const filesProgram = (limitMs: number): string => `${BOX_FILES_SOURCE}
+import { spawn } from "node:child_process";
 filesInBox({
   limitMs: ${limitMs},
   input: process.stdin,
   end: (line) => process.stdout.write(line, () => process.exit(0)),
   after: setTimeout,
   now: Date.now,
+  start: spawn,
 });`;
 
 /**
@@ -488,7 +490,12 @@ export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
 }
 
 /** What that program may answer to each request; `refused` to every one. */
-const FILE_ANSWERS = { list: fileListSchema, part: filePartSchema, done: fileDoneSchema } as const;
+const FILE_ANSWERS = {
+  list: fileListSchema,
+  part: filePartSchema,
+  done: fileDoneSchema,
+  each: fileEachSchema,
+} as const;
 export type FileAnswer<K extends keyof typeof FILE_ANSWERS> =
   z.output<(typeof FILE_ANSWERS)[K]> | z.output<typeof fileRefusedSchema>;
 

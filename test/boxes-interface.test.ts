@@ -1126,6 +1126,7 @@ test("B43: through the plugin, each call of the Files screen reaches the box it 
     ["list", { place: "home", path: [] }],
     ["read", { ...file, offset: 0, stamp: null }],
     ["write", { ...file, id, offset: 0, size: 0, replace: false, data: "" }],
+    ["entries", { does: "remove", place: "home", path: [], entries: [{ name: "a.txt", kind: "file" }] }],
     ["change", { does: "rename", ...file, to: "b.txt" }],
   ];
   const execs = () => podmanRuns(dir).filter((run) => run.argv[0] === "exec");

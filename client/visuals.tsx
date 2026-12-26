@@ -42,7 +42,7 @@ import {
   SPACE,
   TARGET,
 } from "./shapes";
-import { cardDivider, cardEdge } from "./edges";
+import { cardDivider, cardEdge, CORNERS } from "./edges";
 import { fieldOf, textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
 import { DIALOG_TEXTS, DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
@@ -567,6 +567,27 @@ export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; t
     <View
       style={{ width: 8, height: 8, borderRadius: SMALL_RADIUS.dot, backgroundColor: dotColor(dot, theme.colors) }}
     />
+  );
+}
+
+/** The box of a tick, filled while it is set. It is no button: the whole line it stands in is pressed and says it is set. */
+export function TickBox({ on, theme }: { on: boolean; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View
+      style={{
+        width: scale.px(18),
+        height: scale.px(18),
+        ...CORNERS.chip,
+        borderWidth: 1.5,
+        borderColor: on ? theme.colors.foreground : quietTextColor(theme.colors),
+        backgroundColor: on ? theme.colors.foreground : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
+    </View>
   );
 }
 

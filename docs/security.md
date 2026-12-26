@@ -242,8 +242,8 @@ another in the daemon's environment, never in the app: an address at which the h
 
 ### Files of a box
 
-The *Files* screen ([Reference](reference.md#the-files-of-a-box)) lists, downloads, uploads, renames and deletes files of
-a running box (invariant B43). What keeps to the separation there:
+The *Files* screen ([Reference](reference.md#the-files-of-a-box)) lists, downloads, uploads, renames, moves, compresses and
+deletes files of a running box (invariant B43). What keeps to the separation there:
 
 - **Nothing happens on the host.** The daemon opens, writes and deletes no file of a box. One fixed program does it in
   the box, as the box's user, with `podman exec`. So a link the box puts anywhere leads into the box and never into the
@@ -252,13 +252,18 @@ a running box (invariant B43). What keeps to the separation there:
   request goes in on the program's input: one of three places (the project folder, the worktrees folder, the home),
   whose folder the daemon takes from its own record of the box, and a list of single names below it, never `.`, `..` or
   one with a `/`. In the box, no link is followed, neither on the way nor at the end; only plain files are read.
+- **One more program.** *Compress…* starts the box's own `/usr/bin/tar` in the folder that is open, with the same words every
+  time, no shell and none of the box's variables. The names go in on its input, each taken as a name even if it looks like
+  an option. The archive stays in the box, and the app opens none.
 - **The box's answer is only data.** It is a line of a fixed form and limited size, checked strictly; anything else is
   dropped. Names show as plain text on one line. A downloaded file goes to the browser as bytes without a kind, under a
   name without path signs or invisible characters; the app opens and shows no content. The file itself is as
   trustworthy as the box it comes from.
-- **Nothing gets lost by a slip.** *Delete* always asks and says what goes. A new name never replaces anything. An
+- **Nothing gets lost by a slip.** *Delete* always asks and says what goes, for several entries with their names. A new name, a
+  move and an archive never replace anything. An
   upload replaces a file only after a dialog that names it, and shows under its name only once all of it is there.
-- **The log** says that a file was uploaded, renamed or deleted, and in which box and place, never a name or a content.
+- **The log** says that files were uploaded, renamed, moved, compressed or deleted, how many, and in which box and place, never a
+  name or a content.
 
 This gives nobody more than before: whoever has the daemon's password can open a terminal in every project's box and do
 the same there. Two things differ all the same. The files of a home and of a box without a project get within reach of

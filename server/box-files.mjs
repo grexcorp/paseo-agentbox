@@ -4,6 +4,7 @@
 // path is ever an argument; it answers one line of JSON, `{ok: true, …}` or `{ok: false, why}`, and ends by itself.
 // Plain JavaScript that imports only Node's own modules, which nothing in the box's folders can replace; its text goes
 // to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
+import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 
@@ -12,6 +13,10 @@ const KEPT = /^\.(?:claude|codex)/;
 /** An upload under way, beside its place; one older than a day was cut off. */
 const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
+/** How long a request for many entries begins with one more; the app asks again for the rest. */
+const SPELL_MS = 5_000;
+/** What `tar` leaves of the program's time, to take away what it did not finish. */
+const AFTER_TAR_MS = 3_000;
 
 /** A refusal the app has words for (`FILE_REFUSALS` in shared/box-files.ts). */
 class Refusal extends Error {
@@ -36,6 +41,7 @@ const WHY = {
   ENOSPC: "full",
   EDQUOT: "full",
   ENAMETOOLONG: "badName",
+  EXDEV: "otherDisk",
 };
 const whyOf = (error) => (error instanceof Refusal ? error.why : (WHY[error?.code] ?? "failed"));
 
@@ -190,51 +196,147 @@ async function makeFolder({ file }) {
   return {};
 }
 
-/** Another name in the same folder, never over what is there: a folder takes the place of an empty one made for it. */
-async function renameTo({ folder, file, to }) {
-  const target = `${folder}/${to}`;
-  if (!(await lstat(file)).isDirectory()) {
-    await place(file, target);
-    return {};
-  }
+/** Gives an entry another name or folder, never over what is there: a folder takes the place of an empty one made for it. */
+async function moveTo(from, target) {
+  if (!(await lstat(from)).isDirectory()) return place(from, target);
   await mkdir(target);
   try {
-    await rename(file, target);
+    await rename(from, target);
   } catch (error) {
     await rmdir(target).catch(() => undefined);
     throw error;
   }
+}
+
+async function renameTo({ folder, file, to }) {
+  await moveTo(file, `${folder}/${to}`);
   return {};
 }
 
-/** Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. */
-async function remove({ file, kind }) {
-  if (kindOf(await lstat(file)) !== kind) throw new Refusal("changed");
-  await rm(file, { recursive: kind === "folder" });
-  return {};
+/**
+ * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over: how many it came to, from the first
+ * on, and which of them stayed as they were and why.
+ */
+async function each(entries, now, one) {
+  const end = now() + SPELL_MS;
+  const stayed = [];
+  let did = 0;
+  for (const entry of entries) {
+    if (did > 0 && now() > end) break;
+    await one(entry).catch((error) => stayed.push({ name: entry.name, why: whyOf(error) }));
+    did++;
+  }
+  return { did, stayed };
 }
 
-const DOES = { list, read, write, drop, makeFolder, rename: renameTo, remove };
+/**
+ * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
+ * gone already is as good as removed.
+ */
+function remove({ folder, entries, now }) {
+  return each(entries, now, async ({ name, kind }) => {
+    const file = `${folder}/${name}`;
+    const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
+    if (stat === null) return;
+    if (kindOf(stat) !== kind) throw new Refusal("changed");
+    await rm(file, { recursive: kind === "folder", force: true });
+  });
+}
 
-async function run(input, now) {
-  const asked = await request(input);
-  const { does, root, path, home, to } = asked;
+/** Moves entries into another folder of the same place, each under its own name. */
+async function move({ folder, root, entries, into, now }) {
+  const target = await folderAt(root, into);
+  return each(entries, now, async ({ name }) => {
+    const from = `${folder}/${name}`;
+    if (`${target}/`.startsWith(`${from}/`)) throw new Refusal("intoItself");
+    await moveTo(from, `${target}/${name}`);
+  });
+}
+
+const TAR_SAYS = [
+  [/No space left|Disk quota/, "full"],
+  [/Permission denied/, "denied"],
+  [/No such file/, "gone"],
+];
+/** Why `tar` did not pack everything, from what it says; a file that changed while it was read (1) is packed as read. */
+function whyNoTar(code, signal, said) {
+  if (signal !== null) return "tooMuch";
+  if (code === 0 || code === 1) return null;
+  const [, why = "failed"] = TAR_SAYS.find(([words]) => words.test(said)) ?? [];
+  return why;
+}
+
+/**
+ * Packs entries into one archive `as` beside them, which shows under its name only once it is whole. The box's own
+ * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link.
+ */
+async function pack({ folder, entries, as, start, limitMs }) {
+  if ((await lstat(`${folder}/${as}`).catch(() => null)) !== null) throw new Refusal("exists");
+  const beside = `${folder}/.agentbox-upload-${randomBytes(8).toString("hex")}`;
+  const handle = await open(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
+  try {
+    try {
+      const tar = start("/usr/bin/tar", ["--create", "--gzip", "--null", "--verbatim-files-from", "--files-from=-"], {
+        cwd: folder,
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+        stdio: ["pipe", handle.fd, "pipe"],
+        timeout: limitMs - AFTER_TAR_MS,
+        killSignal: "SIGKILL",
+      });
+      let said = "";
+      tar.stderr.setEncoding("utf8").on("data", (text) => (said = (said + text).slice(-10_000)));
+      tar.stdin.on("error", () => undefined).end(entries.map(({ name }) => `${name}\0`).join(""));
+      const why = await new Promise((resolve) => {
+        // A box without this `tar` can't pack; none of the entries is gone for it.
+        tar.on("error", () => resolve("failed")).on("close", (code, signal) => resolve(whyNoTar(code, signal, said)));
+      });
+      if (why !== null) throw new Refusal(why);
+    } finally {
+      await handle.close();
+    }
+    await place(beside, `${folder}/${as}`);
+    return {};
+  } catch (error) {
+    await unlink(beside).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** What is done in the folder `path` names, and what to the one entry it names. */
+const IN_FOLDER = { remove, move, pack };
+const TO_ENTRY = { read, write, drop, makeFolder, rename: renameTo };
+
+/** Every path a request names, from its place on. */
+function named({ does, path, to, entries = [], into, as }) {
+  const folders = into === undefined ? [path] : [path, into];
+  return [
+    ...folders,
+    ...(does === "rename" ? [[...path.slice(0, -1), to]] : []),
+    ...folders.flatMap((folder) => entries.map(({ name }) => [...folder, name])),
+    ...(as === undefined ? [] : [[...path, as]]),
+  ];
+}
+
+async function run({ input, ...rest }) {
+  const asked = { ...(await request(input)), ...rest };
+  const { does, root, path, home } = asked;
   // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
-  if (home && (KEPT.test(path[0] ?? "") || (path.length === 1 && KEPT.test(to ?? "")))) throw new Refusal("kept");
+  if (home && named(asked).some(([top]) => KEPT.test(top ?? ""))) throw new Refusal("kept");
   if (does === "list") return list(asked);
+  if (does in IN_FOLDER) return IN_FOLDER[does]({ ...asked, folder: await folderAt(root, path) });
   const folder = await folderAt(root, path.slice(0, -1));
-  return DOES[does]({ ...asked, now, folder, file: `${folder}/${path.at(-1)}` });
+  return TO_ENTRY[does]({ ...asked, folder, file: `${folder}/${path.at(-1)}` });
 }
 
 /**
  * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
  * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
- * program's `setTimeout`, `now` its `Date.now`.
+ * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`.
  */
-export function filesInBox({ limitMs, input, end, after, now }) {
+export function filesInBox({ limitMs, input, end, after, now, start }) {
   const answer = (value) => end(`${JSON.stringify(value)}\n`);
   after(() => answer({ ok: false, why: "late" }), limitMs);
-  run(input, now).then(
+  run({ input, now, start, limitMs }).then(
     (result) => answer({ ok: true, ...result }),
     (error) => answer({ ok: false, why: whyOf(error) }),
   );

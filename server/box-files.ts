@@ -4,6 +4,7 @@ import {
   FILE_PART_BYTES,
   FILES_LISTED_MAX,
   fileChangeRpc,
+  fileEntriesRpc,
   fileListRpc,
   filePlacesRpc,
   fileReadRpc,
@@ -51,8 +52,9 @@ const DONE = {
   write: "uploaded a file",
   makeFolder: "made a folder",
   rename: "renamed an entry",
-  remove: "deleted an entry",
+  pack: "packed an archive",
 } as const;
+const DONE_TO_EACH = { remove: "deleted", move: "moved" } as const;
 const IN_PLACE = {
   project: "in the project folder",
   worktrees: "in the worktrees folder",
@@ -120,6 +122,21 @@ export class BoxFiles {
     return answer;
   }
 
+  async entries(input: unknown): Promise<FileAnswer<"each">> {
+    const asked = fileEntriesRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, ...rest } = asked.data;
+    const answer = await this.run(box, place, "each", rest);
+    const what = logLine`box files: ${outside(box)}: ${outside(DONE_TO_EACH[rest.does])}`;
+    const where = logLine`entries ${outside(IN_PLACE[place])}`;
+    if (!answer.ok) this.options.log(logLine`${what} ${where}: refused (${outside(answer.why)})`);
+    else {
+      const [done, asked] = [answer.did - answer.stayed.length, answer.did].map((n) => outside(String(n)));
+      this.options.log(logLine`${what} ${done!} of ${asked!} ${where}`);
+    }
+    return answer;
+  }
+
   /** The folders of the box's places, as the box has them: each is mounted on itself. */
   private async folders(box: string): Promise<Record<FilePlace, string | null>> {
     const record = await this.options.record(box);
@@ -127,7 +144,7 @@ export class BoxFiles {
   }
 
   /** Runs the program in the box for one request; every name in it goes in on the program's input. */
-  private async run<K extends "list" | "part" | "done">(
+  private async run<K extends "list" | "part" | "done" | "each">(
     box: string,
     place: FilePlace,
     kind: K,

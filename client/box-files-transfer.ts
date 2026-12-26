@@ -1,7 +1,15 @@
-import { FILE_MAX_BYTES, FILE_PART_BYTES, type FilePlace, type FileRefusal, isNewName } from "../shared/box-files";
+import {
+  FILE_MAX_BYTES,
+  FILE_PART_BYTES,
+  type FileKind,
+  type FilePlace,
+  type FileRefusal,
+  isNewName,
+} from "../shared/box-files";
 
 /*
- * Files between this device and a box, part by part (`FILE_PART_BYTES`), for the Files screen. The one place of the
+ * What the Files screen does in more than one call: files between this device and a box, part by part
+ * (`FILE_PART_BYTES`), and many entries deleted or moved, as many per call as its time allows. The one place of the
  * client that reaches for the page itself: a browser's own file dialog to pick, and its own download to save. What comes
  * from a box is saved as plain bytes under the browser's rules for downloads; it is never shown, opened or run here.
  */
@@ -159,4 +167,37 @@ export async function download(
     going.progress(size === 0 ? 1 : Math.min(1, (offset + bytes.length) / size));
   }
   return { ok: true, value: parts };
+}
+
+/** An entry of a folder as it was shown. */
+export interface Marked {
+  name: string;
+  kind: FileKind;
+}
+
+/** What became of many entries: how many it came to, which of them stayed as they were, and why it ended early. */
+export interface EachEnded {
+  did: number;
+  stayed: readonly { name: string; why: FileRefusal }[];
+  /** Null at its end; the entries after `did` are as they were, but the first of them may be half done. */
+  early: FileRefusal | "cancelled" | null;
+}
+
+/** Has `ask` do something to all of `entries`, call after call, each from where the last one ended. */
+export async function doEach(
+  ask: (entries: Marked[]) => Promise<({ ok: true } & Pick<EachEnded, "did" | "stayed">) | Refused>,
+  entries: readonly Marked[],
+  going: Going,
+): Promise<EachEnded> {
+  const stayed: EachEnded["stayed"][number][] = [];
+  let did = 0;
+  while (did < entries.length) {
+    if (going.given()) return { did, stayed, early: "cancelled" };
+    const answer = await ask(entries.slice(did));
+    if (!answer.ok) return { did, stayed, early: answer.why };
+    did += answer.did;
+    stayed.push(...answer.stayed);
+    going.progress(did / entries.length);
+  }
+  return { did, stayed, early: null };
 }

@@ -91,6 +91,12 @@ export const FILE_REFUSALS = [
   /** Claude's or Codex's own files in the home (`KEPT` in server/box-files.mjs). */
   "kept",
   "badName",
+  /** What is to be moved lies on another disk than the folder it goes to. */
+  "otherDisk",
+  /** A folder can't go into itself. */
+  "intoItself",
+  /** Too much to pack within a call's time; nothing of it is left. */
+  "tooMuch",
   /** It took longer than a call may; some of it may be done. */
   "late",
   "failed",
@@ -131,6 +137,14 @@ export const filePartSchema = z.object({
   data: z.base64().max(2 * FILE_PART_BYTES),
 });
 export const fileDoneSchema = z.object({ ok: z.literal(true) });
+/** How far a request for many entries came: a call has only so much time, and the app asks again for the rest. */
+export const fileEachSchema = z.object({
+  ok: z.literal(true),
+  /** How many it came to, from the first on. */
+  did: z.number().int().min(1).max(FILES_LISTED_MAX),
+  /** Which of those stayed as they were, and why. */
+  stayed: z.array(z.object({ name: entryName, why: z.enum(FILE_REFUSALS) })).max(FILES_LISTED_MAX),
+});
 export const fileRefusedSchema = refused;
 
 /** The places of a box, each with its folder as the box names it. */
@@ -178,7 +192,28 @@ export const fileWriteRpc = defineRpc({
   output: z.union([fileDoneSchema, refused]),
 });
 
-/** What else is done to an entry: `path` names it, for `makeFolder` the one to be, for `drop` the upload given up. */
+/** The entries of one folder something is done to, as the app showed them. */
+const entries = z
+  .array(z.object({ name: entryName, kind: z.enum(FILE_KINDS) }).strict())
+  .min(1)
+  .max(FILES_LISTED_MAX);
+
+/** Deletes or moves entries of the folder `path`. */
+export const fileEntriesRpc = defineRpc({
+  name: "agentbox.files.entries",
+  input: z.discriminatedUnion("does", [
+    /** An entry goes only while it is of the kind the app asked about. */
+    z.object({ does: z.literal("remove"), box, place, path: folderPath, entries }).strict(),
+    /** `into`: the folder they go to, of the same place. */
+    z.object({ does: z.literal("move"), box, place, path: folderPath, entries, into: folderPath }).strict(),
+  ]),
+  output: z.union([fileEachSchema, refused]),
+});
+
+/**
+ * What else is done: `path` names the entry, for `makeFolder` the one to be, for `drop` the upload given up, for `pack`
+ * the folder whose `entries` go into one archive `as` in it.
+ */
 export const fileChangeRpc = defineRpc({
   name: "agentbox.files.change",
   input: z.discriminatedUnion("does", [
@@ -186,8 +221,7 @@ export const fileChangeRpc = defineRpc({
       .object({ does: z.literal("makeFolder"), box, place, path: entryPath.refine((p) => isNewName(p.at(-1)!)) })
       .strict(),
     z.object({ does: z.literal("rename"), box, place, path: entryPath, to: newName }).strict(),
-    /** `kind`: what the app asked about; if something else has its place, it stays. */
-    z.object({ does: z.literal("remove"), box, place, path: entryPath, kind: z.enum(FILE_KINDS) }).strict(),
+    z.object({ does: z.literal("pack"), box, place, path: folderPath, entries, as: newName }).strict(),
     z.object({ does: z.literal("drop"), box, place, path: entryPath, id: uploadId }).strict(),
   ]),
   output: z.union([fileDoneSchema, refused]),

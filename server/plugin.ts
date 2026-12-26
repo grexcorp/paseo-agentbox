@@ -37,7 +37,14 @@ import {
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
-import { fileChangeRpc, fileListRpc, filePlacesRpc, fileReadRpc, fileWriteRpc } from "../shared/box-files";
+import {
+  fileChangeRpc,
+  fileEntriesRpc,
+  fileListRpc,
+  filePlacesRpc,
+  fileReadRpc,
+  fileWriteRpc,
+} from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -1015,6 +1022,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(fileListRpc, (input) => boxes.files.list(input));
   host.handle(fileReadRpc, (input) => boxes.files.read(input));
   host.handle(fileWriteRpc, (input) => boxes.files.write(input));
+  host.handle(fileEntriesRpc, (input) => boxes.files.entries(input));
   host.handle(fileChangeRpc, (input) => boxes.files.change(input));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.

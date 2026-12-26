@@ -2,24 +2,38 @@
 // a box, part by part (client/box-files-transfer.ts).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FILE_MAX_BYTES, FILE_PART_BYTES, FILE_REFUSALS, type FileEntry, type FileRefusal } from "../shared/box-files";
 import {
+  FILE_MAX_BYTES,
+  FILE_PART_BYTES,
+  FILE_REFUSALS,
+  type FileEntry,
+  type FileKind,
+  type FileRefusal,
+} from "../shared/box-files";
+import {
+  doEach,
   download,
   fromBase64,
   toBase64,
   upload,
   uploadId,
+  type EachEnded,
+  type Marked,
   type PickedFile,
   type TransferCalls,
 } from "../client/box-files-transfer";
 import {
   above,
+  archiveName,
+  carriedTo,
   downloadName,
+  eachText,
   FILES_TEXTS,
   folderName,
   folderView,
   into,
   nameRefusal,
+  namesText,
   placesView,
   REFUSAL_TEXTS,
   removeText,
@@ -27,6 +41,7 @@ import {
   shown,
   sizeText,
   type At,
+  type Carried,
 } from "../client/box-files-view";
 import { nth } from "./harness";
 
@@ -142,12 +157,116 @@ test("B43: an upload asks before it takes the place of a listed file, and Delete
     [replaceDialog.title(["a.txt"]), replaceDialog.title(["a", "b"])],
     ["Replace “a.txt”?", "Replace These Files?"],
   );
-  assert.match(removeText({ at: SRC, kind: "folder" }), /everything in it/);
-  assert.match(removeText({ at: SRC, kind: "link" }), /What it points to stays/);
+  const marked = (kind: FileKind): Marked => ({ name: "src", kind });
+  assert.match(removeText([marked("folder")]), /everything in it/);
+  assert.match(removeText([marked("link")]), /What it points to stays/);
+  assert.match(removeText([marked("file"), marked("folder")]), /^2 entries .*folders with everything in them/);
+  assert.equal(FILES_TEXTS.removeDialog.title([marked("folder")]), "Delete “src”?");
+  assert.equal(namesText(["a", "b\nc"]), "a, b c");
+  const many = Array.from({ length: 1000 }, (_, i) => `f${i}`);
+  assert.equal(namesText(many), "f0, f1, f2, f3, f4, f5, f6, f7, f8, f9 and 990 more");
   assert.deepEqual(
     [nameRefusal("a.txt"), nameRefusal("a/b"), nameRefusal("..")],
     [null, REFUSAL_TEXTS.badName, REFUSAL_TEXTS.badName],
   );
+});
+
+test("B43: what is marked goes only to another folder of its place, and never into itself", () => {
+  const carried: Carried = {
+    from: SRC,
+    entries: [
+      { name: "app", kind: "folder" },
+      { name: "x", kind: "file" },
+    ],
+  };
+  const T = FILES_TEXTS.carriedTo;
+  const cases: [At | null, string | null][] = [
+    [null, T.open],
+    [SRC, T.open],
+    [{ place: "home", path: ["src"] }, "Only within Project folder"],
+    [into(SRC, "app"), T.itself],
+    [into(into(SRC, "app"), "deep"), T.itself],
+    [TOP, null],
+    [into(SRC, "other"), null],
+    [into(into(TOP, "docs"), "app"), null],
+  ];
+  for (const [at, why] of cases) assert.equal(carriedTo(carried, at), why, JSON.stringify(at));
+  assert.equal(FILES_TEXTS.carried(carried.entries), "Move 2 entries");
+  assert.equal(FILES_TEXTS.carried(carried.entries.slice(1)), "Move “x”");
+});
+
+test("B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used", () => {
+  const one = (name: string): Marked[] => [{ name, kind: "folder" }];
+  const two = [...one("a"), ...one("b")];
+  assert.deepEqual(
+    [archiveName(one("shop"), TOP), archiveName(two, SRC), archiveName(two, TOP), archiveName(one("a\nb"), TOP)],
+    ["shop.tar.gz", "src.tar.gz", "files.tar.gz", "files.tar.gz"],
+  );
+  assert.equal(archiveName(one("x".repeat(250)), TOP), "files.tar.gz");
+});
+
+test("B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls", async () => {
+  const entries: Marked[] = ["a", "b", "c", "d", "e"].map((name) => ({ name, kind: "file" }));
+  const names = (list: readonly Marked[]) => list.map(({ name }) => name).join("");
+  const LATE = { ok: false, why: "late" } as const;
+  const run = async (give: number, answers: (typeof LATE | null)[] = []) => {
+    const asked: string[] = [];
+    const shares: number[] = [];
+    const ended = await doEach(
+      async (rest) => {
+        asked.push(names(rest));
+        const refused = answers[asked.length - 1];
+        if (refused) return refused;
+        const stayed = rest.slice(0, 2).filter(({ name }) => name === "b");
+        return { ok: true, did: Math.min(2, rest.length), stayed: stayed.map(({ name }) => ({ name, why: "exists" })) };
+      },
+      entries,
+      { given: () => asked.length === give, progress: (share) => shares.push(share) },
+    );
+    return { asked, shares, ended };
+  };
+  const stayed = [{ name: "b", why: "exists" }];
+  assert.deepEqual(await run(9), {
+    asked: ["abcde", "cde", "e"],
+    shares: [0.4, 0.8, 1],
+    ended: { did: 5, stayed, early: null },
+  });
+  assert.deepEqual((await run(1)).ended, { did: 2, stayed, early: "cancelled" });
+  assert.deepEqual((await run(9, [null, LATE])).ended, { did: 2, stayed, early: "late" });
+});
+
+test("B43: what became of deleting or moving entries says how many, and names the first that stayed and why", () => {
+  const entries: Marked[] = ["a", "b", "c"].map((name) => ({ name, kind: "file" }));
+  const text = (n: number, ended: Partial<EachEnded>) => {
+    const some = entries.slice(0, n);
+    const { tone, text } = eachText("move", some, { did: n, stayed: [], early: null, ...ended });
+    return `${tone}: ${text}`;
+  };
+  const stay = (name: string) => ({ name, why: "exists" as const });
+  const exists = "Something with this name is there already.";
+  assert.deepEqual(
+    [
+      text(1, {}),
+      text(3, {}),
+      text(1, { stayed: [stay("a")] }),
+      text(3, { stayed: [stay("b")] }),
+      text(3, { stayed: [stay("b"), stay("c")] }),
+      text(1, { did: 0, early: "late" }),
+      text(3, { did: 1, early: "notRunning" }),
+      text(3, { did: 1, early: "cancelled" }),
+    ],
+    [
+      "success: Moved “a”.",
+      "success: Moved 3 entries.",
+      `danger: “a” wasn't moved. ${exists}`,
+      `danger: “b” wasn't moved. ${exists}`,
+      `danger: 2 of 3 entries weren't moved, such as “b”. ${exists}`,
+      `danger: “a” wasn't moved. ${REFUSAL_TEXTS.late}`,
+      `danger: 1 of 3 entries moved. ${REFUSAL_TEXTS.notRunning}`,
+      "warning: Stopped: 1 of 3 entries moved.",
+    ],
+  );
+  assert.equal(eachText("remove", entries, { did: 3, stayed: [], early: null }).text, "Deleted 3 entries.");
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {

@@ -13,6 +13,7 @@ import {
 } from "../shared/box-files";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
+import type { EachEnded, Marked } from "./box-files-transfer";
 import { yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
@@ -50,6 +51,10 @@ export interface NameTexts {
   working: string;
 }
 
+/** Entries as a sentence names them: one by its name, several by how many they are. */
+const theseEntries = (entries: readonly Marked[]): string =>
+  entries.length === 1 ? quoted(shown(entries[0]!.name)) : count(entries.length, "entry", "entries");
+
 export const FILES_TEXTS = {
   title: (box: string) =>
     box === "" ? BOX_TEXTS.files : `${BOX_TEXTS.files} of ${box === NO_BOX ? "the shared box" : box}`,
@@ -64,6 +69,21 @@ export const FILES_TEXTS = {
   rename: "Rename…",
   remove: "Delete…",
   cancel: "Cancel",
+  select: "Select",
+  selectAll: "Select All",
+  selectNone: "Select None",
+  done: "Done",
+  marked: (n: number) => (n === 0 ? "Nothing selected" : `${n} selected`),
+  move: "Move",
+  moveHere: "Move Here",
+  pack: "Compress…",
+  carried: (entries: readonly Marked[]) => `Move ${theseEntries(entries)}`,
+  from: "From",
+  carriedTo: {
+    open: "Open the folder to move to",
+    otherPlace: (name: string) => `Only within ${name}`,
+    itself: "Not into itself",
+  },
   link: "Link, not followed",
   other: "Neither a file nor a folder",
   empty: "Nothing in here yet",
@@ -97,17 +117,25 @@ export const FILES_TEXTS = {
     confirm: "Rename",
     working: "Renaming…",
   }),
+  packDialog: (entries: readonly Marked[]): NameTexts => ({
+    title: entries.length === 1 ? `Compress ${quoted(shown(entries[0]!.name))}` : "Compress the Selection",
+    label: "Name of the archive",
+    confirm: "Compress",
+    working: "Compressing…",
+  }),
   removeDialog: {
-    title: (name: string) => `Delete ${quoted(name)}?`,
+    title: (entries: readonly Marked[]) =>
+      entries.length === 1 ? `Delete ${quoted(shown(entries[0]!.name))}?` : "Delete the Selection?",
     file: "The file is gone for good.",
     folder: "The folder and everything in it are gone for good.",
     link: "The link is gone for good. What it points to stays.",
+    several: (n: number) => `${n} entries are gone for good, folders with everything in them.`,
+    names: "Deleted",
     confirm: "Delete",
-    working: "Deleting…",
   },
   replaceDialog: {
     title: (names: readonly string[]) =>
-      names.length === 1 ? `Replace ${quoted(names[0]!)}?` : "Replace These Files?",
+      names.length === 1 ? `Replace ${quoted(shown(names[0]!))}?` : "Replace These Files?",
     text: (names: readonly string[]) =>
       names.length === 1
         ? "A file with this name is there already. What it holds now is gone for good."
@@ -144,6 +172,9 @@ export const REFUSAL_TEXTS: Readonly<Record<FileRefusal, string>> = {
   full: "There is no room left on the disk.",
   kept: "Claude's and Codex's own files stay as they are.",
   badName: "This name can't be used.",
+  otherDisk: "It lies on another disk. Move it in a terminal of the box.",
+  intoItself: "A folder can't go into itself.",
+  tooMuch: "It's too much to compress here. Use a terminal in the box.",
   late: "It took too long and may be half done. Look at it again.",
   failed: "It didn't work. The daemon log says why.",
 };
@@ -165,6 +196,9 @@ export const folderName = ({ place, path }: At): string => {
   const last = path.at(-1);
   return last === undefined ? FILES_TEXTS.places[place] : asWritten(shown(last));
 };
+
+/** Where a folder is, from its place on. */
+export const pathText = ({ place, path }: At): string => [FILES_TEXTS.places[place], ...path.map(shown)].join(" / ");
 
 /** Where *Up* leads: the folder above, or the places. */
 export const above = ({ place, path }: At): At | null =>
@@ -277,5 +311,80 @@ export function replaced(picked: readonly { name: string }[], entries: readonly 
 }
 
 /** What the Delete dialog says of what goes. */
-export const removeText = ({ kind }: Target): string =>
-  FILES_TEXTS.removeDialog[kind === "folder" ? "folder" : kind === "link" ? "link" : "file"];
+export function removeText(entries: readonly Marked[]): string {
+  const [first, ...more] = entries;
+  if (more.length > 0) return FILES_TEXTS.removeDialog.several(entries.length);
+  return FILES_TEXTS.removeDialog[first!.kind === "folder" ? "folder" : first!.kind === "link" ? "link" : "file"];
+}
+
+/** The most names a dialog lists. */
+const NAMES_LISTED = 10;
+/** Names in a dialog: as many as can be read, then how many more there are. */
+export function namesText(names: readonly string[]): string {
+  const first = names.slice(0, NAMES_LISTED).map((name) => asWritten(shown(name)));
+  const more = names.length - first.length;
+  return more === 0 ? first.join(", ") : `${first.join(", ")} and ${more} more`;
+}
+
+/** The entry `target` names, as a request and a dialog take it. */
+export const markedAt = ({ at, kind }: Target): Marked => ({ name: at.path.at(-1)!, kind });
+
+const ARCHIVE = ".tar.gz";
+/** The name an archive of `entries` is offered: the one entry's, else the folder's. */
+export function archiveName(entries: readonly Marked[], at: At): string {
+  const name = entries.length === 1 ? entries[0]!.name : at.path.at(-1);
+  const whole = `${name}${ARCHIVE}`;
+  return name !== undefined && isNewName(whole) ? whole : `files${ARCHIVE}`;
+}
+
+/** Entries on their way to another folder of their place. */
+export interface Carried {
+  from: At;
+  entries: readonly Marked[];
+}
+
+/** Whether what is carried can be put where the screen stands, and what to do or why not; null text: it can. */
+export function carriedTo({ from, entries }: Carried, at: At | null): string | null {
+  const T = FILES_TEXTS.carriedTo;
+  if (at === null) return T.open;
+  if (at.place !== from.place) return T.otherPlace(FILES_TEXTS.places[from.place]);
+  const within = from.path.every((name, i) => at.path[i] === name);
+  if (within && at.path.length === from.path.length) return T.open;
+  return within && entries.some(({ name }) => name === at.path[from.path.length]) ? T.itself : null;
+}
+
+const DOING = {
+  remove: { now: "Deleting", done: "Deleted", not: "deleted" },
+  move: { now: "Moving", done: "Moved", not: "moved" },
+} as const;
+
+/** What stands in the list while entries are deleted or moved. */
+export const doingText = (does: keyof typeof DOING, entries: readonly Marked[]): string =>
+  `${DOING[does].now} ${theseEntries(entries)}`;
+
+/** What became of deleting or moving entries. */
+export function eachText(
+  does: keyof typeof DOING,
+  entries: readonly Marked[],
+  { did, stayed, early }: EachEnded,
+): { tone: "success" | "warning" | "danger"; text: string } {
+  const { done, not } = DOING[does];
+  const all = entries.length;
+  const refused = early !== null && early !== "cancelled" ? early : null;
+  if (all === 1 && (stayed.length > 0 || refused !== null))
+    return {
+      tone: "danger",
+      text: `${theseEntries(entries)} wasn't ${not}. ${REFUSAL_TEXTS[refused ?? stayed[0]!.why]}`,
+    };
+  if (refused !== null)
+    return { tone: "danger", text: `${did - stayed.length} of ${all} entries ${not}. ${REFUSAL_TEXTS[refused]}` };
+  if (stayed.length > 0) {
+    const { name, why } = stayed[0]!;
+    const others = stayed.length === 1 ? "" : `${stayed.length} of ${all} entries weren't ${not}, such as `;
+    const verb = stayed.length === 1 ? ` wasn't ${not}` : "";
+    return { tone: "danger", text: `${others}${quoted(shown(name))}${verb}. ${REFUSAL_TEXTS[why]}` };
+  }
+  if (early === "cancelled")
+    return { tone: "warning", text: `Stopped: ${did} of ${count(all, "entry", "entries")} ${not}.` };
+  return { tone: "success", text: `${done} ${theseEntries(entries)}.` };
+}

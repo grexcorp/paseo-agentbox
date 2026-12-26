@@ -355,7 +355,9 @@ test("the web announces what is selected and what is checked: a switch of severa
       .filter(({ attributes }) => /\bchecked\b/.test(attributes.get("accessibilityState") ?? ""))
       .map(({ attributes }) => [attributes.get("accessibilityRole"), attributes.get("aria-checked")]),
   );
-  assert.deepEqual(checked.map(String).sort(), ['"checkbox",tick.on', '"radio",chosen', '"switch",on']);
+  // The ticks: a route's in a project's sheet, and a row's of a list.
+  const ticks = ['"checkbox",tick.on', '"checkbox",tick.on'];
+  assert.deepEqual(checked.map(String).sort(), [...ticks, '"radio",chosen', '"switch",on']);
 });
 
 /** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
@@ -2663,6 +2665,25 @@ test("L26: a list's switch stands at the row's end with its full name read aloud
     beside.map((v) => [childrenOf(v.node).children[0], v.attributes.get("style")?.includes("flexWrap")]),
     [["{name}", false]],
   );
+});
+
+test("L26: a row that is marked for what is done with several is one checkbox, its tick at the row's end where a chevron stands else", () => {
+  const row = functionIn("client/list.tsx", "Row");
+  assert.deepEqual(
+    jsxIn(row, "Pressable").map((p) => [p.attributes.get("accessibilityRole"), p.attributes.get("onPress")]),
+    [
+      ['"checkbox"', "tick.onToggle"],
+      ['"button"', "row.go ?? onToggle"],
+    ],
+  );
+  // The chevron's place holds the tick instead of it, never both.
+  const text = row.getText();
+  assert.match(text, /\{tick \? \([^]*?<TickBox on=\{tick\.on\}[^]*?\) : pressed \? \([^]*?<Chevron/);
+  // One box for every tick the client draws: a route's in a project's sheet, and a row's.
+  const boxes = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code), "TickBox").map((b) => `${file} ${b.attributes.get("on")}`),
+  );
+  assert.deepEqual(boxes.sort(), ["client/connections-sheet.tsx tick.on", "client/list.tsx tick.on"]);
 });
 
 const DISTANCE =
