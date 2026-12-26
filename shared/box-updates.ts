@@ -29,13 +29,15 @@ export const BOX_UPDATE_REFUSALS = [
   "noList",
   /** *Update All*: there is no box that can be updated. */
   "noBoxes",
+  /** *Update All*: one is updating boxes, or waits for the settings, so none was begun. */
+  "underWay",
   /** The queue's file could not be read or written: what waits would not outlive a restart. */
   "notSaved",
   /** The plugin's stop has begun. */
   "stopping",
 ] as const;
 
-/** `ok` also when there was nothing to change: the box waits already, or *Update All* is under way. */
+/** `ok` also when there was nothing to change: the box waits already, or an *Update All* builds its image now. */
 export const boxUpdateAnswerSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true) }),
   z.object({ ok: z.literal(false), reason: z.enum(BOX_UPDATE_REFUSALS) }),

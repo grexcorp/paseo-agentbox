@@ -812,7 +812,8 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
         } else if (s.do === "updateAll") {
           const idle = !["build", "swap"].includes((await p.view()).run?.phase ?? "");
           const before = names.map((name) => [name, swapsOf(name)] as const);
-          assert.deepEqual(await p.ask(all), { ok: true });
+          const answer = await p.ask(all);
+          if (!answer.ok) assert.deepEqual([answer.reason, idle], ["underWay", false]);
           if (idle) for (const [name, n] of before) asked.set(name, n);
         } else if (s.do === "look") void p.pass();
         else if (s.do === "turns") for (let i = 0; i < s.n; i++) await new Promise((r) => setImmediate(r));
@@ -1096,7 +1097,7 @@ test("B40: Update All begins anew while the last one only waits for boxes in use
   h.swapGate = swap.shut;
   build.open();
   await until(() => p.running().length > 0, "a box is swapped");
-  assert.deepEqual([await p.ask(all), h.asks], [{ ok: true }, 1], "a second one while it swaps");
+  assert.deepEqual([await p.ask(all), h.asks], [{ ok: false, reason: "underWay" }, 1], "a second one while it swaps");
   swap.open();
   await p.quiet();
   await p.pass();
@@ -1115,6 +1116,36 @@ test("B40: Update All begins anew while the last one only waits for boxes in use
   // Each once, from the newest image alone.
   assert.deepEqual(h.swaps.toSorted(), ["a", "b", "c", "c"]);
   assert.deepEqual([h.broken, (await p.view()).run?.phase], [[], "done"]);
+});
+
+test("B40: when the build of a new Update All fails, the boxes that waited before it go on waiting as they did, also over a restart", async () => {
+  const h = host(["a", "b", "c", "d"]);
+  for (const name of h.boxes.keys()) h.use(name);
+  let p = await plugin(h);
+  // The image is there for all; b is set up again meanwhile, c waits no more.
+  await p.ask(all);
+  await p.quiet();
+  const build = gate();
+  h.buildGate = build.shut;
+  h.buildFails = true;
+  await p.ask(all);
+  await p.ask({ ask: "stopWaiting", name: "c" });
+  p.updates.ended({ name: "b", action: "renew" } as never, { kind: "done" } as BoxOutcome);
+  build.open();
+  await p.quiet();
+  const goesOn = async () => {
+    const { run, waiting } = await p.view();
+    assert.deepEqual([run?.phase, run?.reason, waiting.map(({ name }) => name)], ["failed", BUILD_FAILED, ["a", "d"]]);
+  };
+  await goesOn();
+  p.end();
+  p = await plugin(h);
+  await p.pass();
+  await goesOn();
+  h.leave("a");
+  h.leave("d");
+  await p.pass();
+  assert.deepEqual([[...h.boxes.values()], h.asks, (await p.view()).waiting], [[1, 0, 0, 1], 2, []]);
 });
 
 test("B229 B40: a click on Update All while the settings are just read builds once", async () => {
@@ -1395,6 +1426,22 @@ test("B41: a box in use over two Sundays holds up no other: each week builds ane
     await p.pass(DAY);
     assert.deepEqual([h.boxes.get("box-0"), h.asks, h.broken], [2, 2, []]);
     assert.equal(h.swaps.filter((name) => name === "box-0").length, 1);
+  }));
+
+test("B41: a week whose build fails takes no box the image it waits for, by a click or in an Update All before it", () =>
+  inUtc(async () => {
+    const h = host(many(2));
+    h.use("box-0");
+    const p = await plugin(h, { wall: WEDNESDAY });
+    await p.set(true);
+    await p.ask(all);
+    await p.quiet();
+    h.buildFails = true;
+    await p.pass(weeklyAfter(p.now()) - p.now() + MINUTE);
+    assert.equal((await p.week()).last?.result, "buildFailed");
+    h.leave("box-0");
+    await p.pass();
+    assert.deepEqual([[...h.boxes.values()], h.asks], [[1, 1], 2]);
   }));
 
 test("B41: a run that can't be noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", () =>

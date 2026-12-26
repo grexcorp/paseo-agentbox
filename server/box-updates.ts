@@ -54,11 +54,17 @@ interface Run {
   endedAt: string | null;
   boxes: ReadonlyMap<string, RunBoxState>;
   skipped: Skipped[];
+  /** While it builds: the boxes that waited before it, each as it did. Without a new image they go on so. */
+  waited: ReadonlyMap<string, Click>;
 }
 
-/** An *Update* of one box that waits; the object tells it from a later click on the same box. */
+/**
+ * An *Update* of one box that waits; the object tells it from a later click on the same box. `there`: it takes the image
+ * that is there, which an *Update All* built for it.
+ */
 interface Click {
   since: string;
+  there: boolean;
 }
 
 /**
@@ -105,6 +111,7 @@ function fileSchema(unknown: () => void) {
       [],
     );
   const { reason, port } = boxUpdateFailureSchema.shape;
+  const click = z.object({ name: nameSchema, since: z.string(), there: known(z.boolean().default(false), false) });
   return z.object({
     run: known(
       z
@@ -117,11 +124,12 @@ function fileSchema(unknown: () => void) {
           endedAt: z.string().nullable(),
           boxes: each(z.object({ name: nameSchema, state: known(z.enum(runBoxStates), "left") })),
           skipped: each(boxSkippedSchema),
+          waited: each(click).default([]),
         })
         .nullable(),
       null,
     ),
-    clicks: each(z.object({ name: nameSchema, since: z.string() })),
+    clicks: each(click),
     // One whose reason is not known still says that the box's update failed.
     failures: each(
       boxUpdateFailureSchema.extend({ reason: known(reason, "could not start"), port: known(port, undefined) }),
@@ -134,10 +142,21 @@ function fileSchema(unknown: () => void) {
   });
 }
 
+const clickEntries = (clicks: ReadonlyMap<string, Click>) => [...clicks].map(([name, click]) => ({ name, ...click }));
+const clicksOf = (entries: readonly ({ name: string } & Click)[]) =>
+  new Map(entries.map(({ name, ...click }) => [name, click]));
+
 function stateText({ run, clicks, failures, weekly }: State): string {
   const file: z.output<ReturnType<typeof fileSchema>> = {
-    run: run === null ? null : { ...run, boxes: [...run.boxes].map(([name, state]) => ({ name, state })) },
-    clicks: [...clicks].map(([name, { since }]) => ({ name, since })),
+    run:
+      run === null
+        ? null
+        : {
+            ...run,
+            boxes: [...run.boxes].map(([name, state]) => ({ name, state })),
+            waited: clickEntries(run.waited),
+          },
+    clicks: clickEntries(clicks),
     failures: [...failures.values()],
     weekly,
   };
@@ -157,8 +176,9 @@ function parseState(text: string): { state: State; whole: boolean } {
             // One under way begins anew with its build, as after a restart.
             phase: run.phase ?? (run.endedAt === null ? "build" : "done"),
             boxes: new Map(run.boxes.map(({ name, state }) => [name, state])),
+            waited: clicksOf(run.waited),
           },
-    clicks: new Map(clicks.map(({ name, since }) => [name, { since }])),
+    clicks: clicksOf(clicks),
     failures: new Map(failures.map((failure) => [failure.name, failure])),
     weekly,
   };
@@ -307,7 +327,7 @@ export class BoxUpdates {
   private async updateOne(name: string): Promise<BoxUpdateAnswer> {
     const why = await this.options.builtIn.notUpdatable(name);
     if (why !== null) return { ok: false, reason: why };
-    const click: Click = { since: this.time() };
+    const click: Click = { since: this.time(), there: false };
     const answer = await this.asked((state) =>
       state.clicks.has(name) || inRun(state, name)
         ? state
@@ -352,7 +372,10 @@ export class BoxUpdates {
       const kept = await this.asked((state) => noted(state, reason));
       return kept.ok ? { ok: false, reason } : kept;
     };
-    if (this.holdsUp(this.state.run)) return this.asked((state) => noted(state, "underWay"));
+    // To a press a run that builds is as good as its own; one further on may be done with some boxes already.
+    const notBegun = (kept: BoxUpdateAnswer): BoxUpdateAnswer =>
+      !kept.ok || weekly !== null || this.state.run?.phase === "build" ? kept : { ok: false, reason: "underWay" };
+    if (this.holdsUp(this.state.run)) return notBegun(await this.asked((state) => noted(state, "underWay")));
     const list = await this.options.source.read();
     if (!list.available) return nothing("noList");
     const checked = await Promise.all(
@@ -368,15 +391,20 @@ export class BoxUpdates {
       endedAt: null,
       boxes: new Map(boxes.map((name) => [name, "waiting"])),
       skipped: checked.flatMap(({ name, why }) => (why === null ? [] : [{ name, why }])),
+      waited: new Map(),
     };
     // The run this one takes the place of, decided once: what waits in it waits in this one.
     const before = this.holdsUp(this.state.run) ? undefined : this.state.run?.id;
     const answer = await this.asked((state) => {
       if (underWay(state.run) && state.run.id !== before) return noted(state, "underWay");
-      // The run takes a box over that waits by a click.
+      // The run takes a box over that waits by a click, or in the run before it for that one's image.
+      const waited = new Map(state.clicks);
+      if (underWay(state.run))
+        for (const name of this.waitingIn(state.run)) waited.set(name, { since: state.run.startedAt, there: true });
       const clicks = new Map([...state.clicks].filter(([name]) => !run.boxes.has(name)));
-      return noted({ ...state, run, clicks }, "started");
+      return noted({ ...state, run: { ...run, waited }, clicks }, "started");
     });
+    if (this.state.run?.id !== run.id) return notBegun(answer);
     if (answer.ok) this.build(run.id);
     return answer;
   }
@@ -462,7 +490,7 @@ export class BoxUpdates {
       const ran = counts && (mine === null || mine.run === run.id || run.boxes.get(name) !== "waiting");
       return {
         ...state,
-        run: ran ? withBox(run, name, "updated") : run,
+        run: ran ? withBox(run, name, "updated") : run && { ...run, waited: without(run.waited, name) },
         clicks: clicked ? without(clicks, name) : clicks,
         failures: without(state.failures, name),
       };
@@ -604,7 +632,12 @@ export class BoxUpdates {
         this.happened((state) => {
           const { run } = state;
           if (run?.id !== id || run.phase !== "build") return state;
-          return { ...state, run: built.ok ? { ...run, phase: "swap" } : this.buildFailed(run, built.failure) };
+          const waited = new Map<string, Click>();
+          if (built.ok) return { ...state, run: { ...run, phase: "swap", waited } };
+          // What waited before the run goes on waiting: a week without a network ends no click, and leaves no finished image.
+          const goOn = [...run.waited].filter(([name]) => run.boxes.get(name) === "waiting");
+          const clicks = new Map([...state.clicks, ...goOn]);
+          return { ...state, clicks, run: { ...this.buildFailed(run, built.failure), waited } };
         });
         this.look();
       }),
@@ -660,7 +693,7 @@ export class BoxUpdates {
     const runs = [...this.active.values()].filter((update) => update.run !== null).length;
     if (this.active.size >= UPDATES_AT_ONCE || (ofRun !== null && runs >= RUN_UPDATES_AT_ONCE)) return;
     // Refused while another job works on the box or no job is free: the next look tries again.
-    if (this.options.actions.update(name, ofRun === null ? "recent" : "there").ok)
+    if (this.options.actions.update(name, ofRun !== null || click?.there === true ? "there" : "recent").ok)
       this.active.set(name, { run: ofRun, click });
   }
 

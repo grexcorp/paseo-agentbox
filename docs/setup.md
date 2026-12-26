@@ -442,7 +442,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
   can't be updated: its opened row says so, and *Update All* passes it over and names it. While boxes in use are all an
-  *Update All* still waits for, you can start a new one; it takes them over. The exact rules: invariant B40.
+  *Update All* still waits for, you can start a new one; it takes them over, and if its image can't be built, they go on waiting for the last one. The exact rules: invariant B40.
 
 - <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
   (it is *Off* unless you do). Then *Update All* runs every Sunday at 3:00 in the time zone of the computer Paseo runs on,

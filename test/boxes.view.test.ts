@@ -1273,7 +1273,9 @@ test("one state of a box's updates: its row's line, its buttons and its opened r
           const ending = r.line.state?.word === BOX_TEXTS.endingWait;
           const waits = ending || (r.line.text ?? "").startsWith(BOX_TEXTS.updateWaits);
           const cannot = BOX_NOT_UPDATABLE.some((why) =>
-            fact(r, BOX_TEXTS.facts.update).includes(BOX_TEXTS.updateCannot(why)),
+            [true, false].some((shared) =>
+              fact(r, BOX_TEXTS.facts.update).includes(BOX_TEXTS.updateCannot(why, shared)),
+            ),
           );
           const said = [r.line.look === BOX_TEXTS.updateAvailable, r.line.look === BOX_TEXTS.updateFailed, waits];
           assert.ok(said.filter(Boolean).length <= 1, r.key);
@@ -1805,6 +1807,8 @@ test("B40: the dialogs of Update and Update All say how long it takes, what stay
   assert.match(one.text, /waits until it's free/);
   // The shared box can't be deleted in the tab, so no text says to.
   assert.match(BOX_TEXTS.updateRefusals.noRecord("web-shop"), /Delete it/);
+  assert.match(BOX_TEXTS.updateCannot("noRecord"), /delete it/);
+  assert.doesNotMatch(BOX_TEXTS.updateCannot("noRecord", true), /[Dd]elete/);
   assert.doesNotMatch(BOX_TEXTS.updateRefusals.noRecord(BOX_TEXTS.shared, true), /[Dd]elete/);
   const refusal = tab({ refusals: new Map([[NO_BOX, { id: 1, reason: "noRecord", details: null }]]) });
   assert.doesNotMatch(boxesView([], answer([box(NO_BOX)]), refusal).others[0]!.notices[0]!.text, /[Dd]elete/);

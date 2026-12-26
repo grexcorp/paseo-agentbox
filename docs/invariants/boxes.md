@@ -1426,9 +1426,10 @@ takes the image that is there, also one that waits for days. The queue starts ea
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
   `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
-  the settings, starts nothing. While the last one only waits until its boxes are free or for the proxy's CA, a new one
+  the settings, starts nothing, and is refused (`underWay`) unless that one still builds. While the last one only waits until its boxes are free or for the proxy's CA, a new one
   takes its place (`holdsUp`): one new build, and all boxes, those that waited too, go into the new run. So a box always
-  in use holds up no other.
+  in use holds up no other. When that build fails, the boxes that waited before, in the last run or by a click, go on
+  waiting as they did (`waited`).
 - **The boxes of a run** are those of the list at the click, the shared box and boxes without a project too. One without a
   record or whose project folder is gone is passed over and named (`skipped`).
 - **Kept in `box-updates.json`:** what waits, how far the run is, and each box's failed update. What the user asks for
@@ -1449,7 +1450,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
   on without the CA, as someone chose it.
 - **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
   is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
-  reason, and no further box is touched.
+  reason, and no further box is touched but one that waited before it.
 - **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
   leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
@@ -1480,7 +1481,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   answer names the boxes that can't be updated as they are now; a project folder that doesn't answer holds neither an answer
   nor more than one look", "B40: an update that ends, failed or not, after the box list was read is under way in that answer,
   so its box never shows as gone in the swap", "B40: Update All begins anew while the last one only waits for boxes in use or
-  for the proxy's CA, and takes them over; not while it builds or swaps", "B40: a file of another version costs at most the
+  for the proxy's CA, and takes them over; not while it builds or swaps", "B40: when the build of a new Update All fails, the boxes that waited
+  before it go on waiting as they did, also over a restart", "B40: a file of another version costs at most the
   entry this one doesn't know, never the waiting of the other boxes", "B40: a run in a phase this version doesn't know builds
   anew while it is under way; one with no box left to wait for has ended", "B40: what
   waits outlives a restart: the box in use is updated once it is free, without another build", "B40: a restart during the
@@ -1566,7 +1568,8 @@ rules.
   again", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
   "B41: a run that fails says so and waits for the next week; one that builds or swaps is not begun again", "B41: a box in
   use over two Sundays holds up no other: each week builds anew and updates the others, and it follows once with the newest
-  image", "B41: a run that can't be
+  image", "B41: a week whose build fails takes no box the image it waits for, by a click or in an Update All before it",
+  "B41: a run that can't be
   noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: starts,
   ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday"
   (`test/box-updates.test.ts`)

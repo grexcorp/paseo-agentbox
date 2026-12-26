@@ -299,7 +299,7 @@ export interface BoxesView {
   sections: BoxSection[];
   /** *Update All* under way or just over; null while there is nothing to say of it. */
   run: RunRow | null;
-  /** The press at the list's head that updates all boxes; null while it could change nothing: a run is under way, or no box. */
+  /** The press at the list's head that updates all boxes; null while it could change nothing (`runHoldsUp`), or for no box. */
   updateAll: RowButton | null;
   pollMs: number;
 }
@@ -507,14 +507,15 @@ function plainRow({ move, rootPath, ...base }: RowBase, line: RowLine): BoxRow {
 /**
  * What the opened row says of the box's updates (`known`: the plugin can read what waits): how it is with them, unless it
  * is up to date, or why it can't be updated, and its last one's failure until one succeeds, also while it waits for the
- * next.
+ * next. `shared`: it is the shared box.
  */
-function updateFacts(update: BoxUpdate, known: boolean): BoxRow["facts"] {
+function updateFacts(update: BoxUpdate, known: boolean, shared: boolean): BoxRow["facts"] {
   const { update: label, updateLast } = BOX_TEXTS.facts;
   const { failure, cannot } = update;
   const failed = failure === null ? null : BOX_TEXTS.updateFailedAt(dayClock(Date.parse(failure.at)), failure.reason);
   const last = failed === null ? [] : [{ label: updateLast, value: failed }];
-  if (cannot !== null && update.kind !== "waiting") return [{ label, value: BOX_TEXTS.updateCannot(cannot) }, ...last];
+  if (cannot !== null && update.kind !== "waiting")
+    return [{ label, value: BOX_TEXTS.updateCannot(cannot, shared) }, ...last];
   switch (update.kind) {
     case "current":
       return last;
@@ -640,7 +641,7 @@ function boxRow(
     facts: [
       ...plain.facts,
       ...(name === base.title ? [] : [{ label: BOX_TEXTS.facts.name, value: name }]),
-      ...updateFacts(update, known),
+      ...updateFacts(update, known, name === NO_BOX),
       ...addresses.map((value, index) => ({ label: BOX_TEXTS.previewLine(index + 1), value })),
       ...(set === null || addresses.length === 0 || addresses.length === set.saved.previews
         ? []
