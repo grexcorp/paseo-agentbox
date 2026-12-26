@@ -1230,7 +1230,7 @@ export class BuiltInBoxes {
       const next = await this.port(own, found, taken);
       if ("kind" in next) break;
       this.options.log(
-        logLine`box ${outside(name)}: another program holds its preview port ${outside(ran.port)}, so it gets ${outside(next.port)}`,
+        logLine`box ${outside(name)}: another program holds its preview port ${outside(ran.port ?? at.port)}, so it gets ${outside(next.port)}`,
       );
       at = next;
       ran = await run(at);
