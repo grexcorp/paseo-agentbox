@@ -42,7 +42,7 @@ session instead of your token.
 
 | Part | What it does |
 | --- | --- |
-| **A box per project** | Each project's agents, terminals and setup commands run in a container of their own. An agent installs npm packages and tools there without changing your computer or another project. |
+| **A box per project** | Each project's agents, terminals and setup commands run in a container of their own. An agent installs npm packages and tools there without changing your computer or another project. You upload, download, rename, move, compress and delete a box's files in Paseo. |
 | **Services without tokens** | A proxy outside the box, [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview), adds the real token on the way out. You choose per project which services its agents may use. |
 | **Messages between projects** | Off until you turn them on. An agent asks an agent of another project, only along routes you allow. |
 | **Scheduled runs that tidy up** | For the schedules you switch on and those agents set up: a run with nothing new is archived, a run with news sends you a push. |

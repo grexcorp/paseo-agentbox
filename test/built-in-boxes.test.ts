@@ -2580,19 +2580,25 @@ function builtInWith(w: ReturnType<typeof world>, ca: string, fetched = false) {
 test("B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it", async () => {
   const SECRET = "SECRET-MARKER-51c0";
   const key = `-----BEGIN PRIVATE KEY-----\n${SECRET}\n-----END PRIVATE KEY-----\n`;
-  const cases: Array<[string, string]> = [
-    ["a stored secret", `${SECRET}\n`],
-    ["a private key", key],
-    ["a certificate with its private key", CA_PEM + key],
-    ["a certificate with other text", `${CA_PEM}${SECRET}\n`],
+  const NO_BLOCK = "holds no certificate";
+  const OTHER = "holds a block that is no readable certificate";
+  const cases: Array<[string, string, string]> = [
+    ["a stored secret", `${SECRET}\n`, NO_BLOCK],
+    ["a private key", key, OTHER],
+    ["a certificate with its private key", CA_PEM + key, OTHER],
+    ["a private key and its certificate, with text", `The key\n${key}The certificate\n${CA_PEM}`, OTHER],
+    ["a certificate and a private key within a line", `${CA_PEM}"key": "${key.replaceAll("\n", "\\n")}"\n`, OTHER],
     [
       "a certificate block with other content",
       `-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n-----END CERTIFICATE-----\n`,
+      OTHER,
     ],
-    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`],
+    ["a certificate block with a line of text", CA_PEM.replace("\n", `\n# ${SECRET}\n`), OTHER],
+    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`, OTHER],
+    ["the end of a block that has no begin", `${SECRET}\n-----END CERTIFICATE-----\n${CA_PEM}`, OTHER],
   ];
   for (const boxMode of [true, false]) {
-    for (const [what, text] of cases) {
+    for (const [what, text, why] of cases) {
       const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
       const w = world(undefined, undefined, boxMode);
       w.project("web");
@@ -2605,9 +2611,7 @@ test("B29: a CA setting that names another file of the host brings nothing of it
       assert.ok(!argvs.includes(file), label);
       assert.ok(!logs.join("\n").includes(SECRET), label);
       assert.ok(
-        logs.includes(
-          "box new: the proxy's CA file holds something other than readable certificates, comments and empty lines, the box gets none",
-        ),
+        logs.includes(`box new: the proxy's CA file ${why}, the box gets none`),
         `${label}: ${logs.join("\n")}`,
       );
     }
@@ -2621,7 +2625,8 @@ test("B29: of a CA file a box gets only its certificates, written anew, without 
     const w = world(undefined, undefined, boxMode);
     w.project("web");
     const bundle = join(w.root, "bundle.pem");
-    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n# two\n${other}`);
+    const out = CA_PEM.trim().replaceAll(/^/gm, "# ");
+    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n${out}\n# two\n${other}`);
     const { builtIn, logs } = builtInWith(w, bundle);
     assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
     const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
@@ -2629,6 +2634,33 @@ test("B29: of a CA file a box gets only its certificates, written anew, without 
     assert.ok(run?.includes(`--volume=${copy}:${bundle}:ro`), `${label}: ${JSON.stringify(run)} ${logs.join("\n")}`);
     assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
     assert.equal(lstatSync(copy).mode & 0o777, 0o644, label);
+  }
+});
+
+test("B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box exactly its certificates", async () => {
+  const SECRET = "SECRET-MARKER-51c0";
+  const other = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
+  const curl = `##\n## Bundle of CA Root Certificates\n##\n\n\nCA One ${SECRET}\n======\n${CA_PEM}\nCA Zwölf\n========\n${other}`;
+  const openssl = [CA_PEM, other]
+    .map((pem) => `Certificate:\n    Data:\n        Version: 3 (0x2)\n        Issuer: CN=${SECRET}\n${pem}`)
+    .join("");
+  for (const boxMode of [true, false]) {
+    for (const [what, text] of [
+      ["cacert.pem", curl],
+      ["openssl x509 -text", openssl],
+    ] as const) {
+      const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      const bundle = join(w.root, "bundle.pem");
+      writeFileSync(bundle, text);
+      const { builtIn, logs } = builtInWith(w, bundle);
+      assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+      const copy = boxMode ? join(w.root, "proxy-ca", CA_COPY_FILE) : w.caCopy;
+      assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
+      assert.ok(!JSON.stringify(w.podmanRuns()).includes(SECRET), label);
+      assert.ok(!logs.join("\n").includes(SECRET), label);
+    }
   }
 });
 
@@ -2706,7 +2738,7 @@ test("B29: outside box mode a CA file larger than 64 KiB is taken, one larger th
   }
 });
 
-test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the box gets none", async () => {
+test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the box gets none", async () => {
   const cases: Array<[string, (file: string) => void, string]> = [
     [
       "large",
@@ -2715,9 +2747,9 @@ test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with ot
     ],
     ["empty", (file) => writeFileSync(file, "# a comment\n\n"), "holds no certificate"],
     [
-      "bytes",
-      (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`),
-      "holds something other than readable certificates, comments and empty lines",
+      "another block",
+      (file) => writeFileSync(file, `${CA_PEM}-----BEGIN X509 CRL-----\n\u00e9\n-----END X509 CRL-----\n`),
+      "holds a block that is no readable certificate",
     ],
     ["fifo", (file) => execFileSync("mkfifo", [file]), "is not there"],
   ];

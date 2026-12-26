@@ -23,6 +23,7 @@ import {
   refusalOf,
   RUN_SHOWN_MS,
   setUpDialog,
+  unreadSettingsHint,
   updateDialog,
   vaultView,
   type BoxRow,
@@ -56,8 +57,9 @@ import type { Known } from "../client/known";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
+import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { MAX_PROJECTS } from "../shared/settings";
-import { NOT_CHECKED } from "../shared/claude-texts";
+import { notChecked } from "../shared/claude-texts";
 import {
   BOX_ACTIONS,
   BOX_JOB_FAILURES,
@@ -247,7 +249,7 @@ test("B154: a box without a network has a row notice that says to restart it, an
   // Restart stands once: in the row, so not in the opened row too.
   assert.deepEqual(
     row(true).buttons.map((b) => b.label),
-    ["Stop", "Update…", "Set Up Again…", "Delete Box…"],
+    ["Files", "Stop", "Update…", "Set Up Again…", "Delete Box…"],
   );
   const restarting = row(true, { jobs: [job("worker", { action: "restart", state: "running", endedAt: null })] });
   assert.deepEqual([restarting.line.state?.word, restarting.button], ["Restarting…", { label: "Restart", act: null }]);
@@ -287,13 +289,15 @@ test("a row has at most one button, for what comes next: Create Box where the bo
   // The project by its id: the built-in way makes the box for exactly this project's folder (B29).
   assert.deepEqual(button("Docs site"), ["Create Box", { action: "new", name: "docs-site", project: "p-docs" }]);
   assert.deepEqual(button("old-prototype"), ["Start", { action: "start", name: "old-prototype" }]);
-  // A running box without a preview has nothing that comes next; Stop is in the opened row of every running box.
+  // A running box without a preview has nothing that comes next; Files and Stop are in the opened row of every running box.
   assert.equal(button("Blog"), null);
   for (const title of ["Web shop", "Blog"]) {
-    const stop = row(view, title).buttons[0]!;
-    assert.deepEqual([stop.label, sent(stop)], ["Stop", { action: "stop", name: row(view, title).name }]);
+    const [files, stop] = row(view, title).buttons;
+    const { name } = row(view, title);
+    assert.deepEqual([files!.label, files!.act], ["Files", { kind: "files", name }]);
+    assert.deepEqual([stop!.label, sent(stop!)], ["Stop", { action: "stop", name }]);
   }
-  assert.ok(!row(view, "Research notes").buttons.some((b) => b.label === "Stop"));
+  assert.ok(!row(view, "Research notes").buttons.some((b) => b.label === "Stop" || b.label === "Files"));
   const docs = row(view, "Docs site");
   assert.deepEqual(
     [docs.name, docs.line, docs.buttons],
@@ -499,6 +503,7 @@ test("an opened row says only what its row does not, then what else can be done:
     { label: "Preview address", value: "https://web-shop.example.com/" },
   ]);
   assert.deepEqual(offers(row(view, "Web shop")), [
+    ["Files", true],
     ["Stop", true],
     ["Restart", true],
     ["Update…", true],
@@ -524,6 +529,7 @@ test("an opened row says only what its row does not, then what else can be done:
 test("B17: the shared box's row never offers Delete", () => {
   const shared = row(boxesView(PROJECTS, answer([box(NO_BOX)])), "Shared box");
   assert.deepEqual(offers(shared), [
+    ["Files", true],
     ["Stop", true],
     ["Restart", true],
     ["Update…", true],
@@ -550,7 +556,9 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
     assert.deepEqual(shop.line.state, { word, dot: "busy" }, action);
     assert.deepEqual(shop.button, button === null ? null : { label: button, act: null }, action);
     // A button stands once: Restart in the row while it runs, so not in the opened row too.
-    const below = ["Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"].filter((label) => label !== button);
+    const below = ["Files", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"].filter(
+      (label) => label !== button,
+    );
     assert.deepEqual(
       offers(shop),
       below.map((label) => [label, false]),
@@ -969,11 +977,11 @@ test("B47: a Stop or Restart that found the box in use offers to force it, as th
       ],
     );
     // What stood there before is in the opened row, first.
-    assert.deepEqual(asked.buttons.map((b) => b.label).slice(0, 3), ["Preview", "Stop", "Restart"]);
+    assert.deepEqual(asked.buttons.map((b) => b.label).slice(0, 4), ["Preview", "Files", "Stop", "Restart"]);
     assert.equal(of(action, { imageCurrent: false }).button?.label, label);
     assert.deepEqual(
       of(action, { imageCurrent: false }).buttons.map((b) => b.label),
-      ["Preview", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"],
+      ["Preview", "Files", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"],
     );
     // A closed notice takes the offer with it, and a box that stopped meanwhile has nothing left to force.
     const closed = of(action, {}, new Set([asked.notices[0]!.key]));
@@ -1257,16 +1265,17 @@ test("B40: a box with an update has Update as its row's one button and what it h
   const preview = "http://127.0.0.1:47100/";
   const of = (patch: Partial<Box>, more: Partial<BoxesResult> = {}) => {
     const r = row(boxesView(PROJECTS, answer([box("web-shop", { preview, ...patch })], more)), "Web shop");
-    return [r.button?.label ?? null, ...r.buttons.map((b) => b.label).slice(0, 4)];
+    return [r.button?.label ?? null, ...r.buttons.map((b) => b.label).slice(0, 5)];
   };
-  assert.deepEqual(of({ imageCurrent: false }), ["Update…", "Preview", "Stop", "Restart", "Set Up Again…"]);
+  assert.deepEqual(of({ imageCurrent: false }), ["Update…", "Preview", "Files", "Stop", "Restart", "Set Up Again…"]);
   assert.deepEqual(of({ imageCurrent: false, state: "exited" }).slice(0, 2), ["Update…", "Start"]);
-  assert.deepEqual(of({}), ["Preview", "Stop", "Restart", "Update…", "Set Up Again…"]);
+  assert.deepEqual(of({}), ["Preview", "Files", "Stop", "Restart", "Update…", "Set Up Again…"]);
   // A box without a network is restarted first.
-  assert.deepEqual(of({ imageCurrent: false, noNetwork: true }).slice(0, 3), ["Restart", "Stop", "Update…"]);
+  assert.deepEqual(of({ imageCurrent: false, noNetwork: true }).slice(0, 3), ["Restart", "Files", "Stop"]);
   // While it isn't known what waits, an update could only fail: none is offered, and the opened row says so.
   assert.deepEqual(of({ imageCurrent: false }, { updates: null }), [
     "Preview",
+    "Files",
     "Stop",
     "Restart",
     "Set Up Again…",
@@ -1460,8 +1469,17 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
     assert.ok(longest.length <= 80, `${longest}: ${longest.length}`);
   }
   const { off, notAllowed, unknown } = BOX_TEXTS.settings.weekly;
-  for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.unreadHint, BOX_TEXTS.settings.restoreHint])
+  for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.restoreHint])
     assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
+});
+
+test("B206: under settings that can't be read stands what the boxes get without them only while the values are invalid; after a failed read nobody knows it", () => {
+  const hint = (status: string) => unreadSettingsHint(resetOffered({ status, reset: async () => true }));
+  assert.match(hint("invalid"), new RegExp(`gets ${DEFAULT_BOX_SETTINGS.previews} preview address\\b`));
+  // A failed read: the connection of this app (the daemon goes on with the saved values) or the daemon's file (it takes the
+  // defaults). The app can't tell which, so neither what the boxes get nor whose fault it is may be claimed.
+  assert.doesNotMatch(hint("error"), /\d|weekly|preview|this app|daemon/i);
+  for (const said of [hint("invalid"), hint("error")]) assert.ok(said.length <= 80, `${said}: ${said.length}`);
 });
 
 test("B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", () => {
@@ -1734,7 +1752,7 @@ test("no Claude account for a project: said when accounts are listed; nothing wh
 test("an account not checked yet says so instead of numbers", () => {
   const view = claudeProjectView(claude(), usage({}), "p-shop", NOW);
   assert.equal(view?.kind === "account" && view.meters.length, 0);
-  assert.equal(view?.kind === "account" && view.notice?.text, NOT_CHECKED);
+  assert.equal(view?.kind === "account" && view.notice?.text, notChecked(true));
 });
 
 test("B9: a preview opens only as the address safePreview gives, checked again right before opening", () => {

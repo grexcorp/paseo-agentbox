@@ -1,9 +1,12 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import type { z } from "zod";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
+import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
+import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 import { BOX_CA_FILE, PROXY_CA_FILE } from "./ca-file";
@@ -504,6 +507,62 @@ export function podmanGitIdentityArgv(
     "sh",
     ...changes.flatMap(({ key, value }) => [key, value ?? ""]),
   ]);
+}
+
+/** The program of `podmanFilesArgv`, which ends by itself `limitMs` after its start: nothing on the host ends it. Pure. */
+export const filesProgram = (limitMs: number): string => `${BOX_FILES_SOURCE}
+import { spawn } from "node:child_process";
+filesInBox({
+  limitMs: ${limitMs},
+  input: process.stdin,
+  end: (line) => process.stdout.write(line, () => process.exit(0)),
+  after: setTimeout,
+  now: Date.now,
+  start: spawn,
+  umask: process.umask(),
+});`;
+
+/**
+ * The Files screen's one command (B43): runs the program `server/box-files.mjs` in the box as its user, never as root,
+ * and from `/`, so nothing in the box's folders joins it. Always the same words: what is asked for, with every name in
+ * it, goes in on the program's input. Pure.
+ */
+export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
+  return podman([
+    "exec",
+    "--interactive",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "node",
+    "--input-type=module",
+    "-e",
+    filesProgram(limitMs),
+  ]);
+}
+
+/** What that program may answer to each request; `refused` to every one. */
+const FILE_ANSWERS = {
+  list: fileListSchema,
+  part: filePartSchema,
+  done: fileDoneSchema,
+  each: fileEachSchema,
+} as const;
+export type FileAnswer<K extends keyof typeof FILE_ANSWERS> =
+  z.output<(typeof FILE_ANSWERS)[K]> | z.output<typeof fileRefusedSchema>;
+
+/** The answer of the program behind `podmanFilesArgv`, or null when the box printed something else. Pure. */
+export function fileAnswer<K extends keyof typeof FILE_ANSWERS>(stdout: string, kind: K): FileAnswer<K> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const refused = fileRefusedSchema.safeParse(parsed);
+  if (refused.success) return refused.data;
+  const answer = FILE_ANSWERS[kind].safeParse(parsed);
+  return answer.success ? (answer.data as FileAnswer<K>) : null;
 }
 
 /**

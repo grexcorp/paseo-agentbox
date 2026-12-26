@@ -190,6 +190,8 @@ export const BOX_TEXTS = {
   force: { stop: "Force Stop…", restart: "Force Restart…" } satisfies Record<Forceable, string>,
   create: "Create Box",
   preview: "Preview",
+  /** Opens the screen of the box's files (client/box-files-screen.tsx), whose title begins with it. */
+  files: "Files",
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
@@ -237,7 +239,11 @@ export const BOX_TEXTS = {
       working: "Saving…",
     },
     unread: "The settings can't be read",
-    unreadHint: "No weekly update until then; a box made or set up again gets 1 preview address",
+    /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
+    unreadHint: {
+      invalid: "No weekly update until then; a box made or set up again gets 1 preview address",
+      error: "What is saved stays as it is; what the boxes get isn't known right now",
+    },
     reload: "Reload",
     restore: "Restore the default settings",
     restoreHint: "Back to 1 preview address and no weekly update; the boxes stay as they are",

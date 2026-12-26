@@ -290,7 +290,7 @@ export class Launches {
         : {};
     if (!granted && !opened) return { ...request, env: given, ...wrapped(given), ...instructions };
     const named = { ...(granted?.env ?? given), ...(opened ? { [ACCOUNT_ENV]: opened.account } : {}) };
-    // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
+    // The account's way through the gateway, beside its name.
     const env = wrap.inBox && opened ? withClaudeRoute(named, opened.route) : named;
     try {
       return { ...request, env, ...wrapped(env), ...instructions };

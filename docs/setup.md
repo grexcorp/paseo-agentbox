@@ -148,7 +148,7 @@ The *Boxes* tab shows each project of the host with its box: the box named like 
 the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
 and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
 called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start and
-delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
+delete boxes, and open the [files of a box](reference.md#the-files-of-a-box). The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
 `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
@@ -300,7 +300,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
   runs in the box, *Stop*, *Restart*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
-  container, or while *Restart* runs, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`,
+  container, or while *Restart* runs, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
+  or a part of a file that is just going up or down on the *Files* screen,
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
@@ -322,7 +323,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
     box): the project's files become the box's, with the rights they had. You no longer write them, and you read only what
     everyone may read: a file or folder only its owner may read, such as an `.env` with mode 600, is closed to you from
-    then on (`podman unshare cat <file>` shows it all the same). Before that, each file that shares
+    then on (`podman unshare cat <file>` shows it all the same, and the box's [*Files* screen](reference.md#the-files-of-a-box) downloads it). Before that, each file that shares
     its content with one elsewhere through a hard link (pnpm's packages, a local `git clone`) becomes a copy of its own, which
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
@@ -898,8 +899,8 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   mounts that copy read-only on the path the launches' variables name, so the CA the plugin fetched from the proxy
   works although it lies in `PASEO_HOME`. A CA that changes later reaches a box with *Set Up Again*. A helper that
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
-  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds anything but
-  certificates, comments and empty lines (invariant B29), and when the socket's
+  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds no
+  certificate or a block that is none, such as a private key (text between the certificates is passed over, invariant B29), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
 - **Preview base.** The [preview](#built-in-boxes)'s base reaches the daemon only as the starter's
   argument `--preview-base <base>`, which it passes on as `AGENTBOX_PREVIEW_BASE`. The starter checks it with the
