@@ -564,8 +564,10 @@ test("a test the plugin did not answer stands until the services are read after 
   assert.equal(row({ ...known, fetchedAt: daemonTime(60_000) }, null, last, SET_UP).title, "Connected");
   // Where no list is known, or an older one, it is of now.
   for (const cat of [undefined, { ...CONNECTED, fetchedAt: null }, CONNECTED]) {
-    const age = Date.now() - Date.parse(unanswered(null, {}, cat).ranAt);
-    assert.ok(age >= 0 && age < 60_000, `${age}`);
+    const before = Date.now();
+    const ranAt = Date.parse(unanswered(null, {}, cat).ranAt);
+    const after = Date.now();
+    assert.ok(before <= ranAt && ranAt <= after, `${before} <= ${ranAt} <= ${after}`);
   }
 });
 
