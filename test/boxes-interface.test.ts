@@ -666,7 +666,9 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
           const [name, end] = [...running][s.which % running.size]!;
           running.delete(name);
           end({ ok: true, code: s.code, stdout: "", stderr: "" });
-          await tick();
+          // A start that worked also reads the box's record before its job ends.
+          const listed = () => actions.list().find((j) => j.name === name)?.state;
+          await until(() => listed() !== "running", `the job of ${name} ended`, { everyMs: 0 });
           ended.set(name, { seq: ++seq, at: clock });
         } else if (s.op === "wait") {
           clock += s.ms;
