@@ -173,6 +173,28 @@ test("S10: a session the proxy refuses beside another from before does not stay 
   await stop();
 });
 
+test("S10: a session the proxy has accepted is dropped at its next refusal, also one fetched after a refusal", async () => {
+  const { advance, h, open, round, run, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
+  agentVaultProxy.refused.add(token(await open("a1")));
+  advance(ASK_AT_START_MS);
+  const second = token((await run("a2")).env);
+  h.agent("a2").running = true;
+  advance(ASK_AT_START_MS);
+  assert.equal(token(await open("a1")), second, "the proxy accepts it");
+  // A service is added: the next start gets a third session, the agent at work goes on with the second.
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  let third = second;
+  await until(async () => (third = token(await open("a1"))) !== second, "a third session");
+  // Someone ends both in Infisical, which would give new ones; the next start asks about the third.
+  agentVaultProxy.refused.add(second).add(third);
+  advance(ASK_AT_START_MS);
+  assert.ok(!agentVaultProxy.refused.has(token(await open("a1"))), "the next start gets one that works");
+  await round();
+  await until(() => session(second).revokedAt !== null, "the second is dropped too");
+  advance(0);
+  await stop();
+});
+
 test("S10: while the proxy refuses new sessions too, it is asked at every round, and another is fetched an hour later", async () => {
   const { advance, open, round, run, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
   const first = token((await run("a1")).env);

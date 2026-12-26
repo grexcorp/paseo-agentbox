@@ -2,13 +2,14 @@
 // wrap, with a stand-in for Claude Code and one for Podman, whose box is this machine. See B255.
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
 import { STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
+import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 import { agreeToBuilds } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until } from "./harness";
@@ -54,7 +55,9 @@ function plugin(settings: Record<string, unknown> = {}, folder = "data") {
     endings.push(stop);
     return stop;
   };
-  return { h, logs, project, run, socket: join(h.dir, folder, STARTS_SOCKET), stop: run() };
+  /** Podman's answer to the setup checklist while it is there, in place of a working one's. */
+  const podmanInfo = join(env.XDG_RUNTIME_DIR ?? assert.fail("no runtime folder"), "podman-info.json");
+  return { h, logs, podmanInfo, project, run, socket: join(h.dir, folder, STARTS_SOCKET), stop: run() };
 }
 
 /** A chat with Claude as Paseo has it: opened through the hook once, then its process started by Paseo's own client. */
@@ -220,6 +223,41 @@ test("S13: after the plugin was loaded again a chat's next process starts as bef
   assert.notEqual(other.env[TICKET_ENV], shop.env[TICKET_ENV]);
   const key = join(paseo.h.dir, "data", STARTS_KEY);
   assert.equal(statSync(key).mode & 0o777, 0o600);
+});
+
+test("S13: a chat whose process had ended starts again after a refused first look since the plugin was loaded again", async (t) => {
+  for (const what of ["the setup check fails", "Infisical is down, starts without a session are blocked"]) {
+    await t.test(what, async () => {
+      const paseo = plugin({ onFailure: "block" });
+      const shop = await chat(paseo);
+      await shop.say("hello");
+      await endProcess(shop);
+      await paseo.stop();
+      paseo.run();
+      const setup = what.startsWith("the setup");
+      if (setup) writeFileSync(paseo.podmanInfo, "{}");
+      else mock.failAll = 503;
+      // Paseo looks at the chat once more before its next message, and never again for this load of the plugin.
+      const refused = setup ? new RegExp(SETUP_NOT_COMPLETE.replaceAll(".", "\\.")) : /Agentbox: .*mock outage/;
+      await assert.rejects(
+        paseo.h.runHook("agent.open.before", {
+          request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project, reason: "refresh" }),
+        }),
+        refused,
+      );
+      await shop.say("are you there?").catch(() => undefined);
+      assert.match(shop.failures.join("\n"), refused, "the chat shows why");
+      assert.equal(shop.starts().length, 1);
+      shop.failures.length = 0;
+      if (setup) rmSync(paseo.podmanInfo);
+      else mock.failAll = null;
+      await until(async () => {
+        await shop.say("and now?").catch(() => undefined);
+        return shop.starts().length === 2;
+      }, "its process starts again, without a reload of the chat");
+      assert.deepEqual(shop.sessionOf(1)?.services, ["git"]);
+    });
+  }
 });
 
 test("S13: a start the plugin refuses, does not know or does not answer starts nothing, with a sentence that says so", async () => {

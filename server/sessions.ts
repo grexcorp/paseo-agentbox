@@ -64,7 +64,10 @@ export interface LiveSession {
   used: boolean;
   /** Another was fetched in its place on request (`replace`): its agents change over, though it is still valid. */
   replaced: boolean;
-  /** Fetched while the proxy refused the project's last one (`ProjectState.refused`): it tells whether all are. */
+  /**
+   * Fetched while the proxy refused the project's last one (`ProjectState.refused`), and not accepted yet: refused too,
+   * it tells that all are.
+   */
   afterRefusal: boolean;
   /** The log said that it expired. */
   saidExpired: boolean;
@@ -283,6 +286,8 @@ export class SessionManager {
         if (!state || session.revoked || answer === "unknown") return;
         if (answer === "accepted") {
           state.refused = false;
+          // Refused later, it is one that ended, and says nothing about new ones.
+          session.afterRefusal = false;
           if (state.lastError?.message === REFUSES_ALL) state.lastError = null;
         } else if (state.refused && session.afterRefusal && this.now() - session.createdAt < REFUSED_AGAIN_MS) {
           if (state.lastError?.message !== REFUSES_ALL)

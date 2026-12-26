@@ -3,7 +3,7 @@ import { proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
 import type { AgentProcess, AgentStarts } from "./agent-starts";
 import type { Boxes, ProjectFolder } from "./boxes";
-import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
+import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -101,6 +101,15 @@ interface Granted {
   env: Record<string, string>;
   session: LiveSession;
   projectId: string;
+}
+
+/** What every start of an agent's process shares (`Launches.openAgent`). */
+interface AgentBase {
+  wrap: FinishWrap;
+  /** The variables a session's are added to. */
+  given: Record<string, string>;
+  /** Its Claude account, or null for none; never rejects. */
+  account: Promise<OpenAccount | null>;
 }
 
 /** A git command of the app in its project's box (`Launches.appGit`). */
@@ -279,12 +288,32 @@ export class Launches {
   ): Promise<PluginHookResult<"agent.open.before">> {
     const { agentStarts, claude, lifetime, log, vault } = this.options;
     const kind = this.agentKind(request.provider);
-    // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-    const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request, () => kind);
-    const given = this.startEnv(request.env, wrap);
-    if (request.purpose === "history") return { ...request, env: given, wrap: wrap(given) };
+    /** Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens. */
+    const wrapped = async (by: Deadline, within: Deadline) => {
+      const wrap = await this.wrapOf("agent.open.before", by, within, paseo, request, () => kind);
+      return { wrap, given: this.startEnv(request.env, wrap) };
+    };
+    if (request.purpose === "history") {
+      const { wrap, given } = await wrapped(deadline, limit);
+      return { ...request, env: given, wrap: wrap(given) };
+    }
+    /** What every start of the agent's process shares, from the first that is not refused: the open, or a later one. */
+    let base: AgentBase | null = null;
+    const baseOf = async (by: Deadline, within: Deadline): Promise<AgentBase> =>
+      (base ??= {
+        ...(await wrapped(by, within)),
+        account: claude.accountForOpen(paseo, request).catch((error: unknown) => {
+          log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
+          return null;
+        }),
+      });
     /** The project's session for a start of the agent's process: now at its open (`what`), or later for `by`. */
-    const session = async (what: string, within: Deadline, by: AgentProcess | null): Promise<Granted | null> => {
+    const session = async (
+      { given, wrap }: AgentBase,
+      what: string,
+      within: Deadline,
+      by: AgentProcess | null,
+    ): Promise<Granted | null> => {
       const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone);
       if (by?.gone.aborted) throw new Error("its process is gone");
       this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
@@ -292,21 +321,41 @@ export class Launches {
       vault.manager.trackAgent(request.agentId, by, of);
       return granted;
     };
-    // The Claude account and the session are decided side by side; neither waits for the other.
-    const [opened, granted] = await Promise.all([
-      claude.accountForOpen(paseo, request).catch((error: unknown) => {
-        log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
-        return null;
-      }),
-      session(request.reason, limit, null),
-    ]);
     // The account's way through the gateway, beside its name.
-    const variables = (of: Granted | null): Record<string, string> => {
+    const variables = async (
+      { account, given, wrap }: AgentBase,
+      of: Granted | null,
+    ): Promise<Record<string, string>> => {
       const env = of?.env ?? given;
+      const opened = await account;
       if (!opened) return env;
       const named = { ...env, [ACCOUNT_ENV]: opened.account };
       return wrap.inBox ? withClaudeRoute(named, opened.route) : named;
     };
+    const [opening] = await Promise.allSettled([
+      baseOf(deadline, limit).then(async (start) => {
+        // The Claude account and the session are decided side by side; neither waits for the other.
+        const granted = await session(start, request.reason, limit, null);
+        return { start, granted, env: await variables(start, granted) };
+      }),
+    ]);
+    // Paseo starts the process again without this hook: its starter then asks for the variables of that moment. Also
+    // after a refused open: once the plugin was loaded again Paseo runs this hook a single time, and a chat whose process
+    // has ended it never reloads, so each of its starts would be refused from then on.
+    const ask = await lifetime.wait(
+      agentStarts.hold({
+        agentId: request.agentId,
+        startsAgain: (await kind) === "claude",
+        variables: async (within, by) => {
+          const start = await baseOf(within, within);
+          return variables(start, await session(start, "its process", within, by));
+        },
+      }),
+      deadline,
+      { resolve: null },
+    );
+    if (opening.status === "rejected") throw opening.reason;
+    const { start, granted, env } = opening.value;
     // The agent gets the instructions for its box, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true
@@ -319,22 +368,11 @@ export class Launches {
             ],
           }
         : {};
-    // Paseo starts the process again without this hook: its starter then asks for the variables of that moment.
-    const ask = await lifetime.wait(
-      agentStarts.hold({
-        agentId: request.agentId,
-        startsAgain: (await kind) === "claude",
-        variables: async (within, by) => variables(await session("its process", within, by)),
-      }),
-      deadline,
-      { resolve: null },
-    );
-    const env = variables(granted);
     try {
       return {
         ...request,
         env: ask ? { ...env, [TICKET_ENV]: ask.ticket } : env,
-        wrap: wrap(env, ask?.socket),
+        wrap: start.wrap(env, ask?.socket),
         ...instructions,
       };
     } catch (error) {
