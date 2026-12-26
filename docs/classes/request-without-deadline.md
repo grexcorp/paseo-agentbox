@@ -62,8 +62,13 @@ its context) and logs one line naming the hook when it still runs `BOUND_SLACK_M
 bound: the lifetime's, which its deadline and `Registration.answerWithin` end it on, so a test whose clock never moves
 does not measure the handler against real time.
 
+An agent's start is no request of the plugin's, but has a caller that gives up all the same: Paseo waits two minutes for it.
+The own starter once gave each of its steps two minutes of its own, so a slow Podman ended in an error of Paseo's without a
+reason. All its steps now share one end (`AGENT_START_MS` in `server/own-starter.ts`, S13).
+
 **Covered by:**
 
+- S13's bound of an agent's start (`test/own-starter.test.ts`)
 - RB1-RB4 (`test/call-budget.test.ts`, with "RB2: a hook handler still running past its own bound is measured: the
   stop logs one line that names the hook, and none for a handler that keeps it"), SR8 (`test/sb-time-limits.test.ts`,
   the fast reads and slow writes and their random durations, and the two RPCs that wait past their limit), "RB2: an

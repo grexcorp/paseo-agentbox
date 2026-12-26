@@ -71,7 +71,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    A box without a preview gets no listener, and the starter says so.
  * 2d. An agent's process (`--ask`, invariant S13) asks the plugin for the variables the plugin sets, as they are now
  *    (server/agent-starts.ts), and takes them in place of those its environment holds, which are of the time the chat
- *    was opened. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
+ *    was opened. Up to that answer all its steps share one end (`AGENT_START_MS`), and it says how long each took. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
  *    told to end over it, the starter ends the session as for a signal, and itself with 0: for Paseo a process that
  *    ended at rest, not one that crashed.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
@@ -124,6 +124,13 @@ export const TICKET_ENV = "AGENTBOX_START_TICKET";
 
 /** How long the starter waits for the plugin's answer: a little longer than the plugin takes at most (`ANSWER_MS`). */
 const ASK_MS = 35_000;
+
+/**
+ * The longest an agent's start takes up to the plugin's answer. Paseo gives up on the message after two minutes with an error that
+ * names no reason, while the start goes on; ended before, the chat says why. A creation the start waited for comes on
+ * top: it may take many minutes, and the message then still arrives.
+ */
+export const AGENT_START_MS = 100_000;
 
 /** The mode of the own starter and the neutral start file, as the plugin and box mode's setup write them. */
 const STARTER_MODE = 0o600;
@@ -321,6 +328,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
   busy: "the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.",
   lock: "the box's lock could not be taken, so nothing starts.",
+  slow: "Podman did not answer in time, so nothing starts. The computer may be busy: try again in a moment.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
   noNetwork: "the box has no network, so nothing starts. Restart it in the Boxes tab.",
@@ -389,6 +397,7 @@ const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const TICKET_ENV = ${JSON.stringify(TICKET_ENV)};
 const ASK_MS = ${JSON.stringify(ASK_MS)};
+const AGENT_START_MS = ${JSON.stringify(AGENT_START_MS)};
 const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
 const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
 const MORE_PREVIEW_PORTS_LABEL = ${JSON.stringify(MORE_PREVIEW_PORTS_LABEL)};
@@ -486,6 +495,18 @@ function alive(pid) {
   }
 }
 
+// An agent's start has an end of its own, past which Paseo would not wait, and says how long each step took.
+const isAgent = options.ask !== null;
+let endsAt = isAgent ? Date.now() + AGENT_START_MS : Infinity;
+const atMost = (ms) => Math.max(1, Math.min(ms, endsAt - Date.now()));
+const took = {};
+let stepAt = Date.now();
+const stepDone = (name) => {
+  const now = Date.now();
+  took[name] = now - stepAt;
+  stepAt = now;
+};
+
 // 1. The shared lock: the own file first, then the job.
 const mine = join(state, SESSIONS_FOLDER, String(process.pid));
 const me = holderOf(process.pid);
@@ -535,7 +556,7 @@ const parentGone = () => {
   const since = Date.now();
   if (job !== null) say("swapping");
   while (job !== null) {
-    if (job === "alone" || Date.now() - since > SWAP_WAIT_MS) fail("busy");
+    if (job === "alone" || Date.now() > Math.min(since + SWAP_WAIT_MS, endsAt)) fail("busy");
     if (parentGone()) quit();
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
     job = jobNow();
@@ -565,21 +586,26 @@ const parentGone = () => {
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   for (const signal of SIGNALS) process.off(signal, quit);
+  if (told && isAgent) endsAt = Date.now() + AGENT_START_MS;
 }
+stepDone("box");
 
 // 2. The box runs, or is started; a box that does not start starts nothing.
 // Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
 const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
-const started = spawnSync(starter, startArgs, { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
-if (started.error !== undefined && started.error.code === "ENOENT") fail("podman");
+const started = spawnSync(starter, startArgs, { env: podmanEnv, stdio: "ignore", timeout: atMost(STEP_MS) });
+if (started.error?.code === "ENOENT") fail("podman");
+if (started.error?.code === "ETIMEDOUT") fail("slow");
 if (started.status !== 0) fail("start");
+stepDone("podman");
 
 // 2b. The box's network, by its routes: pasta gone leaves none but the loopback's (/proc/net/route names the interface
 // first, /proc/net/ipv6_route last).
 const ROUTES_SCRIPT = 'cat /proc/net/route && { cat /proc/net/ipv6_route 2>/dev/null || :; }';
 const routes = spawnSync(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", ROUTES_SCRIPT], {
-  env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: STEP_MS, encoding: "utf8",
+  env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: atMost(STEP_MS), encoding: "utf8",
 });
+if (routes.error?.code === "ETIMEDOUT") fail("slow");
 if (routes.status === 0) {
   const lost = !routes.stdout.split("\\n").some((line) => {
     const fields = line.trim().split(/\\s+/);
@@ -593,6 +619,7 @@ if (routes.status === 0) {
   } catch {}
   if (lost) fail("noNetwork");
 }
+stepDone("network");
 
 // 2d. An agent's process: the plugin's variables as they are now, in place of those from the open of the chat.
 /** Whether the plugin asked for the session's end, and what does that once the session runs. */
@@ -602,14 +629,14 @@ let endNow = () => {};
 function askPlugin() {
   return new Promise((resolve) => {
     const socket = connect(options.ask);
-    const limit = setTimeout(() => socket.destroy(), ASK_MS);
+    const limit = setTimeout(() => socket.destroy(), atMost(ASK_MS));
     const answered = (answer) => {
       clearTimeout(limit);
       resolve(answer);
     };
     let text = "";
     socket.setEncoding("utf8");
-    socket.on("connect", () => socket.write(JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "" }) + "\\n"));
+    socket.on("connect", () => socket.write(JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "", took }) + "\\n"));
     socket.on("error", () => socket.destroy());
     socket.on("close", () => answered(null));
     socket.on("data", (chunk) => {

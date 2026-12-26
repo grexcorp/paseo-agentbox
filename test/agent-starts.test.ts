@@ -3,9 +3,10 @@
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
-import { STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
@@ -287,6 +288,35 @@ test("S13: a start the plugin refuses, does not know or does not answer starts n
   rmSync(paseo.socket, { force: true });
   assert.match(await said(), new RegExp(OWN_STARTER_SENTENCES.noAnswer.replaceAll(".", "\\.")));
   assert.equal(shop.starts().length, 1);
+});
+
+test("S13: a start that took long has one log line with what took how long; one that did not has none", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  /** One start of the chat's process whose steps before its question took `took`. */
+  const ask = (took: unknown) =>
+    new Promise<string>((resolve) => {
+      const client = connect(paseo.socket, () =>
+        client.write(`${JSON.stringify({ ticket: shop.env[TICKET_ENV], took })}\n`),
+      );
+      client.setEncoding("utf8").once("data", (answer: string) => {
+        client.destroy();
+        resolve(answer);
+      });
+    });
+  const lines = () => paseo.logs.filter((line) => line.includes("its start took"));
+  for (const took of [
+    { box: 0, podman: 900, network: 100 },
+    { box: -1, podman: 90_000, network: 0 },
+    { podman: 90_000 },
+    undefined,
+  ])
+    assert.match(await ask(took), /"env"/);
+  assert.deepEqual(lines(), []);
+  assert.match(await ask({ box: 2_100, podman: SLOW_START_MS + 27_900, network: 1_000 }), /"env"/);
+  assert.deepEqual(lines(), [
+    "agent a1: its start took 41 s: 2 s until the box was free, 38 s for podman start, 1 s for the look at its network, 0 s for the plugin's answer",
+  ]);
 });
 
 test("S13: after Revoke in the panel a chat's process runs on without access, and the chat's next one gets a session", async () => {

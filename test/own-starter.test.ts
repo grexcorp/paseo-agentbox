@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -36,6 +36,7 @@ import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import { NET_GUARD_READER_SOURCE } from "../server/net-guard-reader-source";
 import { NET_GUARD_PATHS, netGuardRuns } from "../server/net-guard-reader.mjs";
 import {
+  AGENT_START_MS,
   CREATE_WAIT_MS,
   HOST_GUARD_FILE,
   NEUTRAL_START_FILE,
@@ -309,6 +310,97 @@ test("OS2: a start that waits for a swap goes on by the box's mark when the daem
   assert.equal(await ended(s.child), 1);
   assert.equal(s.stderr(), `${swapping}Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
   assert.deepEqual(b.runs(), []);
+});
+
+/** What an agent's starter asks: a socket that takes its line and answers with no variables. */
+async function plugin(t: TestContext, b: Box) {
+  const lines: string[] = [];
+  const server = createServer((client) =>
+    client.setEncoding("utf8").on("data", (line: string) => {
+      lines.push(line);
+      client.write(`${JSON.stringify({ env: {} })}\n`);
+    }),
+  );
+  const ask = join(b.dir, "starts.sock");
+  await new Promise<void>((resolve) => server.listen(ask, resolve));
+  t.after(() => server.close());
+  return { ask, lines };
+}
+
+test("S13: an agent's start ends with the reason before Paseo gives up on it; the wait for the box's creation comes on top", async (t) => {
+  assert.ok(AGENT_START_MS + 10_000 <= 120_000, "Paseo's own limit, with room for Claude Code to answer");
+  const limit = `const AGENT_START_MS = ${AGENT_START_MS};`;
+  assert.ok(OWN_STARTER_SOURCE.includes(limit));
+  const hurried = async () => {
+    const b = box();
+    writeFileSync(b.script, OWN_STARTER_SOURCE.replace(limit, "const AGENT_START_MS = 1500;"));
+    const { ask } = await plugin(t, b);
+    mkdirSync(b.state, { recursive: true });
+    const start = (over: Parameters<typeof argv>[2]) => {
+      const s = background(b, argv(b, ["true"], over));
+      t.after(() => s.child.kill("SIGKILL"));
+      return s;
+    };
+    return { b, ask, start, hold: join(b.dir, "podman-start-hold") };
+  };
+
+  const swapped = await hurried();
+  writeFileSync(join(swapped.b.state, "job"), `${ME} swap`);
+  const waits = swapped.start({ ask: swapped.ask });
+  assert.equal(await ended(waits.child), 1);
+  assert.equal(
+    waits.stderr(),
+    `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\nAgentbox: ${OWN_STARTER_SENTENCES.busy}\n`,
+  );
+
+  const hangs = await hurried();
+  writeFileSync(hangs.hold, "");
+  const since = Date.now();
+  const hung = hangs.start({ ask: hangs.ask });
+  assert.equal(await ended(hung.child), 1);
+  const tookMs = Date.now() - since;
+  assert.equal(hung.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.slow}\n`);
+  assert.deepEqual(sessions(hangs.b), []);
+
+  // Anything else has nobody who gives up on it.
+  const terminal = hangs.start({});
+  await until(() => hangs.b.runs().length === 2, "the second start runs");
+  await waitAsLongAgain(tookMs);
+  assert.equal(terminal.child.exitCode, null);
+  rmSync(hangs.hold);
+  assert.equal(await ended(terminal.child), 0, terminal.stderr());
+
+  const made = await hurried();
+  writeFileSync(join(made.b.state, CREATING_FILE), ME);
+  const first = made.start({ ask: made.ask });
+  await until(() => first.stderr() !== "", "it waits for the creation");
+  await waitAsLongAgain(tookMs);
+  rmSync(join(made.b.state, CREATING_FILE));
+  assert.equal(await ended(first.child), 0, first.stderr());
+});
+
+test("S13: an agent's starter tells the plugin how long each of its steps took", async (t) => {
+  const b = box();
+  const { ask, lines } = await plugin(t, b);
+  const hold = join(b.dir, "podman-start-hold");
+  writeFileSync(hold, "");
+  const child = spawn(process.execPath, argv(b, ["true"], { ask }), {
+    env: { ...b.env, [TICKET_ENV]: "t1" },
+    stdio: "ignore",
+  });
+  const since = Date.now();
+  await until(() => b.runs().length === 1, "podman start runs");
+  await waitAsLongAgain(Date.now() - since, { atLeastMs: 300 });
+  rmSync(hold);
+  assert.equal(await ended(child), 0);
+  const { ticket, took } = JSON.parse(lines.join("")) as { ticket: string; took: Record<string, number> };
+  assert.equal(ticket, "t1");
+  assert.deepEqual(Object.keys(took), ["box", "podman", "network"]);
+  assert.ok(
+    Object.values(took).every((ms) => Number.isInteger(ms) && ms >= 0),
+    JSON.stringify(took),
+  );
+  assert.ok(took.podman! >= 300 && took.box! < took.podman!, JSON.stringify(took));
 });
 
 test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again", () => {
