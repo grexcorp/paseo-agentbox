@@ -332,6 +332,10 @@ interface OpRec {
   budgetPassed?: number;
 }
 
+/** Whether `op` is a stop that ended because its time had passed. */
+const ranOutOfTime = ({ kind, end, budgetPassed }: OpRec): boolean =>
+  kind === "stop" && end !== null && budgetPassed !== undefined && budgetPassed <= end;
+
 interface RefreshRec {
   start: number;
   end: number | null;
@@ -1068,7 +1072,7 @@ export class World {
       // Sessions whose answer was lost are unknown to the plugin; S1-lost covers them.
       const scoped = this.sessions.filter((s) => op.scope(s) && s.asked < end && !s.lost);
       // A stop that ran out of time: Paseo ends the plugin then.
-      const outOfTime = op.kind === "stop" && op.budgetPassed !== undefined && op.budgetPassed <= end;
+      const outOfTime = ranOutOfTime(op);
       // The stop after the last round always has sessions to end.
       const tries = (inv: Invariant) => ops === this.ops && this.tried.add(inv);
       if (scoped.length > 0 && this.granted().some(({ l }) => l.start > end)) tries("S1-handout");
@@ -1222,7 +1226,7 @@ export class World {
       const byOp = this.ops.some(
         (o) =>
           o.start <= at &&
-          (o.end === null || o.end > s.asked || (o.kind === "stop" && o.instance === api.instance)) &&
+          (o.end === null || o.end > s.asked || (ranOutOfTime(o) && o.instance === api.instance)) &&
           (o.kind === "revoke" ? o.label.includes(`panel revoke of ${s.project}`) : o.kind !== "connection"),
       );
       // Settings for another connection saved meanwhile: its change revokes everything.

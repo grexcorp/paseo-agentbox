@@ -628,6 +628,27 @@ test("S1-over: no agent is reopened while Infisical gives no session with a serv
   await stop();
 });
 
+test("S1-over: Reopen Agents asks for no other session once no agent lacks a service any more", async () => {
+  const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  mock.atSession = async () => {
+    mock.atSession = null;
+    h.setSettings({ assignments: { "prj-a": ["test-a"] } });
+    const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+    await until(async () => (await status()).behind === null, "the plugin knows that the service was taken back");
+  };
+  const asked = () => mock.calls.filter((c) => c.method === "POST" && /\/sessions$/.test(c.path)).length;
+  const before = asked();
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), {
+    reloaded: 0,
+    failed: 0,
+  });
+  assert.equal(asked(), before + 1);
+  assert.equal(session.revokedAt, null);
+  await stop();
+});
+
 test("S1-over: once a start got the services of a change, one a bundle gains later holds up no start", async () => {
   mock.services.push(LOOSE);
   const { h, stop } = await runningThrough(WHOLE_BUNDLE, (h) =>

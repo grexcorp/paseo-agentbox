@@ -602,6 +602,25 @@ test("example: a stop that ran out of time ends the session a start still asks f
   assert.deepEqual(found, []);
 });
 
+test("example: a stop that ended within its time is no excuse for a session asked for and revoked after it", async () => {
+  // Added by hand: the plugin asks for none by then. Before, S1-over took every stop as an excuse, however long over.
+  const found = await example(["S1-over"], async (w) => {
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await settleManual(w);
+    w.run({ t: "stop" }, 1);
+    await settleManual(w);
+    const { end } = lastOp(w);
+    const [session] = w.sessions;
+    assert.ok(session && end !== null, "the stop is over");
+    const later = { n: 2, id: "later", token: "later", asked: end + 1, created: end + 2, delivered: end + 3 };
+    w.sessions.push({ ...session, ...later, revokeAsked: end + 4, revoked: end + 5 });
+  });
+  assert.deepEqual(
+    found.map(({ inv }) => inv),
+    ["S1-over"],
+  );
+});
+
 test("example: a panel revoke does not hold up launches in other projects", async () => {
   // prj-b has a session; prj-a's session request hangs at Infisical; prj-a and prj-c are revoked
   // from the panel. A launch in prj-b must not wait for any of that.

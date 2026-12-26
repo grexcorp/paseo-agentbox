@@ -40,6 +40,8 @@ beforeEach(() => {
   mock.sessions = [];
   mock.calls = [];
   mock.failAll = null;
+  mock.sessionError = null;
+  mock.atSession = null;
 });
 
 /** How often the upkeep runs in the tests that wait for its rounds. */
@@ -475,6 +477,35 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   soon();
   assert.deepEqual([looks(), mock.sessions.length], [looked, count]);
   advance(0);
+  await stop();
+});
+
+test("S11: an agent whose session still works keeps it while Infisical gives none with a service assigned meanwhile", async () => {
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: [] });
+  const { h, agent, logs, run, soon, stop } = start();
+  const first = token((await run()).env);
+  const assign = async (...defaultServices: string[]) => {
+    h.setSettings({ defaultServices });
+    const assigned = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).assigned;
+    await until(async () => (await assigned()).length === defaultServices.length, "the plugin knows of the change");
+  };
+  agent().running = true;
+  await h.rpc("agentbox.renew", { projectId: "prj-a" });
+  await assign("git", "mail");
+  // Infisical makes the session with `mail`, and none after it.
+  mock.atSession = async () => {
+    mock.atSession = () => {
+      mock.sessionError = "not now";
+      return Promise.resolve();
+    };
+    await assign("git", "mail", "wiki");
+  };
+  agent().running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  await until(() => h.reloaded.length > 0 || logs.some((l) => l.includes("no session for them")), "the round is over");
+  assert.deepEqual(h.reloaded, [], "opened again, it would wait for a session with that service too");
+  assert.equal(session(first).revokedAt, null);
   await stop();
 });
 
