@@ -52,8 +52,8 @@
   `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
   `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
 - **Slow starts in the log:** `agent <a>: its start took <n> s: …` names what a start of more than 10 seconds waited for: the
-  box to be free, Podman, the look at the box's network, or the plugin. One that takes more than 100 seconds ends with the
-  reason in the chat, before Paseo gives up on the message.
+  box to be free, Podman, the look at the box's network, or the plugin. One that would take more than 100 seconds (after the
+  box was created, where it waited for that) ends with the reason in the chat, before Paseo gives up on the message.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.

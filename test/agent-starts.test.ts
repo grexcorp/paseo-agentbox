@@ -290,7 +290,7 @@ test("S13: a start the plugin refuses, does not know or does not answer starts n
   assert.equal(shop.starts().length, 1);
 });
 
-test("S13: a start that took long has one log line with what took how long; one that did not has none", async () => {
+test("S13: a start that took long has one log line with what took how long, also one that gave up; one that did not has none", async () => {
   const paseo = plugin();
   const shop = await chat(paseo);
   /** One start of the chat's process whose steps before its question took `took`. */
@@ -306,16 +306,27 @@ test("S13: a start that took long has one log line with what took how long; one 
     });
   const lines = () => paseo.logs.filter((line) => line.includes("its start took"));
   for (const took of [
-    { box: 0, podman: 900, network: 100 },
-    { box: -1, podman: 90_000, network: 0 },
-    { podman: 90_000 },
+    { box: 0, start: 900, network: 100 },
+    { box: -1, start: 90_000, network: 0 },
+    { start: 90_000 },
     undefined,
   ])
     assert.match(await ask(took), /"env"/);
   assert.deepEqual(lines(), []);
-  assert.match(await ask({ box: 2_100, podman: SLOW_START_MS + 27_900, network: 1_000 }), /"env"/);
+  assert.match(await ask({ box: 2_100, start: SLOW_START_MS + 27_900, network: 1_000 }), /"env"/);
   assert.deepEqual(lines(), [
     "agent a1: its start took 41 s: 2 s until the box was free, 38 s for podman start, 1 s for the look at its network, 0 s for the plugin's answer",
+  ]);
+  // One that gave up gets no variables, and the chat's process does not run.
+  paseo.logs.length = 0;
+  for (const ticket of [shop.env[TICKET_ENV], "unknown"])
+    await new Promise<void>((resolve, reject) => {
+      const took = { box: 0, start: 99_600, network: 0 };
+      const client = connect(paseo.socket, () => client.end(`${JSON.stringify({ ticket, took, late: true })}\n`));
+      client.on("data", (answer) => reject(new Error(String(answer)))).on("close", () => resolve());
+    });
+  assert.deepEqual(paseo.logs, [
+    "agent a1: its start took 100 s: 0 s until the box was free, 100 s for podman start, 0 s for the look at its network, then it gave up",
   ]);
 });
 

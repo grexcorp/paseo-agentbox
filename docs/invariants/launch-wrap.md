@@ -441,7 +441,9 @@ user unit and in box mode there is no scope and `systemd-run` is not looked for;
 user's Podman service leaves pasta running (`KillMode=process`).
 After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
 `no-network` in the box's state folder, ends with its sentence and starts no session, and never stops or restarts the
-box; a look that fails refuses nothing. The box list shows a running box with the mark as *No network*. A start that finds
+box; a look that fails refuses nothing, but an agent's start that is out of time by then ends (S13). `podman start` and
+the look each have two minutes: past them Podman is told to end and not waited for, as it heeds no signal while it
+brings a box up; a start that got no answer to `podman start` ends with a sentence that says so. The box list shows a running box with the mark as *No network*. A start that finds
 a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
 
 **Test:**
@@ -458,7 +460,9 @@ a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
   network; one that stopped is not named" (`test/boxes-interface.test.ts`)
 - "B154: podman start runs through the words of the wrap, the session itself does not", "B154: a running box without a
   route starts no session: the one sentence, the mark, and nothing done to the box", "B154: a box with an IPv4 or only an
-  IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark"
+  IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark", "OS9: a Podman that brings
+  the box up and heeds no signal holds no start past its time; the plugin hears what an agent's waited for", "OS9: a look
+  at the box's network that gives no answer in its time refuses no start, a terminal's or an agent's"
   (`test/own-starter.test.ts`)
 - "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is
   Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to restart it, and

@@ -24,7 +24,7 @@ import { serveAt } from "./unix-socket";
  * another ticket each chat's variables would differ, and Paseo would reload every one; a chat whose Claude process has
  * ended it never reloads, so that one's starts would be refused for good.
  *
- * Each side sends lines of JSON: the starter `{ ticket, took }`, the plugin `{ env }` or `{ refused }`, and later `{ end }`.
+ * Each side sends lines of JSON: the starter `{ ticket, took }`, with `late` when it gave up, the plugin `{ env }` or `{ refused }`, and later `{ end }`.
  */
 
 /** The socket's name in the plugin's data folder, which no box mounts. */
@@ -40,7 +40,7 @@ const KEY = /^[0-9a-f]{64}$/;
 /** A start that took longer up to its answer gets a log line with what took how long: Paseo's own errors name no part. */
 export const SLOW_START_MS = 10_000;
 /** The starter's steps before it asks, in the order it takes them (`took` in its text). */
-const STEPS = ["box", "podman", "network"] as const;
+const STEPS = ["box", "start", "network"] as const;
 type Took = Record<(typeof STEPS)[number], number>;
 
 /** What the starter hears for a ticket no open chat has: Paseo names the chat before its next message (`refresh`). */
@@ -209,7 +209,13 @@ export class AgentStarts {
       }
       asked = true;
       late();
-      const { ticket, took } = questionIn(line.slice(0, end));
+      const { ticket, took, late: gaveUp } = questionIn(line.slice(0, end));
+      if (gaveUp) {
+        const of = this.tickets.get(ticket);
+        if (of && took) this.sayWhenSlow(of.start.agentId, took, null);
+        client.destroy();
+        return;
+      }
       held = this.tickets.get(ticket);
       const of = held;
       const since = this.lifetime.time.now();
@@ -226,12 +232,14 @@ export class AgentStarts {
     });
   }
 
-  private sayWhenSlow(agentId: string, { box, podman, network }: Took, answer: number): void {
-    const all = box + podman + network + answer;
+  /** `answer` is how long the plugin took for its answer, null for a starter that gave up before it asked. */
+  private sayWhenSlow(agentId: string, { box, start, network }: Took, answer: number | null): void {
+    const all = box + start + network + (answer ?? 0);
     if (all < SLOW_START_MS) return;
     const s = (ms: number) => outside(Math.round(ms / 1000));
+    const end = answer === null ? logLine`then it gave up` : logLine`${s(answer)} s for the plugin's answer`;
     this.options.log(
-      logLine`agent ${outside(agentId)}: its start took ${s(all)} s: ${s(box)} s until the box was free, ${s(podman)} s for podman start, ${s(network)} s for the look at its network, ${s(answer)} s for the plugin's answer`,
+      logLine`agent ${outside(agentId)}: its start took ${s(all)} s: ${s(box)} s until the box was free, ${s(start)} s for podman start, ${s(network)} s for the look at its network, ${end}`,
     );
   }
 
@@ -251,12 +259,18 @@ export class AgentStarts {
   }
 }
 
-function questionIn(line: string): { ticket: string; took: Took | null } {
+function questionIn(line: string): { ticket: string; took: Took | null; late: boolean } {
   try {
-    const { ticket, took } = JSON.parse(line) as { ticket?: unknown; took?: Partial<Record<string, unknown>> };
+    const { ticket, took, late } = JSON.parse(line) as Partial<Record<string, unknown>> & {
+      took?: Record<string, unknown>;
+    };
     const known = STEPS.every((step) => Number.isSafeInteger(took?.[step]) && Number(took?.[step]) >= 0);
-    return { ticket: typeof ticket === "string" ? ticket : "", took: known ? (took as Took) : null };
+    return {
+      ticket: typeof ticket === "string" ? ticket : "",
+      took: known ? (took as Took) : null,
+      late: late === true,
+    };
   } catch {
-    return { ticket: "", took: null };
+    return { ticket: "", took: null, late: false };
   }
 }

@@ -63,7 +63,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    nothing.
  * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
  *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
- *    in it. A check that gives no answer refuses nothing.
+ *    in it. A check that gives no answer refuses nothing, but for an agent whose start is out of time by then (S13).
  * 2c. A service of paseo.json (`--service-port`, invariant OS12): it reads the box's preview port labels, then listens
  *    on 127.0.0.1 of the host at the service's port and forwards into this box alone (server/service-forward.mjs, whose
  *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or a preview port not the
@@ -71,7 +71,8 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    A box without a preview gets no listener, and the starter says so.
  * 2d. An agent's process (`--ask`, invariant S13) asks the plugin for the variables the plugin sets, as they are now
  *    (server/agent-starts.ts), and takes them in place of those its environment holds, which are of the time the chat
- *    was opened. Up to that answer all its steps share one end (`AGENT_START_MS`), and it says how long each took. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
+ *    was opened. Up to that answer all its steps share one end (`AGENT_START_MS`), and it says how long each took, also when
+ *    it gives up there. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
  *    told to end over it, the starter ends the session as for a signal, and itself with 0: for Paseo a process that
  *    ended at rest, not one that crashed.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
@@ -131,6 +132,10 @@ const ASK_MS = 35_000;
  * top: it may take many minutes, and the message then still arrives.
  */
 export const AGENT_START_MS = 100_000;
+/** What of it stays for the steps after the wait for a *Set Up Again* or *Restart*: the box may have to be started then. */
+const AFTER_SWAP_MS = 20_000;
+/** How long the starter tries to tell the plugin that it gave up. */
+const TELL_MS = 1_000;
 
 /** The mode of the own starter and the neutral start file, as the plugin and box mode's setup write them. */
 const STARTER_MODE = 0o600;
@@ -328,7 +333,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
   busy: "the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.",
   lock: "the box's lock could not be taken, so nothing starts.",
-  slow: "Podman did not answer in time, so nothing starts. The computer may be busy: try again in a moment.",
+  slow: "the start took too long, so nothing starts. The computer may be busy: try again in a moment.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
   noNetwork: "the box has no network, so nothing starts. Restart it in the Boxes tab.",
@@ -395,9 +400,12 @@ const END_PAUSE_MS = 500;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
+const LOOK_MS = 120000;
 const TICKET_ENV = ${JSON.stringify(TICKET_ENV)};
 const ASK_MS = ${JSON.stringify(ASK_MS)};
 const AGENT_START_MS = ${JSON.stringify(AGENT_START_MS)};
+const AFTER_SWAP_MS = ${JSON.stringify(AFTER_SWAP_MS)};
+const TELL_MS = ${JSON.stringify(TELL_MS)};
 const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
 const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
 const MORE_PREVIEW_PORTS_LABEL = ${JSON.stringify(MORE_PREVIEW_PORTS_LABEL)};
@@ -495,17 +503,36 @@ function alive(pid) {
   }
 }
 
-// An agent's start has an end of its own, past which Paseo would not wait, and says how long each step took.
+// An agent's start has an end of its own, past which Paseo would not wait, and says how long each step took: until the
+// box was free, its start, the look at its network. Any other start has nobody who gives up on it.
 const isAgent = options.ask !== null;
-let endsAt = isAgent ? Date.now() + AGENT_START_MS : Infinity;
-const atMost = (ms) => Math.max(1, Math.min(ms, endsAt - Date.now()));
-const took = {};
-let stepAt = Date.now();
-const stepDone = (name) => {
-  const now = Date.now();
-  took[name] = now - stepAt;
-  stepAt = now;
+const agentEnd = () => (isAgent ? performance.now() + AGENT_START_MS : Infinity);
+let endsAt = agentEnd();
+const left = () => endsAt - performance.now();
+const took = { box: 0, start: 0, network: 0 };
+let step = "box";
+let stepAt = performance.now();
+const next = (name) => {
+  const now = performance.now();
+  if (step !== null) took[step] = Math.round(now - stepAt);
+  [step, stepAt] = [name, now];
 };
+/** The starter's line to the plugin (server/agent-starts.ts). */
+const question = (more) => JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "", took, ...more }) + "\\n";
+/** Starts nothing, as it took too long; an agent's starter tells the plugin first, whose log then has what took how long. */
+async function late(key) {
+  next(null);
+  if (isAgent)
+    await new Promise((resolve) => {
+      const socket = connect(options.ask);
+      setTimeout(resolve, TELL_MS);
+      socket.on("connect", () => socket.end(question({ late: true })));
+      socket.on("error", resolve);
+      socket.on("close", resolve);
+      socket.resume();
+    });
+  fail(key);
+}
 
 // 1. The shared lock: the own file first, then the job.
 const mine = join(state, SESSIONS_FOLDER, String(process.pid));
@@ -556,7 +583,8 @@ const parentGone = () => {
   const since = Date.now();
   if (job !== null) say("swapping");
   while (job !== null) {
-    if (job === "alone" || Date.now() > Math.min(since + SWAP_WAIT_MS, endsAt)) fail("busy");
+    if (job === "alone" || Date.now() - since > SWAP_WAIT_MS) fail("busy");
+    if (left() < AFTER_SWAP_MS) await late("busy");
     if (parentGone()) quit();
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
     job = jobNow();
@@ -586,26 +614,47 @@ const parentGone = () => {
     await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
   }
   for (const signal of SIGNALS) process.off(signal, quit);
-  if (told && isAgent) endsAt = Date.now() + AGENT_START_MS;
+  if (told) endsAt = agentEnd();
 }
-stepDone("box");
+next("start");
+
+/**
+ * Runs a program to its end: its status and output, or its error. One that takes longer than \`ms\`, or than is left of the
+ * start, is \`late\`: it is told to end but not waited for, as Podman heeds that only once the box is up.
+ */
+function run(program, args, ms) {
+  return new Promise((resolve) => {
+    const child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", "pipe", "ignore"] });
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (text) => (stdout = (stdout + text).slice(0, 1 << 20)));
+    const limit = setTimeout(() => {
+      child.kill("SIGTERM");
+      resolve({ late: true });
+    }, Math.min(ms, left()));
+    const ended = (how) => {
+      clearTimeout(limit);
+      resolve(how);
+    };
+    child.on("error", (error) => ended({ error }));
+    child.on("close", (status) => ended({ status, stdout }));
+  });
+}
 
 // 2. The box runs, or is started; a box that does not start starts nothing.
 // Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
 const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
-const started = spawnSync(starter, startArgs, { env: podmanEnv, stdio: "ignore", timeout: atMost(STEP_MS) });
+if (left() <= 0) await late("slow");
+const started = await run(starter, startArgs, STEP_MS);
+if (started.late) await late("slow");
 if (started.error?.code === "ENOENT") fail("podman");
-if (started.error?.code === "ETIMEDOUT") fail("slow");
 if (started.status !== 0) fail("start");
-stepDone("podman");
+next("network");
 
 // 2b. The box's network, by its routes: pasta gone leaves none but the loopback's (/proc/net/route names the interface
 // first, /proc/net/ipv6_route last).
 const ROUTES_SCRIPT = 'cat /proc/net/route && { cat /proc/net/ipv6_route 2>/dev/null || :; }';
-const routes = spawnSync(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", ROUTES_SCRIPT], {
-  env: podmanEnv, stdio: ["ignore", "pipe", "ignore"], timeout: atMost(STEP_MS), encoding: "utf8",
-});
-if (routes.error?.code === "ETIMEDOUT") fail("slow");
+const routes = await run(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", ROUTES_SCRIPT], LOOK_MS);
+if (left() <= 0) await late("slow");
 if (routes.status === 0) {
   const lost = !routes.stdout.split("\\n").some((line) => {
     const fields = line.trim().split(/\\s+/);
@@ -619,7 +668,7 @@ if (routes.status === 0) {
   } catch {}
   if (lost) fail("noNetwork");
 }
-stepDone("network");
+next(null);
 
 // 2d. An agent's process: the plugin's variables as they are now, in place of those from the open of the chat.
 /** Whether the plugin asked for the session's end, and what does that once the session runs. */
@@ -629,14 +678,14 @@ let endNow = () => {};
 function askPlugin() {
   return new Promise((resolve) => {
     const socket = connect(options.ask);
-    const limit = setTimeout(() => socket.destroy(), atMost(ASK_MS));
+    const limit = setTimeout(() => socket.destroy(), Math.min(ASK_MS, left()));
     const answered = (answer) => {
       clearTimeout(limit);
       resolve(answer);
     };
     let text = "";
     socket.setEncoding("utf8");
-    socket.on("connect", () => socket.write(JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "", took }) + "\\n"));
+    socket.on("connect", () => socket.write(question()));
     socket.on("error", () => socket.destroy());
     socket.on("close", () => answered(null));
     socket.on("data", (chunk) => {
@@ -662,7 +711,7 @@ if (options.ask !== null) {
     process.stderr.write(answer.refused + "\\n");
     process.exit(1);
   }
-  if (typeof answer?.env !== "object" || answer.env === null) fail("noAnswer");
+  if (typeof answer?.env !== "object" || answer.env === null) fail(left() > 0 ? "noAnswer" : "slow");
   const ofPlugin = (name) => startEnvRow(name)?.by === "plugin";
   for (const name of options.env.filter(ofPlugin)) delete sessionEnv[name];
   options.env = options.env.filter((name) => !ofPlugin(name));

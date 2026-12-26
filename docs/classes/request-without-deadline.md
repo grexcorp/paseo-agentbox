@@ -64,7 +64,8 @@ does not measure the handler against real time.
 
 An agent's start is no request of the plugin's, but has a caller that gives up all the same: Paseo waits two minutes for it.
 The own starter once gave each of its steps two minutes of its own, so a slow Podman ended in an error of Paseo's without a
-reason. All its steps now share one end (`AGENT_START_MS` in `server/own-starter.ts`, S13).
+reason. All its steps now share one end (`AGENT_START_MS` in `server/own-starter.ts`, S13), and no step begins past it. A
+program told to end is not waited for: `spawnSync` with a `timeout` waits until it has ended, and Podman holds SIGTERM back.
 
 **Covered by:**
 

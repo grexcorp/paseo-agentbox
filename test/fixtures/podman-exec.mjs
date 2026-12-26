@@ -2,7 +2,8 @@
 // A stand-in for Podman for the own starter (server/own-starter.ts, test/own-starter.test.ts), where the box is this
 // machine. Every start is noted as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, and the environment's
 // names and values). `start` ends 125 when $XDG_RUNTIME_DIR/podman-fail has the line `start`, else 0, and waits first
-// while $XDG_RUNTIME_DIR/podman-start-hold exists. `exec [options]
+// while $XDG_RUNTIME_DIR/podman-start-hold exists; with $XDG_RUNTIME_DIR/podman-start-stubborn it takes no SIGTERM, as Podman
+// while it brings a box up. `exec [options]
 // CONTAINER COMMAND…` runs COMMAND here, without a shell of its own, with only PATH and the variables of its
 // `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
 // session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
@@ -35,6 +36,7 @@ if (args[0] === "ps") {
   if (existsSync(list)) process.stdout.write(readFileSync(list, "utf8"));
   process.exitCode = existsSync(list) ? 0 : 125;
 } else if (args[0] === "start") {
+  if (existsSync(join(dir, "podman-start-stubborn"))) process.on("SIGTERM", () => {});
   while (existsSync(join(dir, "podman-start-hold"))) await new Promise((resolve) => setTimeout(resolve, 20));
   process.exitCode = failing.includes("start") ? 125 : 0;
 } else if (args[0] === "exec") {
