@@ -47,6 +47,7 @@ import {
   runHoldsUp,
   runMoves,
   runUnderWay,
+  signsOf,
   underWayNames,
   updatesMove,
   updatesOnHold,
@@ -96,27 +97,6 @@ export interface CallRefusal<Reason = CallRefusalReason | UpdateRefusalReason> {
 export interface Sent {
   asked: TabRequest | BoxUpdateInput;
   before: readonly string[];
-}
-
-/** The signs of `asked` in the list, of which there is a new one once the daemon took it; null while the list has none to say. */
-function signsOf(asked: Sent["asked"], list: BoxesResult): string[] | null {
-  const jobOf = (name: string) => list.jobs.flatMap((job) => (job.name === name ? [`job ${job.startedAt}`] : []));
-  if ("action" in asked) return jobOf(asked.name);
-  if (list.updates === null) return null;
-  const { run, waiting, failures } = list.updates;
-  const waits = (name: string) => waiting.some((box) => box.name === name);
-  switch (asked.ask) {
-    case "update": {
-      const failed = failures.flatMap(({ name, at }) => (name === asked.name ? [`failed ${at}`] : []));
-      return [...(waits(asked.name) ? ["waits"] : []), ...jobOf(asked.name), ...failed];
-    }
-    case "updateAll":
-      return run === null ? [] : [`run ${run.startedAt}`];
-    case "stopWaiting":
-      return waits(asked.name) ? [] : ["ended"];
-    case "stopWaitingAll":
-      return waiting.length > 0 || runUnderWay(run) ? [] : ["ended"];
-  }
 }
 
 /** `asked` as it is sent now, beside the list read last (`last`); undefined where that says nothing of it. */

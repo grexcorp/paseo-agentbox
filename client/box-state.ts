@@ -1,5 +1,5 @@
 import type { BoxAction, BoxJob, BoxJobAction } from "../shared/box-actions";
-import type { BoxNotUpdatable, BoxUpdateFailure, BoxUpdatesView } from "../shared/box-updates";
+import type { BoxNotUpdatable, BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
 import { boxesForProjects, boxNameOf, type Box } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -123,6 +123,30 @@ export function runMoves(updates: BoxUpdatesView): boolean {
  */
 export function runHoldsUp(updates: BoxUpdatesView): boolean {
   return runUnderWay(updates.run) && (runMoves(updates) || updatesOnHold(updates));
+}
+
+/** The signs of `asked` in the list, of which there is a new one once the daemon took it; null while the list has none to say. */
+export function signsOf(
+  asked: { action: BoxAction; name: string } | BoxUpdateInput,
+  list: BoxesResult,
+): string[] | null {
+  const jobOf = (name: string) => list.jobs.flatMap((job) => (job.name === name ? [`job ${job.startedAt}`] : []));
+  if ("action" in asked) return jobOf(asked.name);
+  if (list.updates === null) return null;
+  const { run, waiting, failures } = list.updates;
+  const waits = (name: string) => waiting.some((box) => box.name === name);
+  switch (asked.ask) {
+    case "update": {
+      const failed = failures.flatMap(({ name, at }) => (name === asked.name ? [`failed ${at}`] : []));
+      return [...(waits(asked.name) ? ["waits"] : []), ...jobOf(asked.name), ...failed];
+    }
+    case "updateAll":
+      return run === null ? [] : [`run ${run.startedAt}`];
+    case "stopWaiting":
+      return waits(asked.name) ? [] : ["ended"];
+    case "stopWaitingAll":
+      return waiting.length > 0 || runUnderWay(run) ? [] : ["ended"];
+  }
 }
 
 /** The updates of an answer, and when the server read them. */

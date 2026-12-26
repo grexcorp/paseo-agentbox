@@ -281,6 +281,8 @@ test("B40: Update All builds once and updates every box nothing runs in, two at 
   h.swapGate = held.shut;
   assert.deepEqual(await p.ask(all), { ok: true });
   await until(() => h.mostAtOnce === 2, "two boxes are being swapped");
+  // A second click meanwhile starts nothing new.
+  assert.deepEqual(await p.ask(all), { ok: true });
   held.open();
   await p.quiet();
   let { run, waiting } = await p.view();
@@ -293,8 +295,6 @@ test("B40: Update All builds once and updates every box nothing runs in, two at 
     waiting,
     used.map((name) => ({ name, for: "use" })),
   );
-  // A second click meanwhile starts nothing new.
-  assert.deepEqual(await p.ask(all), { ok: true });
   h.leave("box-7");
   await p.pass();
   assert.deepEqual([h.builds, h.swaps.length, h.swaps.at(-1)], [1, 39, "box-7"]);
