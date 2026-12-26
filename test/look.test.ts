@@ -2839,15 +2839,20 @@ test("L28: a section being read shows its title and grey rows, each as high as a
   assert.deepEqual([blank.has("go"), blank.has("more"), blank.has("action")], [false, false, false]);
 });
 
-test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's: no page around a dialog says so", () => {
+test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names", () => {
   const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
   assert.deepEqual(
     facts.map((f) => Object.fromEntries(f.attributes)),
-    [{ facts: "facts", inset: "0", narrow: "width < PHONE_MAX", theme: "theme" }],
+    [{ facts: "facts", inset: "0", narrow: "stacked || width < PHONE_MAX", theme: "theme" }],
   );
   assert.deepEqual(initializers(functionIn("client/visuals.tsx", "Facts"), "stacked").map(printed), [
     "narrow ?? phone",
   ]);
+  // Only a list of names is always stacked: beside its middle the label would stand out of sight.
+  const stacked = [...sourcesIn(["client"])].flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code), "DialogFacts").some((f) => f.attributes.has("stacked")) ? [file] : [],
+  );
+  assert.deepEqual(stacked, ["client/box-files-screen.tsx"]);
 });
 
 test("L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it", () => {

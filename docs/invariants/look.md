@@ -757,7 +757,7 @@ A row's title has at most 40 characters and its quiet line at most 80, names som
 thought without its full stop, or two sentences each with it.
 A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
-above them.
+above them. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
@@ -781,7 +781,7 @@ what the Messages tab says under its switch; a tab drawn before them is moved to
 - In `test/look.test.ts`: "L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet
   line at most 80; one thought stands without its full stop, two sentences each with it", "L27: a dialog's facts are the
   lines of a More panel at the dialog's own edge, the label above
-  its value where the window is a phone's: no page around a dialog says so"
+  its value where the window is a phone's, as no page around a dialog says so, and above a long list of names"
 
 ### L28
 

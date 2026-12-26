@@ -584,7 +584,7 @@ function NameModal({
 function Names({ label, names, theme }: { label: string; names: readonly string[]; theme: PluginTheme }) {
   return (
     <ScrollView style={{ maxHeight: DIALOG_NAMES }} nestedScrollEnabled>
-      <DialogFacts facts={[{ label, value: namesText(names) }]} theme={theme} />
+      <DialogFacts facts={[{ label, value: namesText(names) }]} stacked theme={theme} />
     </ScrollView>
   );
 }
