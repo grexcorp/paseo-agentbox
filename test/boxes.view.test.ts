@@ -1768,7 +1768,8 @@ test("B40: a call without an answer is no refusal once the list shows that the d
     const what = JSON.stringify(asked);
     const refusal = refusalOf(new Error("Connection lost"), 1, sentNow(asked, before))!;
     const kept = new Map([["name" in asked ? asked.name : ALL_BOXES, refusal]]);
-    for (const list of [READING, FAILED, before, not]) assert.equal(withoutTaken(kept, list), kept, what);
+    const others: Known<BoxesResult>[] = [READING, FAILED, before, not];
+    for (const list of others) assert.equal(withoutTaken(kept, list), kept, what);
     for (const list of taken) assert.equal(withoutTaken(kept, list).size, 0, what);
     // A refusal the daemon gave stays, whatever the list says.
     const given = new Map([[ALL_BOXES, refusalOf({ ok: false, reason: "stopping" }, 1, sentNow(asked, before))!]]);
