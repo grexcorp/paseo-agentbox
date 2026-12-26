@@ -61,7 +61,7 @@ import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { InfoSection, List, OVER_ROW, ReadingSection, underText, type HeadAction, type ListRow } from "./list";
-import { readAgainHead } from "./read-again";
+import { readAgainHead, showAnew } from "./read-again";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
@@ -113,7 +113,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
     setChecking(true);
     setUnanswered(null);
     try {
-      queryClient.setQueryData(CLAUDE_STATUS_KEY, await check({}));
+      await showAnew(queryClient, CLAUDE_STATUS_KEY, () => check({}));
     } catch (error) {
       setUnanswered({ text: messageOf(error), at: Date.now() });
     } finally {

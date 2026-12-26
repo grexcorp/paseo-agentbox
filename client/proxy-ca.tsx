@@ -7,6 +7,7 @@ import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
 import { dayOf, proxyCaLine } from "./connection-state";
 import { RowMore, type RowLine, type RowNote } from "./list";
+import { showAnew } from "./read-again";
 import { Button, Facts, type Fact } from "./visuals";
 
 /** The proxy's CA as the plugin holds it, for what reads it again. */
@@ -55,7 +56,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTh
       setBusy(true);
       try {
         // What became of it stands in the row, also a check that failed.
-        queryClient.setQueryData(caKey(proxyUrl, caFile), await invoke(input));
+        await showAnew(queryClient, caKey(proxyUrl, caFile), () => invoke(input));
       } catch (error) {
         toast.error(messageOf(error));
       } finally {

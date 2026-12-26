@@ -107,7 +107,7 @@ const RELOADS = [
 ];
 const RELOADING: Allowed = {
   // Check Again, for what the page shows.
-  "client/read-again.ts": ["setQueryData", "invalidateQueries"],
+  "client/read-again.ts": ["setQueryData", "invalidateQueries", "refetchQueries"],
   // The agent schedules, after one is deleted (`onlySchedulesReload`).
   [SHEET_READS]: ["invalidateQueries"],
   // A project's status in its workspace, after its services changed.

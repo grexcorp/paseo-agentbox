@@ -73,10 +73,15 @@ export function oldestRead(client: QueryClient, keys: readonly QueryKey[]): numb
 
 /**
  * Whether the last read of something shown failed: the query's, or Infisical's behind the plugin's answer. What it read
- * before stays shown, so nothing jumps, and only this says that it is not as things are now.
+ * before stays shown, so nothing jumps, and only this says that it is not as things are now. `kept`: when the service
+ * list was read that the last Check Again could not read anew (`readAgain`), null for none; while that one is shown, it
+ * failed too.
  */
-export function readFailed(client: QueryClient, keys: readonly QueryKey[]): boolean {
-  return shownReads(client, keys).some(({ failed, catalog }) => failed || (catalog?.error ?? null) !== null);
+export function readFailed(client: QueryClient, keys: readonly QueryKey[], kept: number | null = null): boolean {
+  return (
+    shownReads(client, keys).some(({ failed, catalog }) => failed || (catalog?.error ?? null) !== null) ||
+    (kept !== null && kept === oldestRead(client, [CATALOG_KEY]))
+  );
 }
 
 /**
@@ -97,6 +102,32 @@ export function onReads(client: QueryClient, changed: () => void): () => void {
   return client.getQueryCache().subscribe(notifyManager.batchCalls(changed));
 }
 
+/**
+ * Shows under `queryKey` what `read` answers, a press that has the plugin read something anew, unless it no longer
+ * counts by then (`counts`). A read of the tab's own that began before is ended: its answer could only be the older one.
+ * With one that began meanwhile, answered or not, nobody can tell here which of the two answers is newer: the plugin
+ * hands out at once what it has, and an answer can be overtaken on its way. So neither is taken, and the plugin is asked
+ * once more as the tab does by itself; what it says then is newer than both. Throws what `read` or that question threw.
+ */
+export async function showAnew<T>(
+  client: QueryClient,
+  queryKey: QueryKey,
+  read: () => Promise<T>,
+  counts: () => boolean = () => true,
+): Promise<void> {
+  const queries = client.getQueryCache();
+  let meanwhile = false;
+  const end = queries.subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "fetch" && event.query === queries.find({ queryKey }))
+      meanwhile = true;
+  });
+  const answer = await read().finally(end);
+  if (!counts()) return;
+  if (meanwhile) return client.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
+  await client.cancelQueries({ queryKey, exact: true });
+  if (counts()) client.setQueryData(queryKey, answer);
+}
+
 /** The number of the latest read of the service list anew, per client; only that one is shown. */
 const latestCatalog = new WeakMap<QueryClient, number>();
 
@@ -110,10 +141,7 @@ export async function readCatalogAnew(client: QueryClient, read: () => Promise<C
   latestCatalog.set(client, mine);
   const latest = () => latestCatalog.get(client) === mine;
   try {
-    const next = await read();
-    // A tab's own read still under way may have begun earlier: its answer would take the place of this one.
-    if (latest()) await client.cancelQueries({ queryKey: CATALOG_KEY });
-    if (latest()) client.setQueryData(CATALOG_KEY, next);
+    await showAnew(client, CATALOG_KEY, read, latest);
     return null;
   } catch (error) {
     return latest() ? error : null;
@@ -121,20 +149,25 @@ export async function readCatalogAnew(client: QueryClient, read: () => Promise<C
 }
 
 /**
- * Reads every shown query under `keys` again and ends once each has answered, also one that failed (`readFailed`). The daemon answers the service list of the last minute unless asked anew (`readCatalog`); when that fails, the
- * list is asked for as the tabs do, so the query holds the error.
+ * Reads every shown query under `keys` again and ends once each has answered, also one that failed (`readFailed`). The
+ * daemon answers the service list of the last minute unless asked anew (`readCatalog`); when that fails, the list is
+ * asked for as the tabs do, so the query holds the error. The daemon may well answer that, with the list it still has:
+ * then this answers when that one was read, as it is not what the press asked for; else null.
  */
 export async function readAgain(
   client: QueryClient,
   keys: readonly QueryKey[],
   readCatalog: () => Promise<CatalogResult>,
-): Promise<void> {
+): Promise<number | null> {
+  let kept: number | null = null;
   await Promise.all(
     keys.map(async (queryKey) => {
       if (queryKey === CATALOG_KEY && (await readCatalogAnew(client, readCatalog)) === null) return;
       await client.invalidateQueries({ queryKey });
+      if (queryKey === CATALOG_KEY) kept = oldestRead(client, [CATALOG_KEY]);
     }),
   );
+  return kept;
 }
 
 /** Check Again for a screen that shows the queries under `keys`: what it says, and its press. */
@@ -143,17 +176,21 @@ export function useReadAgain(keys: readonly QueryKey[]): ReadAgainView & { press
   const getCatalog = useRpc(catalogRpc);
   const reads = useCallback((changed: () => void) => onReads(client, changed), [client]);
   const at = useSyncExternalStore(reads, () => oldestRead(client, keys));
-  const failed = useSyncExternalStore(reads, () => readFailed(client, keys));
   const [reading, setReading] = useState(false);
+  /** When the list was read that the last press could not read anew (`readAgain`). */
+  const [kept, setKept] = useState<number | null>(null);
+  const failed = useSyncExternalStore(reads, () => readFailed(client, keys, kept));
   const running = useRef(false);
   const press = () => {
     if (running.current) return;
     running.current = true;
     setReading(true);
-    void readAgain(client, keys, () => getCatalog({ refresh: true })).finally(() => {
-      running.current = false;
-      setReading(false);
-    });
+    void readAgain(client, keys, () => getCatalog({ refresh: true }))
+      .then(setKept)
+      .finally(() => {
+        running.current = false;
+        setReading(false);
+      });
   };
   return { ...readAgainView(reading, at, failed, Date.now()), press };
 }
