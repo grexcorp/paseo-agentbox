@@ -779,7 +779,7 @@ export function panelRows(
           agents === 0
             ? ended
             : byThemselves
-              ? `${without} ${agents === 1 ? "It reopens" : "They reopen"} once idle.`
+              ? `${without} ${agents === 1 ? "It gets" : "They get"} it back once idle.`
               : `${without} Reopening interrupts a running step.`,
       },
       button: { label: agents > 0 ? "Reopen Agents" : "Dismiss", act: "reopen" },
