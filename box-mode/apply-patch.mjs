@@ -17,8 +17,19 @@
 // The pieces of Paseo's code in here, quoted or changed, are from @getpaseo/server, Copyright (c) 2025-present Mohamed
 // Boudra, and stay under the Apache License 2.0; source and changes: THIRD_PARTY_NOTICES.
 import { createHash } from "node:crypto";
-import { closeSync, cpSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import {
+  closeSync,
+  cpSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
 
 const args = process.argv.slice(2);
 const listFiles = args.length === 1 && args[0] === "--files";
@@ -624,13 +635,21 @@ if (misfit) {
 }
 if (!check) {
   if (backup !== undefined) {
+    // On the disk, and whole, before it has its name, and that before Paseo's own files are written: `off` puts back
+    // what it finds there, and after a cut a file in it could be empty.
+    const onDisk = (path) => {
+      const fd = openSync(path, "r");
+      fsyncSync(fd);
+      closeSync(fd);
+    };
+    const whole = `${backup}.new`;
+    rmSync(whole, { recursive: true, force: true });
     for (const file of out.keys()) {
-      cpSync(join(root, file), join(backup, file));
-      // On the disk before Paseo's own is written: after a power cut `off` would else put an empty one back.
-      const kept = openSync(join(backup, file), "r");
-      fsyncSync(kept);
-      closeSync(kept);
+      cpSync(join(root, file), join(whole, file));
+      onDisk(join(whole, file));
     }
+    renameSync(whole, backup);
+    onDisk(dirname(backup));
   }
   // The allocator last: its sha256 stands for the whole patch, so it is patched only once every other file is.
   const files = [...out.keys()].filter((file) => file !== ALLOCATOR).concat(ALLOCATOR);

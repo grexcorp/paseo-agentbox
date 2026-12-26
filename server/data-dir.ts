@@ -257,7 +257,8 @@ const isWrittenFor = (base: string, name: string): boolean =>
 
 /**
  * The names `ownCopy` gives a copy while it is written. One job at a time goes over a box's folders; should two go over
- * the same files (projects one inside the other), one may take the other's copy, whose job then fails and changes nothing.
+ * the same files (projects one inside the other), one may take the other's copy, whose job then fails; every
+ * file keeps its content.
  */
 const COPY_BEFORE_PLACED = /^\.agentbox-[0-9a-f]{16}\.tmp$/;
 
