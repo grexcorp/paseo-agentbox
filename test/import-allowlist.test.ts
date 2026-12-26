@@ -878,6 +878,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "removeText",
       "replaced",
       "shown",
+      "sizeText",
     ],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",

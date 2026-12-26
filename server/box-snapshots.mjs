@@ -473,7 +473,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
         return [path, kind, mode, size, stamp !== "" && BigInt(stamp) < unsure ? stamp : "", of];
       });
     }
-    const id = `${new Date(began).toISOString().replace(/[-:]|\.\d+Z$/g, "")}-${randomBytes(4).toString("hex")}`;
+    const id = `${new Date(began).toISOString().slice(0, -".000Z".length).replace(/[-:]/g, "")}-${randomBytes(4).toString("hex")}`;
     const list = gzipSync(Buffer.from(JSON.stringify({ groups: out }), "latin1"), { level: 6 });
     writeWhole(listFile(id), list);
     sync();

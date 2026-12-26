@@ -295,7 +295,7 @@ test("a row has at most one button, for what comes next: Create Box where the bo
   // A running box without a preview has nothing that comes next; Files and Stop are in the opened row of every running box.
   assert.equal(button("Blog"), null);
   for (const title of ["Web shop", "Blog"]) {
-    const [files, stop] = row(view, title).buttons;
+    const [files, , stop] = row(view, title).buttons;
     const { name } = row(view, title);
     assert.deepEqual([files!.label, files!.act], ["Files", { kind: "files", name }]);
     assert.deepEqual([stop!.label, sent(stop!)], ["Stop", { action: "stop", name }]);
@@ -658,7 +658,7 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
   const ending = answer([box("web-shop", { state: "exited" })], {
     jobs: [job("web-shop", { action: "stop", state: "running", endedAt: null })],
   });
-  assert.deepEqual(offers(row(boxesView(PROJECTS, ending), "Web shop"))[0], ["Stop", false]);
+  assert.deepEqual(offers(row(boxesView(PROJECTS, ending), "Web shop"))[1], ["Stop", false]);
   // Creating a project's missing box.
   const creating = row(
     boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] })),
