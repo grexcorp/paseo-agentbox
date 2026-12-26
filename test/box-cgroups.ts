@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -14,6 +14,9 @@ export interface GroupFixture {
   ended?: number | null;
 }
 
+/** How many groups `putCgroup` took away. */
+let gone = 0;
+
 /** Where Podman says the control group of `container` stands, as with a systemd user manager. */
 export const cgroupOf = (container: string): string =>
   `/user.slice/user-1000.slice/user@1000.service/user.slice/libpod-${createHash("sha256").update(container).digest("hex")}.scope`;
@@ -26,7 +29,7 @@ export function putCgroup(root: string, container: string, group: GroupFixture |
   const folder = join(root, cgroupOf(container));
   if (group === null) {
     // Moved aside, not removed: a disk may give the number of a folder that is gone to the next one, the kernel does not.
-    if (existsSync(folder)) renameSync(folder, mkdtempSync(join(root, "gone-")));
+    if (existsSync(folder)) renameSync(folder, join(root, `gone-${gone++}`));
     return;
   }
   mkdirSync(folder, { recursive: true });
