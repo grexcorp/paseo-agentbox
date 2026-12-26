@@ -195,7 +195,7 @@ export const PASTA_TOO_OLD =
 
 /** The daemon runs in a systemd user unit without `systemd-run`: the box would lose its network at its restart (B154). */
 export const NO_SYSTEMD_RUN =
-  "systemd-run isn't on the daemon's PATH: without it the box would lose its network when Paseo restarts";
+  "systemd-run is not on the daemon's PATH: without it the box would lose its network when Paseo restarts";
 
 /**
  * Built-in way: a step of Podman ended with an exit code other than 0 (B150), so the job ended refused: the step as a
@@ -225,7 +225,10 @@ export const NO_CONTAINER = "the box is gone";
 /** An update would have taken the proxy's CA from the box (B40); the queue has it wait, so the tab never shows this. */
 export const NO_CA = "no CA for the box";
 
-/** Why a job failed or was refused otherwise than in use: a fixed text, never anything the program printed. */
+/**
+ * Why a job failed or was refused otherwise than in use: a fixed text, never anything the program printed. The file of
+ * the updates holds these texts (`server/box-updates.ts`), so none changes: a file with the old one would be no queue.
+ */
 export const BOX_JOB_FAILURES = [
   "timed out",
   "ended by a signal",

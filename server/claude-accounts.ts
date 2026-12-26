@@ -732,7 +732,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             log(
               logLine`agent ${outside(agentId)} could go on with Claude account ${outside(account)} but could not be opened again and told to: ${failure(outcome.error)}`,
             );
-            notify(`resume:${agentId}:${waiting.since}`, notifications.resumeFailed(label(account)), agentId);
+            notify(
+              `resume:${agentId}:${waiting.since}`,
+              newOverride
+                ? notifications.moveFailed(label(newOverride.from), label(account))
+                : notifications.resumeFailed(label(account)),
+              agentId,
+            );
             continue;
           }
           log(logLine`agent ${outside(agentId)} goes on with Claude account ${outside(account)}`);

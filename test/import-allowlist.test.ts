@@ -1387,6 +1387,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/claude-texts.ts": [
       "ADD_ACCOUNT",
       "CHECK_EVERY",
+      "FOR_AN_AGENT",
       "GOES_ON_BY_ITSELF",
       "MOVED_AT_MOST",
       "checkErrorShort",

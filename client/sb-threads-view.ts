@@ -55,7 +55,7 @@ export const THREADS_TEXTS = {
       'it marks its answer done, if its route has "Archive when done" on.',
     senders:
       'A thread\'s line says "sender archived" or "sender gone" when the agent that sent the message is archived or no ' +
-      'longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
+      'longer exists; replies to it are then dropped. "Sender unknown": it couldn\'t be read just now.',
   },
   /** The Messages tab's row. */
   card: {

@@ -1996,8 +1996,15 @@ test("C7: a waiting agent whose message to go on fails while nothing its resume 
     ),
     `the log says it failed: ${run.logs.join(" | ")}`,
   );
-  assert.ok(
-    run.h.notifications.some((n) => n.title === "Agent couldn't go on with Claude account Second"),
+  // It had moved for this, so the notification names both accounts, and not that the new one has room again.
+  assert.deepEqual(
+    run.h.notifications.filter((n) => /couldn't go on/.test(n.title)).map(({ title, body }) => [title, body]),
+    [
+      [
+        "Agent couldn't go on with Claude account Second",
+        "Personal is at its limit, so the agent was moved to Second, but it couldn't be opened again and told to go on: open it and send a message.",
+      ],
+    ],
     "the failure is told",
   );
   assert.ok(

@@ -14,6 +14,7 @@ import {
 import {
   CHECK_EVERY,
   checkErrorShort,
+  FOR_AN_AGENT,
   GOES_ON_BY_ITSELF,
   MOVED_AT_MOST,
   tokenText,
@@ -265,7 +266,7 @@ export const accountsInfo = (timed: boolean): readonly string[] => [
   "Each account is a Claude subscription your gateway knows by name. The gateway holds its login; the plugin holds no token.",
   "An agent that opens gets its project's own account, else the active one. A running agent keeps its account until it is opened again.",
   `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV} and sets the account's way through the gateway in its box.`,
-  `${timed ? `Every ${CHECK_EVERY}` : "When you ask for a check,"} the plugin sends each account the smallest possible question and reads only the limits from the answer: the share used and when it resets. It keeps these numbers, never a question or an answer.`,
+  `${timed ? `Every ${CHECK_EVERY} the plugin sends each account` : `When you ask for a check, and ${FOR_AN_AGENT}, the plugin sends an account`} the smallest possible question and reads only the limits from the answer: the share used and when it resets. It keeps these numbers, never a question or an answer.`,
 ];
 
 /** The last row of the accounts' list, which opens the field for a new account's name. */
@@ -475,7 +476,7 @@ export const AT_THE_LIMIT_INFO: readonly string[] = [
   "When an agent stops because its account is at the limit, the plugin moves it to the account that lasts longest, opens it again and tells it to go on. The conversation stays; the first answer after the move takes a little longer.",
   "An agent that opens while its account is at the limit gets the account that lasts longest instead.",
   `${MOVED_AT_MOST} When every account is at its limit, nothing moves, and a notice says when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.`,
-  `Accounts with Can be chosen automatically off are never chosen. The last ${MOVES_SHOWN} moves are listed here. Each is also sent as a notification, unless you changed a setting, wrote to the agent or closed it meanwhile.`,
+  `Accounts with Can be chosen automatically off are never chosen. The last ${MOVES_SHOWN} moves are listed here. Each is also sent as a notification, unless meanwhile you changed a setting, wrote to the agent or closed it, or the plugin stopped.`,
 ];
 
 /** The switches the tab lists, the last ones, newest first as the daemon answers them. */
@@ -587,7 +588,7 @@ export function gatewayView(settings: ClaudeSettings): {
         ? "Nothing to check before you add an account"
         : settings.probe
           ? `Usage is checked every ${CHECK_EVERY}`
-          : "Usage is checked only when you ask for it",
+          : `Usage is checked when you ask for it, and ${FOR_AN_AGENT}`,
   };
 }
 

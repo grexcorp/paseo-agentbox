@@ -124,7 +124,8 @@ reset. Until the account is checked again it counts as not checked, and an agent
 fresh check first, 5 seconds at most. There is no shorter fixed interval: every check is a real request.
 Paseo's usage list shows what the last check found, and checks an account itself only when that check is
 older than 10 minutes, so opening the list now and then adds no checks while the timer runs. With the timed checks off,
-the plugin's texts name *Check Again* and that list for the next check, not a time.
+an account is still checked when an agent may be at a limit (as it opens after one ended, once it stopped, and while one waits
+for an account); the plugin's texts then name that and *Check Again* for the next check, not a time.
 
 | What the check gets | What the plugin says |
 |---|---|
@@ -174,7 +175,7 @@ one whose token ends within 7 days.
   it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
   which, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
-  (a settings change, a message to the agent, closing or archiving it) is only in *Recent switches*: no
+  (a settings change, a message to the agent, closing or archiving it, the plugin's stop) is only in *Recent switches*: no
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
   move off. No text of the agent is kept.
 - **Off:** at the limit a notification says how long until the account is free again and which other account
