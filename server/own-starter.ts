@@ -785,7 +785,7 @@ if (options.servicePort !== null) {
   if (own === undefined) say("noPreview");
   else if ([own, ...(box.Labels[MORE_PREVIEW_PORTS_LABEL] ?? "").split(",")].includes(String(port))) sessionEnv.HOST = "0.0.0.0";
   else {
-    const ofBox = ({ Labels }) => Labels[PREVIEW_PORT_LABEL] === String(port);
+    const ofBox = (entry) => entry?.Labels?.[PREVIEW_PORT_LABEL] === String(port);
     if (PREVIEW_RANGES.some(({ first, last }) => port >= first && port <= last) || boxes.some(ofBox)) fail("previewPort");
     const program = RELAY_PROGRAM + "\\nserviceRelayInBox(" + port + ", process, setInterval);";
     const NOTE_SCRIPT = 'echo $$ > "$1"; shift; exec "$@"';

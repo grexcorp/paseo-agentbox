@@ -241,7 +241,8 @@ if (gated && read(`podman-${args[0]}-gate`) !== null)
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run="))) {
   const run = args.find((a) => a.startsWith("label=paseo-agentbox.run=")).split("=")[2];
-  for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);
+  if (failing("made")) process.exitCode = 125;
+  else for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);
 } else if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.box="))) {
   const box = args.find((a) => a.startsWith("label=paseo-agentbox.box=")).split("=")[2];
   const names = [`paseo-agentbox-${box}`, `paseo-agentbox-${box}.old`];

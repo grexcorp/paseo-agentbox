@@ -171,7 +171,7 @@ user's Git configuration only `user.name` and `user.email` go into the box, neve
 helpers, includes or addresses with
 tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
 port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded into that box alone, and never one that is
-taken, another box's [preview port](setup.md#built-in-boxes) or one kept for a new box (invariant OS12).
+taken, the [preview port](setup.md#built-in-boxes) of another box that has a container or one kept for a new box (invariant OS12).
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
 `git config --global`, so the plugin never writes from the host into a home the box's user has had (invariant B30).

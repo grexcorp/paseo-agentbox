@@ -1795,6 +1795,37 @@ test("B231 B27: Create Box gives up after ten preview ports other programs hold,
   assert.equal(portOf(w, "web"), 27509);
 });
 
+test("B231 B27: a box that never ran gets the next preview port also at a later Create Box; one that ran keeps its own", async () => {
+  const w = world();
+  w.project("web");
+  const create = () => w.act({ action: "new", name: "web", project: "prj_web" });
+  const [held, refuses] = [join(w.run, "podman-taken-ports"), join(w.run, "podman-run-refuses")];
+  // The first try fails for something else, which leaves the record; then another program takes the port.
+  writeFileSync(refuses, "Error: no space left on device\n");
+  assert.equal((await create()).state, "refused");
+  assert.equal(portOf(w, "web"), 27500);
+  rmSync(refuses);
+  writeFileSync(held, "27500\n");
+  assert.equal((await create()).state, "done", w.logs.join("\n"));
+  const record = readFileSync(w.record("web"), "utf8");
+  assert.deepEqual([portOf(w, "web"), record.includes("made")], [27501, false]);
+  await w.act({ action: "rm", name: "web" });
+  writeFileSync(held, "27501\n");
+  const kept = await create();
+  assert.deepEqual([kept.state, kept.reason, kept.port], ["failed", PREVIEW_PORT_TAKEN, 27501]);
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+});
+
+test("B231 B27: a refused try whose container can't be removed is the last one, and the job names the port", async () => {
+  const w = world();
+  w.project("web");
+  writeFileSync(join(w.run, "podman-taken-ports"), "27500\n");
+  writeFileSync(join(w.run, "podman-fail"), "made\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, 27500]);
+  assert.equal(portOf(w, "web"), 27500);
+});
+
 test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and while another program holds it, and no new box gets a port that goes with it", async () => {
   const w = world(undefined, undefined, false, { previews: () => 5 });
   for (const name of ["old", "web", "api"]) w.project(name);

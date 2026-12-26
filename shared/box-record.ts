@@ -87,6 +87,11 @@ export interface BoxRecord {
    * *Set Up Again*; null when it mounts none.
    */
   worktrees: string | null;
+  /**
+   * Only as `false`: no container of the box ever ran, so nobody knows its preview address and its port may still change
+   * (`BuiltInBoxes.makeBox`). Every other record names none, one of an earlier version too.
+   */
+  made?: false;
 }
 
 /** The record of the box `name` in the text of its file, or null when it is not one. Pure. */
@@ -98,12 +103,12 @@ export function parseBoxRecord(text: string, name: string): BoxRecord | null {
     return null;
   }
   if (typeof raw !== "object" || raw === null) return null;
-  const { port, project, worktrees = null } = raw;
+  const { port, project, worktrees = null, made } = raw;
   if (typeof port !== "number" || !isFirstPreviewPort(port)) return null;
   if (typeof project !== "string" && !(project === null && name === NO_BOX)) return null;
   // A record from before worktrees were mounted names none.
   if (worktrees !== null && (typeof worktrees !== "string" || project === null)) return null;
-  return { port, project, worktrees };
+  return { port, project, worktrees, ...(made === false ? { made } : {}) };
 }
 
 /** `record` as its file holds it. Pure. */

@@ -496,8 +496,9 @@ name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first).
-That last one ends a new box's job only after `PORT_TRIES` ports: each refused try's container goes, a log line names both ports,
-and the next port no box has is tried, as nobody knows the address of a box that was never made (B231). After any other refusal than the taken name the
+That last one ends the job of a box that never ran (`made` false in its record) only after `PORT_TRIES` ports: each refused
+try's container goes, a log line names both ports, and the next port no box has is tried, as nobody knows that box's address yet
+(B231). A refused try whose container could not be removed is the last one. After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID of that one run and removed by its id,
 so no container another run made ever goes (B168). A job that ends `refused`
 for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
@@ -518,6 +519,8 @@ without a log line and an action fails as *could not start*.
   box's own record, and nothing Podman printed reaches job or log"
 - "B231 B27: Create Box makes a new box with the next preview port while another program holds one of its own, also a
   further one, and leaves nothing of the refused tries"
+- "B231 B27: a box that never ran gets the next preview port also at a later Create Box; one that ran keeps its own"
+- "B231 B27: a refused try whose container can't be removed is the last one, and the job names the port"
 - "B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works
   once that is free"
 - "B27: a refused run removes only the container it made: one of the same name stays, also when Podman's words for a
@@ -696,7 +699,7 @@ most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
 preview port (the
 box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, from an earlier version, of `OLDER_PREVIEW_PORTS`;
 else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
-outside both ranges counts as none; a box with a record keeps its port also while another program holds it), the home
+outside both ranges counts as none; a box that ran once keeps its port also while another program holds it), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
