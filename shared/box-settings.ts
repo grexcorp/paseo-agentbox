@@ -3,12 +3,13 @@ import { z } from "zod";
 import { idleHoursSchema, keepRunningSchema } from "./box-idle";
 import { boxMemorySchema, DEFAULT_BOX_MEMORY, ownMemorySchema } from "./box-memory";
 import { PREVIEWS_MAX } from "./box-record";
+import { SNAPSHOT_LIMITS_GB } from "./box-snapshots";
 
 /*
  * What the owner chooses for the built-in boxes: a settings document of its own, which the Boxes tab writes and the
  * daemon reads each time it makes a box's container (*Create Box*, *Set Up Again*, a missing box's next start),
- * before each weekly update and at each look at the running boxes' memory (`server/box-memory.ts`) or at the boxes nothing runs
- * in (`server/box-idle.ts`). Paseo's daemon checks it with this schema, whatever an app sends.
+ * before each weekly update and each snapshot, and at each look at the running boxes' memory (`server/box-memory.ts`) or
+ * at the boxes nothing runs in (`server/box-idle.ts`). Paseo's daemon checks it with this schema, whatever an app sends.
  */
 
 export const boxSettingsSchema = z.object({
@@ -19,6 +20,9 @@ export const boxSettingsSchema = z.object({
   /** How much memory a box may use, in GB, and the boxes with a limit of their own; not in a document from before them. */
   memory: boxMemorySchema.default(DEFAULT_BOX_MEMORY),
   ownMemory: ownMemorySchema.default({}),
+  /** Whether snapshots are taken by themselves while agents work (`server/snapshots.ts`), and what a box's may take. */
+  snapshots: z.enum(["off", "on"]).default("off"),
+  snapshotGb: z.union(SNAPSHOT_LIMITS_GB.map((gb) => z.literal(gb))).default(2),
   /** After how many hours without a session a box is stopped, 0 never, and the boxes that run on; not in one from before them. */
   idleHours: idleHoursSchema.default(0),
   keepRunning: keepRunningSchema.default({}),

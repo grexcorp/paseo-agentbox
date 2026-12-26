@@ -62,7 +62,8 @@
   ([The Connections page](#the-connections-page)).
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
-  the files of each running box ([The files of a box](#the-files-of-a-box)). See [Setup](setup.md#boxes).
+  the files of each running box ([The files of a box](#the-files-of-a-box)) and snapshots of its folders
+  ([The snapshots of a box](#the-snapshots-of-a-box)). See [Setup](setup.md#boxes).
 - **Resources:** a screen with the memory and the processor time the host and each running box use, live
   ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
@@ -352,10 +353,10 @@ project's, how to get the update, what it waits for, and when and why the last o
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
-([The files of a box](#the-files-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
+([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
-*Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
+*Also delete the box's chats and settings* is the only way the tab deletes them, and the box's snapshots with them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
 
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
@@ -389,6 +390,11 @@ running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a del
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
 read the document nothing runs.
+
+*Snapshots of the boxes* (`snapshots` in the same document: `off`, unless set, or `on`) takes a
+[snapshot](#the-snapshots-of-a-box) of each box in which agents work, one an hour. *Hourly* is saved once its dialog is
+confirmed, *Off* at once; the snapshots there are stay. *Space for snapshots per box* (`snapshotGb`: 1, 2, 5 or 10 GB, 2 unless set)
+is what all snapshots of one box may take together, also those you take.
 
 ### Plain text
 
@@ -463,6 +469,11 @@ instead, never a clear.
 - `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
   beside those of another answer where they count up (every field: `shared/resources.ts`).
 
+- `agentbox.snapshots`, input `{ box }`: the box's snapshots, what they take, what is being done with them, and how the last
+  job ended. `agentbox.snapshots.do` begins a job and answers at once: `read`, `take`, `compare` or `restore` (with a
+  snapshot's `id`, `restore` also with the `groups` to restore) or `remove` (with `ids`). Every field, and why a job is
+  refused (`SNAPSHOT_REFUSALS`): `shared/box-snapshots.ts`.
+
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
 ## The files of a box
@@ -499,6 +510,31 @@ answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: 
 `agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
 (deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
 (a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
+
+## The snapshots of a box
+
+*Snapshots* in the opened row of a project's box, also of a stopped one, opens a screen of its own. A snapshot is a copy of the
+project folder, the project's worktrees and the box's chats as they are in that moment, kept outside the box. With one you get
+back what an agent deleted or changed by mistake.
+
+- **Above the list** stands how many there are, what they take of the space they may, and *Take Snapshot*. Opened, the row
+  says what a snapshot holds and which ones stay.
+- **Each snapshot** says when it was taken and why (by you, by itself, or right before a restore), and opened, how many files it
+  holds, what it takes that no older one has, and what was left out.
+- **Restore…** looks what has changed since and shows it per folder: the project folder, each worktree and the chats, with
+  how many files go back, come back and are removed. You choose which; the project folder is chosen to begin with. A snapshot
+  of now is taken first, so a restore can be undone with it. Of the chats only missing ones come back.
+- **Delete…** deletes that one, after a question.
+- **By themselves:** with *Snapshots of the boxes* on ([The boxes' settings](#the-boxes-settings)) one is taken every hour while agents work in
+  the box and something changed. The latest 6 stay and the last one of each of 7 days, as far as the space goes. Yours stay
+  until you delete them, at most 10.
+
+The space counts what the snapshots really take: a file that did not change is stored once for all of them, packed. The first one of
+a project takes about as much as its files packed, a later one only what changed. When the space is full, the oldest taken by
+themselves go, but never the newest three; if the new one still doesn't fit, it isn't taken, and the screen says so. None is taken with less than 5 GB
+free on the disk.
+
+What they don't do: [Limits](limits.md#snapshots-of-a-box). Why they are built this way: [Security](security.md#box-snapshots).
 
 ## The Resources screen
 

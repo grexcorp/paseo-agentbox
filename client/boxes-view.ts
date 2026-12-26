@@ -38,6 +38,7 @@ import { dayClock, yearClock } from "./clock";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { LeadTone, RowLine } from "./list";
+import { SNAPSHOTS_TEXTS } from "./snapshots-view";
 import {
   boxLine,
   boxListState,
@@ -186,6 +187,8 @@ export type RowAct =
   | { kind: "force"; action: Forceable; name: string }
   /** The Files screen of the box (client/box-files-screen.tsx). */
   | { kind: "files"; name: string }
+  /** The Snapshots screen of the box (client/snapshots-screen.tsx). */
+  | { kind: "snapshots"; name: string }
   /** *Update All*'s dialog. */
   | { kind: "updateAll" }
   /** Asks the updates for something that takes no dialog: to end the waiting of a box or of all. */
@@ -635,6 +638,7 @@ function boxRow(
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
   const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
+  const snapshots: RowButton = { label: SNAPSHOTS_TEXTS.open, act: free({ kind: "snapshots", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
   const whenIdle = set === null || box === null || !acts ? null : idleLine(set.saved, stopped, name);
@@ -684,6 +688,8 @@ function boxRow(
       ...further,
       // Its files are the box's to give, so only while it runs.
       ...(running && acts ? [files] : []),
+      // The shared box has no project folder to take one of.
+      ...(box !== null && acts && name !== NO_BOX ? [snapshots] : []),
       ...states,
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),

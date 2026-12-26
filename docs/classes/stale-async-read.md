@@ -63,6 +63,10 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
 
 - S1, S1-known, S1-strict, S1-handout, S1-over, S2, S2-latest, S3, S3-asked (session model,
   `test/session.model.test.ts`)
+- A session fetched before agents are opened again, for a service assigned meanwhile: "S1-over: no agent is reopened
+  while Infisical gives no session with a service assigned meanwhile" (`test/plugin.test.ts`), "S11: an agent whose
+  session still works keeps it while Infisical gives none with a service assigned meanwhile"
+  (`test/rejected-sessions.test.ts`)
 - H1-H4 (`test/host-lock.test.ts`)
 - D1-D3 (`test/draft.test.ts`)
 - "a login never sends a client ID and secret that were not stored together, wherever a save lands" in

@@ -448,10 +448,11 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The screens whose More panels the check reads: Boxes, a box's files, Connections, Scheduled runs, Messages and the threads screen. */
+/** The screens whose More panels the check reads: Boxes, a box's files and snapshots, Connections, Scheduled runs, Messages and the threads screen. */
 const MORE_SCREENS = [
   "client/boxes-screen.tsx",
   "client/box-files-screen.tsx",
+  "client/snapshots-screen.tsx",
   "client/connections-page.tsx",
   "client/sb-runs-screen.tsx",
   "client/sb-messages-screen.tsx",

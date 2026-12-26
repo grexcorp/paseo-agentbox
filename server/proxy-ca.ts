@@ -1,5 +1,5 @@
 import { X509Certificate } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaAnswer } from "../shared/rpc";
@@ -132,6 +132,11 @@ function normalize(proxyUrl: string): string {
  */
 export class ProxyCaStore {
   readonly pemPath: string;
+  /**
+   * Whether the stored file is known to be the CA from before the one its proxy handed out last (`load`), so a launch
+   * waits for the fetch under way as it does while none is stored.
+   */
+  behind = false;
   private readonly statePath: string;
   private state: StoredCa | null = null;
   private error: { proxyUrl: string; message: LogText } | null = null;
@@ -165,10 +170,29 @@ export class ProxyCaStore {
       const raw = JSON.parse(await readFile(this.statePath, "utf8")) as Partial<StoredCa>;
       const pem = await readFile(this.pemPath, "utf8");
       const cert = new X509Certificate(pem);
-      if (typeof raw.proxyUrl !== "string" || `SHA256:${cert.fingerprint256}` !== raw.fingerprint) return;
+      const fingerprint = `SHA256:${cert.fingerprint256}`;
+      if (typeof raw.proxyUrl !== "string") return;
+      if (fingerprint !== raw.fingerprint && fingerprint === raw.previousFingerprint) {
+        // The record of a changed CA landed and its file did not: launches still have the one from before. The changed one
+        // is fetched again at once, and then told as changed.
+        const fetchedAt = (await stat(this.pemPath)).mtime.toISOString();
+        const validTo = new Date(cert.validTo).toISOString();
+        this.state = {
+          proxyUrl: raw.proxyUrl,
+          fingerprint,
+          validTo,
+          fetchedAt,
+          changedAt: null,
+          previousFingerprint: null,
+        };
+        this.failedAt.set(raw.proxyUrl, 0);
+        this.behind = true;
+        return;
+      }
+      if (fingerprint !== raw.fingerprint) return;
       this.state = {
         proxyUrl: raw.proxyUrl,
-        fingerprint: raw.fingerprint,
+        fingerprint,
         validTo: typeof raw.validTo === "string" ? raw.validTo : new Date(cert.validTo).toISOString(),
         fetchedAt: typeof raw.fetchedAt === "string" ? raw.fetchedAt : new Date(0).toISOString(),
         changedAt: typeof raw.changedAt === "string" ? raw.changedAt : null,
@@ -263,6 +287,7 @@ export class ProxyCaStore {
         throw error;
       });
       this.state = record;
+      this.behind = false;
       if (message) this.log(message);
       if (this.error?.proxyUrl === url) this.error = null;
       this.failedAt.delete(url);

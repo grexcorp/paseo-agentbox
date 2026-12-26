@@ -214,7 +214,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const now = (): number => lifetime.time.wall().getTime();
   const probe =
     deps.probe ?? ((url: string, signal?: AbortSignal, model?: string) => realProbe(url, signal, fetch, model));
-  const store = new ClaudeStore(deps.data, log);
+  const store = new ClaudeStore(deps.data, log, (ms, task) => void lifetime.later(ms, task));
   const handle = host.registerSettings(claudeSettingsDefinition);
   let settings: ClaudeSettings = DEFAULT_CLAUDE_SETTINGS;
   /** Counts the changes of the gateway address, so one that is taken back counts too. */

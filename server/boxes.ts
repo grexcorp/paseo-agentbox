@@ -11,10 +11,18 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
-import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
+import {
+  CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
+  creationMark,
+  markMissing,
+  networkLost,
+  sessionHolds,
+} from "./box-lock";
 import { BoxIdle } from "./box-idle";
 import { BoxMemoryLimits } from "./box-memory";
 import { BoxResources } from "./box-resources";
+import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
@@ -55,6 +63,7 @@ export {
 } from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
 export type { BoxImage } from "./box-image";
+export type { SnapshotSettings } from "./snapshots";
 export {
   BOX_HOME,
   BOX_USER,
@@ -88,6 +97,8 @@ export interface BoxesOptions {
   cgroups?: string | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
+  /** Whether snapshots are taken by themselves and what they may take, as saved now; null while that can't be read. */
+  snapshots?: (() => Promise<SnapshotSettings | null>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Asks npm for the newest tools (B42); without, npm is never asked. */
@@ -122,6 +133,9 @@ export type StartRefusal =
   | "notCreated"
   | "imageFailed"
   | "buildNotAllowed";
+
+/** What a start for a git command of the app is called (`Launches.appGit`): it is no agent's work. */
+export const APP_GIT = "app git";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -176,6 +190,8 @@ export class Boxes {
   readonly image: BoxImage;
   /** The files in a box, for the Files screen (B43). */
   readonly files: BoxFiles;
+  /** The boxes' snapshots (B46). */
+  readonly snapshots: BoxSnapshots;
   private readonly tools: NewestTools | undefined;
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
@@ -226,6 +242,7 @@ export class Boxes {
         return chosen === null ? DEFAULT_BOX_MEMORY : memoryOf(chosen, name);
       },
       endBackground: options.endBackground,
+      dropSnapshots: (name, drop) => this.snapshots.drop(name, drop),
       log,
       own,
     });
@@ -234,6 +251,15 @@ export class Boxes {
       record: (name) => this.builtIn.record(name),
       used: (name) => this.idle.used(name),
       log,
+    });
+    this.snapshots = new BoxSnapshots({
+      command,
+      folders: (name) => this.builtIn.snapshotFolders(name),
+      inUse: () => this.inUse(),
+      settings: options.snapshots ?? (async () => null),
+      lifetime,
+      log,
+      ...timing,
     });
     this.actions = new BoxActions({
       command,
@@ -372,6 +398,7 @@ export class Boxes {
     await this.idle.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
+    await this.snapshots.settled();
     // What the ended actions left to the queue; boxes it updates next are not waited for.
     await this.updates.settled();
     // Last: an ended action has the old images go.
@@ -389,6 +416,14 @@ export class Boxes {
       !(await this.builtIn.hasRecord(name)) ||
       (await creationMark(boxStateFolder(this.options.data, name))) === "missing"
     );
+  }
+
+  /** The boxes that run and that a session holds now; none without a list. Never throws. */
+  private async inUse(): Promise<string[]> {
+    const { boxes } = await this.source.read();
+    const running = boxes.filter((box) => box.state === "running").map((box) => box.name);
+    const held = await Promise.all(running.map((name) => sessionHolds(boxStateFolder(this.options.data, name))));
+    return running.filter((_, i) => held[i]?.kind === "inUse");
   }
 
   /** Runs `work`, a fetch Paseo makes by itself in the box `name`: it does not keep an idle box from its stop. */
@@ -540,6 +575,8 @@ export class Boxes {
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
     // The start may start the box, which has its limit of before then.
     this.memory.soon();
+    // An agent goes to work: a snapshot of how it finds the box, when they are taken by themselves. The start never waits.
+    if (folder !== null && !start.forFile && hook !== APP_GIT) this.snapshots.begun(box);
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
   }
 }

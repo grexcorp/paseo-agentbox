@@ -86,6 +86,8 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  podmanDropSnapshotsArgv,
+  NO_SUCH_VOLUME,
   podmanEndProgramsArgv,
   mountsCa,
   PROGRAMS_END_MS,
@@ -96,6 +98,7 @@ import {
   podmanRemoveHomeArgv,
   podmanRightsArgv,
   podmanRmArgv,
+  podmanRmSnapshotsArgv,
   podmanRunArgv,
   podmanMadeByArgv,
   podmanRmMadeArgv,
@@ -104,6 +107,7 @@ import {
   type BoxSetup,
   type PodmanArgv,
   type ReadOnlyMount,
+  type SnapshotFolders,
 } from "./podman-boxes";
 import { wallMs } from "./time";
 
@@ -188,6 +192,8 @@ export interface BuiltInBoxesOptions {
   memory?: ((name: string) => Promise<BoxMemory>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
   endBackground?: ((name: string) => Promise<void>) | undefined;
+  /** Runs `drop`, which removes the box `name`'s snapshots, so that nothing makes them again (`BoxSnapshots.drop`). */
+  dropSnapshots?: (name: string, drop: () => Promise<BoxOutcome | null>) => Promise<BoxOutcome | null>;
   /** Replaces `LOOK_AGAIN_MS`, for tests. */
   lookAgainMs?: number;
   /** Replaces `SESSIONS_GONE_MS`, for tests. */
@@ -1829,8 +1835,8 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Removes the box `name`: its container, also one a *Set Up Again* put aside; with `withData` also its home (in box mode the one it had outside it
-   * too), its history links and its preview port.
+   * Removes the box `name`: its container, also one a *Set Up Again* put aside; with `withData` also its snapshots, its
+   * home (in box mode the one it had outside it too), its history links and its preview port.
    * The project folder stays. Never throws.
    */
   async remove(name: string, withData: boolean, timeoutMs: number): Promise<BoxOutcome> {
@@ -1861,6 +1867,11 @@ export class BuiltInBoxes {
       await data.remove(this.swapPath(name));
       return done();
     }
+    const drop = () => this.removeSnapshots(name, left);
+    const dropped = await left.wait(() => this.options.dropSnapshots?.(name, drop) ?? drop(), {
+      resolve: timedOut(left),
+    });
+    if (dropped !== null) return dropped;
     const home = this.homePath(name);
     if (this.boxMode) {
       // The daemon owns the home: it removes it itself, following no link (and the data root follows none either). The
@@ -1910,6 +1921,36 @@ export class BuiltInBoxes {
       };
     }
     return done();
+  }
+
+  /**
+   * Removes the volume with the box's snapshots; a box that never had any has none. A container left at them goes first,
+   * but not one that runs, from before a restart of the daemon: it may be bringing a snapshot back, and is refused.
+   */
+  private async removeSnapshots(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    await this.exit(podmanRmSnapshotsArgv(name), left);
+    const ended = await this.exit(podmanDropSnapshotsArgv(name), left);
+    if ("kind" in ended) return ended;
+    return ended.code === 0 || ended.code === NO_SUCH_VOLUME ? null : refused("removeSnapshots", ended);
+  }
+
+  /**
+   * The folders the box `name`'s snapshots are of (B46), each checked now as for a new container of the box: its project
+   * folder, its home, and the worktrees folder its record names, null when a box may not mount that one now. Null for a
+   * box without a record or a project, a text for why its folders may not be mounted. Never throws.
+   */
+  async snapshotFolders(name: string): Promise<SnapshotFolders | LogText | null> {
+    const record = await this.record(name);
+    if (record === null || record.project === null) return null;
+    const { project } = record;
+    for (const why of [await this.projectFolder(name, project), await this.boxHomesProblem()])
+      if (why !== null && "kind" in why && why.kind === "failed") return why.reason;
+    const home = this.homePath(name);
+    if (!(await isFolder(home))) return homeNoFolder.reason;
+    const checked = record.worktrees === null ? null : await this.worktreesCheck(name, project);
+    const same = checked !== null && "folder" in checked && checked.folder === record.worktrees;
+    const worktrees = same && (await isFolder(checked.folder)) ? checked.folder : null;
+    return { project, worktrees, home };
   }
 
   /**
@@ -2466,6 +2507,14 @@ export class BuiltInBoxes {
 function isFile(path: string): Promise<boolean> {
   return stat(path).then(
     (st) => st.isFile(),
+    () => false,
+  );
+}
+
+/** Whether `path` is a folder, itself and not through a link; what stands above it was checked before. Never throws. */
+async function isFolder(path: string): Promise<boolean> {
+  return lstat(path).then(
+    (st) => st.isDirectory(),
     () => false,
   );
 }

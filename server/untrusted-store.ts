@@ -13,6 +13,8 @@ import { errorText, RpcError } from "./stop";
 export class UntrustedStore {
   private readonly path: string;
   private readonly ids = new Set<string>();
+  /** The workspace the record is being written without: still listed until that write landed. */
+  private allowing: string | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   /** Why the record could not be read; null once it was read or found missing. */
   private loadError: LogText | null = logLine`not read yet`;
@@ -57,11 +59,16 @@ export class UntrustedStore {
   }
 
   has(id: string): boolean {
-    return this.ids.has(id);
+    return this.ids.has(id) || this.allowing === id;
   }
 
   add(id: string): Promise<void> {
     this.ids.add(id);
+    return this.save();
+  }
+
+  /** Writes the record as it is listed here, so the file holds also what an earlier write that failed left out. */
+  rewrite(): Promise<void> {
     return this.save();
   }
 
@@ -76,17 +83,22 @@ export class UntrustedStore {
     await this.chain;
   }
 
-  /** Writes the record; without the workspace `allowed`, if listed, which is listed here again when that fails. */
+  /** Writes the record; without the workspace `allowed`, if listed, which stays listed here when that fails. */
   private save(allowed?: string): Promise<void> {
     const next = this.chain.then(async () => {
       // Writing before the record was read would drop the workspaces it holds.
       await this.ready();
-      if (allowed !== undefined && !this.ids.delete(allowed)) return;
+      if (allowed !== undefined) {
+        if (!this.ids.delete(allowed)) return;
+        this.allowing = allowed;
+      }
       try {
         await this.folder.write(this.path, JSON.stringify([...this.ids].sort()) + "\n", 0o600);
       } catch (error) {
         if (allowed !== undefined) this.ids.add(allowed);
         throw error;
+      } finally {
+        this.allowing = null;
       }
     });
     this.chain = next.catch(() => undefined);

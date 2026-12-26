@@ -53,7 +53,12 @@ import { propertyOptions } from "./property";
  *
  * Since adding a service no longer ends a session, events also add one entry to a project's (random entries seldom hold
  * all the ones before), and half the runs start with a session in use in each project, so S1-over sees sessions that go
- * on: with the events alone, few launches got through their box and to a session before the last event.
+ * on.
+ *
+ * Every launch runs programs (the stand-in for Podman) before it asks for its session. The model waits for them before the
+ * next event (`World.quiet`), as it does for files; else the events had passed before most runs had a session at all, and
+ * the invariants held over nothing. `LEAST_SHARE` keeps count of that. Answers of Infisical get lost mostly where it
+ * matters: an event can lose only those to a new session or a revocation, which few of all answers are.
  */
 
 const params = propertyOptions({ seed: 20261203, numRuns: 400 });
@@ -167,13 +172,14 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({ t: fc.constant("trust" as const), ws: fc.constantFrom("wsU0", ...CREATED_WS) }),
   },
   {
-    weight: 1,
+    weight: 2,
     arbitrary: fc.record({
       t: fc.constant("glitch" as const),
       mock: fc.constantFrom("A" as const, "B" as const),
       n: fc.integer({ min: 1, max: 3 }),
       // The request goes through, the answer is lost: a session may exist that the plugin does not know.
       lost: fc.boolean(),
+      changes: fc.boolean(),
     }),
   },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("status" as const), project: fc.constantFrom(...PROJECTS) }) },
@@ -192,10 +198,39 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
 
 const eventsArb = fc.array(eventArb, { minLength: 1, maxLength: 24, size: "max" });
 
-async function property(which: Set<Invariant>, options: Partial<fc.Parameters<unknown>> = {}) {
+/**
+ * In what share of the runs each invariant has something to check at the least (`World.tried`): about half of what 400
+ * runs came to, and less for the few that seldom do, whose number differs more from seed to seed. A change of the events
+ * or of the plugin that takes away what an invariant is about fails the model with this, where it would else go on
+ * holding over nothing.
+ */
+const LEAST_SHARE: Record<Invariant, number> = {
+  S1: 0.23,
+  "S1-known": 0.2,
+  "S1-strict": 0.07,
+  "S1-handout": 0.18,
+  "S1-stop": 0.01,
+  "S1-lost": 0.0025,
+  "S1-over": 0.09,
+  S2: 0.34,
+  "S2-latest": 0.37,
+  S3: 0.14,
+  "S3-asked": 0.14,
+  S4: 0.06,
+  "S5-renew": 0.37,
+  S6: 0.46,
+  S7: 0.02,
+};
+
+/** Runs the property and answers in how many of its runs each invariant had something to check. */
+async function property(which: Set<Invariant>): Promise<{ runs: number; tried: Map<Invariant, number> }> {
+  const tried = new Map(ALL_INVARIANTS.map((inv) => [inv, 0]));
+  let runs = 0;
   await fc.assert(
     fc.asyncProperty(configArb, eventsArb, fc.scheduler(), async (config, events, s) => {
       const { violations, world } = await runScheduled(mocks, config, events, s, which);
+      runs++;
+      for (const inv of world.tried) tried.set(inv, tried.get(inv)! + 1);
       if (violations.length > 0) {
         throw new Error(
           [
@@ -209,12 +244,21 @@ async function property(which: Set<Invariant>, options: Partial<fc.Parameters<un
         );
       }
     }),
-    { ...params, ...options },
+    params,
   );
+  return { runs, tried };
 }
 
 test("session model: S1, S2, S3, S4, S5-renew, S6 and S7 hold in full over random event sequences", async () => {
-  await property(new Set(ALL_INVARIANTS));
+  const { runs, tried } = await property(new Set(ALL_INVARIANTS));
+  // Fewer runs, set by hand, say too little about the shares.
+  if (runs < 400) return;
+  const seldom = ALL_INVARIANTS.filter((inv) => tried.get(inv)! / runs < LEAST_SHARE[inv]);
+  assert.deepEqual(
+    seldom.map((inv) => `${inv}: ${tried.get(inv)} of ${runs} runs`),
+    [],
+    "the events seldom lead to what these invariants are about, so that they hold says little",
+  );
 });
 
 // ---- The smallest cases found, as fixed examples ----
@@ -535,6 +579,46 @@ test("example: a stop that runs out of time says so", async () => {
     pacer.release(CREATE_ANSWER);
   });
   assert.deepEqual(found, []);
+});
+
+test("example: a stop that ran out of time ends the session a start still asks for afterwards", async () => {
+  // The start has not read the services yet when the plugin stops, and asks for its session once the stop's time has run out.
+  const found = await example(["S1-over", "S1"], async (w, pacer) => {
+    pacer.hold(CATALOG_ANSWER);
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await waitUntil(w, () => pacer.waiting(CATALOG_ANSWER) > 0);
+    pacer.hold(STOP_BUDGET);
+    w.run({ t: "stop", short: true }, 1);
+    const op = lastOp(w);
+    await waitUntil(w, () => pacer.waiting(STOP_BUDGET) > 0);
+    pacer.release(STOP_BUDGET);
+    await waitUntil(w, () => op.end !== null);
+    pacer.release(CATALOG_ANSWER);
+    await settleManual(w);
+    const [session] = w.sessions;
+    assert.ok(session && session.asked > op.end!, "asked for after the stop's end");
+    assert.ok(session.revoked !== null, "and ended by it all the same");
+  });
+  assert.deepEqual(found, []);
+});
+
+test("example: a stop that ended within its time is no excuse for a session asked for and revoked after it", async () => {
+  // Added by hand: the plugin asks for none by then. Before, S1-over took every stop as an excuse, however long over.
+  const found = await example(["S1-over"], async (w) => {
+    w.run({ t: "launch", kind: "agent", ws: "wsA1" }, 0);
+    await settleManual(w);
+    w.run({ t: "stop" }, 1);
+    await settleManual(w);
+    const { end } = lastOp(w);
+    const [session] = w.sessions;
+    assert.ok(session && end !== null, "the stop is over");
+    const later = { n: 2, id: "later", token: "later", asked: end + 1, created: end + 2, delivered: end + 3 };
+    w.sessions.push({ ...session, ...later, revokeAsked: end + 4, revoked: end + 5 });
+  });
+  assert.deepEqual(
+    found.map(({ inv }) => inv),
+    ["S1-over"],
+  );
 });
 
 test("example: a panel revoke does not hold up launches in other projects", async () => {

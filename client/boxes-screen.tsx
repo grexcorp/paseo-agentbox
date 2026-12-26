@@ -377,6 +377,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
     if (does.kind === "files") return nav.openFiles(does.name);
+    if (does.kind === "snapshots") return nav.openSnapshots(does.name);
     if (does.kind === "keepRunning") return void changeSettings(withKeepRunning(does.name, does.keep));
     return setDialog(does);
   };

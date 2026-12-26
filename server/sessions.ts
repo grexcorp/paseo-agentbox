@@ -403,18 +403,22 @@ export class SessionManager {
     if (!current || reach === null || !this.fits(current, connection, reach)) return "wait";
     // Exactly what the assignment reaches, however its entries are written.
     const exact = sameList(current.minted, reach);
-    // An assignment change still to come in this project's turn may revoke it; after one, a launch gets what was added.
-    if (!exact && (upToDate || state.changes > 0 || this.lacksDue(state, current, reach))) return "wait";
+    if ((upToDate && !exact) || this.startWaits(state, current, reach)) return "wait";
     // Otherwise only the catalog differs (a whole bundle gained a service): a fetch in the
     // background brings the rest for later launches.
     if (this.needsRenewal(current) || !exact) this.renew(state, projectId, projectName, lease);
     return { session: current, connection };
   }
 
-  /** The session lacks a service of the last change of the assignment (`ProjectState.due`) that is still assigned. */
-  private lacksDue(state: ProjectState, session: LiveSession, reach: readonly string[]): boolean {
+  /**
+   * Whether a start waits for another session than this one, asked for with other services than those of `reach`: an
+   * assignment change still to come in the project's turn may revoke it, or it lacks a service of the last one
+   * (`ProjectState.due`) that is still assigned.
+   */
+  private startWaits(state: ProjectState, session: LiveSession, reach: readonly string[]): boolean {
+    if (sameList(session.minted, reach)) return false;
     const due = new Set(state.due);
-    return missing(session, reach).some((name) => due.has(name));
+    return state.changes > 0 || missing(session, reach).some((name) => due.has(name));
   }
 
   /**
@@ -971,23 +975,35 @@ export class SessionManager {
   /**
    * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now. A
    * session with those services is fetched first, also where a bundle gained them in Infisical: when none can be, this
-   * throws, and the agents go on with the one they have. `lease` as for `acquire`.
+   * throws, and the agents go on with the one they have. So it does for a service assigned while that session was
+   * fetched: a reopened agent would wait for one with it too, and have no access when there is none. `lease` as for
+   * `acquire`; it ends this also while the assignment goes on changing.
    */
   async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
     const state = this.projects.get(projectId);
-    if (!state || this.agentsLacking(projectId, state).length === 0) return [];
-    await this.confirmed(projectId, state.projectName, lease, true);
-    return this.agentsLacking(projectId, state);
+    if (!state) return [];
+    for (;;) {
+      // Asked anew each time: the service may have been taken back meanwhile.
+      if (this.agentsLacking(projectId, state).length === 0) return [];
+      const granted = await this.confirmed(projectId, state.projectName, lease, true);
+      const now = this.reachNow(projectId);
+      if (!granted || !now || sameList(granted.session.minted, now.reach)) return this.agentsLacking(projectId, state);
+    }
   }
 
   /** The agents whose session is valid but lacks a service assigned since, as of now. */
   private agentsLacking(projectId: string, state: ProjectState): string[] {
+    const now = this.reachNow(projectId);
+    if (now === null) return [];
+    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), now.api, now.reach).length > 0);
+  }
+
+  /** What the assignment reaches with the connection there is now (`reach`); null without one, or before its catalog is read. */
+  private reachNow(projectId: string): { api: VaultApi; reach: string[] } | null {
     const connection = this.connection();
-    if (!connection?.vault) return [];
+    if (!connection?.vault) return null;
     const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
-    if (reach === null) return [];
-    const { api } = connection.vault;
-    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), api, reach).length > 0);
+    return reach && { api: connection.vault.api, reach };
   }
 
   /** The agents of a project of which a process runs with a session (its ID) that `which` picks. */
@@ -1020,10 +1036,17 @@ export class SessionManager {
 
   /**
    * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
-   * project has no services any more. Throws as `acquire` does, whose `lease` it takes.
+   * project has no services any more. As in `agentsBehind`, what was assigned or taken away meanwhile counts, as far as a
+   * start would fetch another session for it. Throws as `acquire` does, whose `lease` it takes.
    */
   async ready(projectId: string, lease: Lease): Promise<void> {
-    await this.confirmed(projectId, this.projects.get(projectId)?.projectName ?? null, lease, false);
+    for (;;) {
+      const state = this.projects.get(projectId);
+      const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false);
+      const now = this.reachNow(projectId);
+      if (!state || !granted || !now) return;
+      if (!holdsMore(granted.session, now.reach) && !this.startWaits(state, granted.session, now.reach)) return;
+    }
   }
 
   /** Agents of a project that run with a revoked or expired session. */

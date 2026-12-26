@@ -33,6 +33,8 @@ const overrideSchema = z.object({
 export const MODEL_HISTORY_LENGTH = 12;
 /** A model's checks are dropped once its newest is this old: no agent has used it for a while. */
 const MODEL_CHECKS_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long after a failed write of the waiting agents it is tried again. */
+export const WAITING_AGAIN_MS = 5_000;
 
 /**
  * The record kept on disk: the checks of each account, the agents moved to another account and
@@ -102,11 +104,15 @@ export class ClaudeStore {
   private gatewayUnsaved = false;
   /** Whether the last write of the waiting agents failed, so the file is older than the record here. */
   private waitingUnsaved = false;
+  /** Whether that write is to be tried again. */
+  private waitingAgain = false;
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly folder: DataFolder,
     private readonly log: (text: LogText) => void,
+    /** Runs `task` after `ms`, unless the plugin stops before (`Lifetime.later`). */
+    private readonly later: (ms: number, task: () => void) => void = () => undefined,
   ) {
     this.path = join(folder.dir, "claude-accounts.json");
     this.waitingPath = join(folder.dir, "claude-waiting.json");
@@ -294,42 +300,76 @@ export class ClaudeStore {
     if (this.waitingUnsaved) await this.saveWaiting();
   }
 
+  /** Writes the waiting agents; a write that fails is tried again (`saveWaitingAgain`). */
   private saveWaiting(): Promise<void> {
-    return this.write(this.waitingPath, () => this.waitingAgents);
+    let failedBefore = false;
+    return this.turn(
+      this.waitingPath,
+      async () => {
+        [failedBefore, this.waitingUnsaved] = [this.waitingUnsaved, true];
+        await this.put(this.waitingPath, this.waitingAgents);
+        this.waitingUnsaved = false;
+      },
+      (say) => {
+        // Said once, however often it is tried again.
+        if (!failedBefore) say();
+        this.saveWaitingAgain();
+      },
+    );
+  }
+
+  /**
+   * Writes the waiting agents again `WAITING_AGAIN_MS` after a write that failed, until one works: an agent told to go on
+   * meanwhile must not be found waiting after an end of the process without a stop.
+   */
+  private saveWaitingAgain(): void {
+    if (this.waitingAgain) return;
+    this.waitingAgain = true;
+    this.later(WAITING_AGAIN_MS, () => {
+      this.waitingAgain = false;
+      if (this.waitingUnsaved) void this.saveWaiting();
+    });
   }
 
   private save(): Promise<void> {
-    return this.write(this.path, () => this.record);
+    return this.saveChecks(this.path, () => this.record);
   }
 
   private saveModelChecks(): Promise<void> {
-    return this.write(this.modelChecksPath, () => ({ version: 1, readings: this.modelReadings }));
+    return this.saveChecks(this.modelChecksPath, () => ({ version: 1, readings: this.modelReadings }));
+  }
+
+  /** Writes a file with checks, `content()` as it is when the write's turn comes. */
+  private saveChecks(path: string, content: () => unknown): Promise<void> {
+    return this.turn(path, async () => {
+      // First, and without it no checks either: so a start can tell the ones on disk that are of another address.
+      await this.saveGateway();
+      await this.put(path, content());
+    });
   }
 
   /** Writes the address the checks are made at, unless its file holds it. Only in a turn of the writes. */
   private async saveGateway(): Promise<void> {
     while (this.gatewayUnsaved) {
       const written = this.gateway;
-      await this.folder.write(this.gatewayPath, JSON.stringify(written) + "\n", 0o600);
+      await this.put(this.gatewayPath, written);
       if (this.gateway === written) this.gatewayUnsaved = false;
     }
   }
 
-  /** Writes `content()` as it is when the write's turn comes. */
-  private write(path: string, content: () => unknown): Promise<void> {
-    return this.turn(path, async () => {
-      if (path === this.waitingPath) this.waitingUnsaved = true;
-      // First, and without it no checks either: so a start can tell the ones on disk that are of another address.
-      else await this.saveGateway();
-      await this.folder.write(path, JSON.stringify(content()) + "\n", 0o600);
-      if (path === this.waitingPath) this.waitingUnsaved = false;
-    });
+  private put(path: string, record: unknown): Promise<void> {
+    return this.folder.write(path, JSON.stringify(record) + "\n", 0o600);
   }
 
-  /** Runs `work`, a write of `path`, once those before it have ended; one that fails gets a log line. */
-  private turn(path: string, work: () => Promise<void>): Promise<void> {
+  /**
+   * Runs `work`, a write of `path`, once those before it have ended. When it fails `failed` decides about the log line:
+   * `say` writes it.
+   */
+  private turn(path: string, work: () => Promise<void>, failed = (say: () => void) => say()): Promise<void> {
     const next = this.chain.then(work);
-    this.chain = next.catch((error: unknown) => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`));
+    this.chain = next.catch((error: unknown) =>
+      failed(() => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`)),
+    );
     return this.chain as Promise<void>;
   }
 }

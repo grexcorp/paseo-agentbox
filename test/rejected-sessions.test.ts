@@ -40,6 +40,8 @@ beforeEach(() => {
   mock.sessions = [];
   mock.calls = [];
   mock.failAll = null;
+  mock.sessionError = null;
+  mock.atSession = null;
 });
 
 /** How often the upkeep runs in the tests that wait for its rounds. */
@@ -477,6 +479,44 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   advance(0);
   await stop();
 });
+
+/**
+ * An agent's session was replaced and still works; as it changes over, the project's services become `services` while the
+ * next session, with `git` and `mail`, is made, and Infisical makes none after it.
+ */
+async function changedWhileFetched(...services: string[]) {
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: [] });
+  const { h, agent, logs, run, soon, stop } = start();
+  const first = token((await run()).env);
+  const assign = async (...defaultServices: string[]) => {
+    h.setSettings({ defaultServices });
+    const assigned = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).assigned;
+    await until(async () => (await assigned()).length === defaultServices.length, "the plugin knows of the change");
+  };
+  agent().running = true;
+  await h.rpc("agentbox.renew", { projectId: "prj-a" });
+  await assign("git", "mail");
+  mock.atSession = async () => {
+    mock.atSession = () => {
+      mock.sessionError = "not now";
+      return Promise.resolve();
+    };
+    await assign(...services);
+  };
+  agent().running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  await until(() => h.reloaded.length > 0 || logs.some((l) => l.includes("no session for them")), "the round is over");
+  assert.deepEqual(h.reloaded, [], "opened again, it would have no access");
+  assert.equal(session(first).revokedAt, null);
+  await stop();
+}
+
+test("S11: an agent whose session still works keeps it while Infisical gives none with a service assigned meanwhile", () =>
+  changedWhileFetched("git", "mail", "wiki"));
+
+test("S11: an agent whose session still works keeps it while Infisical gives none without a service taken away meanwhile", () =>
+  changedWhileFetched("git"));
 
 test("S13: a start whose process is gone before its answer says nothing under the project, and holds no session", async () => {
   const { advance, h, logs, run, stop } = start();

@@ -666,6 +666,8 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
+    ["rm", `${containerName("web")}.snapshots`],
+    ["volume", "rm", `${containerName("web")}.snapshots`],
     ["unshare", "rm", "-rf", "--", w.boxHome("web")],
   ]);
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
@@ -3029,15 +3031,19 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   symlinkSync(join(victim, "secret"), join(w.boxHome("web"), "linked-file"));
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
-  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web"), asideName("web")]]);
+  assert.deepEqual(w.podmanRuns(), [
+    ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
+    ["rm", `${containerName("web")}.snapshots`],
+    ["volume", "rm", `${containerName("web")}.snapshots`],
+  ]);
   assert.ok(!existsSync(w.boxHome("web")));
   assert.ok(existsSync(w.boxHomes));
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
   assert.ok(!existsSync(w.historyLink(web)));
   assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
   assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
-  // image check, the CA's helper, run, rm: every call over the socket.
-  assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
+  // image check, the CA's helper, run, rm, the snapshots' container and volume: every call over the socket.
+  assert.deepEqual(w.podmanHosts(), Array(6).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
 /**
@@ -4173,6 +4179,37 @@ test("B30: Set Up Again of a box without its record, or whose project folder is 
   rmSync(web);
   const gone = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([gone.state, gone.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link", async () => {
+  const w = world();
+  const web = w.project("web");
+  assert.equal(await w.builtIn.snapshotFolders("web"), null, "without a record");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const { worktrees } = JSON.parse(readFileSync(w.record("web"), "utf8")) as { worktrees: string };
+  const home = w.boxHome("web");
+  assert.deepEqual(await w.builtIn.snapshotFolders("web"), { project: web, worktrees, home });
+  w.podmanRuns();
+
+  /** What the folders are while `folder` is `there` instead of itself: nothing, or a link to what it was. */
+  const instead = async (folder: string, there: "gone" | "link") => {
+    const aside = `${folder}.aside`;
+    renameSync(folder, aside);
+    if (there === "link") symlinkSync(aside, folder);
+    const folders = await w.builtIn.snapshotFolders("web");
+    if (there === "link") rmSync(folder);
+    renameSync(aside, folder);
+    return folders;
+  };
+  for (const there of ["gone", "link"] as const) {
+    assert.deepEqual(await instead(worktrees, there), { project: web, worktrees: null, home }, there);
+    for (const folder of [web, home])
+      assert.equal(typeof (await instead(folder, there)), "string", `${folder} ${there}`);
+  }
+  // A folder of Paseo's config that is another one now is not the box's.
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(w.root, "trees") } }));
+  assert.deepEqual(await w.builtIn.snapshotFolders("web"), { project: web, worktrees: null, home });
   assert.deepEqual(w.podmanRuns(), []);
 });
 

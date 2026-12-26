@@ -701,7 +701,8 @@ the project folder as working folder and the plugin's image; then one `exec` as 
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
-`rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30); with data also `unshare rm -rf -- <home>` and removes every link in the
+`rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30); with data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
+`unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step, but for the box's `run`: for a reason the plugin
@@ -1850,6 +1851,93 @@ The *Resources* screen shows what the host and each running box use, live, and o
   it promises no log line that may not be there"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
+
+### B46
+
+The snapshots of a box (`server/snapshots.ts`, `server/box-snapshots.mjs`, `shared/box-snapshots.ts`; why it is built this way: [Security](../security.md#box-snapshots)).
+A snapshot is the box's project folder, its worktrees and its chats as they were, kept on the host in a Podman volume of the box's own.
+The daemon opens, writes and removes no file of a box, and none of a snapshot.
+
+- **One program does all of it, in a throwaway container** (`podmanSnapshotsArgv`) with the image and the user of the box.
+  It has no network, no right of the host's, no writable file system but the volume, and only the box's own folders, writable for no job but *Restore…*.
+  Its name is the box's, so two never run for one box: one that an earlier start of the daemon left is waited for while it runs, else removed.
+- **It follows no link in the box's folders,** which could lead into the store or from one folder into another: each folder on the way to a file is opened by itself, never through a link, and what is done there is done in the opened folder (`reach`).
+  So what the box puts in the place of a folder meanwhile changes nothing outside it.
+- **Nothing is lost.** Nothing in the box's folders is overwritten or removed that is not in a snapshot as it is, also when it changes meanwhile: it is looked at once more right before.
+  So *Restore…* begins with a snapshot of now, without which nothing is changed, and then goes through past its limits.
+  Each file is written beside its place, its pieces checked, and takes its place in one step.
+- **Left out** are Git's own folders, files over `SNAPSHOT_FILE_MAX`, and what a command makes again: known folders such as `node_modules`, a Python environment, a folder with a `CACHEDIR.TAG`.
+  What a snapshot leaves out is never touched when one is brought back, and neither is what it could not read.
+  Only what is not there counts as gone, also a file or worktree that goes away meanwhile; what can't be looked at, for whatever reason, counts as not read, and is said so.
+  What stays as it is, since something a snapshot doesn't touch is in its place, is counted before *Restore…* as after it.
+  Of the home only the chats are held (`.claude/projects`, `.codex/sessions`), and only missing ones come back.
+- **They never pile up.** Of those taken by themselves the latest `SNAPSHOTS_LATEST` stay and the last one of each of the latest `SNAPSHOTS_DAYS` days, by the host's calendar; the user has at most `SNAPSHOTS_OWN_MAX`.
+  Together they take at most what the setting says, counted in whole blocks of the disk, pieces that several hold once.
+  At that limit the oldest taken by themselves go, but only when that is enough, and never the newest three or the user's own; else the new one is none.
+  None is taken with less than `SNAPSHOT_FREE_MIN` free on the disk, or of more than `SNAPSHOT_ENTRIES_MAX` files and folders.
+  One cut off is none, and leaves nothing behind.
+- **By themselves** they are taken only while the setting is on, in boxes that a session is in, one box after another, an hour after the newest at the earliest.
+  While the settings can't be read, none is taken.
+  One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken, also the one before *Restore…*.
+  The app's own Git in a box asks for none.
+- **One job per box at a time.** What was asked for goes on without the app, which hears how it stands and how it ended with `agentbox.snapshots`.
+  A list that couldn't be read is read again when the app asks more than `SNAPSHOTS_READ_AGAIN_MS` later; how the user's last job ended stays said.
+- **Whose they are.** The volume holds a mark of the project folder; another project whose box gets the name sees none of them.
+  They go with *Delete Box* and its data, and with nothing else: a job that runs in that moment is ended first, but one that brings one back goes through.
+- **The log** has one line for each that was taken, brought back or deleted, and for each failure: numbers and Podman's words, never a name of a file.
+
+**Test:**
+
+- (`test/box-snapshots.test.ts`, on real files, the program called as a function)
+  - "B46: the program of the snapshots is server/box-snapshots.mjs as it is, imports only Node's own modules, and starts nothing but sync"
+  - "B46: a snapshot brings back what was changed, removed or made since: files with their rights, links and folders"
+  - "B46: a snapshot costs only what is new: each piece once, whatever file holds it, and nothing when nothing changed"
+  - "B46: a file is read again only when it may have changed: one just written, or with another stamp or size"
+  - "B46: what a command makes again, Git's own folder and a file too large stay out of a snapshot, and are not touched when one is brought back"
+  - "B46: nothing is overwritten or removed that is not in a snapshot as it is, also when it changes while one is brought back"
+  - "B46: a file that changes while its older content is written beside it stays as it is"
+  - "B46: a file made since that changes right after it was looked at is not removed"
+  - "B46: a file or link comes back where a folder stands now, unless that holds what no snapshot has"
+  - "B46: a link the box puts in the place of a folder leads a snapshot and a restore nowhere, least of all into the store"
+  - "B46: what can't be looked at is said to be so, never taken for gone: nothing in it is removed later, or counted as brought back"
+  - "B46: a file nobody may read, and one that goes away while a snapshot is taken, are left out, and the rest is in it"
+  - "B46: a worktree that goes away while a snapshot is taken is not in it, and is no reason for none"
+  - "B46: a group that can't be read any more once the restore began stays as it is, and the others are brought back"
+  - "B46: a change of folders alone is one: an empty one that is gone or new, and other rights; a file in a worktree's place stays"
+  - "B46: each name of a file with several is brought back, and a snapshot with as many entries as there may be can be compared"
+  - "B46: other rights of a file with two names are set back once, and count for both"
+  - "B46: of the chats only those come back that are missing; none is changed or removed"
+  - "B46: each worktree is brought back by itself; one made since is not touched, and only what was asked for changes"
+  - "B46: automatic snapshots never pile up: the latest 6 and the last of each of the latest 7 days stay, the user's own all of them"
+  - "B46: at the limit the oldest automatic ones make room, but the newest 3 and the user's own stay; one that does not fit then is none, and takes no space"
+  - "B46: bringing one back begins with one of how it is now, for which the one asked for never makes room, and then goes through whatever its limits"
+  - "B46: none is taken with little left on the disk, with too many entries or past its time, and nothing is left of one cut off"
+  - "B46: a piece that is damaged brings nothing back: the file it belongs to stays as it is; a list that is damaged says so"
+  - "B46: a folder nobody may write into is brought back too, with its rights, and names that are no text"
+  - "B46: whatever is done to the folder, a snapshot brings it back whole, and the one from right before undoes that"
+  - "B46: the snapshots of another project folder, whose box had the name before, are neither shown nor brought back, and stay as they are"
+- (`test/snapshots.test.ts`)
+  - "B46: the container has the box's image, user and folders and its snapshots, no network, rights or writable file system, and may write into the folders only to bring one back"
+  - "B46: the first look reads the snapshots; the app hears at once that they are being read, and then what there is, what they take and what they may take"
+  - "B46: one job of a box at a time, for each its own words at the end; a box that is none and what no app would ask get nothing"
+  - "B46: what kept a job from being done is said as what it is, and the snapshots known stay; the log has Podman's own words, never the program's"
+  - "B46: a container of an earlier start of the daemon is removed when it does not run, and waited for when it does"
+  - "B46: by itself one is taken only while that is turned on, of boxes at work, an hour after the newest, and one box after another"
+  - "B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later"
+  - "B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back"
+  - "B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said"
+  - "B46: how a job the user asked for failed stays said when the snapshots are then read anew"
+  - "B46: after the stop of the plugin nothing begins, neither asked for nor by itself"
+- (`test/snapshots.view.test.ts`)
+  - "B46: the first row says how many snapshots there are, what they take and when one is taken, and what is being done; each snapshot when it was taken, why and what it takes"
+  - "B46: what bringing one back changes stands per folder; only what changes can be chosen, and to begin with only the project folder"
+  - "B46: what became of a job is said in its own words; one that failed says what did not happen, and only a restore cut off in the middle that some of it may have"
+  - "B46: while something is being done the screen asks every second, else once a minute for one taken by itself"
+  - "B46: that none could be taken by itself is said with why, while they are taken so"
+- "B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link" (`test/built-in-boxes.test.ts`)
+- "B46: through the plugin, a box's project folder comes back from a snapshot, one is taken by itself for a box in use once the setting is on, and they go with the box's data" (`test/boxes-interface.test.ts`, with Podman's stand-in, which runs the program as it is)
+- "B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git" (`test/boxes-interface.test.ts`)
+- "B46 with a real Podman: what the box deleted and changed comes back as the box's user had it, from a running box and a stopped one; a link leads to no file of the host's; they go with the box's data" (`test/box-mode/snapshots-of-a-box.test.ts`)
 
 ### B47
 

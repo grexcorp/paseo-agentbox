@@ -34,6 +34,7 @@ const INTERNAL: readonly string[] = [
   "server/project-rules.ts",
   "server/attachment-folders.ts",
   "server/box-seccomp.ts",
+  "server/snapshots.ts",
 ];
 
 /** The one file that makes Podman's argvs and reads Podman's output. */

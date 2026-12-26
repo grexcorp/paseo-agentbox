@@ -7,6 +7,8 @@ import type {
 import { VaultBadge } from "./client/badge";
 import { BoxFilesScreen } from "./client/box-files-screen";
 import { FILES_SCREEN, FILES_TEXTS } from "./client/box-files-view";
+import { SnapshotsScreen } from "./client/snapshots-screen";
+import { SNAPSHOTS_SCREEN, SNAPSHOTS_TEXTS } from "./client/snapshots-view";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { sayConnected } from "./client/connected";
@@ -52,6 +54,7 @@ export default function contribute(client: PluginClientContext) {
     openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
     openResources: () => client.openScreen({ screenId: RESOURCES_SCREEN }),
     openFiles: (box) => client.openScreen({ screenId: FILES_SCREEN, params: { box } }),
+    openSnapshots: (box) => client.openScreen({ screenId: SNAPSHOTS_SCREEN, params: { box } }),
   };
   const removers = SETTINGS_TABS.flatMap(({ id, title, icon }) => {
     if (isPage(id)) return [];
@@ -109,6 +112,18 @@ export default function contribute(client: PluginClientContext) {
       Component: (props: PluginScreenProps) => (
         <NavProvider value={nav}>
           <BoxFilesScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+  );
+  // The snapshots of one box, opened from its row in the Boxes tab.
+  removers.push(
+    client.addScreen({
+      id: SNAPSHOTS_SCREEN,
+      title: ({ box = "" }) => SNAPSHOTS_TEXTS.title(box),
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <SnapshotsScreen {...props} />
         </NavProvider>
       ),
     }),

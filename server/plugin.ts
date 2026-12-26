@@ -49,6 +49,7 @@ import {
 } from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
+import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
@@ -69,7 +70,7 @@ import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
 import { createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
-import { Boxes, type ProjectFolder, type WrappedRunner } from "./boxes";
+import { Boxes, type ProjectFolder, type SnapshotSettings, type WrappedRunner } from "./boxes";
 import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
@@ -296,6 +297,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     );
     return DEFAULT_BOX_SETTINGS.previews;
   };
+  /** Whether snapshots are taken by themselves and how much a box's may take, as saved; null where that cannot be read. */
+  const snapshotsNow = async (): Promise<SnapshotSettings | null> => {
+    const state = await boxSettings.read().catch(() => null);
+    if (state?.status !== "ready") return null;
+    const { snapshots, snapshotGb } = state.values as BoxSettings;
+    return { on: snapshots === "on", gb: snapshotGb };
+  };
   /** Whether the boxes are updated every week, as saved; null where that cannot be read. */
   const weeklyNow = async (): Promise<boolean | null> => {
     const state = await boxSettings.read().catch(() => null);
@@ -327,6 +335,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     memory: choiceNow,
     idle: choiceNow,
     cgroups: deps.boxCgroups,
+    snapshots: snapshotsNow,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
     npm: fetch,
@@ -820,8 +829,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   async function caFileFor(s: Settings): Promise<string> {
     if (s.caFile) return s.caFile;
     // The first fetch after a start or a proxy change may still run; a launch waits for it
-    // (within the hook budget) rather than starting without the CA.
-    if (!proxyCa.pathFor(s.proxyUrl)) {
+    // (within the hook budget) rather than starting without the CA the proxy has now.
+    if (!proxyCa.pathFor(s.proxyUrl) || proxyCa.behind) {
       // Briefly: a hanging proxy must not cost the launch its session.
       await stop.within(CA_WAIT_MS, proxyCa.settled(s.proxyUrl), { resolve: undefined });
     }
@@ -1029,6 +1038,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   host.handle(trustRpc, async ({ workspaceId }, { paseo }) => {
+    // While the record can't be read, nothing is changed.
+    await untrusted.ready();
+    // The file may not hold the workspace, as when its write failed at the creation. It does before the metadata's mark
+    // goes: so when the file then can't be written, or the plugin ends in between, a restart still finds the block.
+    if (untrusted.has(workspaceId)) await untrusted.rewrite();
     await paseo.workspaces.ref(workspaceId).setMetadata({ [UNTRUSTED_KEY]: null });
     await untrusted.delete(workspaceId);
     workspaces.delete(workspaceId);
@@ -1120,6 +1134,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(fileWriteRpc, (input) => boxes.files.write(input));
   host.handle(fileEntriesRpc, (input) => boxes.files.entries(input));
   host.handle(fileChangeRpc, (input) => boxes.files.change(input));
+  // The snapshots of a box (B46): each input goes to `BoxSnapshots` as it came, which checks it whether Paseo did or
+  // not. Both answer at once; how a job goes comes with the first.
+  host.handle(snapshotsRpc, (input) => boxes.snapshots.answer(input));
+  host.handle(snapshotsDoRpc, (input) => boxes.snapshots.ask(input));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxes.buildImage());

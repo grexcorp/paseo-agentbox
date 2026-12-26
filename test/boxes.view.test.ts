@@ -258,7 +258,7 @@ test("B154: a box without a network has a row notice that says to restart it, an
   // Restart stands once: in the row, so not in the opened row too.
   assert.deepEqual(
     row(true).buttons.map((b) => b.label),
-    ["Files", "Stop", "Update…", "Set Up Again…", "Delete Box…"],
+    ["Files", "Snapshots", "Stop", "Update…", "Set Up Again…", "Delete Box…"],
   );
   const restarting = row(true, { jobs: [job("worker", { action: "restart", state: "running", endedAt: null })] });
   assert.deepEqual([restarting.line.state?.word, restarting.button], ["Restarting…", { label: "Restart", act: null }]);
@@ -301,7 +301,7 @@ test("a row has at most one button, for what comes next: Create Box where the bo
   // A running box without a preview has nothing that comes next; Files and Stop are in the opened row of every running box.
   assert.equal(button("Blog"), null);
   for (const title of ["Web shop", "Blog"]) {
-    const [files, stop] = row(view, title).buttons;
+    const [files, , stop] = row(view, title).buttons;
     const { name } = row(view, title);
     assert.deepEqual([files!.label, files!.act], ["Files", { kind: "files", name }]);
     assert.deepEqual([stop!.label, sent(stop!)], ["Stop", { action: "stop", name }]);
@@ -650,6 +650,7 @@ test("an opened row says only what its row does not, then what else can be done:
   ]);
   assert.deepEqual(offers(row(view, "Web shop")), [
     ["Files", true],
+    ["Snapshots", true],
     ["Stop", true],
     ["Restart", true],
     ["Update…", true],
@@ -666,6 +667,7 @@ test("an opened row says only what its row does not, then what else can be done:
   // A project named as its box, stopped: its folder is all there is to add.
   assert.deepEqual(row(view, "blog").facts, [{ label: "Project folder", value: "/srv/blog" }]);
   assert.deepEqual(offers(row(view, "blog")), [
+    ["Snapshots", true],
     ["Update…", true],
     ["Set Up Again…", true],
     ["Delete Box…", true],
@@ -702,7 +704,7 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
     assert.deepEqual(shop.line.state, { word, dot: "busy" }, action);
     assert.deepEqual(shop.button, button === null ? null : { label: button, act: null }, action);
     // A button stands once: Restart in the row while it runs, so not in the opened row too.
-    const below = ["Files", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"].filter(
+    const below = ["Files", "Snapshots", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"].filter(
       (label) => label !== button,
     );
     assert.deepEqual(
@@ -722,7 +724,7 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
   const ending = answer([box("web-shop", { state: "exited" })], {
     jobs: [job("web-shop", { action: "stop", state: "running", endedAt: null })],
   });
-  assert.deepEqual(offers(row(boxesView(PROJECTS, ending), "Web shop"))[0], ["Stop", false]);
+  assert.deepEqual(offers(row(boxesView(PROJECTS, ending), "Web shop"))[1], ["Stop", false]);
   // Creating a project's missing box.
   const creating = row(
     boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] })),
@@ -1053,7 +1055,7 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
   assert.deepEqual(
     [all?.text, all?.confirm, all?.request],
     [
-      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
       "Delete Box and Chats",
       { action: "rm", name: "web-shop", data: true },
     ],
@@ -1129,11 +1131,17 @@ test("B47: a Stop or Restart that found the box in use offers to force it, as th
       ],
     );
     // What stood there before is in the opened row, first.
-    assert.deepEqual(asked.buttons.map((b) => b.label).slice(0, 4), ["Preview", "Files", "Stop", "Restart"]);
+    assert.deepEqual(asked.buttons.map((b) => b.label).slice(0, 5), [
+      "Preview",
+      "Files",
+      "Snapshots",
+      "Stop",
+      "Restart",
+    ]);
     assert.equal(of(action, { imageCurrent: false }).button?.label, label);
     assert.deepEqual(
       of(action, { imageCurrent: false }).buttons.map((b) => b.label),
-      ["Preview", "Files", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"],
+      ["Preview", "Files", "Snapshots", "Stop", "Restart", "Update…", "Set Up Again…", "Delete Box…"],
     );
     // A closed notice takes the offer with it, and a box that stopped meanwhile has nothing left to force.
     const closed = of(action, {}, new Set([asked.notices[0]!.key]));
@@ -1428,17 +1436,26 @@ test("B40: a box with an update has Update as its row's one button and what it h
   const preview = "http://127.0.0.1:47100/";
   const of = (patch: Partial<Box>, more: Partial<BoxesResult> = {}) => {
     const r = row(boxesView(PROJECTS, answer([box("web-shop", { preview, ...patch })], more)), "Web shop");
-    return [r.button?.label ?? null, ...r.buttons.map((b) => b.label).slice(0, 5)];
+    return [r.button?.label ?? null, ...r.buttons.map((b) => b.label).slice(0, 6)];
   };
-  assert.deepEqual(of({ imageCurrent: false }), ["Update…", "Preview", "Files", "Stop", "Restart", "Set Up Again…"]);
+  assert.deepEqual(of({ imageCurrent: false }), [
+    "Update…",
+    "Preview",
+    "Files",
+    "Snapshots",
+    "Stop",
+    "Restart",
+    "Set Up Again…",
+  ]);
   assert.deepEqual(of({ imageCurrent: false, state: "exited" }).slice(0, 2), ["Update…", "Start"]);
-  assert.deepEqual(of({}), ["Preview", "Files", "Stop", "Restart", "Update…", "Set Up Again…"]);
+  assert.deepEqual(of({}), ["Preview", "Files", "Snapshots", "Stop", "Restart", "Update…", "Set Up Again…"]);
   // A box without a network is restarted first.
-  assert.deepEqual(of({ imageCurrent: false, noNetwork: true }).slice(0, 3), ["Restart", "Files", "Stop"]);
+  assert.deepEqual(of({ imageCurrent: false, noNetwork: true }).slice(0, 4), ["Restart", "Files", "Snapshots", "Stop"]);
   // While it isn't known what waits, an update could only fail: none is offered, and the opened row says so.
   assert.deepEqual(of({ imageCurrent: false }, { updates: null }), [
     "Preview",
     "Files",
+    "Snapshots",
     "Stop",
     "Restart",
     "Set Up Again…",
@@ -3351,7 +3368,7 @@ test("B29: in built-in mode, Delete's option names the box's chats and settings,
   assert.deepEqual(
     [asked?.text, asked?.typeName?.hint, asked?.confirm, asked?.request],
     [
-      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
       "Type “web-shop” to delete its chats and settings.",
       "Delete Box and Chats",
       null,

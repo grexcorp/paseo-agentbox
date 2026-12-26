@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
@@ -12,6 +12,7 @@ import { SETTINGS_RETRY_MS } from "../server/apply-retries";
 import { createPlugin } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
+import { WAITING_AGAIN_MS } from "../server/claude-store";
 import { RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
@@ -958,6 +959,42 @@ test("C7: a waiting agent goes on also when the checks no longer say until when 
   await waitAsLongAgain(0, { atLeastMs: 100 });
   assert.equal(gateway.seen.length, asked);
   await run.stop();
+});
+
+test("C7: a way off the waiting list that could not be written is written again soon, so an end of the process without a stop has no agent told to go on twice", async (t) => {
+  const first = start({ autoSwitch: true });
+  await leaveWaiting(first.h);
+  let failed = 0;
+  const write = DataFolder.prototype.writeTogether;
+  t.mock.method(DataFolder.prototype, "writeTogether", function (this: DataFolder, files: Parameters<typeof write>[0]) {
+    if (files.some((f) => f.path.endsWith("claude-waiting.json")) && failed++ < 2)
+      return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
+    return write.call(this, files);
+  });
+  const waiting = () => JSON.parse(readFileSync(join(first.dataDir, "claude-waiting.json"), "utf8")) as object;
+  gateway.answers.b = usage(0.1, 0.9);
+  await first.h.rpc("agentbox.claude.check", { account: "b" });
+  await until(() => failed === 1, "the write after the message failed");
+  assert.deepEqual(Object.keys(waiting()), ["agent-1"]);
+  await until(() => {
+    first.clock.advance(WAITING_AGAIN_MS);
+    return failed === 2;
+  }, "written again, which fails too");
+  await until(() => {
+    first.clock.advance(WAITING_AGAIN_MS);
+    return Object.keys(waiting()).length === 0;
+  }, "and again, which works");
+  assert.equal(first.logs.filter((line) => line.includes("claude-waiting.json")).length, 1, "said once");
+  // The daemon ends without a stop: the next one finds the files as they are.
+  const dataDir = join(tempDir("av-ended-"), "data");
+  cpSync(first.dataDir, dataDir, { recursive: true });
+  const second = start({ autoSwitch: true }, { dataDir });
+  second.h.agent("agent-1");
+  // The check answers once the waiting agents have been judged, so nothing is left to wait for.
+  await second.h.rpc("agentbox.claude.check", { account: "b" });
+  assert.deepEqual(second.h.sent, [], "not told a second time");
+  await second.stop();
+  await first.stop();
 });
 
 test("C7: after a restart, an archive or a message that comes while the plugin still reads its files ends the wait the files hold", async () => {

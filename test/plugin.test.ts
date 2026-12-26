@@ -1,4 +1,4 @@
-import { after, before, beforeEach, mock as testMock, test } from "node:test";
+import { after, before, beforeEach, mock as testMock, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,6 +53,7 @@ beforeEach(() => {
   mock.delays = {};
   mock.failAll = null;
   mock.sessionError = null;
+  mock.atSession = null;
   mock.loginEcho = false;
   mock.now = Date.now;
 });
@@ -582,6 +583,71 @@ test("S1-over: no agent is reopened for added services that are more than a sess
     (h) => gain(h, ...Array.from({ length: 50 }, (_, i) => `more-${i}`)),
     /reaches 52 services; a session holds at most 50/,
   ));
+
+/**
+ * An agent of prj-a runs with test-a, test-b was assigned since, and test-d is assigned while Infisical makes the next
+ * session. That one it still makes; it answers those after it with `error`, if given.
+ */
+async function assignedWhileFetched(error: string | null) {
+  mock.services.push(LOOSE);
+  const running = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  mock.atSession = async () => {
+    mock.atSession = () => {
+      mock.sessionError = error;
+      return Promise.resolve();
+    };
+    await running.h.setSettings({ assignments: { "prj-a": ["test-a", "test-b", "test-d"] } });
+    await until(async () => {
+      const { behind } = await running.h.rpc("agentbox.status", { projectId: "prj-a" });
+      return behind?.services.includes("test-d") === true;
+    }, "the plugin knows of the change");
+  };
+  return running;
+}
+
+test("S1-over: a service assigned while Reopen Agents fetches a session is in the one the agents get", async () => {
+  const { h, stop, process } = await assignedWhileFetched(null);
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), {
+    reloaded: 1,
+    failed: 0,
+  });
+  const latest = nth(mock.sessions, -1);
+  assert.deepEqual(latest.services.sort(), ["test-a", "test-b", "test-d"], "fetched before the agent is reopened");
+  assert.equal(tokenOf((await reopenA1(h, process)).env), latest.token);
+  await stop();
+});
+
+test("S1-over: no agent is reopened while Infisical gives no session with a service assigned meanwhile", async () => {
+  const { h, stop, session } = await assignedWhileFetched("not now");
+  await assert.rejects(h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), /not now/);
+  assert.deepEqual(h.reloaded, [], "no agent gives up its access for a session that is not there");
+  assert.equal(session.revokedAt, null);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).behind?.agents, 1, "the row stays");
+  await stop();
+});
+
+test("S1-over: Reopen Agents asks for no other session once no agent lacks a service any more", async () => {
+  const { h, stop, session } = await runningThrough({ assignments: { "prj-a": ["test-a"] } }, (h) =>
+    h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"] } }),
+  );
+  mock.atSession = async () => {
+    mock.atSession = null;
+    h.setSettings({ assignments: { "prj-a": ["test-a"] } });
+    const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+    await until(async () => (await status()).behind === null, "the plugin knows that the service was taken back");
+  };
+  const asked = () => mock.calls.filter((c) => c.method === "POST" && /\/sessions$/.test(c.path)).length;
+  const before = asked();
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" }), {
+    reloaded: 0,
+    failed: 0,
+  });
+  assert.equal(asked(), before + 1);
+  assert.equal(session.revokedAt, null);
+  await stop();
+});
 
 test("S1-over: once a start got the services of a change, one a bundle gains later holds up no start", async () => {
   mock.services.push(LOOSE);
@@ -1371,6 +1437,26 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   await again();
 });
 
+/** The workspace of a fork, as Paseo hands it to the hook that follows its creation. */
+const createdFork = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
+
+/** What a write fails with on a full disk. */
+const noSpace = () => Object.assign(new Error("no space"), { code: "ENOSPC" });
+
+/** Has each write of the list of untrusted workspaces wait for `first`, called with the new content; it may fail the write. */
+function beforeUntrustedWrites(t: TestContext, first: (content: string) => Promise<void>) {
+  const write = DataFolder.prototype.writeTogether;
+  return t.mock.method(
+    DataFolder.prototype,
+    "writeTogether",
+    async function (this: DataFolder, files: Parameters<typeof write>[0]) {
+      const list = files.find((f) => f.path.endsWith("untrusted.json"));
+      if (list) await first(list.content);
+      return write.call(this, files);
+    },
+  );
+}
+
 test("a workspace whose allowing could not be written stays blocked, and allowing it again holds after a restart", async (t) => {
   const first = start({ defaultServices: ["test-b"] });
   await until(
@@ -1378,18 +1464,8 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
     "starts get a session",
   );
   first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
-  const created = { id: "ws-fork", projectId: "prj-a", cwd: "/", name: null, archivedAt: null, metadata: {} };
-  await first.h.runHook("workspace.create.after", { workspace: { ...created, untrusted: true } });
-  const write = DataFolder.prototype.writeTogether;
-  const full = t.mock.method(
-    DataFolder.prototype,
-    "writeTogether",
-    function (this: DataFolder, files: Parameters<typeof write>[0]) {
-      if (files.some((f) => f.path.endsWith("untrusted.json")))
-        return Promise.reject(Object.assign(new Error("no space"), { code: "ENOSPC" }));
-      return write.call(this, files);
-    },
-  );
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const full = beforeUntrustedWrites(t, () => Promise.reject(noSpace()));
   const open = async () =>
     sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) }));
   await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
@@ -1408,6 +1484,136 @@ test("a workspace whose allowing could not be written stays blocked, and allowin
   });
   await until(async () => (await open()) !== undefined, "still allowed after the restart");
   await again();
+});
+
+test("a workspace only its metadata marks untrusted stays blocked after a restart when its allowing could not be written", async (t) => {
+  const first = start({ defaultServices: ["test-b"] });
+  const openFork = async () =>
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) }));
+  const starts = () =>
+    until(
+      async () => sessionOf(await first.h.runHook("agent.open.before", { request: openIn() })) !== undefined,
+      "starts get a session",
+    );
+  await starts();
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const full = beforeUntrustedWrites(t, () => Promise.reject(noSpace()));
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  await assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await first.stop();
+  full.mock.restore();
+
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
+  await starts();
+  assert.equal(await openFork(), undefined, "still blocked");
+  await first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  assert.ok(await openFork(), "allowed");
+  await again();
+});
+
+test("a workspace only its metadata marks untrusted stays blocked after a restart when the plugin stops while its allowing can't be written", async (t) => {
+  const first = start({ defaultServices: ["test-b"] });
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const { open, opened } = gate();
+  let writes = 0;
+  const full = beforeUntrustedWrites(t, async () => {
+    // The first is the one at the creation, which leaves the mark in the metadata alone.
+    if (++writes > 1) await opened;
+    throw noSpace();
+  });
+  await first.h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const allowing = assert.rejects(first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await until(() => writes > 1, "the allowing is being written");
+  const stopping = first.stop();
+  open();
+  await Promise.all([allowing, stopping]);
+  full.mock.restore();
+
+  const again = createPlugin(first.h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(first.h.dir, "data"),
+  });
+  const session = async (workspaceId: string) =>
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  assert.equal(await session("ws-fork"), undefined, "still blocked");
+  await again();
+});
+
+test("a start gets no session while the workspace's allowing is being written, and none once that failed", async (t) => {
+  const { h, stop } = start({ defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const session = async (workspaceId: string) =>
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  await h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  const { open, opened } = gate();
+  let held = false;
+  beforeUntrustedWrites(t, async (content) => {
+    if (content.includes("ws-fork")) return;
+    held = true;
+    await opened;
+    throw noSpace();
+  });
+  const allowing = assert.rejects(h.rpc("agentbox.trust", { workspaceId: "ws-fork" }));
+  await until(() => held, "the list without the workspace is being written");
+  assert.equal(await session("ws-fork"), undefined, "not allowed yet");
+  open();
+  await allowing;
+  assert.equal(await session("ws-fork"), undefined, "not allowed, as the app was told");
+  await stop();
+});
+
+test("of two allowings of a workspace at once, one that says it worked allowed it, also when the other could not be written", async (t) => {
+  const { h, stop } = start({ defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
+  const session = async (workspaceId: string) =>
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId }) }));
+  await until(async () => (await session("ws-a")) !== undefined, "starts get a session");
+  await h.runHook("workspace.create.after", { workspace: { ...createdFork, untrusted: true } });
+  let writes = 0;
+  beforeUntrustedWrites(t, () => (++writes === 1 ? Promise.reject(noSpace()) : Promise.resolve()));
+  const allow = () => h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  const [one, other] = await Promise.allSettled([allow(), allow()]);
+  assert.deepEqual([one.status, other.status], ["rejected", "fulfilled"]);
+  assert.ok(await session("ws-fork"), "allowed");
+  await stop();
+});
+
+test("while the list of untrusted workspaces can't be read, allowing one says so and leaves its metadata as it is, marked or not; once it can be read, it works", async () => {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { [UNTRUSTED_KEY]: true } }));
+  h.workspaces.set("ws-plain", workspace("ws-plain", "prj-a", "Alpha"));
+  const file = join(h.dir, "data", "untrusted.json");
+  mkdirSync(join(h.dir, "data"), { recursive: true });
+  writeFileSync(file, "{broken");
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => {}),
+    pruneIntervalMs: 60_000,
+    dataDir: join(h.dir, "data"),
+  });
+  for (const workspaceId of ["ws-fork", "ws-plain"])
+    await assert.rejects(h.rpc("agentbox.trust", { workspaceId }), /Cannot read the list of untrusted workspaces/);
+  assert.deepEqual(h.ops("workspace.setMetadata"), []);
+  writeFileSync(file, '["ws-fork"]\n');
+  await h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
+  assert.ok(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    "allowed",
+  );
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+  await stop();
 });
 
 test("a workspace marked untrusted again while its allowing is written stays marked", async () => {
