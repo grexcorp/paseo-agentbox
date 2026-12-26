@@ -44,6 +44,7 @@ import {
   boxStateFact,
   boxStates,
   jobEnded,
+  runHoldsUp,
   runMoves,
   runUnderWay,
   underWayNames,
@@ -87,6 +88,55 @@ export interface CallRefusal<Reason = CallRefusalReason | UpdateRefusalReason> {
   reason: Reason;
   /** Only when the call itself failed: its error, said in the opened row ("Last error"). */
   details: string | null;
+  /** What was asked for, where the call itself may fail though the daemon took it (`withoutTaken`). */
+  sent?: Sent;
+}
+
+/** What a call asked for, and the signs of it in the list when it was sent (`signsOf`). */
+export interface Sent {
+  asked: TabRequest | BoxUpdateInput;
+  before: readonly string[];
+}
+
+/** The signs of `asked` in the list, of which there is a new one once the daemon took it; null while the list has none to say. */
+function signsOf(asked: Sent["asked"], list: BoxesResult): string[] | null {
+  const jobOf = (name: string) => list.jobs.flatMap((job) => (job.name === name ? [`job ${job.startedAt}`] : []));
+  if ("action" in asked) return jobOf(asked.name);
+  if (list.updates === null) return null;
+  const { run, waiting, failures } = list.updates;
+  const waits = (name: string) => waiting.some((box) => box.name === name);
+  switch (asked.ask) {
+    case "update": {
+      const failed = failures.flatMap(({ name, at }) => (name === asked.name ? [`failed ${at}`] : []));
+      return [...(waits(asked.name) ? ["waits"] : []), ...jobOf(asked.name), ...failed];
+    }
+    case "updateAll":
+      return run === null ? [] : [`run ${run.startedAt}`];
+    case "stopWaiting":
+      return waits(asked.name) ? [] : ["ended"];
+    case "stopWaitingAll":
+      return waiting.length > 0 || runUnderWay(run) ? [] : ["ended"];
+  }
+}
+
+/** `asked` as it is sent now, beside the list read last (`last`); undefined where that says nothing of it. */
+export function sentNow(asked: Sent["asked"], last: Known<BoxesResult>): Sent | undefined {
+  const before = last.state === "read" ? signsOf(asked, last.value) : null;
+  return before === null ? undefined : { asked, before };
+}
+
+/**
+ * The refusals but for each call that only failed on its way back: the list read since says that the daemon took it.
+ * The same map when that is none.
+ */
+export function withoutTaken(refusals: TabState["refusals"], last: Known<BoxesResult>): TabState["refusals"] {
+  if (last.state !== "read") return refusals;
+  const taken = ({ reason, sent }: CallRefusal) =>
+    reason === "error" &&
+    sent !== undefined &&
+    signsOf(sent.asked, last.value)?.some((sign) => !sent.before.includes(sign)) === true;
+  const left = [...refusals].filter(([, refusal]) => !taken(refusal));
+  return left.length === refusals.size ? refusals : new Map(left);
 }
 
 /** What the screen keeps between answers. */
@@ -115,13 +165,15 @@ export const NO_TAB_STATE: TabState = {
 export function refusalOf<Reason extends CallRefusal["reason"] = never>(
   result: { ok: true } | { ok: false; reason: Reason } | Error,
   id: number,
+  sent?: Sent,
 ): CallRefusal<Reason | "error"> | null {
-  if (result instanceof Error) return { id, reason: "error", details: result.message };
+  if (result instanceof Error)
+    return { id, reason: "error", details: result.message, ...(sent === undefined ? {} : { sent }) };
   return result.ok ? null : { id, reason: result.reason, details: null };
 }
 
 /**
- * How often the list is read: every 2 s while a job runs, its end is not in the list yet, an update moves
+ * How often the list is read: every 2 s while a job is under way (`underWayNames`), an update moves
  * (`updatesMove`) or a running box gets its new memory limit soon, else every minute.
  */
 export const POLL_FAST_MS = 2_000;
@@ -474,13 +526,15 @@ function plainRow({ move, rootPath, ...base }: RowBase, line: RowLine): BoxRow {
 
 /**
  * What the opened row says of the box's updates (`known`: the plugin can read what waits): how it is with them, unless it
- * is up to date, and its last one's failure until one succeeds, also while it waits for the next.
+ * is up to date, or why it can't be updated, and its last one's failure until one succeeds, also while it waits for the
+ * next.
  */
 function updateFacts(update: BoxUpdate, known: boolean): BoxRow["facts"] {
   const { update: label, updateLast } = BOX_TEXTS.facts;
-  const { failure } = update;
+  const { failure, cannot } = update;
   const failed = failure === null ? null : BOX_TEXTS.updateFailedAt(dayClock(Date.parse(failure.at)), failure.reason);
   const last = failed === null ? [] : [{ label: updateLast, value: failed }];
+  if (cannot !== null && update.kind !== "waiting") return [{ label, value: BOX_TEXTS.updateCannot(cannot) }, ...last];
   switch (update.kind) {
     case "current":
       return last;
@@ -501,7 +555,7 @@ interface RowUpdate {
   ending: boolean;
 }
 
-const UP_TO_DATE: RowUpdate = { update: { kind: "current", failure: null }, known: false, ending: false };
+const UP_TO_DATE: RowUpdate = { update: { kind: "current", failure: null, cannot: null }, known: false, ending: false };
 
 /** What asks for the user's agreement to the image build first (B38): any `build`, and the `make`ing of a box. */
 interface Asks {
@@ -565,7 +619,7 @@ function boxRow(
     // While the user has not agreed to builds, an update could only fail (B38).
     act: free(askBuild ? { kind: "image" } : { kind: "update", name }),
   };
-  const canUpdate = box !== null && acts && known && !waits;
+  const canUpdate = box !== null && acts && known && !waits && update.cannot === null;
   // The row's own button while there is one to get, but for a box without a network, which has to be restarted first.
   const updateNext =
     canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");
@@ -753,13 +807,15 @@ function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState
   const T = BOX_TEXTS.updateAll;
   const asked = tab.asked.get(ALL_BOXES);
   const refusal = tab.refusals.get(ALL_BOXES);
+  const sent = refusal?.sent?.asked;
+  const endsWaiting = sent !== undefined && "ask" in sent && sent.ask === "stopWaitingAll";
   const row = (patch: Partial<RunRow>): RunRow => {
     const { facts = [], notices = [] } = patch;
     const details = refusal?.details ?? null;
     return {
       tone: null,
       title: T.title,
-      line: { text: refusal?.reason === "error" ? T.lost : T.refused },
+      line: { text: refusal?.reason !== "error" ? T.refused : endsWaiting ? T.lostStop : T.lost },
       button: null,
       ...patch,
       notices: [...notices, ...(refusal === undefined ? [] : [refused(ALL_BOXES, refusal)])].filter(
@@ -770,7 +826,7 @@ function runRow(updates: BoxUpdatesView | null, checkedAt: string, tab: TabState
   };
   if (updates === null) return row({ tone: "warning", title: T.unread, line: { text: T.unreadHint } });
   const { run, waiting } = updates;
-  if (asked === "updateAll" && !runUnderWay(run)) return row({ line: { state: { word: T.starting, dot: "busy" } } });
+  if (asked === "updateAll" && !runHoldsUp(updates)) return row({ line: { state: { word: T.starting, dot: "busy" } } });
   const button: RowButton = {
     label: BOX_TEXTS.stopWaiting,
     act: asked === undefined ? { kind: "ask", input: { ask: "stopWaitingAll" } } : null,
@@ -858,13 +914,15 @@ export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesR
 export const unreadSettingsHint = (resetOffer: ResetOffer | null): string =>
   BOX_TEXTS.settings.unreadHint[resetOffer === null ? "error" : "invalid"];
 
-/** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
+/** The press that updates all boxes of the list read (`BoxesView.updateAll`); null where it could only fail. */
 function updateAllButton(
   { boxes, updates, image }: Pick<BoxesResult, "boxes" | "updates" | "image">,
   tab: TabState,
 ): RowButton | null {
-  if (boxes.length === 0 || updates === null) return null;
-  if (runUnderWay(updates.run) || tab.asked.has(ALL_BOXES)) return null;
+  if (updates === null) return null;
+  const cannot = new Set(updates.cannot.map(({ name }) => name));
+  if (boxes.every(({ name }) => cannot.has(name))) return null;
+  if (runHoldsUp(updates) || tab.asked.has(ALL_BOXES)) return null;
   return {
     label: BOX_TEXTS.updateAll.open,
     act: asksOf({ image }).build ? { kind: "image" } : { kind: "updateAll" },

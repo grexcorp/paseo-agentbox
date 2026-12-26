@@ -1035,6 +1035,29 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   assert.ok(!JSON.stringify(jobs).includes(MARKER));
 });
 
+test("B19: a job that ends while the box list is read is under way in that answer, whatever the host's clock says; the next one shows its outcome", async () => {
+  const dir = runDir();
+  writeFileSync(
+    join(dir, "podman-containers"),
+    `${JSON.stringify({ name: containerName("web"), state: "running" })}\n`,
+  );
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  writeFileSync(join(dir, "podman-ps-gate"), "");
+  const { boxes, logs } = boxesWith(fullEnv(dir));
+  const reading = boxes.answer();
+  await until(() => starts(dir) > 0, "the list is being read");
+  assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
+  await until(() => logs.includes("box action: stop web: done"), "the stop is done");
+  writeFileSync(join(dir, "podman-ps-go"), "");
+  const shown = ({ boxes, jobs }: Awaited<typeof reading>) => [
+    boxes.map(({ state }) => state),
+    jobs.map(({ action, state, endedAt }) => [action, state, endedAt === null]),
+  ];
+  // The list is of before the stop, so its box still runs, and the job is not over.
+  assert.deepEqual(shown(await reading), [["running"], [["stop", "running", true]]]);
+  assert.deepEqual(shown(await boxes.answer()), [["exited"], [["stop", "done", false]]]);
+});
+
 test("B27: busy and full hold for Podman's jobs, and the plugin's stop ends them", async () => {
   const dir = runDir();
   // Jobs under way: a second action for a box is busy; past four at once, full; the plugin's stop ends them.
@@ -1554,6 +1577,9 @@ test("B40: the update RPC takes only its four requests, and the plugin's start g
   await until(async () => (await updates())?.failures.length === 1, "the box that waited had its try");
   const { waiting, failures } = (await updates())!;
   assert.deepEqual([waiting, failures.map(({ name, reason }) => [name, reason])], [[], [["web", "no project folder"]]]);
+  // The tab is told so before any press.
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  assert.deepEqual((await updates())?.cannot, [{ name: "web", why: "noProjectFolder" }]);
 
   const ask = async (input: unknown) => boxUpdateRpc.output.parse(await h.rpc("agentbox.boxes.update", input));
   assert.deepEqual(await ask({ ask: "update", name: "web" }), { ok: false, reason: "noProjectFolder" });
@@ -1663,7 +1689,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       image: null,
       attachmentsOld: [],
       homesWithoutRecord: [],
-      updates: { run: null, waiting: [], failures: [] },
+      updates: { run: null, waiting: [], cannot: [], failures: [] },
       // The manual clock stands at the start of 2026.
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
       memory: { host: totalmem(), running: [], moving: false },

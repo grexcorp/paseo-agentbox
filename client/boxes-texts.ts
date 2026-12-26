@@ -317,6 +317,8 @@ export const BOX_TEXTS = {
   endingWait: "Ending the wait…",
   /** While the plugin can't read which boxes wait. */
   updateUnknown: "Can't be done now: which boxes wait can't be read",
+  /** The box can't be updated as it is now. */
+  updateCannot: (why: BoxNotUpdatable) => `Can't be done: ${NOT_UPDATABLE[why]}`,
   update: "Update…",
   stopWaiting: "Stop Waiting",
   updateTitle: (name: string) => `Update ${quoted(name)}`,
@@ -366,8 +368,9 @@ export const BOX_TEXTS = {
     unread: "The updates can't be read",
     unreadHint: "Which boxes wait to update isn't known right now",
     refused: "Nothing was started",
-    /** The call itself failed, so what it did isn't known. */
+    /** The call itself failed, so what it did isn't known; the second, of the one that ends the waiting of all. */
     lost: "It isn't known whether it started",
+    lostStop: "It isn't known whether the waiting ended",
     /** Boxes that wait by a click of their own, without an Update All under way. */
     waits: (n: number) => `${n} boxes wait to update`,
     /** The same, after what became of the last Update All. */

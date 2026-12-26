@@ -260,9 +260,10 @@ export class Boxes {
 
   /**
    * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
-   * why. The jobs are read after the list, so an action that ended shows with the list it left.
+   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left.
    */
   async answer(): Promise<BoxesResult> {
+    const { ends } = this.actions;
     const [list, builtIn, image] = await Promise.all([
       this.source.read(),
       podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
@@ -285,8 +286,8 @@ export class Boxes {
     const weekly = await this.weekly.answer();
     const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
-    const updates = await this.updates.answer();
-    const jobs = this.actions.list();
+    const updates = await this.updates.answer(list.boxes.map((box) => box.name));
+    const jobs = this.actions.list(ends);
     return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly, memory };
   }
 

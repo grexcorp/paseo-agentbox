@@ -244,7 +244,8 @@ The action call answers at once (well before a slow program ends) with `ok` or `
 A box has at most one job under way and at most 4 run at once: a request for a box with a job under way is `busy`, any
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
-it; of the updates that ended only those that ended `done`, as the answer's `updates` says the rest (B40).
+it; of the updates that ended only those that ended `done`, as the answer's `updates` says the rest (B40). One that ended
+after that answer's box list was asked for is still under way in it (B19).
 
 **Test:**
 
@@ -300,20 +301,22 @@ writes its settings document and knows no request.
 
 A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
 can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
-read that began after the job ended. A *Restart* stands in the row then, also when it was pressed in the opened one.
+read that began after the job ended. The daemon says so, for each action and each update, however it ended: it counts the
+jobs that ended, so a host's clock set back holds no row (`BoxActions.list`). A *Restart* stands in the row then, also when it was pressed in the opened one.
 Only after that its outcome shows, as one fixed sentence under the row (a failure's fixed reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
-While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
-is read every 2 seconds, else every minute.
+While a job is under way in that sense or was just sent, or while an update moves by itself (B40), the list is read every
+2 seconds, else every minute.
 A name with several jobs shows at its row the first job the answer lists.
 
 **Test:**
 
 - "B19: while a job runs its row's line says so with a spinner, its button keeps its word, and nothing can be started
   there"
-- "B19: a job still reads as under way until a list read that began after it ended; then its outcome shows"
-- "B19: the list is read every 2 seconds while a job runs, has ended after the list was read, or was sent; else every
-  minute"
+- "B19: a job that ends while the box list is read is under way in that answer, whatever the host's clock says; the next one
+  shows its outcome" (`test/boxes-interface.test.ts`)
+- "B19: a job reads as under way while its list says so; then its outcome shows, also by a host's clock set back meanwhile"
+- "B19: the list is read every 2 seconds while a job is under way or was sent; else every minute"
 - "B19: a finished job's outcome as one sentence under its row; the fixed reason of a failure stands in the opened row"
 - "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only job of that
   name"
@@ -1422,13 +1425,18 @@ takes the image that is there, also one that waits for days. The queue starts ea
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
-  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one is under way starts nothing.
+  `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
+  the settings, starts nothing. While the last one only waits until its boxes are free or for the proxy's CA, a new one
+  takes its place (`holdsUp`): one new build, and all boxes, those that waited too, go into the new run. So a box always
+  in use holds up no other.
 - **The boxes of a run** are those of the list at the click, the shared box and boxes without a project too. One without a
   record or whose project folder is gone is passed over and named (`skipped`).
 - **Kept in `box-updates.json`:** what waits, how far the run is, and each box's failed update. What the user asks for
   counts once it is written, and is refused (`notSaved`) when that fails; what happened to a box counts at once and is
   written again at each look, and at the plugin's stop, until that works. A file that can't be read is not written over
-  and is not taken for an empty queue; one that holds no queue (damaged) counts as empty, with a log line.
+  and is not taken for an empty queue; one that is no JSON object counts as empty, with a log line. Its entries are read one by
+  one: a value this version doesn't know, as another version may write it, costs at most its entry, with a log line. A
+  failure then stays with `could not start`, a run in a phase it doesn't know builds anew, a box of the run stays as it is.
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
   are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
   only once the settings were read and applied, so a new box gets the CA launches get. Until then nothing is built
@@ -1446,13 +1454,19 @@ takes the image that is there, also one that waits for days. The queue starts ea
   leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
+- **A box that can't be updated** as it is now, without a record or its project folder, is named in the answer (`cannot`).
+  Its opened row says why and offers no update, and its row still says when its last one failed. *Update All* is not offered
+  when no box can be updated. The folders are looked at one after another, one look at a time, and an answer waits
+  `CANNOT_WAIT_MS` for it: a drive that doesn't answer holds no answer, which then says what was found last.
+- **A call without an answer** may have been taken all the same. Its notice goes once the list shows so (`withoutTaken`),
+  for each action of a box too; until then its row says that it isn't known whether it started, or whether the waiting ended.
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
   or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
   only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
   build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
-  offered, and the tab says that it isn't known. *Update All* is offered only while it can start something; its row
+  offered, and the tab says that it isn't known. *Update All* is offered only while it can start something (`runHoldsUp`); its row
   spins only while something of the run moves by itself, and the list is then read every 2 s, not while all that is
   left is to wait for boxes in use, for the proxy's CA, or for the settings (`settings`) while the queue is on hold.
   The row counts and names the run's boxes alone; without a run it ends the waiting of several clicks at once. It
@@ -1462,7 +1476,13 @@ takes the image that is there, also one that waits for days. The queue starts ea
 
 - "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
   another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
-  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: what
+  nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: the
+  answer names the boxes that can't be updated as they are now; a project folder that doesn't answer holds neither an answer
+  nor more than one look", "B40: an update that ends, failed or not, after the box list was read is under way in that answer,
+  so its box never shows as gone in the swap", "B40: Update All begins anew while the last one only waits for boxes in use or
+  for the proxy's CA, and takes them over; not while it builds or swaps", "B40: a file of another version costs at most the
+  entry this one doesn't know, never the waiting of the other boxes", "B40: a run in a phase this version doesn't know builds
+  anew while it is under way; one with no box left to wait for has ended", "B40: what
   waits outlives a restart: the box in use is updated once it is free, without another build", "B40: a restart during the
   build begins the run anew with a build, and no box was touched before", "B40: a restart during the swap goes on with the
   boxes that are left, and the one cut off is no failure", "B40: a box that fails doesn't hold up the others; its reason
@@ -1494,7 +1514,9 @@ takes the image that is there, also one that waits for days. The queue starts ea
   can't be pressed, and it stands there only once", "B40: the waiting of several boxes ends at once also without a
   run, beside what became of the last one", "B40: the row of Update All stays while the box list can't be read, as its
   answer still says how far it is", "B40: Update All stands at the list's head while it can start something: with a
-  box, what waits known and no run under way", "B40: Update All's row says how far it is in one sentence, spins
+  box it can update, what waits known and no run that moves", "B40: a box that can't be updated is offered no update and says
+  why in its opened row; its failed update still shows", "B40: a call without an answer is no refusal once the list shows
+  that the daemon took it, and what stands there before speaks of what was asked", "B40: Update All's row says how far it is in one sentence, spins
   only while something moves, and ends the waiting of all", "B40: what became of Update All stands for a day; a failed
   build says once why, until the next run; unknown updates say so", "B40: a refused update says why where it was asked
   for, until closed: at its box, or in a row of Update All's own", "B40: the list is read fast while an update moves by
@@ -1503,7 +1525,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
   All ask first" (`test/boxes.view.test.ts`)
 - "B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are",
-  "B229 B40: a click on Update All while the settings are just read builds once" (`test/box-updates.test.ts`)
+  "B229 B40: a click on Update All while the settings are just read builds once",
+  "B229 B40: a run a restart cut off in its build waits for the settings too, and builds anew once they are read" (`test/box-updates.test.ts`)
 - "B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins"
   (`test/boxes.view.test.ts`)
 
@@ -1526,7 +1549,7 @@ rules.
   again. Without the user's agreement to builds (B38) the week is passed over, and the setting says what to press. Turning it on is not
   that agreement.
 - **A run that failed,** also for want of a box list or of a box that can be updated, waits for the next week. While an
-  *Update All* is under way, also one that only waits for boxes in use, no second begins, and that week is dealt with.
+  *Update All* builds or swaps no second begins, and that week is dealt with; one that only waits gives way (B40).
 - **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built; *Off* is
   saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
   instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
@@ -1541,7 +1564,9 @@ rules.
   at once, then the next Sunday as ever", "B41: in a time zone further west a Sunday already done doesn't come again, also
   after Off and Weekly", "B41: turned off and on while the clock is a day behind, a Sunday already done doesn't come
   again", "B41: Off, a setting that can't be read, and no agreement to builds start nothing",
-  "B41: a run that fails says so and waits for the next week; one under way is not begun again", "B41: a run that can't be
+  "B41: a run that fails says so and waits for the next week; one that builds or swaps is not begun again", "B41: a box in
+  use over two Sundays holds up no other: each week builds anew and updates the others, and it follows once with the newest
+  image", "B41: a run that can't be
   noted doesn't begin, and follows once it can; a file from before it holds the queue as ever", "B41: starts,
   ends, clock changes, time zones and saves of the setting in any order: at most one run for each Sunday"
   (`test/box-updates.test.ts`)

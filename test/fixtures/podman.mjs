@@ -34,7 +34,8 @@
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
 // With $XDG_RUNTIME_DIR/podman-stop-gate, a `stop` waits for $XDG_RUNTIME_DIR/podman-stop-go in the same way, and an
-// `exec` with podman-exec-gate for podman-exec-go.
+// `exec` with podman-exec-gate for podman-exec-go; the list of the text `live` is read, then waits for podman-ps-go with
+// podman-ps-gate.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
@@ -302,16 +303,14 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   } else if (read("podman-ps.json") === "live") {
     // The boxes `run` made, from the images they were made from.
     const box = (name) => /^paseo-agentbox-(.*?)(\.old)?$/.exec(name)?.[1];
-    process.stdout.write(
-      JSON.stringify(
-        containers().map((c) => ({
-          Names: [c.name],
-          Labels: { "paseo-agentbox.box": box(c.name) },
-          State: c.state,
-          ImageID: c.image,
-        })),
-      ),
-    );
+    const list = containers().map((c) => ({
+      Names: [c.name],
+      Labels: { "paseo-agentbox.box": box(c.name) },
+      State: c.state,
+      ImageID: c.image,
+    }));
+    while (read("podman-ps-gate") !== null && !existsSync(join(dir, "podman-ps-go"))) sleep(10);
+    process.stdout.write(JSON.stringify(list));
   } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
   const fails = (read("podman-fail") ?? "").split("\n").includes("image");

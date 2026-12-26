@@ -441,14 +441,15 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
-  can't be updated; *Update All* passes it over and names it. The exact rules: invariant B40.
+  can't be updated: its opened row says so, and *Update All* passes it over and names it. While boxes in use are all an
+  *Update All* still waits for, you can start a new one; it takes them over. The exact rules: invariant B40.
 
 - <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
   (it is *Off* unless you do). Then *Update All* runs every Sunday at 3:00 in the time zone of the computer Paseo runs on,
   so each week a new image is downloaded and built. Under the setting stand the last run and the next one, in your own
   time zone. If Paseo was off then, one run follows, 10 minutes after its next start at the earliest. One that
-  fails is not tried again before the next week; one whose time comes while an *Update All* still waits for a box in use is
-  skipped, so close what runs there or choose *Stop Waiting*. It waits for your
+  fails is not tried again before the next week; one whose time comes while an *Update All* builds or updates boxes is
+  skipped. A box that is always in use holds up no other: it waits on and gets the newest image once it is free. It waits for your
   [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.

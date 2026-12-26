@@ -50,10 +50,12 @@ import {
   NO_TAB_STATE,
   openPreview,
   refusalOf,
+  sentNow,
   forceDialog,
   setUpDialog,
   updateDialog,
   weeklyHint,
+  withoutTaken,
   vaultView,
   type BoxRow,
   type BoxSection,
@@ -183,8 +185,17 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
   const calls = useRef(0);
-  const { answer, last, pending } = useBoxList(host.id);
+  const { query, answer, last, pending } = useBoxList(host.id);
   const tab: TabState = { ...kept, pending };
+  // What a call without an answer did all the same is in a later read, maybe only once the connection is back.
+  useEffect(
+    () =>
+      setTab((t) => {
+        const refusals = withoutTaken(t.refusals, last);
+        return refusals === t.refusals ? t : { ...t, refusals };
+      }),
+    [query.data, kept.refusals],
+  );
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
@@ -225,6 +236,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   async function send(request: TabRequest) {
     const name = request.name;
     const action: BoxAction = request.action;
+    const sent = sentNow(request, last);
     boxSent(host.id, name, action);
     setTab((t) => ({
       ...t,
@@ -237,15 +249,18 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     } catch (error) {
       result = error instanceof Error ? error : new Error(String(error));
     }
-    const refusal = refusalOf(result, ++calls.current);
-    // The job is in the next read; until it is, the row says the action is under way.
-    if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+    const refusal = refusalOf(result, ++calls.current, sent);
+    // The job is in the next read; until it is, the row says the action is under way. Also after an error: the daemon
+    // may have taken it all the same.
+    if (refusal === null || refusal.reason === "error")
+      await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
     boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
   /** The one place the updates are asked for something (B40): of one box, or of all (`ALL_BOXES`). */
   async function ask(input: BoxUpdateInput) {
     const of = "name" in input ? input.name : ALL_BOXES;
+    const sent = sentNow(input, last);
     setTab((t) => ({
       ...t,
       asked: withEntry(t.asked, of, input.ask),
@@ -257,7 +272,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     } catch (error) {
       result = error instanceof Error ? error : new Error(String(error));
     }
-    const refusal = refusalOf(result, ++calls.current);
+    const refusal = refusalOf(result, ++calls.current, sent);
     // What was asked for is in the next read; until it is, the row says that it was asked. Also after a refusal or an
     // error: the plugin may have taken it all the same, and the list then says so.
     await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);

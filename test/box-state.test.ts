@@ -85,7 +85,7 @@ test("the boxes no project maps to, in the list's order, each once", () => {
 
 test("a job under way, or an action this tab sent, shows its word with the busy dot, at a box and where the box is still missing", () => {
   const list = answer([box("web-shop"), box("research-notes", "exited")], {
-    jobs: [job("web-shop", "stop", null), job("blog", "new", CHECKED + 1), job("research-notes", "start", CHECKED - 1)],
+    jobs: [job("web-shop", "stop", null), job("blog", "new", null), job("research-notes", "start", CHECKED - 1)],
   });
   const read = readOf(boxStates(projects.slice(0, 4), list));
   assert.deepEqual(shown(read), [
@@ -102,6 +102,9 @@ test("a job under way, or an action this tab sent, shows its word with the busy 
   assert.deepEqual(shown(sent)[2], [BOX_TEXTS.underWay.new, "busy"]);
   assert.equal(sent.busy("billing-api"), "new");
   assert.equal(sent.busy("research-notes"), null);
+  // One that ended is over also by a host's clock set back meanwhile: no box is held by it (B19).
+  const later = answer([box("web-shop")], { jobs: [job("web-shop", "stop", CHECKED + 3_600_000)] });
+  assert.equal(readOf(boxStates(projects.slice(0, 1), later)).busy("web-shop"), null);
 });
 
 test("while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box unreadable", () => {
