@@ -22,8 +22,8 @@ import { wallMs } from "./time";
 /** How often the boxes are looked at. */
 export const IDLE_LOOK_MS = 60_000;
 const HOUR_MS = 60 * 60_000;
-/** How long after a fetch that was killed its session's file may still go (its watcher's time), so what then changes is its. */
-const FILE_GOES_MS = 2 * 60_000;
+/** How long after a fetch that was killed its session's file may still go (its watcher's time), and a look may see that. */
+const FILE_GOES_MS = 2 * 60_000 + IDLE_LOOK_MS;
 
 export interface BoxIdleOptions {
   source: Pick<BoxSource, "read">;

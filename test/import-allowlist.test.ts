@@ -889,7 +889,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "saveCheck",
       "writeGroups",
     ],
-    "client/box-idle-view.ts": ["IDLE_OPTIONS", "idleHoursIn", "idleLine", "withKeepRunning"],
+    "client/box-idle-view.ts": ["IDLE_OPTIONS", "idleHoursIn", "idleLine", "idleStoppedText", "withKeepRunning"],
     "client/box-memory-view.ts": ["memoryChoices", "memoryDialog", "memoryLine", "withOwnMemory"],
     "client/box-memory.tsx": ["MemoryModal"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],

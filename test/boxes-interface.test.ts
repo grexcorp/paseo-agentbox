@@ -1315,19 +1315,17 @@ test("B48: through the plugin, the hours saved in the settings stop a box, and K
   await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
   await untilIdle(h);
   const stops = () => logs.filter((line) => line.startsWith("box web: stopped"));
-  let minutes = 0;
-  /** A minute of the plugin's time after another, with a look in each, until `seen`. */
-  const looks = (seen: () => boolean, what: string) =>
-    until(() => {
-      if (seen()) return true;
-      minutes++;
-      advance(IDLE_LOOK_MS);
-      return false;
-    }, what);
-  await looks(() => minutes === 90, "an hour and a half");
+  // Each look has read the sessions before the next minute begins: a boxes answer takes a program's time.
+  for (const minutes of [1, 90]) {
+    advance(minutes * IDLE_LOOK_MS);
+    await untilIdle(h);
+  }
   assert.deepEqual(stops(), []);
   h.setBoxSettings({ idleHours: 1, keepRunning: {} });
-  await looks(() => stops().length > 0, "the box is stopped");
+  await untilIdle(h);
+  // The clock then stands, so the stop meets no limit.
+  advance(IDLE_LOOK_MS);
+  await until(() => stops().length > 0, "the box is stopped");
   const { boxes, idleStopped } = await untilIdle(h);
   assert.deepEqual([boxes[0]?.state, idleStopped.map(({ name }) => name)], ["exited", ["web"]]);
   await stop();
