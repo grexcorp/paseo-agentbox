@@ -1181,6 +1181,7 @@ function folderWrites(folder: DataFolder, path: string): Record<string, () => Pr
     ownFiles: () => folder.ownFiles(join(dirname(path), "outside"), () => true),
     moveFolder: () => folder.moveFolder(join(dirname(path), "copied"), join(dirname(path), "moved")),
     removeTree: () => folder.removeTree(join(dirname(path), "outside"), () => true),
+    removeCutOff: () => folder.removeCutOff(path),
     // Last, so the file is gone once every write landed.
     remove: () => folder.remove(path),
   };
