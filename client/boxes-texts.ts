@@ -256,7 +256,7 @@ export const BOX_TEXTS = {
     },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: `Back to 1 address and ${DEFAULT_BOX_MEMORY} GB per box, no weekly update, idle stop or snapshots`,
+    restoreHint: `Back to 1 preview address, ${DEFAULT_BOX_MEMORY} GB a box, no weekly update, idle stop or snapshots`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
