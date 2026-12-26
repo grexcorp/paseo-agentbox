@@ -16,6 +16,7 @@ import {
   unlinkSync,
   utimesSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -226,8 +227,11 @@ test("B43: an upload shows under its name only once all of it is there, and take
   chmodSync(join(root, "new"), 0o600);
   assert.deepEqual(await files.write(["new"], "abc", { size: 5, replace: true }), DONE);
   assert.equal(lstatSync(join(root, UPLOAD)).mode & 0o777, 0o600);
+  // The file it was to replace is gone by the end: the new one is a file as any other.
+  rmSync(join(root, "new"));
   assert.deepEqual(await files.write(["new"], "de", { offset: 3, size: 5, replace: true }), DONE);
   assert.deepEqual(await files.write(["empty"], ""), DONE);
+  assert.equal(lstatSync(join(root, "new")).mode, lstatSync(join(root, "empty")).mode);
   assert.deepEqual(await files.write(["new", "below"], "x"), no("otherKind"));
   mkdirSync(join(root, "folder"));
   assert.deepEqual(await files.write(["folder"], "x", { replace: true }), no("otherKind"));
@@ -346,6 +350,13 @@ test("B43: an entry that can't leave its folder is not left in both, and a folde
     assert.deepEqual([readdirSync(join(root, "ro")), readdirSync(join(root, "to"))], [["a"], []]);
     assert.deepEqual(await files.remove(["half"], "folder"), no("partly"));
     assert.deepEqual(readdirSync(join(root, "half")), ["ro"]);
+    // One in a folder nothing may leave stays with all in it, and for that folder's rights, not for what it holds.
+    chmodSync(join(root, "ro"), 0o755);
+    mkdirSync(join(root, "ro/full"));
+    writeFileSync(join(root, "ro/full/z"), "");
+    chmodSync(join(root, "ro"), 0o555);
+    assert.deepEqual(await files.remove(["ro", "full"], "folder"), no("denied"));
+    assert.deepEqual(readdirSync(join(root, "ro/full")), ["z"]);
   } finally {
     for (const dir of closed) chmodSync(dir, 0o755);
   }

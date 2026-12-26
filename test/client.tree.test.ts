@@ -64,13 +64,16 @@ function pageUses(file: string, code: string): string[] {
   const anywhere = new Set(["Blob", "FileReader", "createObjectURL", "createElement", "srcdoc", "openURL"]);
   const roots = new Set(["globalThis", "Linking", "eval", "Function"]);
   const set = new Set(["href", "src", "download", "location", "type"]);
-  const ofPage = new Set(["location", "open", "write", "writeln", "assign"]);
+  const ofPage = new Set(["location", "open", "write", "writeln", "assign", "replace"]);
   const page = /(^|\b(page\(\)|document|globalThis|window|self|location|top|parent)\W*)$/;
   const isType = (node: ts.Node): boolean =>
     ts.isTypeNode(node) || ts.isTypeElement(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
   const uses: string[] = [];
   const visit = (node: ts.Node): void => {
     if (isType(node) || ts.isImportDeclaration(node)) return;
+    // What is taken apart from the page, whole: a name taken more shows.
+    if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined)
+      if (page.test(printed(node.initializer))) uses.push(printed(node));
     const member = ts.isPropertyAccessExpression(node)
       ? node.name.text
       : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
@@ -109,6 +112,7 @@ test("B43: a file reaches or leaves this device only through client/box-files-tr
     "globalThis as unknown",
     'page().document.createElement("input")',
     'input.type = "file"',
+    "{ Blob, URL, document } = page()",
     "Blob",
     'URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }))',
     'new Blob(parts, { type: "application/octet-stream" })',
@@ -125,6 +129,8 @@ test("B43: a file reaches or leaves this device only through client/box-files-tr
   for (const more of [
     'const shown = new Blob(parts, { type: "text/html" });',
     "const { Blob: Bytes } = page();",
+    "const { open } = page();",
+    "location.replace(url);",
     "location.assign(url);",
     'page()["location"] = url;',
     "globalThis.open(url);",

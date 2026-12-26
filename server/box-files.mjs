@@ -6,7 +6,7 @@
 // to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { access, link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 
 /** Claude's and Codex's own files in the box's home, their logins and chats among them: neither shown nor touched. */
 const KEPT = /^\.(?:claude|codex)/;
@@ -180,7 +180,8 @@ async function write({ folder, file, id, offset, size, replace, data, now }) {
       for (let done = 0; done < data.length;)
         done += (await handle.write(data, done, data.length - done, offset + done)).bytesWritten;
       if (offset + data.length < size) return {};
-      if (there !== null) await handle.chmod(there.mode & 0o777);
+      // The rights of the file it replaces; a new file's if that one is gone by now.
+      if (replace) await handle.chmod(there === null ? 0o666 & ~process.umask() : there.mode & 0o777);
     } finally {
       await handle.close();
     }
@@ -246,6 +247,8 @@ function remove({ folder, entries, ...world }) {
     if (stat === null) return;
     if (kindOf(stat) !== kind) throw new Refusal("changed");
     if (kind !== "folder") return rm(file, { force: true });
+    // Where nothing may leave, what it holds stays too.
+    await access(folder, constants.W_OK | constants.X_OK);
     await rm(file, { recursive: true, force: true }).catch(() => {
       throw new Refusal("partly");
     });

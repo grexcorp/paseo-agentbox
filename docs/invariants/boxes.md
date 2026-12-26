@@ -1594,7 +1594,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
   begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
   the rest, and *Cancel* ends between two calls. A call whose time (`PROGRAM_MS`) ends at one entry answers with those before it
-  (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone. Uploads go one after the
+  (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
+  in it (`denied`). Uploads go one after the
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
   (`unread`). An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
