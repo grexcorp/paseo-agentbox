@@ -28,6 +28,7 @@ const INTERNAL: readonly string[] = [
   "server/box-memory.ts",
   "server/box-idle.ts",
   "server/box-cgroup.ts",
+  "server/box-resources.ts",
   "server/build-consent.ts",
   "server/own-files.ts",
   "server/project-rules.ts",

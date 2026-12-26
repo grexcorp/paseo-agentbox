@@ -25,35 +25,62 @@ export interface BoxUse {
   uses: number;
   /** The most it may use, in bytes; null without a limit. */
   limit: number | null;
+  /** How long its programs ran since it started, all cores together, in ms. */
+  ran: number;
 }
 
-/** The control group of each of the running boxes `names`, by box name; or why Podman gave none. */
-export async function boxCgroups(
-  command: Pick<BoxCommand, "podman">,
-  names: readonly string[],
-): Promise<Map<string, string> | { failed: LogText }> {
-  if (names.length === 0) return new Map();
-  const result = await command.podman(podmanCgroupsArgv(names), LIMITS);
-  if (!result.ok) return { failed: result.reason };
-  if (result.code !== 0) return { failed: podmanExit(result) };
-  return boxCgroupsFromPodman(result.stdout);
+/** How often Podman is asked at most to find the boxes it fails at: one among 1000, or a few among 40. */
+export const CGROUP_CALLS = 24;
+
+/** Where the running boxes' control groups stand. */
+interface BoxCgroups {
+  /** By box name, without the boxes Podman does not say it of; null when it gave no answer. */
+  groups: ReadonlyMap<string, string> | null;
+  /** Podman's error, where it did not say it of all. */
+  failed: LogText | null;
+}
+
+/**
+ * The control group of each of the running boxes `names`. Podman ends with an error when one of them is gone meanwhile,
+ * and names the groups of the others all the same: those count. At a box it can't read it ends without a word about any:
+ * then each half is asked about alone, down to that box.
+ */
+export async function boxCgroups(command: Pick<BoxCommand, "podman">, names: readonly string[]): Promise<BoxCgroups> {
+  const groups = new Map<string, string>();
+  const parts = names.length === 0 ? [] : [names];
+  let failed: LogText | null = null;
+  for (let calls = 1; ; calls++) {
+    const part = parts.shift();
+    if (part === undefined) return { groups, failed };
+    const result = await command.podman(podmanCgroupsArgv(part), LIMITS);
+    if (!result.ok) return { groups: null, failed: result.reason };
+    if (result.code === 0 || result.stdout.trim() !== "") {
+      for (const [name, group] of boxCgroupsFromPodman(result.stdout)) groups.set(name, group);
+      continue;
+    }
+    const half = Math.ceil(part.length / 2);
+    if (part.length > 1) parts.push(part.slice(0, half), part.slice(half));
+    else failed = podmanExit(result);
+    if (calls >= CGROUP_CALLS) return { groups, failed: podmanExit(result) };
+  }
 }
 
 /** What the box with the control group `group` uses now; null when that can't be read, as the box stopped meanwhile. */
 export async function readBoxUse(group: string, root: string = CGROUP_ROOT): Promise<BoxUse | null> {
   const text = (file: string) => readFile(join(root, group, file), "utf8");
   try {
-    return boxUseOf(await text("memory.stat"), await text("memory.max"));
+    return boxUseOf(await Promise.all([text("memory.stat"), text("memory.max"), text("cpu.stat")]));
   } catch {
     return null;
   }
 }
 
-/** `BoxUse` from the texts of the group's `memory.stat` and `memory.max`; null when one lacks its number. Pure. */
-export function boxUseOf(stat: string, max: string): BoxUse | null {
-  const [own, shared] = [numberAt(stat, "anon"), numberAt(stat, "shmem")];
+/** `BoxUse` from the texts of the group's files; null when one lacks its number. Pure. */
+export function boxUseOf([memory, max, cpu]: readonly [memory: string, max: string, cpu: string]): BoxUse | null {
+  const [own, shared, ranUs] = [numberAt(memory, "anon"), numberAt(memory, "shmem"), numberAt(cpu, "usage_usec")];
   const limit = max.trim() === "max" ? null : numberOf(max.trim());
-  return own === undefined || shared === undefined || limit === undefined ? null : { uses: own + shared, limit };
+  if (own === undefined || shared === undefined || ranUs === undefined || limit === undefined) return null;
+  return { uses: own + shared, limit, ran: Math.floor(ranUs / 1000) };
 }
 
 /** The number of the line `<key> <number>`. */

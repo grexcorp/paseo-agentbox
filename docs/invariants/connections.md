@@ -345,12 +345,13 @@ service stands there, the row of each project that uses it does (`Link.about`).
 ### N12
 
 The curves are the one thing the plugin draws with SVG, and `client/connections-frame.tsx` the one file that uses Paseo's
-`HtmlFrame`: the exception to L12. Plain views draw bars and corners, and no curve that meets a row at any height.
+`HtmlFrame`: the exception to L12.
+Two screens draw with it: this page and *Resources*, whose curves are lines with moving dots (B45). Plain views draw bars and corners, and no curve that meets a row at any height.
 The frame is a picture and nothing else: transparent, behind the cards, never pressed, never read out, never reached by
 the keyboard (what holds it is `inert` on the web, where the Tab key stops at a frame otherwise), and with no address it
 may reach (`csp` is not given).
-Its page is a fixed text, and all it is sent are the curves (`Curve`: numbers and the theme's colours), so no name of a
-project or a service gets into it.
+Its page is a fixed text, and all it is sent are the curves (`Curve`: numbers and the theme's colours) and whether
+anything may move (`still`, the system's Reduce Motion), so no name of a project, a box or a service gets into it.
 It draws every picture it is sent whole, in place of the one before, so another thing or another width needs no new page.
 Without it (an app that has no `HtmlFrame`, or a page that does not load) the page says the same, as every curve ends at
 a row that says what it is.
