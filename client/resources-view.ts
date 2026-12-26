@@ -10,7 +10,7 @@ import { RAN_OUT } from "./ui-texts";
 /*
  * What the *Resources* screen shows (invariant B45), worked out without React from the answers it got while it is open:
  * the figures of the host and of each running box, the bars of the last minutes, and how thick and how fast the line to
- * each box is. The daemon counts processor time and keeps nothing, so how busy a processor was comes from two answers and
+ * each box is. The daemon counts processor time and keeps no earlier count, so how busy a processor was comes from two answers and
  * the time between them.
  */
 

@@ -560,7 +560,7 @@ function boxRow(
   const waits = update.kind === "waiting";
   const updateLook =
     update.kind === "failed" ? BOX_TEXTS.updateFailed : update.kind === "available" ? BOX_TEXTS.updateAvailable : null;
-  const ranOut = held === null ? null : ranOutLine(held, name);
+  const ranOut = held === null ? null : ranOutLine(held, name, saved !== null);
   const news = held !== null && ranOutLately(held, name);
   const looks = [news ? RAN_OUT : null, updateLook];
   // Only of a box that stands still, and not while something is done with it.

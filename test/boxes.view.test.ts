@@ -514,8 +514,11 @@ test("B44: a box in which programs were ended as memory ran out says so in its r
   assert.deepEqual(says(1, true), { look: "Ran out of memory", line: line("1 program") });
   assert.deepEqual(says(12), { look: null, line: line("12 programs") });
   assert.deepEqual(says(2, true, { imageCurrent: false }).look, "Ran out of memory · Update available");
-  // The settings can't be read: what happened in the box does not depend on them.
-  assert.deepEqual(says(1, true, {}, null), { look: "Ran out of memory", line: line("1 program") });
+  // The settings can't be read: it is said all the same, but the row has no Memory… to name.
+  assert.deepEqual(says(1, true, {}, null), {
+    look: "Ran out of memory",
+    line: ["Since the box started, Linux ended 1 program as memory ran out."],
+  });
 });
 
 test("B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its button changes that for this box alone", () => {

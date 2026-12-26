@@ -1751,7 +1751,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
 - **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
   A box's memory is what its programs hold, their own and what they share, such as a database's buffers.
   Files the kernel keeps in memory to read them faster don't count, at a box or at the host, as it gives those back by itself.
-  The answer holds numbers and box names, nothing of a program, and the daemon keeps none but the last one, and what B44 names of a box in which memory ran out.
+  The answer holds numbers, box names and whether memory ran out in a box lately (B44), nothing of a program; the daemon keeps only the last one, and what B44 names.
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
   A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.

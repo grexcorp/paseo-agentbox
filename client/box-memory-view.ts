@@ -45,10 +45,13 @@ export function memoryLine(settings: BoxSettings, { host, running }: BoxMemoryVi
   return state === "refused" ? T.refused(has, wanted) : T.soon(has, wanted);
 }
 
-/** What the opened row says of programs Linux ended in the box as memory ran out; null for none. */
-export function ranOutLine({ running }: BoxMemoryView, name: string): string | null {
+/**
+ * What the opened row says of programs Linux ended in the box as memory ran out; null for none. The way out only where
+ * the row has the button it names (`offered`).
+ */
+export function ranOutLine({ running }: BoxMemoryView, name: string, offered = true): string | null {
   const ranOut = running.find((at) => at.name === name)?.ranOut ?? null;
-  return ranOut === null ? null : T.ended(ranOut.programs);
+  return ranOut === null ? null : T.ended(ranOut.programs, offered);
 }
 
 /** Whether that is news, so the row itself says it. */
