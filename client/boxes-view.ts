@@ -279,7 +279,7 @@ export function openPreview<T>(link: PreviewLink | null, open: (url: string) => 
 }
 
 /** How a box is named in texts: its name, or "Shared box" for `none`. */
-const called = (name: string) => (name === NO_BOX ? BOX_TEXTS.shared : name);
+export const called = (name: string) => (name === NO_BOX ? BOX_TEXTS.shared : name);
 
 /** What the row knows about the box's latest job and the latest refused call. */
 interface Activity {

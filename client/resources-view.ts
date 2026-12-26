@@ -1,6 +1,6 @@
 import { boxNameOf } from "../shared/boxes";
 import type { ResourceBox, Resources } from "../shared/resources";
-import type { TabProject } from "./boxes-view";
+import { called, type TabProject } from "./boxes-view";
 import type { Stream } from "./connections-place";
 import { RESOURCES_TEXTS } from "./resources-texts";
 
@@ -210,7 +210,7 @@ function boxViews(
     return {
       name,
       use,
-      title: project?.title ?? name,
+      title: project?.title ?? called(name),
       project: project?.id ?? null,
       cores: busy(now, ran),
       past: bars.map(({ steps }) => busy(steps, ran)),

@@ -170,17 +170,18 @@ test("B45: the processors of all boxes share one scale, so a higher bar is a bus
   assert.equal(boxOf(idle, "idle").figures![1]!.bars.at(-1)!.boxes, 0.01, "alone it is not drawn as busy");
 });
 
-test("B45: the boxes stand by title, each with its project's mark; a folder name of two projects is neither's, and a box without a project keeps its own name", () => {
+test("B45: the boxes stand by title, each with its project's mark; a folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as in the Boxes tab", () => {
   const titles = boxTitles([
     ...projects({ web: "Zebra", api: "Apple" }),
     { id: "one", rootPath: "/a/shop", title: "Shop" },
     { id: "two", rootPath: "/b/shop", title: "Shop" },
   ]);
-  const shown = resourcesView([answer(0, {}, { web: {}, shop: {}, api: null })], titles)!;
+  const shown = resourcesView([answer(0, {}, { web: {}, shop: {}, none: {}, api: null })], titles)!;
   assert.deepEqual(
     shown.boxes!.map(({ name, title, project, figures }) => [name, title, project, figures === null]),
     [
       ["api", "Apple", "prj-api", true],
+      ["none", "Shared box", null, false],
       ["shop", "shop", null, false],
       ["web", "Zebra", "prj-web", false],
     ],

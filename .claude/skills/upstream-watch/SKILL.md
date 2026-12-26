@@ -495,6 +495,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   boxes"). When `containers/container-libs` has a newer `common/v*` tag, put its `common/pkg/seccomp/seccomp.json`
   in place of `test/fixtures/podman-seccomp-common-v0.70.0.json` (new name, and the name in `test/box-seccomp.test.ts`)
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
+- **Podman's control groups** (not watched by the script; check by hand when Podman has a new major version): the *Resources*
+  screen (`server/box-resources.ts`, `server/box-cgroup.ts`) takes a box's control group from `podman container inspect`
+  (`.State.CgroupPath`, which ends at the `libpod-<id>` group that has the limits; it names the boxes it finds also when one is
+  missing and it ends with an error) and reads the kernel's `memory.stat` (`anon`, `shmem`), `memory.max` and
+  `cpu.stat` (`usage_usec`) there.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and

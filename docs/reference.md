@@ -37,6 +37,8 @@
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
   [Setup](setup.md#boxes).
+- **Resources:** a screen with the memory and the processor time the host and each running box use, live
+  ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -412,7 +414,31 @@ instead, never a clear.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
+- `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
+  beside those of another answer where they count up (every field: `shared/resources.ts`).
+
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
+
+## The Resources screen
+
+A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from the command center. It shows what the
+host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
+the *Boxes* tab.
+
+- **The picture.** The host stands in the middle, the running boxes at its sides, each with its project's name and
+  [icon](#project-icons). A line runs from the host to each box: the thicker, the more memory the box uses, and the faster its
+  dots move, the more its processor works. A narrower window has the boxes at one side, a phone has them under the host,
+  without lines. With the system's Reduce Motion on, the dots stand.
+- **Memory** is what programs hold and what they share, such as a database's buffers. Files that the system only keeps in
+  memory to read them faster don't count, as it gives those back by itself; other tools may count differently. A box's bars
+  reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
+  else.
+- **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured or kept
+  otherwise, so the bars begin anew each time it is opened.
+
+A box or a host from nine tenths of its memory on says *Memory nearly full*. What the numbers come from and who can read them:
+[Security](security.md#box-overview-and-actions).
 
 ## The Connections page
 

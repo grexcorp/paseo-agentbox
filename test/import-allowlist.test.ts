@@ -882,6 +882,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "TabRequest",
       "TabState",
       "boxesView",
+      "called",
       "claudeProjectView",
       "claudeProjectViews",
       "createDialog",

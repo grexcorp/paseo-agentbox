@@ -1,6 +1,7 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`,
+`server/box-resources.ts`, `server/box-cgroup.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -1579,3 +1580,56 @@ redirect and with nothing of this host in the request.
   plugin never runs for an hour", "B42: the versions are noted also when Podman gave no list of its images right after
   the build", "B42: a clean-up that began before a build ended leaves what was noted for its image", "B42: the plugin
   asks npm itself, at the build the user agreed to and not before" (`test/newest-tools.test.ts`)
+
+### B45
+
+The *Resources* screen shows what the host and each running box use, live, and only shows it: a press on a box leads to the *Boxes* tab.
+
+- **When.** The daemon measures only when an app asks (`agentbox.resources`), and never by itself.
+  An app asks every 2 seconds, the second time after one, and only while the screen is seen: not from a window in the background, nor while another screen lies over it.
+  All windows share one measurement (`RESOURCES_FRESH_MS`).
+  Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, and again after a box action or when a box is gone.
+- **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
+  A box's memory is what its programs hold, their own and what they share, such as a database's buffers.
+  Files the kernel keeps in memory to read them faster don't count, at a box or at the host, as it gives those back by itself.
+  The answer holds numbers and box names, nothing of a program, and the daemon keeps none but the last one.
+- **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
+  A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
+- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
+  A bar stands for its time whatever comes after it, so the bars only move to the left.
+  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least.
+- **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
+  What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
+- **States.** A box, or the host, is *Memory nearly full* from nine tenths on.
+  A running box whose numbers can't be read says so.
+  Without a box list the host's numbers still come, and the log says once why.
+- **Names.** A box has its project's title and mark, or the name the *Boxes* tab gives it (`called`).
+
+**Test:**
+
+- in `test/resources.test.ts`: "B45: the answer has the host's numbers and each running box's memory, limit and processor
+  time; a limit above the host's memory is the host's", "B45: all windows share one measurement, and Podman is asked at
+  most once per span which boxes run", "B45: nothing is measured while nobody asks", "B45: a box that stopped is gone from
+  the next answer, and one that started comes right after an action, also when it ends while Podman answers", "B45: a
+  running box whose numbers can't be read has none, and Podman is not asked at each answer for it", "B45: without a box
+  list, or when Podman does not say where the groups stand, the host's numbers still come; the log says it once", "B45: a
+  box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45:
+  more running boxes than the answer holds are cut, so it still reads", "B45: a processor time of the kernel is read in
+  whole ms, and a file without its number gives nothing", "B45: only a path of a container's own control group counts"
+- in `test/boxes-interface.test.ts`: "B45: through the plugin, what the host and the running boxes use comes from the
+  kernel's files; Podman only says which run"
+- in `test/resources.view.test.ts`: "B45: the figures are the last answer's memory and the cores busy between the last
+  two; until a second answer the processor is being measured", "B45: a processor time that went back, as after a restart,
+  and a time nobody looked at say nothing, never a wrong number", "B45: the answers held are those of the bars, each once;
+  a clock of the daemon that began anew begins them anew", "B45: a bar stands for its time whatever comes after it: as
+  time goes on the bars only move to the left", "B45: whatever is measured, a bar is never higher than its place, the
+  boxes' part never more than the whole, and every text is a number", "B45: the processors of all boxes share one scale,
+  so a higher bar is a busier box; an idle box looks idle", "B45: the boxes stand by title, each with its project's mark;
+  a folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as
+  in the Boxes tab", "B45: from nine tenths of its memory on a box, and the host, is nearly full", "B45: more memory is a
+  thicker line, more work faster dots, and those of an idle box stand", "B45: beside the host stands a column of boxes from
+  640 px on, one at each side from 1040; one box stands at the right, and larger text needs more room", "B45: every line
+  runs from the host's card to its box, and its dots away from the host at either side", "B45: the view is worked out in
+  time that grows as the running boxes do: 100 and 1000 of them, in answers of three minutes"
+- in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
+  its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
