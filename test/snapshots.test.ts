@@ -122,7 +122,7 @@ function snapshots() {
     /** The answer the app gets, checked as an app checks it, with nothing under way. */
     async answer(box = "web") {
       await all.settled();
-      const answer = snapshotsRpc.output.parse(await all.answer({ box }));
+      const answer = snapshotsRpc.output.parse(JSON.parse(JSON.stringify(await all.answer({ box }))));
       await all.settled();
       return answer;
     },
@@ -203,14 +203,34 @@ test("B46: the first look reads the snapshots; the app hears at once that they a
   w.now.held = held;
   w.container(() => says({ ok: true, shots, used: 5_000_000 }));
   const before = { ok: true, limit: 2 * GB, hourly: true, compared: null } as const;
-  assert.deepEqual(await w.all.answer({ box: "web" }), { ...before, shots: null, used: null, doing: "read", last: null });
-  assert.deepEqual(await w.all.answer({ box: "web" }), { ...before, shots: null, used: null, doing: "read", last: null });
+  assert.deepEqual(await w.all.answer({ box: "web" }), {
+    ...before,
+    shots: null,
+    used: null,
+    doing: "read",
+    last: null,
+  });
+  assert.deepEqual(await w.all.answer({ box: "web" }), {
+    ...before,
+    shots: null,
+    used: null,
+    doing: "read",
+    last: null,
+  });
   go();
   const last = { does: "read" as const, at: w.wall(), outcome: { ok: true as const } };
   assert.deepEqual(await w.answer(), { ...before, shots, used: 5_000_000, doing: null, last });
   assert.deepEqual(w.did(), ["read"], "once");
   w.now.settings = null;
-  assert.deepEqual(await w.answer(), { ...before, limit: null, hourly: null, shots, used: 5_000_000, doing: null, last });
+  assert.deepEqual(await w.answer(), {
+    ...before,
+    limit: null,
+    hourly: null,
+    shots,
+    used: 5_000_000,
+    doing: null,
+    last,
+  });
 });
 
 test("B46: one job of a box at a time, for each its own words at the end; a box that is none and what no app would ask get nothing", async () => {
@@ -223,12 +243,15 @@ test("B46: one job of a box at a time, for each its own words at the end; a box 
   w.container((ask) => {
     const kept = { ok: true, shots: ask.does === "take" ? [taken, old] : [old], used: 9 };
     if (ask.does === "take") return says({ ...kept, taken: taken.id });
-    if (ask.does === "compare") return says({ ...kept, groups: [{ name: "project", back: 3, gone: 1, again: 0, stays: 2 }] });
-    if (ask.does === "restore") return says({ ...kept, saved: taken.id, done: { back: 3, gone: 1, again: 0, stays: 2 } });
+    if (ask.does === "compare")
+      return says({ ...kept, groups: [{ name: "project", back: 3, gone: 1, again: 0, stays: 2 }] });
+    if (ask.does === "restore")
+      return says({ ...kept, saved: taken.id, done: { back: 3, gone: 1, again: 0, stays: 2 } });
     return says(kept);
   });
   assert.deepEqual(await w.all.ask({ does: "take", box: "web" }), { ok: true });
-  for (const does of ["take", "read"]) assert.deepEqual(await w.all.ask({ does, box: "web" }), { ok: false, why: "busy" });
+  for (const does of ["take", "read"])
+    assert.deepEqual(await w.all.ask({ does, box: "web" }), { ok: false, why: "busy" });
   // Another box's goes on beside it.
   assert.deepEqual(await w.all.ask({ does: "read", box: "shop" }), { ok: true });
   go();

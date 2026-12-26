@@ -293,6 +293,30 @@ a few presses. And in the home, everything whose name begins with `.claude` or `
 the logins and chats of Claude and Codex are in there. This guards against a slip, not against anyone: an agent of the box
 can read them as before, and one that copies them elsewhere puts them within the screen's reach.
 
+<a id="box-snapshots"></a>
+
+### Snapshots of a box
+
+A snapshot ([Reference](reference.md#the-snapshots-of-a-box)) is a copy of the box's project folder, its worktrees and its chats
+(invariant B46). What keeps to the separation there:
+
+- **The daemon opens no file of a box,** where a link the box planted could lead into the host's own files. One fixed program
+  does all of it in a throwaway container with the box's image, as the box's user, without a network, without capabilities
+  and with a read-only file system. It has only what the box itself has: a link leads nowhere else than in the box. The
+  folders are writable for it only while a snapshot is restored.
+- **The box can't reach its snapshots.** They are in a Podman volume the box does not mount. So an agent that deletes or
+  changes everything in its box, by mistake or because someone told it to, can't delete the way back. What it did before
+  a snapshot was taken is in it, and a file it planted comes back with it.
+- **What is in them:** also files Git ignores, such as `.env`, and what the agents wrote to each other in the chats. The
+  copies are on the host's disk, for the host user only, as the project folder is. The files with the logins of Claude and
+  Codex are in none. *Delete Box…* with the box's chats and settings deletes them, *Delete…* each one.
+- **Another project never sees them:** the volume holds a mark of the project folder, and a box of the same name for
+  another folder gets a refusal.
+- **What the box says is only data:** the program's answer is read by a strict schema, and no name of a file is in it or in
+  the log but those of the worktrees.
+
+Whoever has the daemon's password can restore and delete snapshots, as they can open a terminal in the box.
+
 <a id="box-seccomp"></a>
 
 ### Seccomp profile of the boxes

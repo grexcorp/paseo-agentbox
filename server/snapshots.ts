@@ -101,8 +101,9 @@ const none = (why: SnapshotRefusal): SnapshotsRun => ({ ...refused(why), code: "
 
 export class BoxSnapshots {
   private readonly boxes = new Map<string, BoxState>();
-  /** The boxes that wait for a look whether an automatic one is due. */
+  /** The boxes that wait for a look whether an automatic one is due, and whether all that agents work in do. */
   private readonly waiting = new Set<string>();
+  private allWait = false;
   private looking: Promise<void> | null = null;
   /** The boxes being deleted with their snapshots. */
   private readonly dropping = new Set<string>();
@@ -112,7 +113,10 @@ export class BoxSnapshots {
   constructor(private readonly options: BoxSnapshotsOptions) {
     this.now = options.now ?? wallMs;
     this.registration = options.lifetime.own("begin", () => this.waiting.clear());
-    this.registration.every(SNAPSHOTS_LOOK_MS, () => void this.lookAtAll());
+    this.registration.every(SNAPSHOTS_LOOK_MS, () => {
+      this.allWait = true;
+      this.look();
+    });
   }
 
   /** The box's snapshots and what is being done with them. The first time they are being read, so the app asks again. */
@@ -212,22 +216,33 @@ export class BoxSnapshots {
 
   // ---- By themselves ----
 
-  private async lookAtAll(): Promise<void> {
-    if (!(await this.options.settings())?.on) return;
-    for (const box of await this.options.inUse()) this.waiting.add(box);
-    this.look();
+  private look(): void {
+    if (this.registration.begun) return;
+    this.looking ??= this.goThrough().finally(() => {
+      this.looking = null;
+      // One may have come in the moment the last was through.
+      if (this.allWait || this.waiting.size > 0) this.look();
+    });
   }
 
   /** Goes through the boxes that wait, one after another, so never two of them read their files at a time. */
-  private look(): void {
-    this.looking ??= (async () => {
+  private async goThrough(): Promise<void> {
+    while (this.allWait || this.waiting.size > 0) {
+      if (this.allWait) {
+        this.allWait = false;
+        if (await this.turnedOn()) for (const box of await this.options.inUse()) this.waiting.add(box);
+      }
       for (const box of this.waiting) {
         this.waiting.delete(box);
         if (this.registration.begun) return;
-        if (!(await this.options.settings())?.on) continue;
-        await this.automatic(box);
+        if (await this.turnedOn()) await this.automatic(box);
       }
-    })().finally(() => (this.looking = null));
+      if (this.registration.begun) return;
+    }
+  }
+
+  private async turnedOn(): Promise<boolean> {
+    return (await this.options.settings())?.on === true;
   }
 
   private async automatic(box: string): Promise<void> {

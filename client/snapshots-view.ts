@@ -35,8 +35,7 @@ const KEEPS = `the latest ${SNAPSHOTS_LATEST} and the last one of each of ${SNAP
 export const SNAPSHOTS_TEXTS = {
   /** The Boxes tab's button, with which the screen's title begins. */
   open: "Snapshots",
-  title: (box: string) =>
-    box === "" || box === NO_BOX ? SNAPSHOTS_TEXTS.open : `${SNAPSHOTS_TEXTS.open} of ${box}`,
+  title: (box: string) => (box === "" || box === NO_BOX ? SNAPSHOTS_TEXTS.open : `${SNAPSHOTS_TEXTS.open} of ${box}`),
   count: (n: number) => (n === 0 ? "No snapshots yet" : count(n, "snapshot")),
   unread: "The snapshots aren't read",
   take: "Take Snapshot",
@@ -99,7 +98,10 @@ export const SNAPSHOTS_TEXTS = {
       title: "Take Snapshots Every Hour",
       text: "While agents work in a box, its project folder, worktrees and chats are copied every hour. Snapshots in the box's row brings one back.",
       facts: (gb: number) => [
-        { label: "Takes", value: `At most ${gb} GB per box, and none with less than ${sizeText(SNAPSHOT_FREE_MIN)} free` },
+        {
+          label: "Takes",
+          value: `At most ${gb} GB per box, and none with less than ${sizeText(SNAPSHOT_FREE_MIN)} free`,
+        },
         { label: "Keeps", value: `T${KEEPS.slice(1)}` },
         { label: "Holds", value: "Also files that Git ignores, such as .env; all stays on this computer" },
         { label: "Left out", value: LEFT_OUT },
@@ -116,7 +118,8 @@ export const SNAPSHOT_REFUSAL_TEXTS: Readonly<Record<SnapshotRefusal, string>> =
   noBox: "This box isn't there any more.",
   noFolder: "The box's folders can't be used right now. The daemon log says why.",
   busy: "Something else is being done with this box's snapshots. Try again in a moment.",
-  other: "The snapshots under this name are of another project folder. Deleting the box with its chats and settings removes them.",
+  other:
+    "The snapshots under this name are of another project folder. Deleting the box with its chats and settings removes them.",
   own: `There are ${SNAPSHOTS_OWN_MAX} of yours already. Delete one first.`,
   disk: `Less than ${sizeText(SNAPSHOT_FREE_MIN)} would be left on the disk. Make room first.`,
   full: "It doesn't fit in the space for snapshots. Delete one, or choose more space in the settings of the Boxes tab.",
@@ -158,7 +161,8 @@ export function endedText({ does, at, outcome }: Last, now: number): Pick<RowNot
       : { tone: "success", text: "Snapshot taken." };
   if (does !== "restore" || outcome.done === undefined) return null;
   const { stays } = outcome.done;
-  const left = stays === 0 ? "" : ` Left as they are: ${count(stays, "file")} no snapshot has, or that changed meanwhile.`;
+  const left =
+    stays === 0 ? "" : ` Left as they are: ${count(stays, "file")} no snapshot has, or that changed meanwhile.`;
   return {
     tone: stays === 0 ? "success" : "warning",
     text: `Restored at ${clock(at, now)}: ${changesText({ ...outcome.done, stays: 0 })}.${left}`,

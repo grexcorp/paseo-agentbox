@@ -54,7 +54,9 @@ const read = (value: SnapshotsAnswer) => {
 
 test("B46: the first row says how many snapshots there are, what they take and when one is taken, and what is being done; each snapshot when it was taken, why and what it takes", () => {
   assert.deepEqual(snapshotsView({ state: "reading" }), { state: "reading" });
-  assert.deepEqual(snapshotsView({ state: "read", value: answer({ shots: null, doing: "read" }) }), { state: "reading" });
+  assert.deepEqual(snapshotsView({ state: "read", value: answer({ shots: null, doing: "read" }) }), {
+    state: "reading",
+  });
   assert.deepEqual(snapshotsView({ state: "failed" }), { state: "refused", why: T.noAnswer });
   assert.deepEqual(snapshotsView({ state: "read", value: { ok: false, why: "noBox" } }), {
     state: "refused",
@@ -155,7 +157,8 @@ test("B46: what became of a job is said in its own words; one that failed says w
     text: `Restored at ${clock(AT, AT)}: 3 changed back, 1 removed. Left as they are: 2 files no snapshot has, or that changed meanwhile.`,
   });
   // The list says it already.
-  for (const does of ["read", "remove", "compare"] as const) assert.equal(ended({ does, at, outcome: { ok: true } }), null);
+  for (const does of ["read", "remove", "compare"] as const)
+    assert.equal(ended({ does, at, outcome: { ok: true } }), null);
   const failed = (does: (typeof SNAPSHOT_JOBS)[number], why: (typeof SNAPSHOT_REFUSALS)[number]) =>
     ended({ does, at, outcome: { ok: false, why } });
   assert.deepEqual(failed("take", "own"), {

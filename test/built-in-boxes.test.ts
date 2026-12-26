@@ -2861,7 +2861,10 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   symlinkSync(join(victim, "secret"), join(w.boxHome("web"), "linked-file"));
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
-  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web"), asideName("web")]]);
+  assert.deepEqual(w.podmanRuns(), [
+    ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
+    ["volume", "rm", "--force", `${containerName("web")}.snapshots`],
+  ]);
   assert.ok(!existsSync(w.boxHome("web")));
   assert.ok(existsSync(w.boxHomes));
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));

@@ -408,7 +408,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
-  also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
+  also removes its [snapshots](#snapshots) (`podman volume rm --force`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
@@ -450,6 +450,11 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   fails is not tried again before the next week; one whose time comes while an *Update All* still waits for a box in use is
   skipped, so close what runs there or choose *Stop Waiting*. It waits for your
   [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
+- <a id="snapshots"></a>**Snapshots:** set *Snapshots of the boxes* at the end of the tab to *Hourly* (it is *Off* unless you do), and
+  each box in which agents work gets a copy of its project folder, worktrees and chats every hour, up to the space you
+  choose. *Snapshots* in a box's opened row shows them, takes one at any time, also with the setting off, and restores one
+  ([The snapshots of a box](reference.md#the-snapshots-of-a-box)). They lie in the Podman volume `paseo-agentbox-<box>.snapshots`, and what
+  works on them is a container of the same name that Podman removes once it is done. The exact rules: invariant B46.
 
 Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
 

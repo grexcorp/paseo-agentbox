@@ -23,17 +23,7 @@ import {
   type SnapshotRow,
   type SnapshotsShown,
 } from "./snapshots-view";
-import {
-  AttentionCard,
-  Button,
-  Dialog,
-  DialogButtons,
-  DialogFacts,
-  DialogText,
-  Facts,
-  Notice,
-  Page,
-} from "./visuals";
+import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText, Facts, Notice, Page } from "./visuals";
 
 /*
  * The Snapshots screen: the snapshots of one box, with taking one, bringing one back and deleting (invariant B46). A
