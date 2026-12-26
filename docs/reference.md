@@ -316,12 +316,12 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
@@ -344,6 +344,11 @@ its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set
 ([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log. The tab says so
 only where the saved values don't fit. After a failed read it says that what is saved stays as it is, and that what the
 boxes get isn't known: the app can't tell whether only its own read failed or the daemon's too.
+
+*Memory per box* (`memory` in the same document, 6 unless set) is the most memory a box may use, in GB: 2, 4, 6, 8, 12, 16,
+24, 32, 48 or 64, as far as the host has it. *Memory…* in a box's opened row gives that box a number of its own (`ownMemory`,
+by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
+boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't

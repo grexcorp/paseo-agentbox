@@ -129,8 +129,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`createCardRowGeometry`, `CONTROL_HEIGHTS` with its size `sm`, both in `control-geometry.ts`, and
   `controlSizingForLayout` in `control-sizing.ts`; ours in `client/shapes.ts`), and `PressRow`'s build, a press area
   under the row's content;
-  `SettingsSelect` as a controlled select (More's Profile and Memory: it shows the `value` it is given and
-  only reports a choice, so the box's value stays shown until the list changes); `useSettings`
+  `SettingsSelect` as a controlled select (the boxes' settings: it shows the `value` it is given and
+  only reports a choice, so the saved value stays shown until another one is saved); `useSettings`
   with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections
   folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID), and
   its `reset` (clears groups that cannot be read). Project IDs (`ProjectRef.id` from `useProjects`, made as
@@ -504,6 +504,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   boxes"). When `containers/container-libs` has a newer `common/v*` tag, put its `common/pkg/seccomp/seccomp.json`
   in place of `test/fixtures/podman-seccomp-common-v0.70.0.json` (new name, and the name in `test/box-seccomp.test.ts`)
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
+- **Podman's control groups and `update`** (not watched by the script; check by hand when Podman has a new major version):
+  the boxes' memory (`server/box-memory.ts`, `server/box-cgroup.ts`) takes a box's control group from
+  `podman container inspect` (`.State.CgroupPath`, which ends at the `libpod-<id>` group that has the limits), reads
+  `memory.stat` and `memory.max` there, and changes a running box with `podman update --memory --memory-swap --pids-limit`.
+  `test/box-mode/memory.test.ts` runs both with the Podman of the CI's runner.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and

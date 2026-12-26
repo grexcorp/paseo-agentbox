@@ -233,6 +233,10 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
+- A box's memory limit ([Setup](setup.md#built-in-boxes)) is a ceiling for that box, not a share: the limits of all boxes
+  together may be more than the host has, and boxes that use it all at once slow the host down, until Linux ends programs, not
+  always the ones that took the most. Programs in a box still see the host's whole memory (`free`, `os.totalmem()`) and may plan
+  with it.
 - The box's network is always rootless Podman's pasta, also where `containers.conf` names slirp4netns: a host without
   a recent enough pasta cannot start a built-in box ([Setup](setup.md#built-in-boxes) names the release and what the
   box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the

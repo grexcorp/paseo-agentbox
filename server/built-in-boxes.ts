@@ -16,6 +16,7 @@ import {
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
+import { DEFAULT_BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import {
   boxRecordText,
   BOXES_FOLDER,
@@ -182,6 +183,8 @@ export interface BuiltInBoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** How much memory the box `name` may use, in GB; the default when not given. Never rejects. */
+  memory?: ((name: string) => Promise<BoxMemory>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Replaces `LOOK_AGAIN_MS`, for tests. */
@@ -1125,8 +1128,8 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    const previews = await this.previews(left);
-    if (typeof previews !== "number") return previews;
+    const chosen = await this.chosen(name, left);
+    if ("kind" in chosen) return chosen;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
@@ -1139,13 +1142,13 @@ export class BuiltInBoxes {
     const kept = own.record === null && project !== null ? await this.keptHome(name, choice, left) : { aside: null };
     if ("kind" in kept) return kept;
 
-    const chosen = await this.port(own, found);
-    if ("kind" in chosen) {
+    const place = await this.port(own, found);
+    if ("kind" in place) {
       // No record was written: the home comes back, so the next *Create Box* asks again.
       if (kept.aside !== null) await data.moveFolder(kept.aside, this.homePath(name)).catch(() => undefined);
-      return chosen;
+      return place;
     }
-    const { port, worktrees } = chosen;
+    const { port, worktrees } = place;
 
     const home = this.homePath(name);
     // The chats the box had outside box mode come along (`own` as it was before the record was written).
@@ -1191,7 +1194,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
-        previews,
+        ...chosen,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1384,8 +1387,8 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    const previews = await this.previews(left);
-    if (typeof previews !== "number") return previews;
+    const chosen = await this.chosen(name, left);
+    if ("kind" in chosen) return chosen;
     // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
     const found = project === null ? null : await this.worktreesFolder(name, project);
     if (this.boxMode && found !== null && found !== record.worktrees) {
@@ -1430,7 +1433,7 @@ export class BuiltInBoxes {
           home,
           readOnly,
           port,
-          previews,
+          ...chosen,
           preview: rules.preview,
           previewBase: this.previewBase(),
           seccomp,
@@ -1983,10 +1986,16 @@ export class BuiltInBoxes {
     return built.ok ? built.image : buildFailed(built.failure);
   }
 
-  /** How many previews the box gets, read before anything of a box is made or goes; or how the job ends once its time is up. */
-  private async previews(left: Deadline): Promise<number | Failed> {
-    const read = await left.wait(() => this.options.previews?.() ?? Promise.resolve(1), { resolve: null });
-    return read ?? timedOut(left);
+  /**
+   * What the boxes' settings give the box `name`, its previews and its memory, read before anything of a box is made or
+   * goes; or how the job ends once its time is up.
+   */
+  private async chosen(name: string, left: Deadline): Promise<Pick<BoxSetup, "previews" | "memory"> | Failed> {
+    const { previews, memory } = this.options;
+    const read = await left.wait(() => Promise.all([previews?.() ?? 1, memory?.(name) ?? DEFAULT_BOX_MEMORY]), {
+      resolve: null,
+    });
+    return read === null ? timedOut(left) : { previews: read[0], memory: read[1] };
   }
 
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
