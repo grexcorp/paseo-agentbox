@@ -1036,15 +1036,16 @@ export class SessionManager {
 
   /**
    * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
-   * project has no services any more. As in `agentsBehind`, a service assigned meanwhile is in it too, as far as a start
-   * waits for one with it. Throws as `acquire` does, whose `lease` it takes.
+   * project has no services any more. As in `agentsBehind`, what was assigned or taken away meanwhile counts, as far as a
+   * start would fetch another session for it. Throws as `acquire` does, whose `lease` it takes.
    */
   async ready(projectId: string, lease: Lease): Promise<void> {
     for (;;) {
       const state = this.projects.get(projectId);
       const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false);
       const now = this.reachNow(projectId);
-      if (!state || !granted || !now || !this.startWaits(state, granted.session, now.reach)) return;
+      if (!state || !granted || !now) return;
+      if (!holdsMore(granted.session, now.reach) && !this.startWaits(state, granted.session, now.reach)) return;
     }
   }
 

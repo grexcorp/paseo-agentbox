@@ -399,7 +399,8 @@ Claude's process is ended, and Paseo starts another with the chat's next message
 reloads: it does not start their process again. Claude's chats are never reloaded, also not by *Reopen Agents*, because a
 reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)).
 Without a session to be had the agent stays as it is, and it is tried again after 5 minutes; so is a reload that failed.
-That also holds for a service assigned while the session is fetched, as the agent's next start waits for one with it.
+That also holds when a service is assigned or taken away while the session is fetched, as the agent's next start then
+waits for another one.
 *Rest windows:* a message sent in the moment the process ends fails and has to be sent again. A wakeup the chat planned
 for itself ends with its process, as nothing the plugin can read tells of it; Paseo then shows that Claude stopped.
 
@@ -413,7 +414,8 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   opened again, and it is tried again five minutes later", "S11: a reload that fails, or changes nothing, is not repeated
   at every round", "S11: an agent whose session expired is opened again by itself", "S11: Renew in the panel fetches a new
   session; the old one goes on until its agents changed over", "S11: an agent whose session still works keeps it while
-  Infisical gives none with a service assigned meanwhile"
+  Infisical gives none with a service assigned meanwhile", "S11: an agent whose session still works keeps it while
+  Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its
   process; Reopen Agents ends it at once, and it is no reload either"
