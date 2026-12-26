@@ -748,9 +748,11 @@ test("Check Again never passes the list from before off as new: it waits for its
   const gates: Array<() => void> = [];
   const revokes: Array<() => void> = [];
   let holdRevokes = false;
+  let failing = false;
   class Held extends InfisicalClient {
     override async listServices(signal?: AbortSignal) {
       await new Promise<void>((resolve) => gates.push(resolve));
+      if (failing) throw new Error("no answer");
       return super.listServices(signal);
     }
     override async revokeSession(id: string, signal?: AbortSignal) {
@@ -813,6 +815,32 @@ test("Check Again never passes the list from before off as new: it waits for its
   assert.deepEqual([kept.services.length, kept.error, kept.waiting], [2, null, true]);
   await ends(4, 2);
   assert.equal((await h.rpc("agentbox.catalog", {})).waiting, false);
+
+  // Check Again behind a tab's own read: that one's list is there soon, and still the press's own is awaited.
+  advance(61_000);
+  await (
+    await heldFor(5, 10_000, {})
+  ).asked;
+  const press = h.rpc("agentbox.catalog", { refresh: true });
+  gates[4]!();
+  await until(() => gates.length === 6, "the press's own read begins");
+  advance(20_000);
+  assert.equal((await press).error, "Infisical did not answer in time");
+  const beside = await h.rpc("agentbox.catalog", {});
+  assert.deepEqual([beside.error, beside.waiting], [null, true]);
+  failing = true;
+  gates[5]!();
+  await until(async () => (await h.rpc("agentbox.catalog", {})).error !== null, "the press's read failed");
+  assert.equal((await h.rpc("agentbox.catalog", {})).waiting, false);
+
+  // The error of the last read stands until the next one, which takes long, is through.
+  advance(61_000);
+  const again = await (await heldFor(7, 10_000, {})).asked;
+  assert.ok(again.error !== null && again.waiting, JSON.stringify(again));
+  failing = false;
+  await ends(7, 1);
+  const known = await h.rpc("agentbox.catalog", {});
+  assert.deepEqual([known.error, known.waiting], [null, false]);
 
   // A changed connection whose old sessions are still being revoked: the old one's list is not the new one's either.
   assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })));

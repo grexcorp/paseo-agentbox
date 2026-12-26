@@ -74,6 +74,11 @@ export class Catalog {
     return { services: this.services, fetchedAt: this.fetchedAt, error: this.error, failure: this.failure };
   }
 
+  /** Whether a read is under way or waits for its turn, so the snapshot is not the last word. */
+  get busy(): boolean {
+    return this.reads.busy;
+  }
+
   /** Returns a list no older than `maxAgeMs`, reading when needed. Throws when none is available. */
   async get(maxAgeMs: number): Promise<CatalogService[]> {
     if (this.fetchedAt !== null && this.now() - this.fetchedAt <= maxAgeMs) return this.services;

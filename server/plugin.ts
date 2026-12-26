@@ -140,7 +140,7 @@ export interface PluginDeps {
    */
   timeLimit?: (ms: number, purpose: TimeLimitPurpose) => AbortSignal | undefined;
   /** Replaces the request of the Claude account usage check, for tests. */
-  claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
+  claudeProbe?: (url: string, signal?: AbortSignal, model?: string) => Promise<CheckAnswer>;
   /** Called after each await of a Claude account decision about an agent (`ClaudeDeps.awaited`), for tests. */
   claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
@@ -931,12 +931,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const current = connection;
     const problems = current ? connectionProblems(current.settings) : ["The settings are not loaded yet"];
     const snap = current?.vault?.catalog.snapshot();
+    const failed = (snap?.error ?? null) !== null;
     const first = (snap?.fetchedAt ?? null) === null;
-    // Not known yet, so the app asks again by itself: no list so far, or the read this waited for still goes on.
-    const waiting =
-      problems.length === 0 && (snap?.error ?? null) === null && (first || (unanswered && current?.vault === asked));
+    // Not known yet, so the app asks again by itself: neither a list nor an error so far, or a read still goes on,
+    // whoever asked for it, whose list or error takes the place of this one's.
+    const waiting = problems.length === 0 && ((first && !failed) || current?.vault?.catalog.busy === true);
     // Whoever asked for the list anew is not given the one from before as if it were that.
-    const late = refresh === true && waiting && !first;
+    const late = refresh === true && unanswered && !failed && !first && current?.vault === asked;
     return {
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
