@@ -230,11 +230,45 @@ export class DataFolder {
     });
   }
 
-  /** Deletes the files, in the order given; a missing one is no error. */
+  /** Deletes the files, in the order given, each with what `removeCutOff` deletes; a missing one is no error. */
   remove(...paths: string[]): Promise<void> {
     return this.landing.land(async () => {
-      for (const path of paths) await rm(path, { force: true });
+      for (const path of paths) {
+        await rm(path, { force: true });
+        await removeCutOff(path, this.uid);
+      }
     });
+  }
+
+  /** Deletes what a write of each file left beside it, whole or in part, when the process ended in the middle. */
+  removeCutOff(...paths: string[]): Promise<void> {
+    return this.landing.land(async () => {
+      for (const path of paths) await removeCutOff(path, this.uid);
+    });
+  }
+}
+
+/** The files `prepareFile` writes now, by path: each lies beside the one it is for until it is moved into place. */
+const underWay = new Set<string>();
+
+/** Whether `name` is one `prepareFile` gives a file while it writes the one named `base`. */
+const isWrittenFor = (base: string, name: string): boolean =>
+  name.startsWith(`.${base}.`) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(base.length + 2));
+
+/** The names `ownCopy` gives a copy while it is written; one job at a time goes over a folder. */
+const COPY_BEFORE_PLACED = /^\.agentbox-[0-9a-f]{16}\.tmp$/;
+
+/** `DataFolder.removeCutOff` for one file: only plain files of the daemon's user `uid`. */
+async function removeCutOff(path: string, uid: number | undefined): Promise<void> {
+  const names = await readdir(dirname(path)).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return [];
+    throw error;
+  });
+  for (const name of names) {
+    const left = join(dirname(path), name);
+    if (!isWrittenFor(basename(path), name) || underWay.has(left)) continue;
+    const st = await lstat(left).catch(() => null);
+    if (st?.isFile() && st.uid === (uid ?? st.uid)) await rm(left, { force: true });
   }
 }
 
@@ -303,7 +337,10 @@ async function openEntry(path: Buffer, shown: Buffer, kind: number): Promise<Fil
   }
 }
 
-/** Gives the files in the open `folder`, and in every folder below, copies of their own; how many it made (`ownFiles`). */
+/**
+ * Gives the files in the open `folder`, and in every folder below, copies of their own; how many it made (`ownFiles`).
+ * A copy the end of a process left beside its file goes.
+ */
 async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass, depth: number): Promise<number> {
   if (depth > OWN_DEPTH) throw new NotOwnFile(shown.toString(), "too deep");
   const at = Buffer.from(throughFd(folder));
@@ -324,6 +361,14 @@ async function ownFilesIn(folder: FileHandle, shown: Buffer, over: Pass, depth: 
       if (!st) {
         over.gone = true;
         continue;
+      }
+      const own = Number(st.uid) === (over.uid ?? Number(st.uid));
+      if (st.isFile() && own && COPY_BEFORE_PLACED.test(name.toString("latin1"))) {
+        const gone = await unlink(path).then(
+          () => true,
+          () => false,
+        );
+        if (gone) continue;
       }
       const linked = st.nlink > 1n && !st.isSymbolicLink();
       if (!st.isDirectory() && !linked) continue;
@@ -405,6 +450,8 @@ async function ownCopy(
       await copyContent(source, target, goesOn, piece);
       await target.chmod(Number(before.mode & 0o7777n));
       await target.utimes(Number(before.atimeNs) / 1e9, Number(before.mtimeNs) / 1e9);
+      // On the disk before it takes the file's name: after a power cut some file systems would show it empty there.
+      await target.sync();
     } finally {
       await target.close();
     }
@@ -567,26 +614,31 @@ async function prepareFile(
   discard(): Promise<void>;
 }> {
   const temp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
-  const handle = await open(temp, "wx", mode);
+  const discard = () => rm(temp, { force: true }).finally(() => underWay.delete(temp));
+  underWay.add(temp);
   try {
-    await handle.chmod(mode);
-    await handle.writeFile(content, "utf8");
-    await handle.sync();
+    const handle = await open(temp, "wx", mode);
+    try {
+      await handle.chmod(mode);
+      await handle.writeFile(content, "utf8");
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
-    await handle.close().catch(() => undefined);
-    await rm(temp, { force: true });
+    await discard();
     throw error;
   }
-  await handle.close();
   return {
     commit: async () => {
       try {
         await rename(temp, path);
+        underWay.delete(temp);
       } catch (error) {
-        await rm(temp, { force: true });
+        await discard();
         throw error;
       }
     },
-    discard: () => rm(temp, { force: true }),
+    discard,
   };
 }

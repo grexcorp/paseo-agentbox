@@ -115,6 +115,10 @@ export class CredentialStore {
       { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
       { path: this.clientIdFile, content: id + "\n", mode: 0o600 },
     ]);
+    // What an earlier save cut off by the end of the process left holds a secret too; a deletion tries again.
+    await this.folder
+      .removeCutOff(this.clientSecretFile, this.clientIdFile, this.fingerprintFile)
+      .catch(() => undefined);
     return {
       clientIdFile: this.clientIdFile,
       clientSecretFile: this.clientSecretFile,
@@ -123,8 +127,8 @@ export class CredentialStore {
   }
 
   /**
-   * Deletes both files, the fingerprint last, so a deletion cut off in between leaves a pair with
-   * a file missing. Returns whether there was anything to delete.
+   * Deletes both files, each with what a save cut off by the end of the process left beside it, and the fingerprint
+   * last, so a deletion cut off in between leaves a pair with a file missing. Returns whether there was anything to delete.
    */
   async remove(): Promise<boolean> {
     const had = (await this.storedAt()) !== null;

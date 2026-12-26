@@ -1325,7 +1325,8 @@ Before *Create Box*, or a start that creates the box, makes the home, the record
 regular file with more than one link becomes a copy of its own (`DataFolder.ownFiles`): in the project folder outside
 box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it; in box mode in the project
 folder and in Paseo's worktrees folder the box mounts, as the daemon is the boxes' user there.
-The copy is written beside the file (mode 0600 until it is whole), gets its content, mode and times, and is renamed
+The copy is written beside the file (mode 0600 until it is whole), gets its content, mode and times, is on the disk
+before it takes the file's name, so a power cut leaves no empty file, and is renamed
 over it only when the file at its name is still the one copied, with the same size and time.
 No link is followed: each folder is opened without following one and its entries are reached through the open folder, so
 a file or folder swapped meanwhile leads to nothing outside and ends the job.
@@ -1337,6 +1338,7 @@ Anything else that cannot get its copy (no space, no right, a change meanwhile, 
 link, a folder of the daemon's own that its mode locks) ends the job `failed` as `hard links in the project folder could not be checked or replaced`; the log names the file and an
 error's code, never content. That file stays as it was, and nothing of the box is there; copies made before it stay.
 The job's limit and the plugin's stop end it too, at the next entry or piece of a file.
+A copy the end of the daemon left beside its file goes the next time the folder is gone over.
 A project more than 200 folders deep ends the job too, so no tree a box left can use up the daemon's open files.
 *Set Up Again* changes no owner; in box mode it does the same for a worktrees folder the box did not mount before,
 before the old box goes, and else replaces no link.
@@ -1354,7 +1356,9 @@ What stays open is in docs/security.md, "Box overview and actions".
   box as it was", "B188: Set Up Again gives no folder to the
   box's user and leaves the project folder's hard links alone" (`test/built-in-boxes.test.ts`)
 - "B188: every hard link in a folder becomes a file of its own, with content, mode and times, also two links of one
-  file and a name that is no UTF-8; other files and links stay", "B188: whatever is swapped or changed while the links
+  file and a name that is no UTF-8; other files and links stay", "B188: a copy is on the disk whole before it takes the
+  place of the linked file", "B188: a copy the end of the process left beside its file goes the next time the folder is
+  gone over, and nothing else does", "B188: whatever is swapped or changed while the links
   are replaced, nothing outside the folder is read into it or changed, and nothing is left beside the file", "B188: a
   folder whose files get new links each time it is gone over ends as changed", "B188: a file that cannot get its copy, a
   pipe with two links and a folder that cannot be read say which and why; one out of time ends as ETIMEDOUT; each

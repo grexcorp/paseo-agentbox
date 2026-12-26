@@ -14,7 +14,8 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { open } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DataFolder, NotOwnFile } from "../server/data-dir";
@@ -213,6 +214,45 @@ test("B188: every hard link in a folder becomes a file of its own, with content,
   assert.equal(readlinkSync(join(from, "folder")), join(root, "tree"));
   assert.equal(readdirSync(from).length, 6);
   assert.deepEqual(readdirSync(join(from, "sub")), ["f"]);
+});
+
+test("B188: a copy is on the disk whole before it takes the place of the linked file", async (t) => {
+  const { from, far, file, data } = linkedTree("from outside");
+  linkSync(join(far, "f"), join(from, "second"));
+  const handle = await open(file);
+  const files = Object.getPrototypeOf(handle) as typeof handle;
+  await handle.close();
+  const synced: string[] = [];
+  const sync = files.sync;
+  t.mock.method(files, "sync", function (this: typeof handle) {
+    const path = readlinkSync(`/proc/self/fd/${this.fd}`);
+    synced.push(
+      `${basename(dirname(path))}: ${basename(path).replace(/[0-9a-f]{16}/, "…")} ${readFileSync(path, "utf8")}`,
+    );
+    return sync.call(this);
+  });
+  await data.ownFiles(from, always);
+  assert.deepEqual(synced.sort(), ["from: .agentbox-….tmp from outside", "sub: .agentbox-….tmp from outside"]);
+});
+
+test("B188: a copy the end of the process left beside its file goes the next time the folder is gone over, and nothing else does", async () => {
+  const { from, far, data } = linkedTree();
+  const left = ".agentbox-0123456789abcdef.tmp";
+  const others = [".agentbox-0123456789abcdef.tmp.old", ".agentbox-mine.tmp", "agentbox-0123456789abcdef.tmp"];
+  for (const folder of [from, join(from, "sub")])
+    for (const name of [left, ...others]) writeFileSync(join(folder, name), "part");
+  // A folder and a link of that name are none it left.
+  mkdirSync(join(from, "deep", left), { recursive: true });
+  symlinkSync(join(far, "f"), join(from, "deep", ".agentbox-00000000000000ff.tmp"));
+  await data.ownFiles(from, always);
+  assert.deepEqual(readdirSync(from).sort(), [...others, "deep", "sub"].sort());
+  assert.deepEqual(readdirSync(join(from, "sub")).sort(), [...others, "f"].sort());
+  assert.deepEqual(readdirSync(join(from, "deep")).sort(), [".agentbox-00000000000000ff.tmp", left].sort());
+  // Nor is another user's.
+  const another = linkedTree("outside", process.getuid!() + 1);
+  writeFileSync(join(another.from, left), "part");
+  await another.data.ownFiles(another.from, always);
+  assert.ok(existsSync(join(another.from, left)));
 });
 
 test("B188: whatever is swapped or changed while the links are replaced, nothing outside the folder is read into it or changed, and nothing is left beside the file", async () => {

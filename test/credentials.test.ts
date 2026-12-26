@@ -404,6 +404,27 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   await again();
 });
 
+test("what a save cut off by the end of the process left beside the files goes with the next save and with a deletion, and nothing else there does", async () => {
+  const { h, stop, dataDir } = start();
+  const dir = join(dataDir, "credentials");
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, infisicalUrl: mock.url };
+  await h.rpc("agentbox.credentials.save", pair);
+  const files = readdirSync(dir).sort();
+  // As a write names its file until it is whole.
+  const left = [".client-secret.0123456789ab.tmp", ".client-id.ba9876543210.tmp", ".fingerprint.00ff00ff00ff.tmp"];
+  const others = [".client-secret.tmp", ".client-secret.0123456789ab.tmp.old", ".mine.0123456789ab.tmp"];
+  const plant = () => {
+    for (const name of [...left, ...others]) writeFileSync(join(dir, name), CLIENT_SECRET, { mode: 0o600 });
+  };
+  plant();
+  await h.rpc("agentbox.credentials.save", pair);
+  assert.deepEqual(readdirSync(dir).sort(), [...others, ...files].sort());
+  plant();
+  assert.deepEqual(await h.rpc("agentbox.credentials.delete", {}), { removed: true, unrevoked: 0 });
+  assert.deepEqual(readdirSync(dir).sort(), [...others].sort());
+  await stop();
+});
+
 test("a pair without a fingerprint is not used, and says so", async () => {
   // A save writes the fingerprint first and a deletion removes it last, so a pair without one
   // comes only from data of the old package.

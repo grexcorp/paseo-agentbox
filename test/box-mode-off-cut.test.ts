@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -142,6 +143,43 @@ function assertOnDiskFirst(m: Machine, calls: string[], other: boolean) {
     at("patch-backup removed", (call) => call.startsWith("rm ") && call.includes("patch-backup")),
   );
 }
+
+test("setup B189: on has what off puts PASEO_HOME back from on the disk before it changes PASEO_HOME", () => {
+  const m = host(false);
+  const config = readFileSync(join(m.paseoHome, "config.json"), "utf8");
+  const met = join(m.dir, "count.met");
+  cutAt(m)("0 never");
+  // Each sync notes whether PASEO_HOME is still as it was.
+  copyFileSync(join(m.paseoHome, "config.json"), join(m.dir, "config-before"));
+  executable(
+    join(m.dir, "stand-ins", "sync"),
+    `#!/bin/sh\ncmp -s '${m.paseoHome}/config.json' '${m.dir}/config-before' && as=was || as=changed\necho "sync $* $as" >>'${met}'\n`,
+  );
+  const on = setup(m, onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+  assert.notEqual(readFileSync(join(m.paseoHome, "config.json"), "utf8"), config, "on changes PASEO_HOME");
+  const calls = readFileSync(met, "utf8").trim().split("\n");
+  const state = join(libDir(m), "state");
+  const at = (call: string) => {
+    const found = calls.indexOf(call);
+    assert.ok(found >= 0, `${call} in:\n${calls.join("\n")}`);
+    return found;
+  };
+  const synced = (from: number, to: number) =>
+    assert.ok(
+      calls.slice(from + 1, to).includes(`sync -f ${state} was`),
+      `sync of ${state} between call ${from} and ${to} of:\n${calls.join("\n")}`,
+    );
+  // The state and the files `off` runs, before the first step only `off` puts back.
+  synced(
+    at(`mv -- ${state}/setup.env.new ${state}/setup.env`),
+    at(`mv -- ${libDir(m)}/new/server ${libDir(m)}/server`),
+  );
+  // The copy, before it gets the name of the whole one, and that name, before anything in PASEO_HOME changes.
+  const placed = at(`mv -T -- ${state}/home.new ${state}/home`);
+  synced(at(`cp -a -- ${m.paseoHome} ${state}/home.new`), placed);
+  synced(placed, calls.length);
+});
 
 for (const other of [false, true])
   test(`setup B189: off cut off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on ${other ? "another" : "the same"} file system`, () => {

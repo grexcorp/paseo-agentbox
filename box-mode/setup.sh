@@ -1050,6 +1050,8 @@ $2
 
   step="copy box mode's files into $lib"
   copy_files "$lib/new"
+  # As in `put_home_back`, each `sync` holds the way back through a power cut: here the state and the files `off` runs.
+  sync -f "$state"
   for folder in server shared box-mode; do
     rm -rf -- "${lib:?}/$folder"
     mv -- "$lib/new/$folder" "$lib/$folder"
@@ -1094,7 +1096,10 @@ $2
   # reads the homes of boxes made outside box mode and keeps each file's owner.
   podman unshare rm -rf -- "$state/home.new"
   podman unshare cp -a -- "$home" "$state/home.new"
+  # The name of the whole one only once it is on the disk, and PASEO_HOME changes only once the name is.
+  sync -f "$state"
   mv -T -- "$state/home.new" "$state/home"
+  sync -f "$state"
 
   step="change Paseo's config and the plugin's settings"
   # The guard's path as the starter names it (its own folder, links resolved): it refuses a provider whose command does
