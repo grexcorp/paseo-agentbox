@@ -262,7 +262,7 @@ test("B48: a session in the same minute as a fetch of Paseo's own is a use, also
 
 test("B48: what is chosen or used while a look asks Podman counts, and a box a fetch runs in by then is stopped at the next look", async () => {
   type Looks = ReturnType<typeof looks>;
-  let over = () => undefined as void;
+  let over = null as (() => void) | null;
   for (const [what, meanwhile, next] of [
     ["used", (w: Looks) => w.idle.used("web"), []],
     ["a session", (w: Looks) => w.brief("web"), []],
@@ -278,7 +278,9 @@ test("B48: what is chosen or used while a look asks Podman counts, and a box a f
     await w.pass(1);
     assert.equal(w.now.reads, 1, what);
     assert.deepEqual(w.stopped(), [], what);
-    over();
+    // It reads the box's sessions before it runs, and only its run can be ended.
+    if (what === "a fetch") await until(() => over !== null, "the fetch runs");
+    over?.();
     await until(() => w.idle["fetches"].get("web")?.under !== 1, "the fetch is over");
     await w.look();
     assert.deepEqual(w.stopped(), next, what);
