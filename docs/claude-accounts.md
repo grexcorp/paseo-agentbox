@@ -169,8 +169,8 @@ one whose token ends within 7 days.
   archiving it ends the wait. A waiting agent leaves the list once it was told to go on, or once opening it again or the
   message failed (the notification above); one whose message fails after a settings change or as the plugin stops keeps
   waiting; when the plugin stops before Paseo answers that message, the next start finds it still waiting and may send
-  `Continue.` once more. So it may when the file can't be written, as on a full disk: the plugin tries again every few seconds, and
-  only while that fails does an end of the daemon leave an agent in the file that was told to go on already. The tab lists the waiting agents under *At the limit*.
+  `Continue.` once more. So it may when the file can't be written, as on a full disk: the plugin tries again every few seconds,
+  and until a try works, an end of the daemon leaves an agent in the file that was told to go on already. The tab lists the waiting agents under *At the limit*.
 - **Every switch is visible:** as a notification that opens the agent (when the agent couldn't be opened again or told to go on,
   it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to

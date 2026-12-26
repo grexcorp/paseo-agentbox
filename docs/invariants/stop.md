@@ -111,13 +111,17 @@ together; store them again" in the catalog, the status and the connection test, 
 pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
 and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart, unless the record names it as the CA before the changed one.
-Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed.
+Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed; a launch meanwhile waits for that fetch as for a first one.
 
 **Test:**
 
 - "a pair whose save was cut off between its two files is not used, and says so"
 - "a deletion cut off between the two files leaves nothing that logs in"
 - "a pair without a fingerprint is not used, and says so" in `test/credentials.test.ts`
+- "a CA file its record does not describe is not used after a restart", "a changed CA whose file did not land beside its
+  record is told as changed after a restart, also when the record from before could not be brought back or the process
+  ended in between", "a launch right after a start that finds only the CA before the changed one waits for the changed
+  one, but not when the proxy doesn't answer" in `test/proxy-ca.test.ts`
 
 ### P5
 

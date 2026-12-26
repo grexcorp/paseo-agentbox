@@ -132,6 +132,11 @@ function normalize(proxyUrl: string): string {
  */
 export class ProxyCaStore {
   readonly pemPath: string;
+  /**
+   * Whether the stored file is known to be the CA from before the one its proxy handed out last (`load`), so a launch
+   * waits for the fetch under way as it does while none is stored.
+   */
+  behind = false;
   private readonly statePath: string;
   private state: StoredCa | null = null;
   private error: { proxyUrl: string; message: LogText } | null = null;
@@ -181,6 +186,7 @@ export class ProxyCaStore {
           previousFingerprint: null,
         };
         this.failedAt.set(raw.proxyUrl, 0);
+        this.behind = true;
         return;
       }
       if (fingerprint !== raw.fingerprint) return;
@@ -281,6 +287,7 @@ export class ProxyCaStore {
         throw error;
       });
       this.state = record;
+      this.behind = false;
       if (message) this.log(message);
       if (this.error?.proxyUrl === url) this.error = null;
       this.failedAt.delete(url);

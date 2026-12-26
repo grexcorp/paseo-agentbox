@@ -130,6 +130,26 @@ test("a launch right after start waits for the first CA fetch", async () => {
   await stop();
 });
 
+test("a launch right after a start that finds only the CA before the changed one waits for the changed one, but not when the proxy doesn't answer", async () => {
+  const one = start();
+  await one.open();
+  mock.caPem = CA_B;
+  await one.ca({ refresh: true });
+  await one.stop();
+  const pem = join(one.dir, "proxy-ca.pem");
+  assert.equal(readFileSync(pem, "utf8").trim(), CA_B.trim());
+  for (const answers of [false, true]) {
+    // As if the process had ended once the new record was in place, and before its file was.
+    writeFileSync(pem, CA_A);
+    mock.caPem = answers ? CA_B : null;
+    mock.delays = { "/_agent-vault/ca": answers ? 500 : 0 };
+    const two = start({}, one.dir);
+    assert.equal((await two.open()).AGENT_VAULT_CA_FILE, pem);
+    assert.equal(readFileSync(pem, "utf8").trim(), (answers ? CA_B : CA_A).trim());
+    await two.stop();
+  }
+});
+
 test("a proxy without a CA endpoint: launches get no CA variable, the status says why", async () => {
   mock.caPem = null;
   const { stop, open, ca } = start();

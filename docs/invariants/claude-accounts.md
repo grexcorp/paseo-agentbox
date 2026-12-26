@@ -105,7 +105,7 @@ Writing to it (also while the failed turn is still handled) or archiving it ends
 read its files after a start (`endWait` waits for that read, which would otherwise put the wait back).
 A write of the waiting list that failed is made again every few seconds (`WAITING_AGAIN_MS`) until one works, and once
 more at the plugin's stop (`ClaudeStore.idle`), so the next start does not tell an agent again that was told already.
-One gap stays: when the process ends while no write works, as on a disk that is still full, that agent gets `Continue.` once more.
+One gap stays: when the process ends before a write works again, within those seconds or on a disk that is still full, that agent gets `Continue.` once more.
 
 **Test:**
 
