@@ -33,6 +33,8 @@
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
+// With $XDG_RUNTIME_DIR/podman-stop-gate, a `stop` waits for $XDG_RUNTIME_DIR/podman-stop-go in the same way, and an
+// `exec` with podman-exec-gate for podman-exec-go.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
@@ -221,8 +223,10 @@ if (sessionMs !== null) {
 }
 const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what);
 const refuses = read("podman-run-refuses");
-if (args[0] === "run" && !args.includes("--rm") && read("podman-run-gate") !== null)
-  while (!existsSync(join(dir, "podman-run-go"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+const gated = args[0] === "stop" || args[0] === "exec" || (args[0] === "run" && !args.includes("--rm"));
+if (gated && read(`podman-${args[0]}-gate`) !== null)
+  while (!existsSync(join(dir, `podman-${args[0]}-go`)))
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run="))) {
   const run = args.find((a) => a.startsWith("label=paseo-agentbox.run=")).split("=")[2];
   for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);

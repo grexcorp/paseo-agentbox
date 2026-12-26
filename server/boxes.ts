@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
+import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
 import { BoxMemoryLimits } from "./box-memory";
@@ -27,9 +28,10 @@ import { checkProgram } from "./program-check";
 
 /*
  * The built-in boxes behind one interface: what callers do with them. Read the Boxes tab's answer, start an action,
- * build the image, and prepare a start in a box (which creates a missing box). Inside: the one Podman runner
- * (`server/box-command.ts`) that takes only Podman's own argvs (`server/podman-boxes.ts`), and the internal seams of
- * the list (`server/box-source.ts`), the jobs (`server/box-actions.ts`), the steps of a box (`server/built-in-boxes.ts`),
+ * build the image, read and change the files in a box, and prepare a start in a box (which creates a missing box).
+ * Inside: the one Podman runner (`server/box-command.ts`) that takes only Podman's own argvs
+ * (`server/podman-boxes.ts`), and the internal seams of the list (`server/box-source.ts`), the jobs
+ * (`server/box-actions.ts`), a box's files (`server/box-files.ts`), the steps of a box (`server/built-in-boxes.ts`),
  * its lock (`server/box-lock.ts`), the image (`server/box-image.ts`) and the host's own files (`server/own-files.ts`).
  * Every file outside these imports only this one (`test/boxes-interface.tree.test.ts`); the code that runs the host's
  * own programs (`server/setup-facts.ts`, `server/box-mode-setup.ts`) gets the runner as `Boxes.command`.
@@ -142,6 +144,8 @@ export class Boxes {
   readonly command: BoxCommand;
   /** The box image's line and build; the setup checklist reads it. */
   readonly image: BoxImage;
+  /** The files in a box, for the Files screen (B43). */
+  readonly files: BoxFiles;
   private readonly tools: NewestTools | undefined;
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
@@ -192,6 +196,7 @@ export class Boxes {
       log,
       own,
     });
+    this.files = new BoxFiles({ command, record: (name) => this.builtIn.record(name), log });
     this.actions = new BoxActions({
       command,
       source: this.source,

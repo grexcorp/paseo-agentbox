@@ -38,7 +38,7 @@ export const THREADS_TEXTS = {
   states: { working: "Busy", waiting: "Needs a look", done: "Done", error: "Not working", archived: "Archived" },
   meaning: {
     working: "The agent is working on the message or a reply.",
-    waiting: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
+    waiting: "The agent stopped and hasn't marked the thread done. Open it to see where it stands.",
     done: "The agent marked its last reply as done.",
     error: "The agent's last turn failed. Open it to see why.",
     archived: "The agent is archived; it can still be opened.",
@@ -55,7 +55,7 @@ export const THREADS_TEXTS = {
       'it marks its answer done, if its route has "Archive when done" on.',
     senders:
       'A thread\'s line says "sender archived" or "sender gone" when the agent that sent the message is archived or no ' +
-      'longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
+      'longer exists; replies to it are then dropped. "Sender unknown": it couldn\'t be read just now.',
   },
   /** The Messages tab's row. */
   card: {

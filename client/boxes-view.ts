@@ -14,6 +14,8 @@ import {
   type BoxJobAction,
   type BoxActionInput,
   type BoxJob,
+  type Forceable,
+  FORCEABLE,
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
@@ -56,7 +58,8 @@ import {
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
  * the owner does. Everything from the box list is shown as plain text; a preview only as an address
  * `safePreview` keeps. The only requests the tab sends are the `TabRequest`s made here: an action
- * and a box name of the box name pattern, `data: true` only from the delete dialog's option. Own
+ * and a box name of the box name pattern, `data: true` only from the delete dialog's option, `force: true` only from
+ * the dialog that says what ends with the box. Own
  * groups only sort the rows into sections: no request takes anything from them.
  */
 
@@ -65,7 +68,8 @@ declare const madeHere: unique symbol;
 export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true };
 
 /**
- * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data; frozen, or null for any the daemon's builder
+ * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data and `force: true` for a
+ * forced stop or restart; frozen, or null for any the daemon's builder
  * (`boxActionPlan`) refuses, by its rules alone.
  */
 function request(input: BoxActionInput): TabRequest | null {
@@ -144,6 +148,10 @@ export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
   | { kind: "setUp" | "delete" | "update"; name: string }
+  /** Stop or restart a box in which something runs (B47). */
+  | { kind: "force"; action: Forceable; name: string }
+  /** The Files screen of the box (client/box-files-screen.tsx). */
+  | { kind: "files"; name: string }
   /** *Update All*'s dialog. */
   | { kind: "updateAll" }
   /** Asks the updates for something that takes no dialog: to end the waiting of a box or of all. */
@@ -175,7 +183,10 @@ export interface BoxRow {
   name: string | null;
   /** The box's state with its dot (`boxLine`), how it is with its updates (`BoxUpdate`), or why there is no box. */
   line: RowLine;
-  /** What comes next for the box: Create Box, Update, Start, its preview, or Stop while it runs without a network. */
+  /**
+   * What comes next for the box: Create Box, Update, Start, its preview, Restart while it runs without a network, or to
+   * force what it was just too much in use for.
+   */
   button: RowButton | null;
   notices: RowNotice[];
   /** In the opened row: only what the row does not say already. */
@@ -293,6 +304,8 @@ interface Activity {
   notices: RowNotice[];
   /** The technical reason of what went wrong last: a refused call's error, else a job's fixed reason; null for none. */
   error: string | null;
+  /** What was asked for last and found the box in use, where it can be forced; null once its notice is closed. */
+  force: Forceable | null;
 }
 
 /**
@@ -354,9 +367,10 @@ function activityOf(
   box: Box | null,
 ): Activity {
   const busy = read.busy(name);
-  if (busy !== null) return { busy, notices: [], error: null };
+  if (busy !== null) return { busy, notices: [], error: null, force: null };
   const notices: RowNotice[] = [];
   let error: string | null = null;
+  let force: Forceable | null = null;
   const refusal = tab.refusals.get(name);
   if (refusal) {
     notices.push(refused(name, refusal));
@@ -366,8 +380,13 @@ function activityOf(
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
     const ended = jobEnded(job);
-    if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)) });
-    else if (ended === "failed" || ended === "refused") {
+    if (ended === "inUse") {
+      const asked = FORCEABLE.find((action) => action === job.action) ?? null;
+      if (box !== null && boxRuns(box) && !tab.dismissed.has(key)) force = asked;
+      const text =
+        force === null ? BOX_TEXTS.inUse(called(name)) : BOX_TEXTS.inUseForce(called(name), BOX_TEXTS.force[force]);
+      notices.push({ key, tone: "warning", text });
+    } else if (ended === "failed" || ended === "refused") {
       const known = knownFailure(name, job);
       const text = known ?? BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name), job.reason !== null);
       notices.push({ key, tone: "danger", text });
@@ -383,7 +402,7 @@ function activityOf(
     notices.push({ key: `network:${name}`, tone: "danger", text: BOX_TEXTS.noNetworkNotice(called(name)) });
   if (attachmentsOld.has(name))
     notices.push({ key: `attachments:${name}`, tone: "warning", text: BOX_TEXTS.attachmentsOld(called(name)) });
-  return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error };
+  return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error, force };
 }
 
 /** What every row has before its box is known: its key, its place in the groups and its name. */
@@ -420,13 +439,13 @@ function nextButton(
   asked: boolean,
   needsAsk: boolean,
 ): RowButton | null {
-  const stops = box !== null && boxNoNetwork(box);
+  const restarts = box !== null && boxNoNetwork(box);
   if (busy === "new")
     return projectId === null
       ? null
       : { label: home !== null || asked ? BOX_TEXTS.createAsk : BOX_TEXTS.create, act: null };
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
-  if (busy === "stop" && stops) return { label: BOX_TEXTS.stop, act: null };
+  if (busy === "restart") return { label: BOX_TEXTS.restart, act: null };
   if (busy === "update") return { label: BOX_TEXTS.update, act: null };
   if (busy !== null) return null;
   if (box === null && projectId !== null && needsAsk) return { label: BOX_TEXTS.createAsk, act: { kind: "image" } };
@@ -435,7 +454,7 @@ function nextButton(
     return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
   if (box === null)
     return projectId === null ? null : sends({ label: BOX_TEXTS.create }, { action: "new", name, project: projectId });
-  if (stops) return sends({ label: BOX_TEXTS.stop }, { action: "stop", name });
+  if (restarts) return sends({ label: BOX_TEXTS.restart }, { action: "restart", name });
   if (!boxRuns(box)) return sends({ label: BOX_TEXTS.start }, { action: "start", name });
   return preview === null ? null : { label: BOX_TEXTS.preview, act: { kind: "preview", name, link: preview } };
 }
@@ -510,7 +529,7 @@ function boxRow(
   hint: string | null,
   name: string,
   box: Box | null,
-  { busy, notices, error }: Activity,
+  { busy, notices, error, force }: Activity,
   previewBase: PreviewBase,
   home: HomeWithoutRecord | null = null,
   asked = false,
@@ -547,11 +566,13 @@ function boxRow(
     act: free(askBuild ? { kind: "image" } : { kind: "update", name }),
   };
   const canUpdate = box !== null && acts && known && !waits;
-  // The row's own button while there is one to get, but for a box without a network, which has to be stopped first.
+  // The row's own button while there is one to get, but for a box without a network, which has to be restarted first.
   const updateNext =
     canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");
   const next = nextButton(base, name, box, busy, preview, home, asked, askMake);
-  const button = updateNext ? updates : next;
+  const forced: RowButton | null =
+    force === null ? null : { label: BOX_TEXTS.force[force], act: { kind: "force", action: force, name } };
+  const button = forced ?? (updateNext ? updates : next);
   const stopWaiting: RowButton = {
     label: BOX_TEXTS.stopWaiting,
     act:
@@ -563,9 +584,20 @@ function boxRow(
     label: BOX_TEXTS.setUp,
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
+  const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
-  const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
+  // Restart stands in the row while it runs, and without a network, as what comes next: once is enough.
+  // Stop stays until its job ends, though the box may not run any more.
+  const states =
+    box === null || !(running || busy === "stop")
+      ? []
+      : [
+          sends({ label: BOX_TEXTS.stop }, { action: "stop", name }),
+          boxNoNetwork(box) || busy === "restart"
+            ? null
+            : sends({ label: BOX_TEXTS.restart }, { action: "restart", name }),
+        ].flatMap((one) => (one === null ? [] : [busy === null ? one : { ...one, act: null }]));
   return {
     ...plain,
     name: acts ? name : null,
@@ -591,15 +623,17 @@ function boxRow(
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
     buttons: [
-      ...(updateNext && next !== null ? [next] : []),
+      ...(button !== next && next !== null ? [next] : []),
       ...further,
-      ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
+      // Its files are the box's to give, so only while it runs.
+      ...(running && acts ? [files] : []),
+      ...states,
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
       // Only a setting: a box that is busy can have it chosen too.
       ...(set !== null && box !== null && acts ? [memory] : []),
       ...plain.buttons,
-      // The shared box is never deleted: other projects need it.
+      // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
     ],
   };
@@ -816,6 +850,14 @@ export function weeklyHint(updates: BoxSettings["updates"], answer: Known<BoxesR
   return last === null ? follows : `${T.last[last.result](dayClock(Date.parse(last.at)))}. ${follows}.`;
 }
 
+/**
+ * What stands under the boxes' settings while they can't be read. `resetOffer`: held only while they are invalid, for the
+ * daemon too. Else a read failed, of the app (the daemon goes on with what is saved) or of the daemon's file (it takes the
+ * defaults), and the app can't tell which.
+ */
+export const unreadSettingsHint = (resetOffer: ResetOffer | null): string =>
+  BOX_TEXTS.settings.unreadHint[resetOffer === null ? "error" : "invalid"];
+
 /** The press that updates all boxes of the list read (`BoxesView.updateAll`). */
 function updateAllButton(
   { boxes, updates, image }: Pick<BoxesResult, "boxes" | "updates" | "image">,
@@ -974,7 +1016,7 @@ interface TellingDialog {
   confirm: string;
 }
 
-/** A dialog that asks to confirm one request: Set Up Again. */
+/** A dialog that asks to confirm one request: Set Up Again, Force Stop and Force Restart. */
 export interface ConfirmDialog extends TellingDialog {
   request: TabRequest;
 }
@@ -1006,6 +1048,19 @@ export function setUpDialog(name: string): ConfirmDialog | null {
     facts: BOX_TEXTS.setUpFacts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
+  };
+}
+
+/** The dialog that stops or restarts the box `name` with what runs in it (B47); null for a name that is no box name. */
+export function forceDialog(action: Forceable, name: string): ConfirmDialog | null {
+  const forced = request({ action, name, force: true });
+  if (forced === null) return null;
+  return {
+    title: BOX_TEXTS.forceTitle(action, called(name)),
+    text: BOX_TEXTS.forceWhat[action],
+    facts: BOX_TEXTS.forceFacts,
+    confirm: BOX_TEXTS.forceConfirm[action],
+    request: forced,
   };
 }
 

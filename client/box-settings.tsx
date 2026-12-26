@@ -7,6 +7,7 @@ import { PREVIEWS_MAX } from "../shared/box-record";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { memoryChoices } from "./box-memory-view";
 import { BOX_TEXTS } from "./boxes-texts";
+import { unreadSettingsHint } from "./boxes-view";
 import { useDialogWrite } from "./dialog-write";
 import { loaded } from "./known";
 import { ReadingSection, Section } from "./list";
@@ -107,7 +108,7 @@ export function BoxSettingsSection({
             />,
           ]
         ) : (
-          <SettingsRow label={T.unread} hint={T.unreadHint}>
+          <SettingsRow label={T.unread} hint={unreadSettingsHint(resetOffer)}>
             <Button size="small" label={T.reload} onPress={reload} theme={theme} />
           </SettingsRow>
         )}

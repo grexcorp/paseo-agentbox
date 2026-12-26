@@ -89,6 +89,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the revision shown answers false rather than throwing (a rejection is still caught and said); `reset` answers
   whether it took and is not promised never to throw (a rejection is caught and said). A new state, or a change
   of what `save` and `reset` answer, is a question for both functions.
+- **Paseo, the Files screen** (`client/box-files-screen.tsx`, `client/box-files-transfer.ts`, invariant B43): a screen
+  (`addScreen`) opened with `openScreen` and `params` (`box`, the box's name), which the web app shows in the page's
+  address, so nothing secret goes in there; `layout.platform` is `"web"` in a browser and in the desktop app and `"ios"`
+  or `"android"` in the phone app. Only on `"web"` the screen picks files with the page's own file dialog (an `input`
+  made by the script) and saves them with a link to a `Blob`, as the SDK has neither (what could replace it:
+  `plugin-files` in "Chances"). A page that forbids either (a sandboxed frame for plugins, a content security policy
+  without `blob:`) is a finding. The daemon ends a connection from which nothing came for `APPLICATION_SOCKET_LEASE_MS`
+  (45 s, `packages/server/src/server/websocket/physical-socket.ts` as of 0.22.4): a file goes in parts of
+  `FILE_PART_BYTES`, each a message of its own, so a slow connection stays; a much shorter time asks for smaller parts.
 - **Paseo CLI** (`server/paseo-cli.ts`, docs/setup.md "Paseo CLI"): the program `paseo` on the daemon's `PATH`
   (`packages/cli/bin/paseo`, which runs `node`); `schedule ls --json`, `schedule delete <id> --json` and
   `schedule create --cwd --cron [--timezone] --provider --mode --expires-in <n>s --no-archive-on-finish --name
@@ -540,6 +549,9 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   invite-only relay), so the first release that ships them is the signal. Own part: the plugin's own
   checks in place of the caller, `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in
   `docs/security.md`.
+- `plugin-files`: search `pickFile`, `saveFile` (the SDK gives a plugin a way to pick or save a file on the reader's
+  device, also in the phone app). Own part: `pickFiles` and `saveFile` in `client/box-files-transfer.ts`, and the
+  sentence that the phone app has neither (`docs/limits.md`, "Files of a box").
 
 ## A run
 

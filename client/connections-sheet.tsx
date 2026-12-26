@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { Icon, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import { modelRef } from "../shared/paseo-values";
@@ -53,7 +53,7 @@ import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { DIALOG_TEXTS } from "./ui-texts";
 import { CORNERS } from "./edges";
 import { Field, grow, Words } from "./words";
-import { Button, Dialog, DialogButtons, DialogFacts, DialogText, usePhone } from "./visuals";
+import { Button, Dialog, DialogButtons, DialogFacts, DialogText, TickBox, usePhone } from "./visuals";
 
 /*
  * A project's sheet, opened by *Change…* at *Can message* on the Connections page. It changes only the project's routes
@@ -656,20 +656,8 @@ function TickRow({
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
       })}
     >
-      <View
-        style={{
-          width: scale.px(18),
-          height: scale.px(18),
-          ...CORNERS.chip,
-          borderWidth: 1.5,
-          opacity: dimmed.words,
-          borderColor: tick.on ? theme.colors.foreground : quiet,
-          backgroundColor: tick.on ? theme.colors.foreground : "transparent",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {tick.on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
+      <View style={{ opacity: dimmed.words }}>
+        <TickBox on={tick.on} theme={theme} />
       </View>
       <View
         style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2, opacity: dimmed.words }}

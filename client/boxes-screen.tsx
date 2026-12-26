@@ -4,7 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ExternalLink, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import type { BoxAction, BoxActionAnswer, HomeChoice } from "../shared/box-actions";
+import type { BoxAction, BoxActionAnswer, Forceable, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
   EMPTY_GROUPS,
@@ -50,6 +50,7 @@ import {
   NO_TAB_STATE,
   openPreview,
   refusalOf,
+  forceDialog,
   setUpDialog,
   updateDialog,
   weeklyHint,
@@ -74,6 +75,7 @@ import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
 import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
+import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
@@ -120,7 +122,7 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 type Dialog =
   | Extract<
       RowAct,
-      { kind: "create" | "setUp" | "delete" | "update" | "updateAll" | "move" | "memory" | "image" | "clearGroups" }
+      { kind: "create" | "setUp" | "force" | "delete" | "update" | "updateAll" | "move" | "memory" | "image" | "clearGroups" }
     >
   | { kind: "groups" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
@@ -130,10 +132,14 @@ type Dialog =
 /** What the tab shows, read again together (the head's Check Again, and the setup's Try Again). */
 const BOXES_TAB_KEYS = [BOXES_KEY, SETUP_KEY, STATUS_KEY, CLAUDE_STATUS_KEY];
 
-/** Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes. */
+/**
+ * Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes.
+ * Not the rare and longest ones that force a box (B47): a list makes room for its rows' own words anyway, and always
+ * counted they would leave every row's quiet line less of a phone's width.
+ */
 const ROW_BUTTONS = [
   { label: BOX_TEXTS.start },
-  { label: BOX_TEXTS.stop },
+  { label: BOX_TEXTS.restart },
   { label: BOX_TEXTS.update },
   { label: BOX_TEXTS.create },
   { label: BOX_TEXTS.createAsk },
@@ -171,6 +177,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
+  const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
   const checks = useSetup();
@@ -336,6 +343,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
+    if (does.kind === "files") return nav.openFiles(does.name);
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({
@@ -458,6 +466,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {dialog?.kind === "setUp" ? (
         <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+      ) : null}
+      {dialog?.kind === "force" ? (
+        <ForceModal action={dialog.action} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
@@ -615,6 +626,24 @@ function CreateModal({ project, home, theme, close, send }: ModalProps & { proje
 /** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
 function SetUpModal({ name, theme, close, send }: ModalProps & { name: string }) {
   const dialog = setUpDialog(name);
+  if (dialog === null) return null;
+  return (
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        onConfirm={() => (close(), send(dialog.request))}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** Force Stop or Force Restart: what ends with the box and what stays, then Cancel or the verb (B47). */
+function ForceModal({ action, name, theme, close, send }: ModalProps & { action: Forceable; name: string }) {
+  const dialog = forceDialog(action, name);
   if (dialog === null) return null;
   return (
     <Dialog title={dialog.title} close={close}>
