@@ -46,7 +46,7 @@ import {
 } from "./box-fixtures";
 import { cgroupOf, limitIn, putCgroup } from "./box-cgroups";
 import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
-import { manualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
@@ -1169,6 +1169,29 @@ test("B246: after a start in a box and after an action at one a look comes, as a
   const start = { box: "web", folder: root, projectId: "prj-web", cwd: root, workdir: root, projects, forFile: false };
   const prepared = await given(async () => assert.equal((await boxes.prepareStart("test", start)).ok, true));
   assert.equal(prepared, true);
+});
+
+test("B246: the boxes answer comes also while the read of the settings hangs, with a running box and without", async () => {
+  for (const running of [[], [container("web")]]) {
+    const dir = runDir();
+    writeFileSync(join(dir, "podman-ps.json"), JSON.stringify(running));
+    const { h, stop, advance } = startPlugin(env(dir));
+    await h.rpc("agentbox.boxes", {});
+    h.hang["settings.read"] = true;
+    // The time never goes on here, so a wait for the settings would not end.
+    const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+    assert.equal(answer.boxes.length, running.length);
+    // A look waits for the settings now: the answer waits for that one no longer than its bound.
+    advance(MEMORY_LOOK_MS);
+    let later: unknown;
+    void h.rpc("agentbox.boxes", {}).then((read: unknown) => (later = read));
+    await until(() => {
+      advance(100);
+      return later !== undefined;
+    }, "the answer comes beside a look");
+    assert.equal(boxesRpc.output.parse(later).available, true);
+    await stopOnManualClock(stop, advance);
+  }
 });
 
 test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {

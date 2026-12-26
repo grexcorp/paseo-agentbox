@@ -54,6 +54,11 @@ export class BoxMemoryLimits {
   private readonly refused = new Map<string, BoxMemory>();
   /** What the log said last of a box (by its name) or of the read of them all (""), so each is said once. */
   private readonly said = new Map<string, LogText>();
+  /**
+   * What the last look read as chosen; null while none could read it, undefined before the first. The answer reads no
+   * settings itself, so it comes also while they give no answer.
+   */
+  private chosen: MemoryChoice | null | undefined = undefined;
   private planned = false;
   private again = false;
   private readonly registration: Registration;
@@ -96,13 +101,14 @@ export class BoxMemoryLimits {
   async answer(names: readonly string[]): Promise<BoxMemoryView> {
     if (this.looks.busy) await this.registration.answerWithin(MEMORY_ANSWER_MS, () => this.looks.settled());
     const found = (await this.read(names)) ?? new Map<string, RunningMemory["now"]>();
-    const chosen = await this.options.choice();
+    const { chosen } = this;
     const host = this.host();
     const running = names
       .slice(0, MAX_BOXES)
       .map((name): RunningMemory => ({ name, now: found.get(name) ?? null, refused: this.refused.get(name) ?? null }));
-    const moving =
-      chosen !== null && running.some((box) => memoryState(box, memoryOf(chosen, box.name), host) === "soon");
+    const soon = (box: RunningMemory) =>
+      chosen === undefined || (chosen !== null && memoryState(box, memoryOf(chosen, box.name), host) === "soon");
+    const moving = running.some(soon);
     // Whatever made it differ, such as a start or a change outside the plugin: "soon" is only said when a look comes.
     if (moving && !this.planned) this.soon();
     return { host, running, moving };
@@ -130,6 +136,7 @@ export class BoxMemoryLimits {
     // Read after the list, so a choice saved meanwhile counts; without a running box it is not needed.
     const chosen = await choice();
     if (command.stopping) return true;
+    this.chosen = chosen ?? this.chosen ?? null;
     if (chosen === null) return false;
     const found = await this.read(running);
     if (found === null) return command.stopping;
