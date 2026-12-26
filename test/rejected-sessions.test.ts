@@ -13,7 +13,17 @@ import { askProxy } from "../server/proxy-session";
 import { ASK_AT_START_MS, ASK_IN_USE_MS } from "../server/sessions";
 import { REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
 import { workspace, type FakeAgent } from "./fake-host";
-import { agentVaultProxy, boundChecked, builtInEnv, createHarness, nth, openRequest, settle, until } from "./harness";
+import {
+  agentProcess,
+  agentVaultProxy,
+  boundChecked,
+  builtInEnv,
+  createHarness,
+  nth,
+  openRequest,
+  settle,
+  until,
+} from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 
@@ -47,11 +57,14 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
     time: clock,
     ...extra,
   });
-  const open = async (agentId = "a1", over: Record<string, unknown> = {}) => {
-    const answer = await h.runHook("agent.open.before", {
-      request: openRequest({ agentId, cwd: "/projects/prj-a", ...over }),
-    });
-    return answer.env as Record<string, string>;
+  const opened = (agentId: string, over: Record<string, unknown> = {}) =>
+    h.runHook("agent.open.before", { request: openRequest({ agentId, cwd: "/projects/prj-a", ...over }) });
+  const open = async (agentId = "a1", over: Record<string, unknown> = {}) =>
+    (await opened(agentId, over)).env as Record<string, string>;
+  /** Opens the agent and starts its process; the harness's provider is one whose process only a reload starts anew. */
+  const run = async (agentId = "a1", over: Record<string, unknown> = {}) => {
+    const answer = await opened(agentId, over);
+    return { ...(await agentProcess(answer)), env: answer.env as Record<string, string> };
   };
   const agent = (id = "a1"): FakeAgent => h.agent(id);
   /** Lets the round after a session's end run: the agents that rest are opened again. */
@@ -59,7 +72,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
     advance(REOPEN_SOON_MS);
     await settle();
   };
-  return { h, logs, advance, open, agent, soon, stop: () => stopOnManualClock(stop, advance) };
+  return { h, logs, advance, open, run, agent, soon, stop: () => stopOnManualClock(stop, advance) };
 }
 
 const token = (env: Record<string, string>): string => {
@@ -130,8 +143,8 @@ test("S10: while the proxy refuses new sessions too, starts don't fetch one afte
 });
 
 test("S10: sessions agents run with are asked about every five minutes, also when nothing starts", async () => {
-  const { advance, agent, h, open, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
-  const first = token(await open("a1"));
+  const { advance, agent, h, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  const first = token((await run()).env);
   agent().running = true;
   agentVaultProxy.refused.add(first);
   for (let ms = 0; ms < ASK_IN_USE_MS; ms += 60_000) {
@@ -191,8 +204,8 @@ test("S10: what the proxy's answer to a CONNECT means: only its own refusal of t
 });
 
 test("S11: an agent at rest whose session ended is opened again by itself, with the next session", async () => {
-  const { h, logs, open, soon, stop } = start();
-  const first = token(await open("a1"));
+  const { h, logs, run, soon, stop } = start();
+  const first = token((await run()).env);
   await takeAway(h);
   assert.deepEqual((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, {
     agents: 1,
@@ -213,7 +226,8 @@ test("S11: an agent at rest whose session ended is opened again by itself, with 
 });
 
 test("S11: an agent is never opened again while it or anything it started still works", async () => {
-  const { h, advance, agent, open, soon, stop } = start();
+  const { h, advance, agent, run, soon, stop } = start();
+  await run();
   const ws = h.workspaces.get("ws-a")!;
   const working: Array<[string, () => void, () => void]> = [
     ["a turn", () => (agent().running = true), () => (agent().running = false)],
@@ -230,7 +244,6 @@ test("S11: an agent is never opened again while it or anything it started still 
   ];
   for (const [what, begin, end] of working) {
     const before = h.reloaded.length;
-    await open("a1");
     begin();
     await h.rpc("agentbox.renew", { projectId: "prj-a" });
     await soon();
@@ -245,8 +258,8 @@ test("S11: an agent is never opened again while it or anything it started still 
 });
 
 test("S11: after Revoke in the panel nothing gives agents their access back but someone's press", async () => {
-  const { h, advance, open, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
-  await open("a1");
+  const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  await run();
   await h.rpc("agentbox.revoke", { projectId: "prj-a" });
   await soon();
   advance(60_000);
@@ -259,8 +272,8 @@ test("S11: after Revoke in the panel nothing gives agents their access back but 
 });
 
 test("S11: without a session to be had no agent is opened again, and it is tried again five minutes later", async () => {
-  const { h, advance, open, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
-  await open("a1");
+  const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+  await run();
   await takeAway(h);
   mock.failAll = 503;
   const asked = () => mock.calls.filter((c) => c.method === "POST" && /\/sessions$/.test(c.path)).length;
@@ -286,8 +299,8 @@ test("S11: without a session to be had no agent is opened again, and it is tried
 
 test("S11: a reload that fails, or changes nothing, is not repeated at every round", async () => {
   for (const reload of ["fails", "changes nothing"]) {
-    const { h, advance, open, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
-    await open("a1");
+    const { h, advance, run, soon, stop } = start({}, { pruneIntervalMs: 60_000 });
+    await run();
     const reloads = () => h.calls.filter((c) => c.op === "agent.reload").length;
     if (reload === "fails") h.fail["agent.reload"] = new Error("the provider did not start");
     else h.reloadOpens.value = false;
@@ -305,8 +318,8 @@ test("S11: a reload that fails, or changes nothing, is not repeated at every rou
 });
 
 test("S11: an agent whose session expired is opened again by itself", async () => {
-  const { h, advance, open, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: 60_000 });
-  const first = token(await open("a1"));
+  const { h, advance, run, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: 60_000 });
+  const first = token((await run()).env);
   advance(3_600_000 - 1);
   await settle();
   assert.deepEqual(h.reloaded, [], "not before");
@@ -318,9 +331,9 @@ test("S11: an agent whose session expired is opened again by itself", async () =
 });
 
 test("S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", async () => {
-  const { h, advance, agent, open, soon, stop } = start();
-  const first = token(await open("rests"));
-  await open("works");
+  const { h, advance, agent, open, run, soon, stop } = start();
+  const first = token((await run("rests")).env);
+  await run("works");
   agent("works").running = true;
   assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 2 });
   await soon();

@@ -1,7 +1,10 @@
-// Opens agents again by itself whose session ended or was replaced (S11). Paseo starts the process of an open chat
-// again with the variables the chat was opened with, without asking the plugin: only a reload gives it another session.
-// A reload ends the chat's process and all that runs in it, so it waits until the chat rests.
+// Gives agents another session by itself whose own ended or was replaced (S11). A process keeps the variables it was
+// started with, so it has to end: at rest, as all that runs in it ends too. Claude's process is ended alone, as Paseo
+// starts the next with the chat's next message and that one asks for its session (server/agent-starts.ts). Paseo's
+// reload, which reads the whole conversation anew and so keeps a long chat closed for a minute or more, is left to the
+// other providers, whose process Paseo does not start again.
 
+import type { AgentStarts } from "./agent-starts";
 import type { Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import type { AgentToReopen } from "./sessions";
@@ -10,8 +13,8 @@ import type { PaseoCalls } from "./stop";
 
 /** How long one read of an agent or its workspace may take. */
 const LOOK_MS = 5_000;
-/** How long one reload may take before the next agent's turn comes. */
-const RELOAD_MS = 60_000;
+/** How long one end of a process, or one reload, may take before the next agent's turn comes. */
+const CHANGE_MS = 60_000;
 /** After what failed (no session to be had, a reload), it is not tried again for this long. */
 export const REOPEN_AGAIN_MS = 5 * 60_000;
 /** From a session's end, or a turn's, to the look at its agents: Paseo settles the turn, and changes come together. */
@@ -47,8 +50,9 @@ export interface AgentReopenerOptions {
   paseo: () => PaseoCalls | null;
   /** The agents to open again, as of now (`SessionManager.agentsToReopen`). */
   waiting: () => AgentToReopen[];
-  /** Forgets an agent Paseo no longer has open. */
+  /** Forgets the session of an agent that has no process, or that Paseo no longer has open. */
   forget: (agentId: string) => void;
+  starts: Pick<AgentStarts, "way" | "end">;
   /** Makes sure the project has a session to give its agents, or none assigned any more. */
   ready: (projectId: string) => Promise<void>;
   now: () => number;
@@ -76,7 +80,19 @@ export class AgentReopener {
     });
   }
 
-  /** A round now, in the background: every waiting agent that rests is opened again, one after another. */
+  /**
+   * Gives the agent another session now, whatever it does: a running step is interrupted. One without a process needs
+   * nothing, as its next start asks.
+   */
+  async changeOver(paseo: PaseoCalls, agentId: string): Promise<void> {
+    const { forget, starts } = this.options;
+    const way = starts.way(agentId);
+    if (way === "asks") forget(agentId);
+    else if (way === "end") await starts.end(agentId);
+    else await paseo.agents.ref(agentId).reload();
+  }
+
+  /** A round now, in the background: every waiting agent that rests gets another session, one after another. */
   run(): void {
     const { lifetime, waiting } = this.options;
     if (lifetime.begun || waiting().length === 0) return;
@@ -105,6 +121,10 @@ export class AgentReopener {
     for (const [key, until] of this.notBefore) if (until <= now()) this.notBefore.delete(key);
     for (const { projectId, agentId, why } of waiting()) {
       if (lifetime.begun) return;
+      if (this.options.starts.way(agentId) === "asks") {
+        this.options.forget(agentId);
+        continue;
+      }
       if (this.notBefore.has(projectId) || this.notBefore.has(agentId)) continue;
       if (!(await this.rests(paseo, agentId)) || !(await this.hasSession(projectId))) continue;
       // Fetching a session takes a while: it may work again, or have been opened by someone else meanwhile.
@@ -147,12 +167,17 @@ export class AgentReopener {
   }
 
   private async reopen(paseo: PaseoCalls, agentId: string, why: string): Promise<void> {
-    const { forget, lifetime, log, now, waiting } = this.options;
+    const { forget, lifetime, log, now, starts, waiting } = this.options;
+    const ends = starts.way(agentId) === "end";
     try {
-      await lifetime.within(RELOAD_MS, paseo.agents.ref(agentId).reload(), {
+      await lifetime.within(CHANGE_MS, this.changeOver(paseo, agentId), {
         reject: () => new Error("not answered in time"),
       });
-      log(logLine`agent ${outside(agentId)} opened again by itself: ${outside(why)}`);
+      log(
+        ends
+          ? logLine`process of agent ${outside(agentId)} ended at rest, its next one gets another session: ${outside(why)}`
+          : logLine`agent ${outside(agentId)} opened again by itself: ${outside(why)}`,
+      );
       // Its open gave it another session, or none; should it still count, a reload each round would be no help.
       if (waiting().some((a) => a.agentId === agentId)) this.notBefore.set(agentId, now() + REOPEN_AGAIN_MS);
     } catch (error) {

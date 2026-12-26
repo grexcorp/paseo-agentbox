@@ -1,0 +1,252 @@
+// The starts of an agent's process that Paseo makes by itself (S13): Paseo's own Claude client behind the plugin's own
+// wrap, with a stand-in for Claude Code and one for Podman, whose box is this machine. See B255.
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
+import { STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { forgetRefusedLogins } from "../server/infisical";
+import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
+import { createPlugin } from "../server/plugin";
+import { agreeToBuilds } from "./box-fixtures";
+import { workspace } from "./fake-host";
+import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until } from "./harness";
+import { MockInfisical } from "./mock-infisical";
+import { tempDir } from "./temp-dir";
+
+const mock = new MockInfisical();
+before(() => mock.start());
+after(() => mock.stop());
+beforeEach(() => {
+  forgetRefusedLogins();
+  mock.services = [
+    { name: "git", hostPattern: "git.example.com", bundles: ["code"] },
+    { name: "mail", hostPattern: "mail.example.com", bundles: ["office"] },
+  ];
+  mock.sessions = [];
+  mock.calls = [];
+  mock.failAll = null;
+});
+
+/** What ends with the test: the chats, whose processes run on this machine, then the plugins. */
+const endings: Array<() => Promise<unknown>> = [];
+afterEach(async () => {
+  for (const end of endings.splice(0).reverse()) await end();
+});
+
+/** The plugin in a Paseo with the project `shop`, whose services are `services`. */
+function plugin(settings: Record<string, unknown> = {}, folder = "data") {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["git"], ...settings });
+  if (folder !== "data") agreeToBuilds(join(h.dir, folder));
+  const project = join(tempDir("av-project-"), "shop");
+  mkdirSync(project);
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
+  const logs: string[] = [];
+  const env = builtInEnv();
+  const run = () => {
+    const stop = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: env,
+      log: boundChecked((m) => logs.push(m)),
+      dataDir: join(h.dir, folder),
+    });
+    endings.push(stop);
+    return stop;
+  };
+  return { h, logs, project, run, socket: join(h.dir, folder, STARTS_SOCKET), stop: run() };
+}
+
+/** A chat with Claude as Paseo has it: opened through the hook once, then its process started by Paseo's own client. */
+async function chat({ h, project }: ReturnType<typeof plugin>, agentId = "a1") {
+  const dir = tempDir("av-claude-");
+  const program = (name: string, fixture: string) => {
+    const path = join(dir, name);
+    copyFileSync(join(import.meta.dirname, "fixtures", fixture), path);
+    chmodSync(path, 0o755);
+    return path;
+  };
+  const claude = program("claude", "claude.mjs");
+  const podman = program("podman", "podman-exec.mjs");
+  const opened = await h.runHook("agent.open.before", {
+    request: openRequest({ agentId, provider: "claude", cwd: project }),
+  });
+  const wrap = [...(opened.wrap as string[])];
+  // From here on the box is this machine.
+  wrap[wrap.indexOf("--podman") + 1] = podman;
+  const quiet = () => undefined;
+  const logged: string[] = [];
+  const info = (_: unknown, line?: string) => void logged.push(line ?? "");
+  const logger = { child: () => logger, info, warn: quiet, error: quiet, debug: quiet, trace: quiet };
+  const client = new ClaudeAgentClient({ logger: logger as never, resolveBinary: () => Promise.resolve(claude) });
+  const env: Record<string, string> = { ...(opened.env as Record<string, string>), XDG_RUNTIME_DIR: dir };
+  const session = await client.createSession(
+    { provider: "claude", cwd: dir } as never,
+    { agentId, env, wrap } as never,
+  );
+  endings.push(() => session.close());
+  const failures: string[] = [];
+  session.subscribe((event) => {
+    if (event.type === "turn_failed") failures.push([event.error, event.diagnostic].join(" "));
+  });
+  const file = join(dir, "claude-starts");
+  /** Each start of Claude Code in the box so far: its pid there and its variables. */
+  const starts = (): Array<{ pid: number; env: Record<string, string> }> =>
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line))
+      : [];
+  /** The session the start `i` got, as Infisical has it; null without one. */
+  const sessionOf = (i: number) => {
+    const address = nth(starts(), i).env.AGENT_VAULT_PROXY;
+    return address === undefined ? null : (mock.sessions.find((s) => address.includes(`:${s.token}@`)) ?? null);
+  };
+  return { env, failures, logged, say: (text: string) => session.run(text), session, sessionOf, starts };
+}
+
+/** Ends the chat's process hard, as the end of its box does, and waits until Paseo has noticed. */
+async function endProcess({ failures, starts }: Awaited<ReturnType<typeof chat>>): Promise<void> {
+  const { pid } = nth(starts(), starts().length - 1);
+  process.kill(pid, "SIGKILL");
+  await until(() => failures.length > 0, "Paseo has seen the end");
+  failures.length = 0;
+}
+
+const revoked = () => until(() => mock.sessions.some((s) => s.revokedAt !== null), "the old session is revoked");
+
+test("S13: the process Paseo starts again after its end gets the project's session of that moment, never the revoked one", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  assert.equal(shop.sessionOf(0)?.revokedAt, null);
+  // The assignment changes while the chat is open; its session is revoked.
+  paseo.h.setSettings({ defaultServices: ["mail"] });
+  await revoked();
+  await endProcess(shop);
+  // The next message: Paseo starts Claude again, and asks no hook.
+  await shop.say("are you there?");
+  assert.equal(shop.starts().length, 2);
+  const session = shop.sessionOf(1);
+  assert.equal(session?.revokedAt, null, "a session that works");
+  assert.deepEqual(session?.services, ["mail"], "with what is assigned now");
+  assert.deepEqual(shop.failures, []);
+  const line = `agent a1 (process) starts with session ${session?.id} of project prj-a (new)`;
+  assert.ok(paseo.logs.includes(line), paseo.logs.join("\n"));
+});
+
+test("S11: at rest the chat's process is ended by itself, with no reload and no failure in the chat, and the next message starts one that works", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  paseo.h.setSettings({ defaultServices: ["mail"] });
+  await revoked();
+  const { pid } = nth(shop.starts(), 0);
+  await until(() => !alive(pid), "the process with the revoked session ends");
+  const status = () => paseo.h.rpc("agentbox.status", { projectId: "prj-a" });
+  await until(async () => (await status()).restartNeeded === null, "nothing to restart any more");
+  await until(() => paseo.logs.some((l) => l.startsWith("process of agent a1 ended at rest")), "the log says it");
+  await until(() => shop.logged.includes("Claude runtime exited cleanly while idle"), "Paseo has seen the end");
+  await shop.say("are you there?");
+  assert.equal(shop.sessionOf(1)?.revokedAt, null);
+  assert.deepEqual(shop.failures, [], "for Paseo it was no crash");
+  assert.deepEqual(paseo.h.reloaded, [], "a reload would read the whole conversation anew");
+});
+
+test("S11: a chat at work keeps its process; Reopen Agents ends it at once, and it is no reload either", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  const working = shop.say("work").catch((error: unknown) => error);
+  await until(() => shop.starts().length === 1, "Claude runs");
+  paseo.h.agent("a1").running = true;
+  paseo.h.setSettings({ defaultServices: ["mail"] });
+  await revoked();
+  const { pid } = nth(shop.starts(), 0);
+  const status = await paseo.h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.equal(status.restartNeeded?.agents, 1);
+  assert.ok(alive(pid));
+  assert.deepEqual(await paseo.h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
+  assert.match(String(await working), /Claude/);
+  assert.ok(!alive(pid));
+  assert.deepEqual(paseo.h.reloaded, []);
+  await shop.say("go on");
+  assert.equal(shop.sessionOf(1)?.revokedAt, null);
+});
+
+test("S13: a later start has exactly today's variables: more services, or none and no trace of a session", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  const names = (i: number) =>
+    Object.keys(nth(shop.starts(), i).env).filter((name) => /^(AGENT_VAULT|INFISICAL|GIT_|AGENTBOX_START)/.test(name));
+  paseo.h.setSettings({ defaultServices: ["git", "mail"], gitUrls: ["https://git.example.com/"] });
+  await endProcess(shop);
+  await shop.say("again");
+  assert.deepEqual(shop.sessionOf(1)?.services, ["git", "mail"]);
+  assert.ok(names(1).includes("GIT_CONFIG_COUNT"), "also those the open had none of");
+  paseo.h.setSettings({ defaultServices: [] });
+  await revoked();
+  await endProcess(shop);
+  await shop.say("again");
+  assert.deepEqual(names(2), []);
+  // The ticket is for the starter alone.
+  assert.ok(shop.env[TICKET_ENV]);
+  for (const start of shop.starts()) assert.equal(start.env[TICKET_ENV], undefined);
+});
+
+test("S13: a start the plugin refuses, does not know or does not answer starts nothing, with a sentence that says so", async () => {
+  const paseo = plugin({ onFailure: "block" });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  const said = async () => {
+    shop.failures.length = 0;
+    await shop.say("again").catch(() => undefined);
+    return shop.failures.join("\n");
+  };
+  // Infisical gives no session, and the settings say to block then.
+  paseo.h.setSettings({ defaultServices: ["mail"], onFailure: "block" });
+  await revoked();
+  mock.failAll = 503;
+  await endProcess(shop);
+  assert.match(await said(), /Agentbox: Infisical refused .*mock outage/);
+  mock.failAll = null;
+  // The plugin is loaded again: its tickets are new, and Paseo opens the chat anew before its next message.
+  await paseo.stop();
+  const next = paseo.run();
+  await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a2", provider: "claude", cwd: paseo.project }),
+  });
+  assert.match(await said(), new RegExp(UNKNOWN_START.replaceAll(".", "\\.")));
+  await next();
+  rmSync(paseo.socket, { force: true });
+  assert.match(await said(), new RegExp(OWN_STARTER_SENTENCES.noAnswer.replaceAll(".", "\\.")));
+  assert.equal(shop.starts().length, 1);
+});
+
+test("S13: after Revoke in the panel a chat's process runs on without access, and the chat's next one gets a session", async () => {
+  const paseo = plugin();
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  await paseo.h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  await revoked();
+  assert.ok(alive(nth(shop.starts(), 0).pid));
+  await endProcess(shop);
+  await shop.say("again");
+  assert.equal(shop.sessionOf(1)?.revokedAt, null);
+});
+
+test("S13: where the socket cannot be served, chats start with the session of their open, and a new one takes Paseo's reload", async () => {
+  const paseo = plugin({}, "d".repeat(100));
+  const opened = await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project }),
+  });
+  assert.ok(opened.env.AGENT_VAULT_PROXY);
+  assert.equal(opened.env[TICKET_ENV], undefined);
+  assert.ok(!(opened.wrap as string[]).includes("--ask"));
+  assert.ok(paseo.logs.some((l) => l.startsWith("agents keep the session they are opened with")));
+  paseo.h.setSettings({ defaultServices: ["mail"] });
+  await revoked();
+  await until(() => paseo.h.reloaded.length > 0, "the chat at rest is opened again");
+  assert.deepEqual(paseo.h.reloaded, ["a1"]);
+});

@@ -4,7 +4,8 @@ import type fc from "fast-check";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import type { Registration } from "../server/lifetime";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
-import { buildEnv } from "../server/env";
+import { buildEnv, SERVICES_ENV } from "../server/env";
+import { TICKET_ENV } from "../server/own-starter";
 import { expandEntries, stillAssigned } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
@@ -969,7 +970,9 @@ export class World {
     this.track(
       running
         .then((out: { env?: Record<string, string> } | undefined) => {
-          rec.env = out?.env ?? null;
+          // The ticket of an agent's starter is the agent's, whatever the settings say (S13).
+          const { [TICKET_ENV]: _, ...env } = out?.env ?? {};
+          rec.env = out?.env ? env : null;
         })
         .catch((err: unknown) => {
           rec.error = messageOf(err);
@@ -995,6 +998,14 @@ export class World {
     return this.launches
       .filter((l) => l.env && l.env.AGENT_VAULT_PROXY)
       .map((l) => ({ l, s: this.sessionByToken(this.tokenOf(l.env!) ?? "") }));
+  }
+
+  /** The variables a launch with the session `s` gets by `settings`; each of the model runs in a built-in box. */
+  private variables(s: SessionRec, settings: Settings): Record<string, string> {
+    const { proxyUrl, caFile, gitUrls, generalProxy } = settings;
+    const hosts = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
+    const session = { proxyUrl, token: s.token, caFile, gitUrls, generalProxy, hostKeys: hosts };
+    return { ...buildEnv(session, {}, {}, true).env, [SERVICES_ENV]: s.services.join(", ") };
   }
 
   /** The connection a session record names. */
@@ -1256,7 +1267,6 @@ export class World {
         continue;
       }
       const key = connectionKey(this.api(s.conn).settings);
-      const keys = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
       let match = false;
       // Any settings saved before the launch ended with the connection's Infisical, project and
       // credential files will do; whether they were the latest is S2-latest.
@@ -1265,20 +1275,7 @@ export class World {
         if (connectionKey(v) !== key) continue;
         let expected: Record<string, string>;
         try {
-          expected = buildEnv(
-            {
-              proxyUrl: v.proxyUrl,
-              token: s.token,
-              caFile: v.caFile,
-              gitUrls: v.gitUrls,
-              generalProxy: v.generalProxy,
-              hostKeys: keys,
-            },
-            {},
-            {},
-            // Each launch of the model runs in a built-in box.
-            true,
-          ).env;
+          expected = this.variables(s, v);
         } catch {
           continue;
         }
@@ -1317,22 +1314,7 @@ export class World {
         });
         continue;
       }
-      const keys = [...new Set(s.services.flatMap((n) => hostKeys(SERVICE_HOSTS[n])))].sort();
-      const expected = buildEnv(
-        {
-          proxyUrl: latest.proxyUrl,
-          token: s.token,
-          caFile: latest.caFile,
-          gitUrls: latest.gitUrls,
-          generalProxy: latest.generalProxy,
-          hostKeys: keys,
-        },
-        {},
-        {},
-        // Each launch of the model runs in a built-in box.
-        true,
-      ).env;
-      if (!sameEnv(expected, l.env!)) {
+      if (!sameEnv(this.variables(s, latest), l.env!)) {
         out.push({
           inv: "S2-latest",
           message: `launch #${l.n} after everything settled got variables of older settings (${shownEnv(l.env!)})`,

@@ -44,6 +44,12 @@ export function carriesToken(value: string | undefined): boolean {
   return value !== undefined && value.includes(`//${PROXY_USER}:`);
 }
 
+/**
+ * The variable with the names of the session's services. The agent's instructions stay as they were at the open, while a process
+ * Paseo starts later can have another session (invariant S13): its services stand here.
+ */
+export const SERVICES_ENV = "AGENTBOX_SERVICES";
+
 /** The variables that hold the proxy's address with a session token in it. */
 const PROXY_NAMES = [
   "AGENT_VAULT_PROXY",
@@ -62,6 +68,7 @@ const PROXY_NAMES = [
 function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, string> {
   const env: Record<string, string> = { ...incoming };
   delete env.AGENT_VAULT_CA_FILE;
+  delete env[SERVICES_ENV];
   for (const name of PROXY_NAMES) if (carriesToken(env[name])) delete env[name];
   const count = "GIT_CONFIG_COUNT" in env ? parseGitConfigCount(env.GIT_CONFIG_COUNT) : 0;
   if (!count) return env;

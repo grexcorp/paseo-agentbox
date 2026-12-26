@@ -53,6 +53,7 @@ import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { AgentReopener, goneFromPaseo } from "./agent-reopen";
+import { AgentStarts } from "./agent-starts";
 import { HostLock, SerialQueue, type Lease } from "./host-lock";
 import { askProxy } from "./proxy-session";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
@@ -395,6 +396,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     },
   });
 
+  // The starts of an open agent's process that Paseo makes without a hook (server/agent-starts.ts).
+  const agentStarts = new AgentStarts({
+    lifetime: stop,
+    folder: data.dir,
+    ended: (agentId) => manager.untrackAgent(agentId),
+    log,
+  });
   // Every start of the three launch hooks, prepared in one order (server/launches.ts); the own starter of the built-in
   // boxes behind it, while Podman is on the daemon's PATH.
   const launches = new Launches({
@@ -412,13 +420,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     workspace: resolveWorkspace,
     projects: projectFolders,
     claude,
+    agentStarts,
   });
-  // Agents whose session ended, or was replaced from the panel, are opened again once they rest.
+  // Agents whose session ended, or was replaced from the panel, get another once they rest.
   const reopener = new AgentReopener({
     lifetime: stop.own("begin", () => undefined),
     paseo: () => stop.paseoSeen,
     waiting: () => manager.agentsToReopen(),
     forget: (agentId) => manager.untrackAgent(agentId),
+    starts: agentStarts,
     ready: (projectId) => underStartLimit((lease) => manager.ready(projectId, lease)),
     now,
     log,
@@ -850,6 +860,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ agent }, { paseo }) => {
       claude.seen(paseo);
       manager.untrackAgent(agent.id);
+      agentStarts.forget(agent.id);
       claude.untrack(agent.id);
     },
     { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
@@ -859,6 +870,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ agent }, { paseo }) => {
       claude.seen(paseo);
       manager.untrackAgent(agent.id);
+      agentStarts.forget(agent.id);
       claude.forget(agent.id);
     },
     { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
@@ -963,7 +975,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const failures = await Promise.all(
       agents.map(async (id) => {
         try {
-          await paseo.agents.ref(id).reload();
+          await reopener.changeOver(paseo, id);
           return null;
         } catch (reason) {
           return { id, reason };

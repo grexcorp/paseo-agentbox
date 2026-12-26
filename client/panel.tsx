@@ -169,10 +169,9 @@ function ProjectPanel({
   };
   const newSession = async (): Promise<Said> => {
     const { agents } = await renew({ projectId });
-    const fetched = "Fetched a new session.";
-    if (agents === 0) return { tone: "success", text: fetched };
-    const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"} over once idle.`;
-    return { tone: "success", text: `${fetched} ${change}` };
+    if (agents === 0) return { tone: "success", text: "Fetched a new session." };
+    const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"}`;
+    return { tone: "success", text: `Fetched a new session. ${change} over once idle.` };
   };
   const revokeAll = async (): Promise<Said> => {
     const { revoked, failed } = await revoke({ projectId });

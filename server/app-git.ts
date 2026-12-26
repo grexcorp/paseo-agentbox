@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { realpath, rename } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { keyCovered } from "../shared/hosts";
 import { appGitForm, type AppGitForm } from "./app-git-form";
@@ -11,6 +10,7 @@ import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { OWN_STARTER_SENTENCES } from "./own-starter";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
+import { serveAt } from "./unix-socket";
 
 /*
  * Paseo's own fetch, pull and push in box mode (docs/security.md, "Box mode: Paseo's own Git"): the socket the git
@@ -127,21 +127,15 @@ export class AppGit {
     });
   }
 
-  /**
-   * Listens under a name of its own and moves it to `socket`: a plugin loaded again takes the place of the one before,
-   * whose server removes only its own name as it closes.
-   */
+  /** Listens at `socket` (`serveAt`). */
   listen(): void {
     const { socket, log } = this.options;
-    const own = `${socket}.${randomBytes(4).toString("hex")}`;
     const failed = (error: unknown) => log(logLine`the app's git commands cannot reach the plugin: ${failure(error)}`);
     const server = createServer({ allowHalfOpen: true }, (client) => this.accept(client));
     this.server = server;
-    server.on("error", failed);
-    server.listen(own, () => {
-      rename(own, socket).catch(failed);
-    });
-    server.unref();
+    serveAt(server, socket)
+      .then(() => server.on("error", failed))
+      .catch(failed);
   }
 
   /** Reads one call from `client` and answers it; its end, close or error before that ends the call. */

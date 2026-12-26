@@ -4,7 +4,7 @@ import { after, afterEach } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
-import { createServer, type AddressInfo, type Socket } from "node:net";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { isPreviewPort } from "../shared/box-record";
@@ -16,6 +16,7 @@ import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { TOOL_PACKAGES } from "../server/newest-tools";
 import { BOUND_PASSED } from "../server/stop";
 import { hostProfile, type HostProfile } from "../server/host-profile";
+import { TICKET_ENV } from "../server/own-starter";
 import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
@@ -404,6 +405,31 @@ export function openRequest(over: Record<string, unknown> = {}) {
     mcpServers: {},
     ...over,
   };
+}
+
+/**
+ * The process of an agent, as far as its starter speaks with the plugin (server/agent-starts.ts): asks with what the
+ * open answered (`agent.open.before`), and is over once the plugin ends it or `end` does. Never keeps a test alive.
+ */
+export async function agentProcess(opened: Record<string, unknown>) {
+  const wrap = opened.wrap as string[];
+  const socket = connect(nth(wrap, wrap.indexOf("--ask") + 1)).setEncoding("utf8");
+  socket.unref();
+  socket.on("error", () => undefined);
+  const process = { over: false, end: () => void socket.destroy() };
+  socket.on("close", () => (process.over = true));
+  const answer = await new Promise<{ env?: Record<string, string>; refused?: string }>((resolve, reject) => {
+    socket.once("close", () => reject(new Error("no answer")));
+    socket.on("data", (lines: string) => {
+      for (const line of lines.trim().split("\n")) {
+        const said = JSON.parse(line);
+        if (said.end) socket.destroy();
+        else resolve(said);
+      }
+    });
+    socket.write(`${JSON.stringify({ ticket: (opened.env as Record<string, string>)[TICKET_ENV] })}\n`);
+  });
+  return Object.assign(process, answer);
 }
 
 /** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */

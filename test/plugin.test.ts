@@ -2,6 +2,7 @@ import { after, before, beforeEach, mock as testMock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { TICKET_ENV } from "../server/own-starter";
 import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { UntrustedStore } from "../server/untrusted-store";
@@ -14,6 +15,7 @@ import { Lifetime, timeoutSignal, type Registration } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
+  agentProcess,
   createHarness,
   mockClient,
   noAnswer,
@@ -87,6 +89,9 @@ function openIn(over: Record<string, unknown> = {}) {
 
 /** The session's proxy a start's answer carries: every start there is wrapped, so the answer itself is never empty. */
 const sessionOf = (answer: { env?: Record<string, string> } | undefined) => answer?.env?.AGENT_VAULT_PROXY;
+
+/** The variables a start's answer carries, without the ticket for its own starter, which each agent has of its own. */
+const variablesOf = ({ env: { [TICKET_ENV]: _, ...rest } }: { env: Record<string, string> }) => rest;
 
 /**
  * Waits until a start asks Infisical for its session: past the setup check and the box's wrap (Podman's stand-in
@@ -167,7 +172,7 @@ test("agent open gets a session for exactly the project's services; reuse gives 
   const again = await h.runHook("agent.open.before", {
     request: openIn({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }),
   });
-  assert.deepEqual(again.env, out.env, "same session, same variables");
+  assert.deepEqual(variablesOf(again), variablesOf(out), "same session, same variables");
   const term = await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -383,10 +388,10 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
   const first = await h.runHook("agent.open.before", { request: openIn() });
   now += 11 * 3_600_000;
   const same = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
-  assert.deepEqual(same.env, first.env);
+  assert.deepEqual(variablesOf(same), variablesOf(first));
   now += 2 * 3_600_000;
   const stillOld = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
-  assert.deepEqual(stillOld.env, first.env, "the valid session serves while the renewal runs");
+  assert.deepEqual(variablesOf(stillOld), variablesOf(first), "the valid session serves while the renewal runs");
   await settle(100);
   const renewed = await h.runHook("agent.open.before", { request: openIn({ agentId: "a4" }) });
   assert.notEqual(tokenOf(renewed.env), tokenOf(first.env));
@@ -403,7 +408,7 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
 test("taking a service out of the assignment revokes, flags restart, and the next start gets what is assigned", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -453,7 +458,8 @@ test("taking a service out of the assignment revokes, flags restart, and the nex
 async function runningThrough(before: Record<string, unknown>, change: (h: ReturnType<typeof start>["h"]) => unknown) {
   const { h, stop } = start(before);
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  const { env } = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  await agentProcess(opened);
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
@@ -471,7 +477,7 @@ async function runningThrough(before: Record<string, unknown>, change: (h: Retur
     const { behind, restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
     return behind !== null || restartNeeded !== null;
   }, "the panel tells of the change");
-  const session = mock.sessions.find((s) => s.token === tokenOf(env))!;
+  const session = mock.sessions.find((s) => s.token === tokenOf(opened.env))!;
   return { h, stop, session };
 }
 
@@ -608,7 +614,7 @@ test("S2-latest: a renewal under way while agents are reopened for a bundle's ne
   mock.now = () => now;
   const { h, stop } = start({ ...WHOLE_BUNDLE, sessionTtlHours: 2 }, { time: wallAt(() => new Date(now)) });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  await agentProcess(await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) }));
   now += 61 * 60_000;
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
   await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
@@ -974,7 +980,7 @@ test("review: renewal does not hold up a launch while the current session is val
     .finally(() => (answered = true));
   await until(() => held.asked() === 2, "the renewal asks for its session");
   await until(() => answered, "the launch answers while the renewal waits");
-  assert.deepEqual((await secondOpen).env, first.env, "with the current session");
+  assert.deepEqual(variablesOf(await secondOpen), variablesOf(first), "with the current session");
   held.release();
   await until(() => mock.sessions.length === 2, "the renewed session is made");
   const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
@@ -998,10 +1004,10 @@ test("review: a service granted again joins the next session", async () => {
   mock.services.push({ name: "test-c", hostPattern: "example.org" });
   await h.rpc("agentbox.catalog", { refresh: true });
   const second = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
-  assert.deepEqual(second.env, first.env, "the current session serves this launch");
+  assert.deepEqual(variablesOf(second), variablesOf(first), "the current session serves this launch");
   await settle(100);
   const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
-  assert.notDeepEqual(third.env, first.env);
+  assert.notDeepEqual(variablesOf(third), variablesOf(first));
   assert.deepEqual(nth(mock.sessions, 1).services.sort(), ["test-b", "test-c"]);
   await stop();
 });

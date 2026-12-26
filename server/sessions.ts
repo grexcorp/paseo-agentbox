@@ -973,7 +973,7 @@ export class SessionManager {
    * project has no services any more. Throws as `acquire` does, whose `lease` it takes.
    */
   async ready(projectId: string, lease: Lease): Promise<void> {
-    await this.acquire(projectId, this.projects.get(projectId)?.projectName ?? null, lease);
+    await this.confirmed(projectId, this.projects.get(projectId)?.projectName ?? null, lease, false);
   }
 
   /** Agents of a project that run with a revoked or expired session. */
