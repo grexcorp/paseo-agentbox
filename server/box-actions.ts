@@ -80,8 +80,11 @@ export interface BoxActionsOptions {
    */
   stateFolder: (name: string) => string;
   log: (text: LogText) => void;
-  /** Called in the same step that ends a job, before the box's next one can start: the queue of updates follows from it. */
-  ended?: ((job: BoxJob, outcome: BoxOutcome) => void) | undefined;
+  /**
+   * Called in the same step that ends a job, before the box's next one can start: the queue of updates follows from it.
+   * `idle` for the stop of a box nothing ran in (`stopIdle`).
+   */
+  ended?: ((job: BoxJob, outcome: BoxOutcome, idle: boolean) => void) | undefined;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
   timeoutMs?: Partial<Record<BoxAction, number>>;
@@ -117,6 +120,7 @@ export class BoxActions {
       done: Promise<void>;
       marked: Promise<BoxOutcome | null>;
       project: string | null;
+      idle: boolean;
     }
   >();
   private ended = 0;
@@ -188,10 +192,38 @@ export class BoxActions {
     return { ok: true };
   }
 
-  /** Why no job can start on the box `name` now, or null. */
-  private noJob(name: string): (BoxActionAnswer & { ok: false }) | null {
+  /**
+   * *Stop* for the box `name`, in which nothing has run for a while (`server/box-idle.ts`, B48): what programs left over are
+   * asked to end first. A session that holds the box by now ends the job `inUse`, which `list` leaves out, as nobody asked
+   * for it; one that comes later waits and starts the box again. Answers at once; `ended` says how it went. Never throws.
+   */
+  stopIdle(name: string): BoxActionAnswer {
+    if (this.options.command.stopping) return { ok: false, reason: "stopping" };
+    // Several may be due at once: one job stays free for what someone asks for.
+    const refusal = this.noJob(name, 1);
+    if (refusal !== null) return refusal;
+    const timeoutMs = this.options.timeoutMs?.stop ?? BOX_ACTION_TIMEOUT_MS.stop;
+    const stop = () => this.options.builtIn.setState("stop", name, timeoutMs, "idle");
+    this.enter(
+      this.newJob("stop", name),
+      aloneOnBox(this.options.stateFolder(name), stop, { starts: "wait" }),
+      Promise.resolve(null),
+      null,
+      "idle",
+    );
+    return { ok: true };
+  }
+
+  /** Whether a job stops the box `name` now. */
+  stops(name: string): boolean {
+    const job = this.jobs.get(name)?.job;
+    return job?.state === "running" && job.action === "stop";
+  }
+
+  /** Why no job can start on the box `name` now, or null; `free` is how many more there has to be room for. */
+  private noJob(name: string, free = 0): (BoxActionAnswer & { ok: false }) | null {
     if (this.jobs.get(name)?.job.state === "running") return { ok: false, reason: "busy" };
-    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
+    if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT) - free) return { ok: false, reason: "full" };
     return null;
   }
 
@@ -227,7 +259,7 @@ export class BoxActions {
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
           : plan.action === "renew"
             ? builtIn.renew(plan.name, timeoutMs)
-            : builtIn.setState(plan.action, plan.name, timeoutMs, plan.force);
+            : builtIn.setState(plan.action, plan.name, timeoutMs, plan.force ? "force" : null);
     const stateFolder = this.options.stateFolder;
     const alone = takesAlone(plan.action);
     // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
@@ -253,7 +285,7 @@ export class BoxActions {
             return result;
           })
         : act();
-    this.enter(job, run, marked, plan.action === "new" ? plan.project : null, plan.force);
+    this.enter(job, run, marked, plan.action === "new" ? plan.project : null, plan.force ? "force" : null);
     return { ok: true };
   }
 
@@ -263,10 +295,10 @@ export class BoxActions {
     run: Promise<BoxOutcome>,
     marked: Promise<BoxOutcome | null>,
     project: string | null,
-    force = false,
+    how: "force" | "idle" | null = null,
   ): void {
     const { log, ended } = this.options;
-    const label = `${job.action} ${job.name}${job.data ? " --data" : ""}${force ? " --force" : ""}`;
+    const label = `${job.action} ${job.name}${job.data ? " --data" : ""}${how === null ? "" : ` --${how}`}`;
     const done = run.then((result) => {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
@@ -284,9 +316,9 @@ export class BoxActions {
       this.jobs.delete(job.name);
       this.jobs.set(job.name, entry);
       this.trim();
-      ended?.({ ...job }, result);
+      ended?.({ ...job }, result, entry.idle);
     });
-    const entry = { job, began: { ...job }, nth: null as number | null, done, marked, project };
+    const entry = { job, began: { ...job }, nth: null as number | null, done, marked, project, idle: how === "idle" };
     this.jobs.delete(job.name);
     this.jobs.set(job.name, entry);
     this.trim();
@@ -314,7 +346,8 @@ export class BoxActions {
 
   /**
    * The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies;
-   * without an update that ended other than done: the queue of updates says that the box waits or why it failed.
+   * without an update that ended other than done: the queue of updates says that the box waits or why it failed; and without
+   * the stop of an idle box a session kept (`stopIdle`).
    * `since`: the jobs ended (`ends`) before the box list was read that they stand beside. One that ended after that is
    * under way as that list sees it, whatever it came to: the list may show its box halfway. By this count and not by the
    * host's clock, which may be set back (B19).
@@ -322,8 +355,10 @@ export class BoxActions {
   list(since: number = this.ended): BoxJob[] {
     this.trim();
     return [...this.jobs.values()]
-      .map(({ job, began, nth }) => ({ ...(nth === null || nth <= since ? job : began) }))
-      .filter((job) => job.action !== "update" || job.state === "running" || job.state === "done");
+      .map(({ job, began, nth, idle }) => ({ job: nth === null || nth <= since ? job : began, idle }))
+      .filter(({ job }) => job.action !== "update" || job.state === "running" || job.state === "done")
+      .filter(({ job, idle }) => !(idle && job.state === "inUse"))
+      .map(({ job }) => ({ ...job }));
   }
 
   /** How many jobs are kept, under way and finished. */

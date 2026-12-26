@@ -68,6 +68,18 @@ export class DataFolder {
   }
 
   /**
+   * As `write`, but a file that is so already, this user's own with that mode and content, stays: whoever waits for it
+   * then doesn't wait for the disk, on which a write lands before it is moved into place.
+   */
+  keep(path: string, content: string, mode: number): Promise<void> {
+    return this.landing.land(async () => {
+      await ensureFolders(this.dir, dirname(path));
+      if (await isAlready(path, content, mode, this.uid)) return;
+      await (await prepareFile(path, content, mode)).commit();
+    });
+  }
+
+  /**
    * Writes every file to a temporary file first, then moves them into place right after one
    * another, in the order given. When one cannot be moved, the ones after it are not.
    */
@@ -527,6 +539,22 @@ async function ensurePrivateDir(dir: string): Promise<void> {
     );
   }
   if ((st.mode & 0o777) !== 0o700) await chmod(dir, 0o700);
+}
+
+/** Whether `path` is a file of the user `uid`, no link, with just that `mode` and `content`. One that can't be read is not. */
+async function isAlready(path: string, content: string, mode: number, uid: number | undefined): Promise<boolean> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (handle === null) return false;
+  try {
+    const st = await handle.stat();
+    const bytes = Buffer.from(content);
+    const alike = st.isFile() && st.uid === (uid ?? st.uid) && (st.mode & 0o7777) === mode && st.size === bytes.length;
+    return alike && bytes.equals(await handle.readFile());
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 }
 
 /** Writes `content` to a temporary file next to `path` and returns a function that moves it into place. */

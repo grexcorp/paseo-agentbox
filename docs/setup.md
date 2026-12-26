@@ -305,12 +305,21 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
   runs in the box, *Stop*, *Restart*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
-  container, or while *Restart* runs, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
+  container, while *Restart* runs or while an [idle box](#idle-boxes) is stopped, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
   or a part of a file that is just going up or down on the *Files* screen,
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
   seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
+- <a id="idle-boxes"></a>**Stopped when idle:** set *Stop idle boxes* at the end of the tab to a number of hours (it is *Off*
+  unless you do). A box is then stopped once no agent, terminal, service of `paseo.json` or command of Paseo's was in it for as
+  long; the next one starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
+  preview addresses stay. What still runs in the box ends: a program that detached from its session and hides its
+  environment, and one you started with `podman exec`. An open chat counts while its agent's process
+  runs. Paseo ends the process of a resting chat after an hour, unless it still has work planned or running, or Paseo's
+  setting `agents.idleRuntimeCleanup` is off.
+  The time begins anew when the plugin starts, such as after a restart of Paseo. For a box that should stay up, for
+  example for its preview, press *Keep Running* in its opened row. The exact rules: invariant B48.
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's

@@ -91,8 +91,8 @@ worktree's setup and teardown and a service's port script, purpose `port`) runs 
 (an agent opened to work, invariant S13), --container-host (in box mode),
 --]`.
 The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
-start (invariants OS6 and OS10), never a value; the starter file is written anew before each
-start.
+start (invariants OS6 and OS10), never a value; before each start the starter file is written anew
+unless it is there with today's text, mode and owner, so a start doesn't wait for a busy disk.
 As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
 the daemon's `GIT_CONFIG_COUNT`.
 A start without a project (no workspace, one Paseo does not know, a project Paseo does not list) runs in the neutral
@@ -167,6 +167,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
   folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
   nothing, and that box's history link stays; the other order refuses Create Box" (`test/box-ownership.test.ts`)
+- "LW3: a file that is to be kept stays when it is as asked for, else it is written anew: another text, mode or user, a
+  link, or none" (`test/data-dir.test.ts`)
 
 ### LW4
 
@@ -245,9 +247,9 @@ the plugin tells to end (invariant S11) ends the session as for a signal and the
 
 The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
 time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
-runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32, or a *Restart*, B47) is waited for instead: the
+runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32, a *Restart*, B47, or the stop of an idle box, B48) is waited for instead: the
 starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
-is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
+is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes, for an agent less: S13) from its own start; past that, or when another
 job holds the box then, it is refused with that sentence. A signal or a lost parent meanwhile ends it without a
 session. The hook, which has 10 seconds, never waits. A file names a live process only while a process with its pid and start time runs, read by the
 module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
@@ -441,7 +443,10 @@ user unit and in box mode there is no scope and `systemd-run` is not looked for;
 user's Podman service leaves pasta running (`KillMode=process`).
 After `podman start` the own starter reads the box's routes. With none but the loopback's it leaves the mark
 `no-network` in the box's state folder, ends with its sentence and starts no session, and never stops or restarts the
-box; a look that fails refuses nothing. The box list shows a running box with the mark as *No network*. A start that finds
+box; a look that fails refuses nothing, but an agent's start that is out of time by then ends (S13). `podman start` and
+the look each have two minutes: past them Podman is told to end. An agent's start does not wait for that, as Podman heeds
+no such signal while it brings a box up; any other does after `podman start`, as a terminal's end would end Podman with it
+(SIGHUP), in the middle of the start. A start that got no answer to `podman start` ends with a sentence that says so. The box list shows a running box with the mark as *No network*. A start that finds
 a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
 
 **Test:**
@@ -458,7 +463,10 @@ a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
   network; one that stopped is not named" (`test/boxes-interface.test.ts`)
 - "B154: podman start runs through the words of the wrap, the session itself does not", "B154: a running box without a
   route starts no session: the one sentence, the mark, and nothing done to the box", "B154: a box with an IPv4 or only an
-  IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark"
+  IPv6 route starts, and the mark goes; a look that fails refuses nothing and leaves the mark", "OS9: a Podman that brings
+  the box up and heeds no signal holds no agent's start past its time, and the plugin hears what it waited for; a
+  terminal's waits for its end, which would else end Podman too", "OS9: a look
+  at the box's network that gives no answer in its time refuses no start, a terminal's or an agent's"
   (`test/own-starter.test.ts`)
 - "B154: a running box without a network says so with a bad dot, on both tabs and in the counts; once it stopped it is
   Stopped" (`test/box-state.test.ts`), "B154: a box without a network has a row notice that says to restart it, and

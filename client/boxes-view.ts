@@ -19,6 +19,7 @@ import {
   type HomeChoice,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
+import type { IdleStopped } from "../shared/box-idle";
 import type { BoxMemoryView } from "../shared/box-memory";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import type { BoxSettings } from "../shared/box-settings";
@@ -30,6 +31,7 @@ import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
+import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { dayClock, yearClock } from "./clock";
@@ -192,6 +194,8 @@ export type RowAct =
   | { kind: "move"; group: string; title: string }
   /** The memory the box may use. */
   | { kind: "memory"; name: string; title: string }
+  /** Whether the box runs on while nothing runs in it (B48). */
+  | { kind: "keepRunning"; name: string; keep: boolean }
   /** The image's build dialog, which a new box's button opens while the user was not asked yet (B38). */
   | { kind: "image" }
   | { kind: "clearGroups" }
@@ -558,6 +562,13 @@ interface SettingsRead {
   memory: BoxMemoryView;
 }
 
+/** What `boxesView` found once for all rows: the settings, or null while they can't be read, and the boxes stopped as idle. */
+interface ForAll {
+  set: SettingsRead | null;
+  idle: ReadonlyMap<string, IdleStopped[number]>;
+}
+const NOTHING: ForAll = { set: null, idle: new Map() };
+
 /** A row for the box name `name`, with its box from the list or none, and what else its line says (`hint`). */
 function boxRow(
   base: RowBase,
@@ -569,7 +580,7 @@ function boxRow(
   home: HomeWithoutRecord | null = null,
   asked = false,
   { build: askBuild, make: askMake }: Asks = NO_ASKS,
-  set: SettingsRead | null = null,
+  { set, idle }: ForAll = NOTHING,
   { update, known, ending }: RowUpdate = UP_TO_DATE,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
@@ -583,6 +594,10 @@ function boxRow(
     act: { kind: "preview", name, link },
   }));
   const waits = update.kind === "waiting";
+  // Only of a box that stands still, and not while something is done with it.
+  const stopped = running || busy !== null ? null : (idle.get(name) ?? null);
+  // In place of the hint, for which its line has no room then.
+  const says = stopped === null ? hint : idleStoppedText(stopped);
   const plain = plainRow(base, {
     state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
     look:
@@ -591,7 +606,7 @@ function boxRow(
         : update.kind === "available"
           ? BOX_TEXTS.updateAvailable
           : null,
-    text: waits && !ending ? [BOX_TEXTS.updateWaits, ...(hint === null ? [] : [hint])].join(" · ") : hint,
+    text: [waits && !ending ? BOX_TEXTS.updateWaits : null, says].filter((part) => part !== null).join(" · ") || null,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
   const free = (act: RowAct) => (busy === null ? act : null);
@@ -622,6 +637,12 @@ function boxRow(
   const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
+  const whenIdle = set === null || box === null || !acts ? null : idleLine(set.saved, stopped, name);
+  const keeps = set !== null && Object.hasOwn(set.saved.keepRunning, name);
+  const keepRunning: RowButton = {
+    label: keeps ? BOX_TEXTS.idle.stop : BOX_TEXTS.idle.keep,
+    act: { kind: "keepRunning", name, keep: !keeps },
+  };
   // Restart stands in the row while it runs, and without a network, as what comes next: once is enough.
   // Stop stays until its job ends, though the box may not run any more.
   const states =
@@ -654,6 +675,7 @@ function boxRow(
       ...(set === null || box === null || !acts
         ? []
         : [{ label: BOX_TEXTS.facts.memory, value: memoryLine(set.saved, set.memory, name) }]),
+      ...(whenIdle === null ? [] : [{ label: BOX_TEXTS.facts.idle, value: whenIdle }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
@@ -665,8 +687,8 @@ function boxRow(
       ...states,
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
-      // Only a setting: a box that is busy can have it chosen too.
-      ...(set !== null && box !== null && acts ? [memory] : []),
+      // Only settings: a box that is busy can have them chosen too.
+      ...(set !== null && box !== null && acts ? [memory, ...(set.saved.idleHours === 0 ? [] : [keepRunning])] : []),
       ...plain.buttons,
       // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
@@ -978,7 +1000,10 @@ export function boxesView(
     );
   }
   const list = answer.value;
-  const set: SettingsRead | null = settings === null ? null : { saved: settings, memory: list.memory };
+  const forAll: ForAll = {
+    set: settings === null ? null : { saved: settings, memory: list.memory },
+    idle: new Map(list.idleStopped.map((one) => [one.name, one])),
+  };
   const read = states.value;
   const attachmentsOld = new Set(list.attachmentsOld);
   const asks = asksOf(list);
@@ -1005,7 +1030,7 @@ export function boxesView(
       homes.get(name) ?? null,
       read.jobs.get(name)?.asked === true,
       asks,
-      set,
+      forAll,
       updateOf(box),
     );
   });
@@ -1020,7 +1045,7 @@ export function boxesView(
       null,
       false,
       asks,
-      set,
+      forAll,
       updateOf(box),
     ),
   );

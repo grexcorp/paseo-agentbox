@@ -9,6 +9,7 @@ import {
   type Forceable,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
+import type { IdleHours } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import {
@@ -209,6 +210,12 @@ export const BOX_TEXTS = {
     memory: "Memory per box",
     memoryHint: "For running boxes too; a box with a limit of its own keeps it",
     notSaved: "The setting wasn't saved. Try again.",
+    idle: "Stop idle boxes",
+    /** Under that setting (B48). */
+    idleHint: (hours: IdleHours) =>
+      hours === 0
+        ? "Boxes run on until you stop them"
+        : "Once no agent, terminal or service is in them; the next one starts them again",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
     /** Under that setting (B41). */
@@ -245,17 +252,17 @@ export const BOX_TEXTS = {
     unread: "The settings can't be read",
     /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
     unreadHint: {
-      invalid: `No weekly update; a box made or set up again gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
+      invalid: `No weekly update or idle stop; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
       error: "What is saved stays as it is; what the boxes get isn't known right now",
     },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: `Back to 1 preview address, no weekly update and ${DEFAULT_BOX_MEMORY} GB of memory per box`,
+    restoreHint: `Back to 1 preview address, no weekly update or idle stop, ${DEFAULT_BOX_MEMORY} GB per box`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update is off, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
+        `The number of preview addresses goes back to 1, the weekly update is off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -286,6 +293,20 @@ export const BOX_TEXTS = {
     ],
   },
 
+  /** Boxes the daemon stops as nothing runs in them (B48). */
+  idle: {
+    option: (hours: IdleHours) => (hours === 0 ? "Off" : `After ${count(hours, "hour", "hours")}`),
+    /** In a stopped box's line, after "Stopped". */
+    stopped: (time: string) => `When idle, ${time}`,
+    /** In the opened row. */
+    stoppedAt: (time: string, hours: IdleHours) =>
+      `Stopped ${time} after ${count(hours, "hour", "hours")} without an agent, a terminal or a service. The next one starts it again.`,
+    stops: (hours: IdleHours) => `Stops after ${count(hours, "hour", "hours")}`,
+    keeps: "Keeps running, set for this box",
+    keep: "Keep Running",
+    stop: "Stop When Idle",
+  },
+
   facts: {
     folder: "Project folder",
     name: "Box name",
@@ -294,6 +315,7 @@ export const BOX_TEXTS = {
     updateLast: "Last update",
     previews: "Preview addresses",
     memory: "Memory",
+    idle: "When idle",
     state: "Reported state",
     error: "Last error",
     services: "Agent Vault services",
