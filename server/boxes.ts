@@ -2,6 +2,7 @@ import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
+import type { BoxPorts } from "../shared/box-ports";
 import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
@@ -21,6 +22,7 @@ import {
 } from "./box-lock";
 import { BoxIdle } from "./box-idle";
 import { BoxMemoryLimits } from "./box-memory";
+import { ListeningPorts } from "./box-ports";
 import { BoxResources } from "./box-resources";
 import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
@@ -199,6 +201,7 @@ export class Boxes {
   private readonly updates: BoxUpdates;
   private readonly weekly: BoxWeekly;
   private readonly resources: BoxResources;
+  private readonly ports: ListeningPorts;
   private readonly memory: BoxMemoryLimits;
   private readonly idle: BoxIdle;
   private swaps: Promise<void> = Promise.resolve();
@@ -229,6 +232,7 @@ export class Boxes {
     });
     const { ranOut } = this.memory;
     this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups, ranOut });
+    this.ports = new ListeningPorts({ command, log });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,
@@ -357,6 +361,11 @@ export class Boxes {
     return this.resources.answer();
   }
 
+  /** What listens in the box `name` now, for its opened row. Never throws. */
+  portsOf(name: string): Promise<BoxPorts> {
+    return this.ports.answer(name);
+  }
+
   /**
    * Starts the action `input` asks for, or says why not; the input goes to the plan builder as it came. `projects`
    * lists Paseo's projects, for a new box. Answers at once; the job's progress comes with the answer.
@@ -395,6 +404,7 @@ export class Boxes {
     await this.tools?.settled();
     await this.weekly.settled();
     await this.resources.settled();
+    await this.ports.settled();
     await this.memory.settled();
     await this.idle.settled();
     await this.updates.settled();

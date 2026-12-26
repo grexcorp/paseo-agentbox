@@ -194,6 +194,28 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
+ * Reads what listens in the box from the kernel's lists of its sockets, as the box's user (`portsFrom` in
+ * `server/box-ports.ts`): the lines of those that listen (state `0A`), and each list's head, which tells an empty list
+ * from none. Pure.
+ */
+export function podmanPortsArgv(name: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "grep",
+    "-hs",
+    "-e",
+    "local_address",
+    "-e",
+    " 0A ",
+    "/proc/net/tcp",
+    "/proc/net/tcp6",
+  ]);
+}
+
+/**
  * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
  * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
  * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's

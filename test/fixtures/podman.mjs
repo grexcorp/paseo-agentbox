@@ -27,6 +27,7 @@
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
+// `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
 // `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
 // (`<container> <path>`), and an `update` that ends 0 writes the limit of its `--memory` (in g) into `memory.max` of that
 // group below $XDG_RUNTIME_DIR/cgroup.
@@ -252,6 +253,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     process.stdout.write(
       JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running", ImageID: c.image }))),
     );
+} else if (args[0] === "exec" && args.includes("/proc/net/tcp") && read("podman-ports") !== null) {
+  // Ends 2 as `grep` does without the second list, on a host without IPv6.
+  process.stdout.write(read("podman-ports"));
+  process.exitCode = 2;
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;

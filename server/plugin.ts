@@ -10,6 +10,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  boxPortsRpc,
   boxUpdateRpc,
   boxModeSetupRpc,
   setupRpc,
@@ -1111,6 +1112,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Never an error: without a box list the answer says it is not available, and the log says why.
   host.handle(boxesRpc, () => boxes.answer());
   host.handle(resourcesRpc, () => boxes.resourcesNow());
+  host.handle(boxPortsRpc, ({ name }) => boxes.portsOf(name));
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the plan builder as it came,
   // so the builder's check holds whether Paseo checked it or not.
