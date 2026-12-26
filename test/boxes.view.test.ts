@@ -459,8 +459,8 @@ test("B246: an opened row says how much memory its box may use, and of a running
   const set = (memory: BoxMemory, ownMemory: Record<string, BoxMemory> = {}): BoxSettings =>
     boxSettingsSchema.parse({ memory, ownMemory });
   const web = (has: number, uses: number, refused: BoxMemory | null = null): RunningMemory[] => [
-    { name: "research", now: { has: 2 * GB, uses: GB }, refused: 4 },
-    { name: "web-shop", now: { has: has * GB, uses: uses * GB }, refused },
+    { name: "research", now: { has: 2 * GB, uses: GB }, refused: 4, ranOut: null },
+    { name: "web-shop", now: { has: has * GB, uses: uses * GB }, refused, ranOut: null },
   ];
   const acts = [{ kind: "memory", name: "web-shop", title: "Web shop" }];
   assert.deepEqual(says(set(6), web(6, 1)), { line: ["Up to 6 GB"], acts });
@@ -483,12 +483,29 @@ test("B246: an opened row says how much memory its box may use, and of a running
     assert.deepEqual(says(set(8), web(6, uses, 4)).line, [
       "Up to 6 GB for now. The running box gets 8 GB within a minute.",
     ]);
-  assert.deepEqual(says(set(8), [{ name: "web-shop", now: null, refused: null }]).line, [
+  assert.deepEqual(says(set(8), [{ name: "web-shop", now: null, refused: null, ranOut: null }]).line, [
     "Up to 8 GB is chosen. What the running box has can't be read right now.",
   ]);
   assert.deepEqual(says(null), { line: [], acts: [] });
   // A project without a box has none to say it of.
   assert.deepEqual(says(set(6), [], []), { line: [], acts: [] });
+});
+
+test("B44: a box in which programs were ended as memory ran out says so in its row while it is news, before an update it waits for; opened it says how many and the way out", () => {
+  const says = (programs: number | null, lately = false, patch: Partial<Box> = {}) => {
+    const ranOut = programs === null ? null : { programs, lately };
+    const running: RunningMemory[] = [{ name: "web-shop", now: { has: 6 * GB, uses: GB }, refused: null, ranOut }];
+    const list = answer([box("web-shop", patch)], { memory: { host: 32 * GB, running, moving: false } });
+    const row = boxesView(PROJECTS, list, undefined, undefined, DEFAULT_BOX_SETTINGS).projects[0]!;
+    return { look: row.line?.look ?? null, line: fact(row, "Ran out of memory") };
+  };
+  const line = (ended: string) => [
+    `Since the box started, Linux ended ${ended} as memory ran out. Choose Memory… for a higher limit, or run less at once.`,
+  ];
+  assert.deepEqual(says(null), { look: null, line: [] });
+  assert.deepEqual(says(1, true), { look: "Ran out of memory", line: line("1 program") });
+  assert.deepEqual(says(12), { look: null, line: line("12 programs") });
+  assert.deepEqual(says(2, true, { imageCurrent: false }).look, "Ran out of memory · Update available");
 });
 
 test("B246: the limits to choose from end at the host's memory, but the one chosen stays; the dialog starts at the box's own choice and saves only that box's", () => {

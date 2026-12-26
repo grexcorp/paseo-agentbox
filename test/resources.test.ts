@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { boxUseOf } from "../server/box-cgroup";
 import type { BoxCommand, RunResult } from "../server/box-command";
 import { BoxResources, RESOURCES_BOXES_MS, RESOURCES_NAMED_MS, RESOURCES_FRESH_MS } from "../server/box-resources";
+import { RanOutBoxes } from "../server/box-ran-out";
 import type { BoxSource } from "../server/box-source";
 import { logLine } from "../server/log-text";
 import { boxCgroupsFromPodman, containerName, type PodmanArgv } from "../server/podman-boxes";
@@ -79,6 +80,7 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
     log: (line) => logs.push(line),
     host: () => (host++, HOST),
     now: time.clock.now,
+    ranOut: new RanOutBoxes(time.clock.now),
   });
   return {
     resources,
@@ -99,9 +101,9 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
 
 test("B45: the answer has the host's numbers and each running box's memory, limit and processor time; a limit above the host's memory is the host's", async () => {
   const { resources } = measuring({
-    a: { own: 2 * GB, shared: GB, limit: 6 * GB, ran: 1_234 },
+    a: { own: 2 * GB, shared: GB, limit: 6 * GB, ran: 1_234, ended: 2 },
     b: { own: GB, limit: "max", ran: 7 },
-    c: { own: GB, limit: 128 * GB },
+    c: { own: GB, limit: 128 * GB, ended: null },
     d: null,
   });
   const read = resourcesSchema.parse(await resources.answer());
@@ -110,9 +112,9 @@ test("B45: the answer has the host's numbers and each running box's memory, limi
     at: 1_000,
     host: HOST,
     boxes: [
-      { name: "a", use: { uses: 3 * GB, limit: 6 * GB, ran: 1_234 } },
-      { name: "b", use: { uses: GB, limit: 64 * GB, ran: 7 } },
-      { name: "c", use: { uses: GB, limit: 64 * GB, ran: 0 } },
+      { name: "a", use: { uses: 3 * GB, limit: 6 * GB, ran: 1_234, ranOut: true } },
+      { name: "b", use: { uses: GB, limit: 64 * GB, ran: 7, ranOut: false } },
+      { name: "c", use: { uses: GB, limit: 64 * GB, ran: 0, ranOut: false } },
     ],
   });
 });
@@ -313,10 +315,15 @@ test("B45: more running boxes than the answer holds are cut, so it still reads",
 
 test("B45: a processor time of the kernel is read in whole ms, and a file without its number gives nothing", () => {
   const stat = "anon 10\nshmem 5\n";
-  assert.deepEqual(boxUseOf([stat, "max\n", "usage_usec 1999\nuser_usec 1\n"]), { uses: 15, limit: null, ran: 1 });
+  assert.deepEqual(boxUseOf([stat, "max\n", "usage_usec 1999\nuser_usec 1\n", "oom_kill 3\noom_group_kill 4\n"]), {
+    uses: 15,
+    limit: null,
+    ran: 1,
+    ended: 3,
+  });
   for (const cpu of ["", "user_usec 5\n", "usage_usec -1\n", "usage_usec 1e3\n", "usage_usec 99999999999999999\n"])
-    assert.equal(boxUseOf([stat, "max\n", cpu]), null, cpu);
-  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n"]), null);
+    assert.equal(boxUseOf([stat, "max\n", cpu, ""]), null, cpu);
+  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n", ""]), null);
 });
 
 test("B45: only a path of a container's own control group counts", () => {

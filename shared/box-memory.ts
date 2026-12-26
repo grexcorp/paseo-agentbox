@@ -68,6 +68,13 @@ export function memoryState(
 }
 
 /**
+ * A running box in which Linux ended programs as memory ran out, its own or the host's: how many since the box started, and
+ * whether that is still news (`server/box-ran-out.ts`).
+ */
+export const ranOutSchema = z.object({ programs: z.number().int().positive(), lately: z.boolean() });
+export type RanOut = z.output<typeof ranOutSchema>;
+
+/**
  * The boxes' memory in the boxes answer: the host's own in bytes, and each running box as it is at this answer (`memoryState`
  * says how it stands). `moving` while one of them gets its limit with the daemon's next look, so the app asks again soon.
  */
@@ -78,6 +85,7 @@ export const boxMemoryViewSchema = z.object({
       name: z.string().regex(BOX_NAME_PATTERN),
       now: z.object({ has: z.number().int().nonnegative(), uses: z.number().int().nonnegative() }).nullable(),
       refused: boxMemorySchema.nullable(),
+      ranOut: ranOutSchema.nullable(),
     }),
     MAX_BOXES,
   ),

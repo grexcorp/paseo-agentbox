@@ -4,6 +4,7 @@ import type { ResourceBox, Resources } from "../shared/resources";
 import { MAX_BOXES } from "../shared/boxes";
 import { boxCgroups, readBoxUse, type BoxUse } from "./box-cgroup";
 import type { BoxCommand } from "./box-command";
+import type { RanOutBoxes } from "./box-ran-out";
 import type { BoxSource } from "./box-source";
 import { logLine, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
@@ -31,6 +32,8 @@ export interface BoxResourcesOptions {
   log: (line: LogText) => void;
   /** Where the kernel shows the control groups; its own folder by default. */
   cgroups?: string | undefined;
+  /** What the numbers of a running box say of memory that ran out in it. */
+  ranOut: RanOutBoxes;
   /** The host's use; read by default. */
   host?: (() => Resources["host"]) | undefined;
   /** A time in ms that never goes back. */
@@ -82,7 +85,7 @@ export class BoxResources {
   }
 
   private async measure(): Promise<Resources> {
-    const { host = hostUse, cgroups } = this.options;
+    const { host = hostUse, cgroups, ranOut } = this.options;
     const { podman } = this;
     const listed = await this.askPodman();
     const at = Math.floor(this.now());
@@ -90,7 +93,8 @@ export class BoxResources {
     const read = await Promise.all(
       [...(podman.boxes ?? [])].map(async ([name, group]) => {
         const use = group === null ? null : await readBoxUse(group, cgroups);
-        return { name, group, use: use === null ? null : shown(use, now.memory.all) };
+        const news = use !== null && ranOut.of(name, use)?.lately === true;
+        return { name, group, use: use === null ? null : { ...shown(use, now.memory.all), ranOut: news } };
       }),
     );
     const boxes: ResourceBox[] = [];
@@ -159,6 +163,6 @@ function hostUse(): Resources["host"] {
 }
 
 /** A box's use as the screen gets it: a limit above what the host has is none. */
-function shown({ uses, limit, ran }: BoxUse, all: number): ResourceBox["use"] {
+function shown({ uses, limit, ran }: BoxUse, all: number): Pick<BoxUse, "uses" | "ran"> & { limit: number } {
   return { uses, limit: Math.min(limit ?? all, all), ran };
 }

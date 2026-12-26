@@ -27,6 +27,8 @@ export interface BoxUse {
   limit: number | null;
   /** How long its programs ran since it started, all cores together, in ms. */
   ran: number;
+  /** How many of its programs the kernel ended since it started, as memory ran out; null when that can't be read. */
+  ended: number | null;
 }
 
 /** How often Podman is asked at most to find the boxes it fails at: one among 1000, or a few among 40. */
@@ -69,18 +71,24 @@ export async function boxCgroups(command: Pick<BoxCommand, "podman">, names: rea
 export async function readBoxUse(group: string, root: string = CGROUP_ROOT): Promise<BoxUse | null> {
   const text = (file: string) => readFile(join(root, group, file), "utf8");
   try {
-    return boxUseOf(await Promise.all([text("memory.stat"), text("memory.max"), text("cpu.stat")]));
+    const events = text("memory.events").catch(() => "");
+    return boxUseOf(await Promise.all([text("memory.stat"), text("memory.max"), text("cpu.stat"), events]));
   } catch {
     return null;
   }
 }
 
-/** `BoxUse` from the texts of the group's files; null when one lacks its number. Pure. */
-export function boxUseOf([memory, max, cpu]: readonly [memory: string, max: string, cpu: string]): BoxUse | null {
+/** `BoxUse` from the texts of the group's files; null when one but the last lacks its number. Pure. */
+export function boxUseOf([memory, max, cpu, events]: readonly [
+  memory: string,
+  max: string,
+  cpu: string,
+  events: string,
+]): BoxUse | null {
   const [own, shared, ranUs] = [numberAt(memory, "anon"), numberAt(memory, "shmem"), numberAt(cpu, "usage_usec")];
   const limit = max.trim() === "max" ? null : numberOf(max.trim());
   if (own === undefined || shared === undefined || ranUs === undefined || limit === undefined) return null;
-  return { uses: own + shared, limit, ran: Math.floor(ranUs / 1000) };
+  return { uses: own + shared, limit, ran: Math.floor(ranUs / 1000), ended: numberAt(events, "oom_kill") ?? null };
 }
 
 /** The number of the line `<key> <number>`. */

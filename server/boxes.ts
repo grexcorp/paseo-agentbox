@@ -195,7 +195,6 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
-    this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups });
     const choice = options.memory ?? (async () => null);
     this.memory = new BoxMemoryLimits({
       command,
@@ -207,6 +206,8 @@ export class Boxes {
       hostMemory: options.hostMemory,
       cgroups: options.cgroups,
     });
+    const { ranOut } = this.memory;
+    this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups, ranOut });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,

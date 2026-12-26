@@ -1126,11 +1126,11 @@ test("B45: through the plugin, what the host and the running boxes use comes fro
   );
   // Podman says of one of them only where it stands.
   writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
-  putCgroup(join(dir, "cgroup"), web, { own: 3 * 1024 ** 3, limit: 6 * 1024 ** 3, ran: 4_200 });
+  putCgroup(join(dir, "cgroup"), web, { own: 3 * 1024 ** 3, limit: 6 * 1024 ** 3, ran: 4_200, ended: 1 });
   const { h, stop, logs } = startPlugin(env(dir));
   const read = resourcesRpc.output.parse(await h.rpc("agentbox.resources", {}));
   assert.deepEqual(read.boxes, [
-    { name: "web", use: { uses: 3 * 1024 ** 3, limit: Math.min(6 * 1024 ** 3, totalmem()), ran: 4_200 } },
+    { name: "web", use: { uses: 3 * 1024 ** 3, limit: Math.min(6 * 1024 ** 3, totalmem()), ran: 4_200, ranOut: true } },
     { name: "api", use: null },
   ]);
   const { memory, cores, ran } = read.host;
@@ -1174,7 +1174,7 @@ test("B246: through the plugin, a box is made with the memory chosen for it, a n
   await until(() => limitIn(cgroups, web) === String(4 * GB), "Podman changed it");
   assert.deepEqual(await memory(), {
     host: totalmem(),
-    running: [{ name: "web", now: { has: 4 * GB, uses: GB / 2 }, refused: null }],
+    running: [{ name: "web", now: { has: 4 * GB, uses: GB / 2 }, refused: null, ranOut: null }],
     moving: false,
   });
   // Started again, Podman before 5.1 gives it the limit of before: a look after the action, and after a start in the
@@ -1189,7 +1189,9 @@ test("B246: through the plugin, a box is made with the memory chosen for it, a n
   kernel(4, 3 * GB);
   h.setBoxSettings({ memory: 2 });
   await h.rpc("agentbox.boxes", {});
-  assert.deepEqual((await memory()).running, [{ name: "web", now: { has: 4 * GB, uses: 3 * GB }, refused: null }]);
+  assert.deepEqual((await memory()).running, [
+    { name: "web", now: { has: 4 * GB, uses: 3 * GB }, refused: null, ranOut: null },
+  ]);
   // An app may send anything: a document that is none is no choice.
   h.setBoxSettings({ memory: 5 });
   await h.rpc("agentbox.boxes", {});

@@ -35,6 +35,8 @@ export const resourcesSchema = z.object({
           limit: amount,
           /** How long its programs ran since it started, all cores together, in ms. */
           ran: amount,
+          /** Memory ran out in it, which is still news (`ranOutSchema`). */
+          ranOut: z.boolean(),
         })
         .nullable(),
     }),

@@ -10,6 +10,7 @@ import {
 import { MAX_BOXES } from "../shared/boxes";
 import { boxCgroups, readBoxUse } from "./box-cgroup";
 import type { BoxCommand, RunLimits } from "./box-command";
+import { RanOutBoxes } from "./box-ran-out";
 import type { BoxSource } from "./box-source";
 import type { Registrar, Registration } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
@@ -53,7 +54,12 @@ export interface BoxMemoryLimitsOptions {
   cgroups?: string | undefined;
 }
 
+/** A running box as a look found it: its numbers, and whether memory ran out in it. */
+type Found = Pick<RunningMemory, "ranOut"> & { now: NonNullable<RunningMemory["now"]> };
+
 export class BoxMemoryLimits {
+  /** What the numbers of a running box say of memory that ran out in it; the resources read it too. */
+  readonly ranOut: RanOutBoxes;
   private readonly looks = new SharedRead(() => this.look());
   /** The limit Podman refused a box last. */
   private readonly refused = new Map<string, BoxMemory>();
@@ -74,6 +80,7 @@ export class BoxMemoryLimits {
   constructor(private readonly options: BoxMemoryLimitsOptions) {
     this.host = options.hostMemory ?? totalmem;
     this.registration = options.lifetime.own("begin", () => undefined);
+    this.ranOut = new RanOutBoxes(() => this.registration.time.now());
     this.soon();
   }
 
@@ -107,12 +114,13 @@ export class BoxMemoryLimits {
   /** For the boxes answer: the running boxes `names` as they are now, after a moment for a look under way. Never throws. */
   async answer(names: readonly string[]): Promise<BoxMemoryView> {
     if (this.looks.busy) await this.registration.answerWithin(MEMORY_ANSWER_MS, () => this.looks.settled());
-    const found = (await this.read(names)) ?? new Map<string, RunningMemory["now"]>();
+    const found = (await this.read(names)) ?? new Map<string, Found>();
     const { chosen } = this;
     const host = this.host();
-    const running = names
-      .slice(0, MAX_BOXES)
-      .map((name): RunningMemory => ({ name, now: found.get(name) ?? null, refused: this.refused.get(name) ?? null }));
+    const running = names.slice(0, MAX_BOXES).map((name): RunningMemory => {
+      const { now = null, ranOut = null } = found.get(name) ?? {};
+      return { name, now, refused: this.refused.get(name) ?? null, ranOut };
+    });
     const soon = (box: RunningMemory) =>
       chosen === undefined || (chosen !== null && memoryState(box, memoryOf(chosen, box.name), host) === "soon");
     const moving = running.some(soon);
@@ -151,7 +159,7 @@ export class BoxMemoryLimits {
     let all = true;
     for (const name of running) {
       const wanted = memoryOf(chosen, name);
-      const now = found.get(name);
+      const now = found.get(name)?.now;
       if (now === undefined) {
         if (this.stillUnread(name, wanted)) all = false;
         continue;
@@ -196,16 +204,17 @@ export class BoxMemoryLimits {
   }
 
   /** What each of the boxes `names` has and uses, without those that can't be read; null when Podman gave no answer. */
-  private async read(names: readonly string[]): Promise<Map<string, { has: number; uses: number }> | null> {
+  private async read(names: readonly string[]): Promise<Map<string, Found> | null> {
     const { command, cgroups } = this.options;
     const { groups, failed } = await boxCgroups(command, names);
     if (failed === null) this.said.delete("");
     else if (!command.stopping) this.say("", logLine`the boxes' memory could not be read: ${failed}`);
     if (groups === null) return null;
-    const found = new Map<string, { has: number; uses: number }>();
+    const found = new Map<string, Found>();
     for (const [name, group] of groups) {
       const use = await readBoxUse(group, cgroups);
-      if (use !== null) found.set(name, { has: use.limit ?? this.host(), uses: use.uses });
+      if (use === null) continue;
+      found.set(name, { now: { has: use.limit ?? this.host(), uses: use.uses }, ranOut: this.ranOut.of(name, use) });
     }
     return found;
   }

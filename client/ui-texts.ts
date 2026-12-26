@@ -51,6 +51,9 @@ export function spokenLine(fact: Fact): string {
   return `${/[.…!?]$/.test(said) ? said : `${said}.`} ${fact.jump.label}`;
 }
 
+/** Of a box in which Linux ended programs as memory ran out (invariant B44), in the Boxes tab and on the Resources screen. */
+export const RAN_OUT = "Ran out of memory";
+
 /**
  * The words of what tells more (`LearnMore` in client/visuals.tsx, L19), the same in every tab: a toggle that opens more
  * here says Details while closed and Less while open; Learn More, with ↗, only leads outside Paseo. No other text of the

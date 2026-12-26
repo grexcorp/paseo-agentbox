@@ -1699,6 +1699,10 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
   What Podman refused (before 4.4 it can't change a running box) one log line says once and *Set Up Again* solves; an action at the box ends it.
 - **To choose from** are the numbers up to the host's memory, and always the one chosen now.
+- **Ran out.** Where memory ran out, the box's own at its limit or the host's, the kernel ends programs and counts them per box since its start (`oom_kill` in `memory.events`).
+  The opened row says how many.
+  The row itself, and the box on the *Resources* screen (B45), say *Ran out of memory* for a day from when the plugin first saw the number (`server/box-ran-out.ts`), or until the box has another limit; a restart of the plugin begins that day anew.
+  A box started again counts from nothing, and where the kernel does not say, nothing is said.
 
 **Test:**
 
@@ -1725,6 +1729,11 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - "B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what
   comes next; nothing while the settings are not read", "B246: the limits to choose from end at the host's memory, but the
   one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
+- "B44: programs the kernel ended in a box as memory ran out are counted since its start, and news for a day; where the
+  kernel does not say, neither does the answer", "B44: a box started again counts from nothing, also when as many programs
+  were ended in it since" (`test/box-memory.test.ts`)
+- "B44: a box in which programs were ended as memory ran out says so in its row while it is news, before an update it waits
+  for; opened it says how many and the way out" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
   down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
 
@@ -1750,7 +1759,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
-- **States.** A box, or the host, is *Memory nearly full* from nine tenths on.
+- **States.** A box, or the host, is *Memory nearly full* from nine tenths on; else a box says for a day that memory ran out in it (B44).
   A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
   While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
   Without a list the host's numbers still come, and a row leads to the *Boxes* tab, which says why there is none.

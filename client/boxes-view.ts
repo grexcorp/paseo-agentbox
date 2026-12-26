@@ -30,12 +30,13 @@ import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
-import { memoryLine } from "./box-memory-view";
+import { memoryLine, ranOutLately, ranOutLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { dayClock, yearClock } from "./clock";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { LeadTone, RowLine } from "./list";
+import { RAN_OUT } from "./ui-texts";
 import {
   boxLine,
   boxListState,
@@ -548,14 +549,13 @@ function boxRow(
     act: { kind: "preview", name, link },
   }));
   const waits = update.kind === "waiting";
+  const updateLook =
+    update.kind === "failed" ? BOX_TEXTS.updateFailed : update.kind === "available" ? BOX_TEXTS.updateAvailable : null;
+  const ranOut = set === null ? null : ranOutLine(set.memory, name);
+  const looks = [set !== null && ranOutLately(set.memory, name) ? RAN_OUT : null, updateLook];
   const plain = plainRow(base, {
     state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
-    look:
-      update.kind === "failed"
-        ? BOX_TEXTS.updateFailed
-        : update.kind === "available"
-          ? BOX_TEXTS.updateAvailable
-          : null,
+    look: looks.filter((look) => look !== null).join(" · ") || null,
     text: waits && !ending ? [BOX_TEXTS.updateWaits, ...(hint === null ? [] : [hint])].join(" · ") : hint,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
@@ -619,6 +619,7 @@ function boxRow(
       ...(set === null || box === null || !acts
         ? []
         : [{ label: BOX_TEXTS.facts.memory, value: memoryLine(set.saved, set.memory, name) }]),
+      ...(ranOut === null ? [] : [{ label: BOX_TEXTS.facts.ranOut, value: ranOut }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],

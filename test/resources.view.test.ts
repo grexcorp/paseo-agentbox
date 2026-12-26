@@ -49,7 +49,7 @@ const answer = (
       ? null
       : Object.entries(boxes).map(([name, use]) => ({
           name,
-          use: use === null ? null : { uses: GB, limit: 6 * GB, ran: 0, ...use },
+          use: use === null ? null : { uses: GB, limit: 6 * GB, ran: 0, ranOut: false, ...use },
         })),
 });
 const projects = (titles: Record<string, string>): TabProject[] =>
@@ -275,13 +275,17 @@ test("B45: the boxes stand by title, each with its project's mark; a folder name
 });
 
 test("B45, L25: a box's quiet line says what asks for a look and names the tab a press opens", () => {
-  const shown = view([answer(0, {}, { a: {}, b: { uses: 5.9 * GB }, c: null })]);
+  const boxes = { a: {}, b: { uses: 5.9 * GB }, c: null, d: { ranOut: true }, e: { uses: 5.9 * GB, ranOut: true } };
+  const shown = view([answer(0, {}, boxes)]);
   assert.deepEqual(
-    ["a", "b", "c"].map((name) => boxOf(shown, name).line),
+    ["a", "b", "c", "d", "e"].map((name) => boxOf(shown, name).line),
     [
       { look: null, text: "Open in Boxes" },
       { look: T.full, text: "Open in Boxes" },
       { look: null, text: `${T.unread} · Open in Boxes` },
+      // What happened, unless it is about to happen again.
+      { look: "Ran out of memory", text: "Open in Boxes" },
+      { look: T.full, text: "Open in Boxes" },
     ],
   );
 });

@@ -45,6 +45,16 @@ export function memoryLine(settings: BoxSettings, { host, running }: BoxMemoryVi
   return state === "refused" ? T.refused(has, wanted) : T.soon(has, wanted);
 }
 
+/** What the opened row says of programs Linux ended in the box as memory ran out; null for none. */
+export function ranOutLine({ running }: BoxMemoryView, name: string): string | null {
+  const ranOut = running.find((at) => at.name === name)?.ranOut ?? null;
+  return ranOut === null ? null : T.ended(ranOut.programs);
+}
+
+/** Whether that is news, so the row itself says it. */
+export const ranOutLately = ({ running }: BoxMemoryView, name: string): boolean =>
+  running.find((at) => at.name === name)?.ranOut?.lately === true;
+
 export interface MemoryDialog {
   title: string;
   /** What the limit does. */
