@@ -188,6 +188,7 @@ connected, without a tab opened.
   as a failure", "a background fetch the busy box refuses is no failure of the repository: no line in the log, and
   the next round fetches", "the background fetch starts nothing for a stopped or missing box or a repository without a
   remote", "a background fetch in a repository without a remote looks for no project and no box",
+  "git commands that come at the same time share the look through all projects' boxes; each sees one that began after it",
   "one git command of the app at a time per project, a click before the background fetch", "a box
   action ends the background fetch in its box first, which nobody could close", "the git client of box
   mode's wrapper: its call runs the real starter, whose sentence comes back, and it gets no token" in

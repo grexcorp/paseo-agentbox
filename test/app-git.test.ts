@@ -6,7 +6,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { APP_GIT_MS, APP_GIT_REFUSED, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
-import type { WrappedCommand, WrappedRunner } from "../server/box-command";
+import { BoxCommand, type WrappedCommand, type WrappedRunner } from "../server/box-command";
 import { JOB_FILE } from "../server/box-lock";
 import { Boxes } from "../server/boxes";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, GIT_SOCKET_VAR } from "../server/host-profile";
@@ -611,7 +611,7 @@ test("the background fetch starts nothing for a stopped or missing box or a repo
 
 test("a background fetch in a repository without a remote looks for no project and no box", async (t) => {
   const m = await boxMode(t);
-  const looks = t.mock.method(Boxes.prototype, "projectAt");
+  const looks = t.mock.method(Boxes.prototype, "mounted");
   await m.click(BACKGROUND);
   assert.equal(looks.mock.callCount(), 1, "with a remote it does");
   git(m.project, "remote", "remove", "origin");
@@ -619,6 +619,34 @@ test("a background fetch in a repository without a remote looks for no project a
   assert.equal(looks.mock.callCount(), 1);
   await m.click();
   assert.equal(looks.mock.callCount(), 2, "a click always does");
+});
+
+test("git commands that come at the same time share the look through all projects' boxes; each sees one that began after it", async (t) => {
+  const m = await boxMode(t);
+  const { mounted } = Boxes.prototype;
+  const looks = t.mock.method(Boxes.prototype, "mounted");
+  // The first look goes on until all calls are there.
+  const arrived = t.mock.method(BoxCommand.prototype, "repoWithOrigin");
+  const first = Promise.withResolvers<void>();
+  looks.mock.mockImplementationOnce(async function (this: Boxes, projects) {
+    await first.promise;
+    return mounted.call(this, projects);
+  });
+  const calls = Array.from({ length: 12 }, () => m.click(BACKGROUND));
+  await until(() => arrived.mock.callCount() === 12 && looks.mock.callCount() === 1, "all calls are there");
+  await Promise.all(arrived.mock.calls.map((call) => call.result));
+  first.resolve();
+  for (const answer of await Promise.all(calls)) assert.deepEqual(answer, { code: 0, stdout: "", stderr: "" });
+  assert.equal(looks.mock.callCount(), 2, "one more for the eleven that came while the first went on");
+  await m.click();
+  assert.equal(looks.mock.callCount(), 3, "a call on its own looks once");
+  // A look that never ends holds up the calls that wait for it, and none after their time.
+  looks.mock.mockImplementationOnce(() => new Promise<never>(() => undefined));
+  const held = m.call(["pull"]);
+  await until(() => looks.mock.callCount() === 4, "it looks");
+  m.manual.advance(APP_GIT_MS);
+  assert.deepEqual(await held.answer, said(APP_GIT_REFUSED.late));
+  assert.equal((await m.click()).code, 0);
 });
 
 test("one git command of the app at a time per project, a click before the background fetch", async (t) => {

@@ -60,6 +60,9 @@ per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do 
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
 in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
 too (B10); so does what a list's buttons make room for (`buttonRoom` in `client/list-room.ts`, L26).
+The app's git commands find their project through the folders all projects' boxes mount (`Boxes.mounted` in
+`server/boxes.ts`), which reads each box's record. Commands that come at the same time, as the fetches of Paseo's round do,
+share that read (`SharedRead` in `server/app-git.ts`), never one per command (BM8).
 The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`): `listServices` fails a read past it
 before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so

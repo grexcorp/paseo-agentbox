@@ -3,13 +3,14 @@ import { realpath, rename } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { keyCovered } from "../shared/hosts";
 import { appGitForm, type AppGitForm } from "./app-git-form";
-import type { Boxes, ProjectFolder, WrappedRunner } from "./boxes";
+import { projectAt, type Boxes, type ProjectFolder, type WrappedRunner } from "./boxes";
 import type { Deadline } from "./deadline";
 import { SerialQueue } from "./host-lock";
 import type { AppGitReady, Launches, LaunchWorkspace } from "./launches";
 import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { OWN_STARTER_SENTENCES } from "./own-starter";
+import { SharedRead } from "./shared-read";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 
 /*
@@ -84,7 +85,7 @@ export interface AppGitOptions {
   /** Where to listen: a path in a folder only the daemon's user reaches. */
   socket: string;
   lifetime: Registrar;
-  boxes: Pick<Boxes, "projectAt" | "missing" | "running" | "command">;
+  boxes: Pick<Boxes, "mounted" | "missing" | "running" | "command">;
   launches: Pick<Launches, "appGit">;
   /** Paseo as last seen, or null before the first hook, RPC or connected app. */
   paseo: () => PaseoCalls | null;
@@ -119,6 +120,19 @@ export class AppGit {
   private readonly turns = new Map<string, Turns>();
   private readonly paces = new Map<string, Pace>();
   private server: Server | null = null;
+
+  /**
+   * The folders of all projects' boxes, read once for the calls that come at the same time, as those of Paseo's round do.
+   * Bounded, so one read that does not end holds up no call after its own.
+   */
+  private readonly mounted = new SharedRead(() => {
+    const { boxes, projects } = this.options;
+    const read = async () => {
+      const paseo = this.options.paseo();
+      return paseo === null ? [] : boxes.mounted(await projects(paseo));
+    };
+    return this.lifetime.within(APP_GIT_MS, read(), { reject: () => new Error(NOT_MADE) });
+  });
 
   constructor(private readonly options: AppGitOptions) {
     this.lifetime = options.lifetime.own("begin", () => {
@@ -208,7 +222,7 @@ export class AppGit {
 
   /** Finds the project and takes the call's turn there. */
   private async call(cwd: string, form: AppGitForm, limit: Deadline, gone: AbortSignal): Promise<Outcome> {
-    const { boxes, projects } = this.options;
+    const { boxes } = this.options;
     const paseo = this.options.paseo();
     if (paseo === null) return refused(APP_GIT_REFUSED.starting);
     const late = { reject: () => new Error(NOT_MADE) };
@@ -218,9 +232,7 @@ export class AppGit {
     const repo = fetches ? await this.lifetime.wait(boxes.command.repoWithOrigin(real), limit, late) : null;
     if (fetches && repo === null) return { ok: true, answer: EMPTY };
     const at =
-      real === null
-        ? null
-        : await this.lifetime.wait(async () => boxes.projectAt(real, await projects(paseo)), limit, late);
+      real === null ? null : projectAt(real, await this.lifetime.wait(() => this.mounted.latest(), limit, late));
     if (real === null || at === null) return refused(APP_GIT_REFUSED.noProject);
     const turns = this.turnsOf(at.project.id, at.box);
     if (repo !== null) {
