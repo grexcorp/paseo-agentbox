@@ -451,15 +451,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /**
-   * Same vault, new settings. Sessions that no longer match are revoked in each project's turn,
-   * after the decisions made with the settings before; a session fetched for the new assignment
-   * in the meantime stays.
+   * Same vault, new settings. Sessions that hold a service taken away are revoked in each project's turn,
+   * after the decisions made with the settings before; the others stay, and the next start of a project whose
+   * entries changed gets a session made for them.
    */
   function applyOrdinary(next: Settings): void {
     const before = connection!.settings;
     connection = makeConnection(next, connection!.vault, connection!.key);
-    // Projects whose entries this change rewrote; in the others, only a session holding a service
-    // the assignment no longer reaches can go.
+    // Projects whose entries this change rewrote: their next start gets exactly what they reach now.
     const touched = (projectId: string) =>
       !sameList(assignedServices(before, projectId), assignedServices(next, projectId));
     void manager
@@ -902,8 +901,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return r;
   });
 
-  host.handle(restartRpc, async ({ projectId }, { paseo }) => {
-    const agents = manager.staleAgents(projectId);
+  host.handle(restartRpc, async ({ projectId, which }, { paseo }) => {
+    const behind = which === "behind";
+    const agents = behind ? manager.agentsBehind(projectId) : manager.staleAgents(projectId);
     const failures = await Promise.all(
       agents.map(async (id) => {
         try {
@@ -921,7 +921,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // Keep agents that failed for a passing reason, so the card stays.
       if (/not found|unknown agent|archived/i.test(messageOf(f.reason))) manager.untrackAgent(f.id);
     }
-    manager.clearStaleTerminals(projectId);
+    if (!behind) manager.clearStaleTerminals(projectId);
     return { reloaded: agents.length - failed, failed };
   });
 

@@ -115,14 +115,22 @@ uses another one, judged by the settings at that start, not at the stop.
 
 ### S1-over
 
-A session is not revoked while it fitted the assignment all along and nothing else (an operation, another connection, a
-catalog change or read) ended it.
+A session is not revoked while every service it holds stayed assigned (`stillAssigned` in `shared/assignment.ts`) and
+nothing else (an operation, another connection) ended it.
+A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
+service of another whole bundle: running agents keep their access, and the next launch gets it.
+Half the model's runs start with a session in use in each project, and its events also add one entry at a time.
 
 **Tests:**
 
 - model
+- "example: services added in the settings and to a whole bundle in Infisical do not revoke a session"
 - "example: a launch that runs out of time during its workspace lookup does not stop renewals"
 - "example: an assignment changed and changed back does not revoke a session that fits"
+- `test/plugin.test.ts`: "S1-over: a service added to the assignment ends no running agent's access, and the next start
+  gets it", "S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's
+  access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets
+  it"
 
 ### S2
 
@@ -140,7 +148,8 @@ A proxy CA whose write waits while the proxy changes is dropped.
 
 ### S2-latest
 
-Once everything has settled, a launch gets the connection and the variables of the settings as last saved.
+Once everything has settled, a launch gets the connection and the variables of the settings as last saved, and a session
+with every service assigned in them (one a whole bundle gained in Infisical may come with a later launch).
 Added in PR 2: S2 alone allows an older consistent snapshot.
 
 **Tests:**
@@ -248,8 +257,10 @@ daemon's handler (typecheck).
 ### S7
 
 Once an assignment change or a catalog read has been applied and the project's turn ran, no active session of the
-connection in use holds a service the assignment as last saved does not reach with the catalog as the plugin last read
+connection in use holds a service taken out of the assignment as last saved, with the catalog as the plugin last read
 it, unless its revocation failed and the log says so.
+Taken out is a service that no entry names any more, or whose host a service chosen by name took; one left out only for
+a service of another whole bundle is still assigned (`stillAssigned`).
 Checked after every settle.
 The model also writes a project's entries another way with the same reach (single entries folded into a whole bundle, a
 whole bundle written as its services), which keeps the session.
@@ -261,7 +272,10 @@ What one connection's fetch found dropped is not shown for the next connection.
 - model
 - "example: a session kept for entries written another way is revoked when a service leaves the bundle"
 - `test/plugin.test.ts`: "final review: a session kept for entries written another way is revoked when a service leaves
-  the bundle", "final review: an older session agents still use is checked against the assignment as it is now"
+  the bundle", "final review: an older session agents still use is checked against the assignment as it is now", "S7: a
+  single service picked for the host of a bundle's service ends the sessions that hold that one"
+- `test/assignment.properties.test.ts`: "S7: an added entry takes a service away only when it is a service chosen by
+  name for the same host", "S7: what is switched off, or in no entry any more, is not assigned"
 
 ### S8
 

@@ -419,6 +419,7 @@ test("an error field of an answer takes only a LogText: a string fails the typec
     session: null,
     liveSessions: 0,
     restartNeeded: null,
+    behind: null,
     untrusted: false,
   };
   handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));

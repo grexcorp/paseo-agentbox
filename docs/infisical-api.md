@@ -27,7 +27,7 @@ The plugin refuses other content in credential files the user manages (`server/c
 | Catalog | `GET /api/v1/agent-vault/services?projectId&limit&offset` | `limit` 1 to 100 (default 20), `{services, totalCount}`; a service has `name`, `type` (`http`, `mcp`, `postgres`, `mysql`, `ssh`), `hostPattern`, `allowedMethods`, `allowedPathPrefixes`, `accessBundles[{id,name}]`; no secret values |
 | Session | `POST /api/v1/agent-vault/sessions` `{projectId, services, ttl, label, metadata}` | `{session:{id, token, expiresAt, createdAt, services[{name,…}]}}`; the token (`agv_…`) is returned only here. `ttl` like `24h`, at least 1 minute. `label` up to 128 characters. `metadata` up to 20 string pairs, keys without `=`. No proxy URL in the answer. |
 | Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `scope=mine` lists the calling identity's sessions; the answer is `{sessions, totalCount}` (live checked 2026-12-02). `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
-| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions |
+| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions. These are all calls on a session Infisical documents: none adds a service to one or takes one out |
 
 ## Errors when fetching a session
 

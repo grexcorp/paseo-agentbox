@@ -3,7 +3,14 @@ import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
 import { LOG_LINE_MAX } from "../shared/one-line";
 import type { ProjectStatus, ProjectStatusAnswer } from "../shared/rpc";
-import { describeLeftOut, entryLabel, expandEntries, isBundleEntry, MAX_SESSION_SERVICES } from "../shared/assignment";
+import {
+  describeLeftOut,
+  entryLabel,
+  expandEntries,
+  isBundleEntry,
+  MAX_SESSION_SERVICES,
+  stillAssigned,
+} from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
@@ -70,6 +77,11 @@ interface ProjectState {
    * revoke it; it waits for its turn instead.
    */
   changes: number;
+  /**
+   * The next launch waits for a session with exactly what the assignment reaches: after a change of the assignment, and
+   * once agents are reopened for added services. The current session is not revoked for it: agents go on with it.
+   */
+  exactNext: boolean;
   lastError: { message: LogText; at: number } | null;
   /**
    * What the last fetch found dropped and in conflict, for the panel while the catalog of the
@@ -234,8 +246,8 @@ export class SessionManager {
     if (!current || reach === null || !this.fits(current, connection, reach)) return "wait";
     // Exactly what the assignment reaches, however its entries are written.
     const exact = sameList(current.minted, reach);
-    // An assignment change still to come in this project's turn may revoke it.
-    if (!exact && state.changes > 0) return "wait";
+    // An assignment change still to come in this project's turn may revoke it; after one, a launch gets what was added.
+    if (!exact && (state.changes > 0 || state.exactNext)) return "wait";
     // Otherwise only the catalog differs (a whole bundle gained a service): a fetch in the
     // background brings the rest for later launches.
     if (this.needsRenewal(current) || !exact) this.renew(state, projectId, projectName, lease);
@@ -302,6 +314,7 @@ export class SessionManager {
     try {
       const session = await this.create(connection, state, projectId, projectName, entries);
       state.current = session;
+      state.exactNext = false;
       const missing = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
       if (missing.length > 0) {
@@ -450,11 +463,11 @@ export class SessionManager {
   }
 
   /**
-   * After an assignment change: revokes, in each project's turn, the sessions that no longer fit
-   * the assignment as it is when that turn comes (a later change may have put back what they fit).
-   * In projects the change `touched`, a session must have exactly what the assignment reaches, so
-   * the next launch gets the new services; one that has the same services, written another way,
-   * stays. In the others, only sessions that hold a service the assignment no longer reaches go.
+   * After an assignment change: revokes, in each project's turn, the sessions that hold a service taken
+   * out of the assignment as it is when that turn comes (a later change may have put it back). One
+   * that only lacks services stays, so running agents keep their access: Infisical cannot add a service to a
+   * session, and their variables hold its token. In projects the change `touched`, the next launch gets a session
+   * with exactly what the assignment reaches.
    */
   async revokeChanged(
     reason: string,
@@ -467,38 +480,41 @@ export class SessionManager {
       marked.add(projectId);
     }
     return this.inEachTurn(reason, (projectId, state) => {
-      const changed = marked.has(projectId);
-      if (changed) state.changes--;
-      return this.misfits(projectId, changed);
+      if (marked.has(projectId)) {
+        state.changes--;
+        state.exactNext = true;
+      }
+      return this.misfits(projectId);
     });
   }
 
   /**
    * After a catalog read of `vault`: revokes, in each project's turn, the sessions of `vault` that
-   * hold a service the assignment no longer reaches with the catalog as last read, such as one
+   * hold a service taken out of the assignment with the catalog as last read, such as one
    * taken out of a whole bundle.
    */
   revokeWider(vault: Vault): Promise<Array<{ projectId: string; revoked: number }>> {
     return this.inEachTurn("a service was taken out of the assignment", (projectId) => {
-      const misfit = this.misfits(projectId, false);
+      const misfit = this.misfits(projectId);
       return (s) => s.api === vault.api && misfit(s);
     });
   }
 
   /**
-   * Which sessions of the project no longer fit, decided from the connection, its catalog and the
-   * project's assignment as they are now; every live session of the project is checked, the
-   * current one and older ones agents still use. With `exact`, also those that lack a service the
-   * assignment reaches. Sessions of another connection are left to the connection change.
+   * Which sessions of the project hold a service that was taken away (`stillAssigned`), decided from the connection,
+   * its catalog and the project's assignment as they are now; every live session of the project is checked, the
+   * current one and older ones agents still use. Sessions of another connection are left to the connection change.
    */
-  private misfits(projectId: string, exact: boolean): (s: LiveSession) => boolean {
+  private misfits(projectId: string): (s: LiveSession) => boolean {
     const connection = this.connection();
     // Stopping: the stop revokes everything.
     if (!connection?.vault) return () => false;
-    const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
-    if (reach === null) return () => false;
-    const api = connection.vault.api;
-    return (s) => s.api === api && (holdsMore(s, reach) || (exact && !sameList(s.minted, reach)));
+    const { api, catalog } = connection.vault;
+    const snap = catalog.snapshot();
+    if (snap.fetchedAt === null) return () => false;
+    const entries = assignedServices(connection.settings, projectId);
+    const assigned = stillAssigned(entries, expandEntries(entries, snap.services));
+    return (s) => s.api === api && s.services.some((name) => !assigned.has(name));
   }
 
   /**
@@ -678,6 +694,7 @@ export class SessionManager {
         ? { message: state.lastError.message, at: new Date(state.lastError.at).toISOString() }
         : null,
       restartNeeded: state ? this.restartNeeded(state) : null,
+      behind: state && connection?.vault && expanded ? this.behind(state, connection.vault.api, usable) : null,
     };
   }
 
@@ -698,6 +715,52 @@ export class SessionManager {
       if (this.isDead(state, sessionId)) reasons.add(state.ended.get(sessionId) ?? "the session expired");
     }
     return { agents, terminals, reason: [...reasons].join(" and ") };
+  }
+
+  /**
+   * The agents and terminals whose session is valid but was asked for before some of `reach` was assigned, and those
+   * services: they get them once reopened. Null when there are none.
+   */
+  private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
+    const added = new Set<string>();
+    let agents = 0;
+    let terminals = 0;
+    for (const session of state.sessions.values()) {
+      const lacks = this.lacks(session, api, reach);
+      if (lacks.length === 0) continue;
+      const users = [...state.agents.values()].filter((id) => id === session.id).length;
+      const opened = state.terminals.get(session.id) ?? 0;
+      if (users + opened === 0) continue;
+      agents += users;
+      terminals += opened;
+      for (const name of lacks) added.add(name);
+    }
+    return agents + terminals === 0 ? null : { agents, terminals, services: [...added].sort() };
+  }
+
+  /** What `reach` has and a live session of `api` was not asked for. */
+  private lacks(session: LiveSession, api: VaultApi, reach: readonly string[]): string[] {
+    if (session.api !== api || !this.isLive(session)) return [];
+    const minted = new Set(session.minted);
+    return reach.filter((name) => !minted.has(name));
+  }
+
+  /**
+   * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now:
+   * from here on its next launch waits for a session that has them, also where a bundle gained them in Infisical.
+   */
+  agentsBehind(projectId: string): string[] {
+    const state = this.projects.get(projectId);
+    const connection = this.connection();
+    const reach = connection?.vault ? this.reach(connection as Connection & { vault: Vault }, projectId) : null;
+    if (!state || !connection?.vault || reach === null) return [];
+    const { api } = connection.vault;
+    const old = new Set(
+      [...state.sessions.values()].filter((s) => this.lacks(s, api, reach).length > 0).map((s) => s.id),
+    );
+    const agents = [...state.agents].filter(([, sessionId]) => old.has(sessionId)).map(([agentId]) => agentId);
+    if (agents.length > 0) state.exactNext = true;
+    return agents;
   }
 
   /** Agents of a project that run with a revoked or expired session. */
@@ -749,6 +812,7 @@ export class SessionManager {
         queue: new SerialQueue(),
         renewing: false,
         changes: 0,
+        exactNext: false,
         lastError: null,
         found: null,
         agents: new Map(),
