@@ -1,6 +1,7 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
+`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -678,7 +679,7 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
-the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
+the fixed options, the box's memory (B44), `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the certificates of the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
@@ -1080,7 +1081,7 @@ container can come back.
 
 Every built-in box runs with the plugin's seccomp profile (`server/box-seccomp.ts`).
 The profile `server/box-seccomp.json` is Podman's default of the version its test names with exactly three changes: `unshare` fails with `EPERM`, `clone3` with `ENOSYS`, and `clone` is allowed only without a `CLONE_NEW*` flag (else the default answer, `ENOSYS`).
-B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options; the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
+B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options and the box's memory (B44); the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
 When it cannot be written no Podman step runs: the job fails as *could not start*, with a fixed sentence in the log, and no box is made or replaced.
 In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`, `-n` and `-p -f` fail with "Operation not permitted" and a `clone` with `CLONE_NEWUSER` with `ENOSYS`, while a box of the same image without the profile may do both; fork, Python threads, a Node worker and an offline `npm install` work, and `podman exec` shows `Seccomp: 2`.
 Invariant BM28 holds only with it: without a user namespace of its own, a box that has the daemon's uid on disk gains no capability over Paseo's attachment folders.
@@ -1673,6 +1674,55 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - "B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind"
   (`test/client.tree.test.ts`)
 - "B43 with a real Podman: files go into a box and out of it unchanged, as the box's user, and no link in it leads to the host's; also over Podman's socket" (`test/box-mode/files-of-a-box.test.ts`)
+
+### B44
+
+How much memory a box may use is one of the fixed numbers of `BOX_MEMORY` (`shared/box-memory.ts`, 2 to 64 GB, by default 6): one for all boxes and, by box name, one of its own, both in the boxes' settings document, which the daemon checks as it reads it.
+A document it can't read counts as the default where a box is made (*Create Box*, *Set Up Again*, a missing box's start) and changes nothing at a box that runs.
+The number reaches Podman only through `podmanRunArgv` and `podmanMemoryArgv`, which refuse any other, and is only a ceiling: nothing of it is reserved.
+The swap follows it: as much again.
+
+A box that runs gets another number without a restart, by a look (`server/box-memory.ts`): the daemon reads what is chosen, which boxes run and what each uses and may use, and has `podman update` change those that differ.
+What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`): `podman container inspect` says where the box's control group stands, and the daemon reads its files, taking only whole numbers.
+
+- **When.** At once when the settings are saved; `MEMORY_LOOK_MS` after the plugin's start, after each start in a box, after each box action (Podman before 5.1 starts a box with its number of before) and after a boxes answer that found a box without its number.
+  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these.
+  With nothing left to do there is no look.
+  Looks never overlap, and one asked for during another sees what was saved since.
+- **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
+  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
+  Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
+  A box whose numbers can't be read keeps its limit.
+- **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
+- **Said.** The boxes answer has each running box's numbers as they are at that answer, and the limit Podman refused, if one.
+  One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
+  What Podman refused (before 4.4 it can't change a running box) one log line says once and *Set Up Again* solves; an action at the box ends it.
+- **To choose from** are the numbers up to the host's memory, and always the one chosen now.
+
+**Test:**
+
+- "B246: a limit is one of the fixed ones, for all boxes or for one; a document from before it reads as 6 GB for all",
+  "B246: Podman's update names the memory, the swap with it, the processes' limit as at the box's start, and the box; no
+  other number gets through", "B246: Podman is asked where the running boxes' control groups stand, and only the group it
+  made for a box counts", "B246: what a box uses is its programs' own memory and what they share, never the files the
+  kernel can drop; one that can't be read has no numbers", "B246: a limit saved reaches each running box that has another,
+  at once and without a restart; a stopped one gets it in the look after its start", "B246: a start asked for while a look
+  is planned gets one of its own after it", "B246: a box that uses too much for a lower limit keeps the one it has, the
+  answer says so, and it gets the new one once it uses less", "B246: whatever is chosen and used, no box gets a limit it
+  does not fit in, and after a look the answer says of each running box whether it has its limit, and why not", "B246: a
+  row never says that a running box has a limit it was not seen with", "B246: a limit above the host's memory is as good as
+  the host's, and is not set over and over", "B246: a box Podman does not change is named as refused, with one log line,
+  and is tried again at the next look only; an action at it ends that", "B246: what could not be read or done for a moment
+  is done at a later look; without Podman none comes", "B246: looks never overlap, and one asked for meanwhile sees what
+  was saved since" (`test/box-memory.test.ts`)
+- "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
+  settings that can't be read change nothing", "B246: after a start in a box and after an action at one a look comes, as a
+  box started again may have its limit of before" (`test/boxes-interface.test.ts`)
+- "B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what
+  comes next; nothing while the settings are not read", "B246: the limits to choose from end at the host's memory, but the
+  one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
+- "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
+  down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
 
 ### B47
 

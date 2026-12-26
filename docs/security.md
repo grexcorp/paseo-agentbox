@@ -222,6 +222,10 @@ forced, in a dialog that says that work under way is cut off (invariant B47). Wi
 name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
 
+The memory a box may use comes from the boxes' settings, which everyone with the app can change too. The daemon takes only one
+of its fixed numbers (invariant B44), and a box can't change its own. A high number lets one box slow down the whole host, a
+low one can make programs in a box end; neither opens a way out of a box.
+
 <a id="box-output"></a>
 
 The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the

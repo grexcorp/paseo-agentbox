@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
@@ -10,6 +11,8 @@ import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command
 import { BOX_IMAGE } from "../server/box-image";
 import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { weeklyAfter } from "../server/box-weekly";
+import { MEMORY_LOOK_MS } from "../server/box-memory";
+import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
@@ -41,8 +44,9 @@ import {
   SCOPE_OPTIONS,
   systemdRunFolder,
 } from "./box-fixtures";
+import { cgroupOf, limitIn, putCgroup } from "./box-cgroups";
 import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
-import { manualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
@@ -204,6 +208,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv, settingsUnread = false, setti
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
     time: time.clock,
+    boxCgroups: join(daemonEnv.XDG_RUNTIME_DIR ?? h.dir, "cgroup"),
   });
   return { h, stop, logs, advance: time.advance };
 }
@@ -1112,6 +1117,121 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
   }
 });
 
+test("B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and settings that can't be read change nothing", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  const { h, stop, logs, advance } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  h.setBoxSettings({ memory: 4, ownMemory: { web: 2 } });
+  const rootPath = join(dir, "web");
+  mkdirSync(rootPath);
+  h.projects.set("prj-web", { projectId: "prj-web", name: "Web", rootPath });
+  await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj-web" });
+  const { jobs } = await untilIdle(h);
+  assert.deepEqual([jobs[0]?.state, jobs[0]?.reason], ["done", null], logs.join("\n"));
+  const run = podmanRuns(dir).find(({ argv }) => argv[0] === "run" && argv[1] === "--detach")!.argv;
+  assert.equal(run[run.indexOf("--memory") + 1], "2g");
+
+  const [web, cgroups] = [containerName("web"), join(dir, "cgroup")];
+  writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
+  const kernel = (limit: number, own: number) => putCgroup(cgroups, web, { own, limit: limit * GB });
+  const updates = () =>
+    podmanRuns(dir).flatMap(({ argv }) => (argv[0] === "update" ? [argv[argv.indexOf("--memory") + 1]] : []));
+  const memory = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).memory;
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
+  kernel(2, GB / 2);
+  h.setBoxSettings({ memory: 4 });
+  await until(() => updates().length === 1, "the running box gets the new limit");
+  assert.deepEqual(updates(), ["4g"]);
+  await until(() => limitIn(cgroups, web) === String(4 * GB), "Podman changed it");
+  assert.deepEqual(await memory(), {
+    host: totalmem(),
+    running: [{ name: "web", now: { has: 4 * GB, uses: GB / 2 }, refused: null }],
+    moving: false,
+  });
+  // Started again, Podman before 5.1 gives it the limit of before: a look after the action, and after a start in the
+  // box, sets it.
+  await h.rpc("agentbox.boxes.action", { action: "stop", name: "web" });
+  await untilIdle(h);
+  kernel(2, GB / 2);
+  advance(MEMORY_LOOK_MS);
+  await until(() => updates().length === 2, "the look after the action");
+  await until(() => limitIn(cgroups, web) === String(4 * GB), "Podman changed it again");
+  // Too full for a lower one.
+  kernel(4, 3 * GB);
+  h.setBoxSettings({ memory: 2 });
+  await h.rpc("agentbox.boxes", {});
+  assert.deepEqual((await memory()).running, [{ name: "web", now: { has: 4 * GB, uses: 3 * GB }, refused: null }]);
+  // An app may send anything: a document that is none is no choice.
+  h.setBoxSettings({ memory: 5 });
+  await h.rpc("agentbox.boxes", {});
+  await stop();
+  assert.deepEqual(updates(), ["4g", "4g"]);
+});
+
+test("B246: after a start in a box and after an action at one a look comes, as a box started again may have its limit of before", async () => {
+  const dir = runDir();
+  const root = join(dir, "web");
+  mkdirSync(root);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  const [web, cgroups] = [containerName("web"), join(dir, "cgroup")];
+  writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
+  const daemonEnv = { ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") };
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
+  const time = manualClock();
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime({ clock: time.clock }),
+    caFile: async () => null,
+    memory: async () => ({ memory: 4, ownMemory: {} }),
+    cgroups,
+    log: () => undefined,
+  });
+  const projects = async () => [{ id: "prj-web", rootPath: root }];
+  /** The box has 2 GB again, then `after` happens: whether it has its 4 GB after the time of a look. */
+  const given = async (after: () => Promise<unknown>) => {
+    putCgroup(cgroups, web, { own: GB, limit: 2 * GB });
+    await after();
+    await boxes.settled();
+    time.advance(MEMORY_LOOK_MS);
+    await boxes.settled();
+    return limitIn(cgroups, web) === String(4 * GB);
+  };
+  // The look after the plugin's start; with nothing done since, none comes.
+  assert.equal(await given(async () => undefined), true);
+  assert.equal(await given(async () => undefined), false);
+  assert.equal(await given(async () => boxes.act({ action: "new", name: "web", project: "prj-web" }, projects)), true);
+  const start = { box: "web", folder: root, projectId: "prj-web", cwd: root, workdir: root, projects, forFile: false };
+  const prepared = await given(async () => assert.equal((await boxes.prepareStart("test", start)).ok, true));
+  assert.equal(prepared, true);
+});
+
+test("B246: the boxes answer comes also while the read of the settings hangs, with a running box and without", async () => {
+  for (const running of [[], [container("web")]]) {
+    const dir = runDir();
+    writeFileSync(join(dir, "podman-ps.json"), JSON.stringify(running));
+    const { h, stop, advance } = startPlugin(env(dir));
+    await h.rpc("agentbox.boxes", {});
+    h.hang["settings.read"] = true;
+    // The time never goes on here, so a wait for the settings would not end.
+    const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+    assert.equal(answer.boxes.length, running.length);
+    // A look waits for the settings now: the answer waits for that one no longer than its bound.
+    advance(MEMORY_LOOK_MS);
+    let later: unknown;
+    void h.rpc("agentbox.boxes", {}).then((read: unknown) => (later = read));
+    await until(() => {
+      advance(100);
+      return later !== undefined;
+    }, "the answer comes beside a look");
+    assert.equal(boxesRpc.output.parse(later).available, true);
+    await stopOnManualClock(stop, advance);
+  }
+});
+
 test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {
   const dir = runDir();
   const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
@@ -1449,7 +1569,7 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
 });
 
 test("B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and its answer says when", async () => {
-  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off" });
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off", memory: 6, ownMemory: {} });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
   const file = join(h.dir, "data", "box-updates.json");
@@ -1517,6 +1637,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       updates: { run: null, waiting: [], failures: [] },
       // The manual clock stands at the start of 2026.
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
+      memory: { host: totalmem(), running: [], moving: false },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );
