@@ -305,12 +305,12 @@ export const SESSION_MARK_ENV = "AGENTBOX_SESSION";
 /** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
-  busy: "the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.",
+  busy: "the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.",
   lock: "the box's lock could not be taken, so nothing starts.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
-  noNetwork: "the box has no network, so nothing starts. Stop and start it in the Boxes tab.",
-  swapping: `the box is being set up again. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
+  noNetwork: "the box has no network, so nothing starts. Restart it in the Boxes tab.",
+  swapping: `the box is being set up again or restarted. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:
@@ -840,7 +840,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   noName: logLine`Agentbox: this project's folder name can't be a box name, so nothing starts.`,
   otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
-  busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
+  busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
   buildNotAllowed: outside(BUILD_IMAGE_FIRST),

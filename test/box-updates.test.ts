@@ -145,7 +145,7 @@ async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: b
         h.boxes.set(name, h.image);
         return { kind: "done" };
       },
-      "wait",
+      { starts: "wait" },
     );
   };
   const builtIn = {

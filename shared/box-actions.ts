@@ -10,7 +10,7 @@ import { BOX_NAME_PATTERN } from "./boxes";
  */
 
 /** The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). */
-export const BOX_ACTIONS = ["new", "renew", "stop", "start", "rm"] as const;
+export const BOX_ACTIONS = ["new", "renew", "stop", "start", "restart", "rm"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
 /** What a job on a box does: such an action, or an update, which only the queue of updates starts (`shared/box-updates.ts`). */
 export const BOX_JOB_ACTIONS = [...BOX_ACTIONS, "update"] as const;
@@ -24,6 +24,10 @@ export { NO_BOX };
  */
 export const HOME_CHOICES = ["takeOver", "setAside"] as const;
 export type HomeChoice = (typeof HOME_CHOICES)[number];
+
+/** The actions that may be forced: they end what runs in the box, but nothing of the box goes (B47). */
+export const FORCEABLE = ["stop", "restart"] as const;
+export type Forceable = (typeof FORCEABLE)[number];
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 
@@ -39,11 +43,18 @@ const projectIdSchema = z
 
 /**
  * What the app sends: an action and a box name; to remove a box, whether its data goes too
- * (`data`, only with `rm`). No other key.
+ * (`data`, only with `rm`); to stop or restart one, whether also while something runs in it (`force`). No other key.
  */
 export const boxActionInputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["renew", "start"]), name: nameSchema, data: z.literal(false).optional() }).strict(),
+  /** `force`: what runs in the box is ended with it; without it the box stays as it is and the job ends `inUse`. */
   z
-    .object({ action: z.enum(["renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
+    .object({
+      action: z.enum(FORCEABLE),
+      name: nameSchema,
+      data: z.literal(false).optional(),
+      force: z.boolean().optional(),
+    })
     .strict(),
   /**
    * `project`: the Paseo project the box is for, by its id; without it the action is refused (`noProject`). `home`:
@@ -72,6 +83,8 @@ export type BoxActionPlan =
       action: BoxAction;
       name: string;
       data: boolean;
+      /** Whether a `stop` or `restart` ends what runs in the box. */
+      force: boolean;
       /** The Paseo project id a `new` names, else null; never passed to a program. */
       project: string | null;
       /** What a `new` does with a home without a record, null when it does not say. */
@@ -82,8 +95,8 @@ export type BoxActionPlan =
 /**
  * The plan for a request, or a refusal. Accepts only a plain object of one of the shapes of
  * `boxActionInputSchema` (no other key), with a name of the box name pattern; never `rm` of `none`. Only the object's own properties count, each read once: an object with another prototype
- * is refused, so nothing inherited (a `data` on the prototype) is read. `data` is true only for `rm`. Pure; never
- * throws.
+ * is refused, so nothing inherited (a `data` on the prototype) is read. `data` is true only for `rm`, `force` only for
+ * a `stop` or `restart` that says so. Pure; never throws.
  */
 export function boxActionPlan(input: unknown): BoxActionPlan {
   if (typeof input !== "object" || input === null) return { ok: false };
@@ -105,9 +118,10 @@ export function boxActionPlan(input: unknown): BoxActionPlan {
   const { action, name } = request;
   if (name === NO_BOX && action === "rm") return { ok: false };
   const data = request.action === "rm" && request.data === true;
+  const force = "force" in request && request.force === true;
   const project = request.action === "new" ? (request.project ?? null) : null;
   const home = request.action === "new" ? (request.home ?? null) : null;
-  return { ok: true, action, name, data, project, home };
+  return { ok: true, action, name, data, force, project, home };
 }
 
 /** Why an action was not started; the call answers at once either way. */

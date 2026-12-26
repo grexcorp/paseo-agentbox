@@ -97,6 +97,42 @@ export function podmanStateArgv(action: "stop" | "start", name: string): PodmanA
   return podman([action, containerName(name)]);
 }
 
+/** How long the programs in a box have to end by themselves before a forced *Stop* or *Restart* ends them. */
+export const PROGRAMS_END_MS = 5_000;
+
+/**
+ * Asks every program in a container to end (SIGTERM) and waits until none is left, at most `PROGRAMS_END_MS`. All but
+ * the first process and the second, which that one was given to run (`--init`): once the second ends, the container
+ * does, and the kernel then kills the others at once, in the middle of what they do.
+ */
+export const END_PROGRAMS_SCRIPT = `const { readdirSync } = require("node:fs");
+const others = () => readdirSync("/proc").map(Number).filter((pid) => pid > 2 && pid !== process.pid);
+for (const pid of others()) {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    // Gone meanwhile, or not the box user's.
+  }
+}
+const until = Date.now() + ${PROGRAMS_END_MS};
+(function look() {
+  if (others().length > 0 && Date.now() < until) setTimeout(look, 50);
+})();`;
+
+/** `END_PROGRAMS_SCRIPT` in the box as its user, before a forced *Stop* or *Restart* (B47). Pure. */
+export function podmanEndProgramsArgv(name: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "node",
+    "--input-type=commonjs",
+    "-e",
+    END_PROGRAMS_SCRIPT,
+  ]);
+}
+
 /** Lets the box's paused container go on, as Podman stops none that is paused. Pure. */
 export function podmanUnpauseArgv(name: string): PodmanArgv {
   return podman(["unpause", containerName(name)]);

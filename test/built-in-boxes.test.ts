@@ -56,7 +56,10 @@ import {
   COPY_SCRIPT,
   asideName,
   containerName,
+  END_PROGRAMS_SCRIPT,
   onlyIdles,
+  podmanEndProgramsArgv,
+  PROGRAMS_END_MS,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
   RUN_LABEL,
@@ -1013,6 +1016,116 @@ test("B32: a start while Set Up Again swaps the box waits and then runs in the n
   assertOneBox(w, "web", "running", "after the swap");
 });
 
+test("B47: Restart stops and starts the box as one job that holds it alone: in use while a session holds it, and nothing stopped where the start could not get its network", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT, systemdRun: true });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  const [stop, start] = [
+    ["stop", containerName("web")],
+    ["start", containerName("web")],
+  ];
+  assert.equal((await w.act({ action: "restart", name: "web" })).state, "done");
+  assert.deepEqual(w.podmanRuns(), [stop, start]);
+  assertOneBox(w, "web", "running", "after the restart");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web", JOB_FILE)), "the job file goes with the job");
+
+  const ends = sessionIn(w, "web");
+  assert.equal((await w.act({ action: "restart", name: "web" })).state, "inUse");
+  assert.deepEqual(w.podmanRuns(), []);
+  ends();
+
+  // A stop Podman refused starts nothing, and a start it refused says so.
+  for (const [step, ran] of [
+    ["stop", [stop]],
+    ["start", [stop, start]],
+  ] as const) {
+    writeFileSync(join(w.run, "podman-fail"), `${step}\n`);
+    const job = await w.act({ action: "restart", name: "web" });
+    assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED[step]], step);
+    assert.deepEqual(w.podmanRuns(), ran, step);
+    rmSync(join(w.run, "podman-fail"));
+  }
+
+  // The scope the start needs is asked for before the stop (B154), also with a force.
+  const bare = world(undefined, undefined, false, { cgroup: IN_UNIT });
+  for (const force of [false, true]) {
+    const job = await bare.act({ action: "restart", name: "old", force });
+    assert.deepEqual([job.state, job.reason], ["failed", NO_SYSTEMD_RUN]);
+    assert.deepEqual(bare.podmanRuns(), [], "the box runs on as it was");
+  }
+});
+
+test("B47: a forced Stop or Restart asks what runs in the box to end and then stops it, also while a session holds it; without the force it is in use", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const asks = [...podmanEndProgramsArgv("web")];
+  const [stop, start] = [
+    ["stop", containerName("web")],
+    ["start", containerName("web")],
+  ];
+  const ends = sessionIn(w, "web");
+  for (const [action, after] of [
+    ["restart", [stop, start]],
+    ["stop", [stop]],
+  ] as const) {
+    w.podmanRuns();
+    for (const request of [
+      { action, name: "web" },
+      { action, name: "web", force: false },
+    ]) {
+      assert.equal((await w.act(request)).state, "inUse", JSON.stringify(request));
+      assert.deepEqual(w.podmanRuns(), [], JSON.stringify(request));
+    }
+    assert.equal((await w.act({ action, name: "web", force: true })).state, "done", action);
+    assert.deepEqual(w.podmanRuns(), [asks, ...after], action);
+    assert.ok(w.logs.includes(`box action: ${action} web --force: done`), w.logs.join(" | "));
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    // A box in which nothing can be asked is stopped all the same.
+    writeFileSync(join(w.run, "podman-fail"), "exec\n");
+    w.podmanRuns();
+    assert.equal((await w.act({ action, name: "web", force: true })).state, "done", action);
+    assert.deepEqual(w.podmanRuns(), [asks, ...after], action);
+    rmSync(join(w.run, "podman-fail"));
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+  }
+  ends();
+});
+
+test("B47: a start while the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", async (t) => {
+  for (const force of [false, true])
+    for (const action of ["restart", "stop"] as const) {
+      const w = world();
+      // Also after a failed assertion: the stop that waits for it would keep the test process running.
+      t.after(() => writeFileSync(join(w.run, "podman-stop-go"), ""));
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      writeFileSync(join(w.run, "podman-session-ms"), "1");
+      writeFileSync(join(w.run, "podman-stop-gate"), "");
+      w.podmanRuns();
+      assert.deepEqual(
+        w.actions.start({ action, name: "web", force }, async () => w.projects),
+        { ok: true },
+      );
+      await until(() => steps(w).includes("stop"), "the box is being stopped");
+      const starter = starterIn(w, "web");
+      if (action === "stop") {
+        assert.notEqual(await starter.code, 0);
+        assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
+      } else {
+        await until(() => starter.stderr() !== "", "the start says that it waits");
+        assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`);
+      }
+      writeFileSync(join(w.run, "podman-stop-go"), "");
+      if (action === "restart") assert.equal(await starter.code, 0, starter.stderr());
+      await w.actions.settled();
+      assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
+      assert.ok(!existsSync(join(w.run, "podman-broken")), "the session ran in a running box");
+      assertOneBox(w, "web", action === "stop" ? "exited" : "running", action);
+    }
+});
+
 test("B32: a program that runs in the box without a session keeps Set Up Again from swapping it: in use, the box as it was, a paused one paused", async () => {
   for (const state of ["running", "paused"]) {
     const w = world();
@@ -1077,6 +1190,59 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
 });
 
 const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
+
+test("B47: a force asks every program of the box but its first process and the command that one runs to end, and waits for them, five seconds at most", () => {
+  const argv = podmanEndProgramsArgv("web");
+  assert.deepEqual(argv.slice(0, 6), [
+    "exec",
+    "--user=1000:1000",
+    "--workdir=/",
+    containerName("web"),
+    "node",
+    "--input-type=commonjs",
+  ]);
+  assert.deepEqual(argv.slice(6), ["-e", END_PROGRAMS_SCRIPT]);
+  // The script with a box made up around it: it gets no process and no clock of this machine.
+  const run = (stubborn: readonly number[]) => {
+    const self = 40;
+    const running = new Set([1, 2, 7, 19, 33, self]);
+    const asked: Array<[number, string]> = [];
+    let now = 0;
+    const later: Array<() => void> = [];
+    const world = {
+      require: (module: string) => {
+        assert.equal(module, "node:fs");
+        return {
+          readdirSync: (folder: string) => {
+            assert.equal(folder, "/proc");
+            return ["self", "net", "uptime", ...[...running].map(String)];
+          },
+        };
+      },
+      process: {
+        pid: self,
+        kill: (pid: number, signal: string) => {
+          asked.push([pid, signal]);
+          if (pid === 19) throw new Error("ESRCH");
+        },
+      },
+      Date: { now: () => now },
+      setTimeout: (work: () => void, ms: number) => {
+        now += ms;
+        // 7 takes a tenth of a second for its last writes; 19 was gone before it was asked.
+        if (now >= 100) for (const pid of [7, 19, 33]) if (!stubborn.includes(pid)) running.delete(pid);
+        later.push(work);
+      },
+    };
+    new Function(...Object.keys(world), "globalThis", END_PROGRAMS_SCRIPT)(...Object.values(world));
+    for (let work = later.shift(); work !== undefined; work = later.shift()) work();
+    return { asked, waited: now };
+  };
+  const all = [7, 19, 33].map((pid) => [pid, "SIGTERM"]);
+  assert.deepEqual(run([]), { asked: all, waited: 100 });
+  assert.deepEqual(run([33]), { asked: all, waited: PROGRAMS_END_MS });
+  assert.equal(PROGRAMS_END_MS, 5_000);
+});
 
 test("B32: starts and Set Up Again in any order: each start runs in a box that runs, and no box is swapped while a session runs in it", async () => {
   const w = world();
@@ -1635,12 +1801,12 @@ test("B154: a user service counts whatever its name, and with a cgroup of its ow
   }
 });
 
-test("B154: Stop, Start and Set Up Again each take the mark of a box without a network away", async () => {
+test("B154: Stop, Start, Restart and Set Up Again each take the mark of a box without a network away", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   const mark = join(w.dataDir, "boxes", "web", NO_NETWORK_FILE);
-  for (const action of ["stop", "start", "renew"]) {
+  for (const action of ["stop", "start", "restart", "renew"]) {
     writeFileSync(mark, "");
     assert.equal((await w.act({ action, name: "web" })).state, "done", action);
     assert.equal(existsSync(mark), false, action);

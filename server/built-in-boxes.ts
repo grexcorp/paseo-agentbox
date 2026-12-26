@@ -84,6 +84,7 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  podmanEndProgramsArgv,
   mountsCa,
   podmanContainerExistsArgv,
   podmanMountsArgv,
@@ -1347,7 +1348,7 @@ export class BuiltInBoxes {
         if (thaw.goesOn) await this.pauseAgain(name);
       }
     };
-    return aloneOnBox(boxStateFolder(this.options.data, name), swap, "wait");
+    return aloneOnBox(boxStateFolder(this.options.data, name), swap, { starts: "wait" });
   }
 
   /**
@@ -2047,15 +2048,30 @@ export class BuiltInBoxes {
     if (rm === null || (await this.step("rm", rm, left)) !== null) stays();
   }
 
-  /** *Stop* or *Start*: one Podman step on the box's container, within `timeoutMs`. Never throws. */
-  async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
+  /**
+   * *Stop*, *Start* or *Restart*: Podman's steps on the box's container, within `timeoutMs`. With `force` what runs in the
+   * box is asked to end first (B47). Never throws.
+   */
+  async setState(
+    action: "stop" | "start" | "restart",
+    name: string,
+    timeoutMs: number,
+    force = false,
+  ): Promise<BoxOutcome> {
     const begun = this.options.image.work.begin();
     const lease = begun instanceof Promise ? await begun : begun;
     const left = this.options.command.deadline(timeoutMs);
     try {
       if (this.settling.has(name)) await this.settling.get(name);
-      const ended = await this.step(action, podmanStateArgv(action, name), left);
-      if (ended !== null) return ended;
+      // The scope the box's network needs, before it is stopped: without it the box is left as it was (B154).
+      const refusal = action === "restart" ? await this.options.command.networkRefusal() : null;
+      if (refusal !== null) return failedRun(refusal);
+      // How this ends says nothing: what does not end by itself ends with the box.
+      if (force) await this.exit(podmanEndProgramsArgv(name), left);
+      for (const step of action === "restart" ? (["stop", "start"] as const) : [action]) {
+        const ended = await this.step(step, podmanStateArgv(step, name), left);
+        if (ended !== null) return ended;
+      }
       networkRenewed(boxStateFolder(this.options.data, name));
       return done();
     } finally {

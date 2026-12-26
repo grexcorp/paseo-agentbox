@@ -9,14 +9,15 @@ import { errorCode, logLine, outside } from "./log-text";
 /*
  * The lock of a built-in box (spec S5, "What replaces `box-enter`": "Every session holds the box shared; *Set Up
  * Again*, *Stop*, *Delete* take it alone and are refused while a session uses it; a start during such a job is refused").
- * *Set Up Again* takes it only while it swaps the container, not while it builds the image, and a start then waits (B215).
+ * *Set Up Again* takes it only while it swaps the container, not while it builds the image, and a start then waits (B215),
+ * as it does for *Restart*. *Stop* and *Restart* may be forced: then they ask no session and end them all (B47).
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
- * held by the daemon while one of those jobs runs (with `SWAP_WORD` after it for a swap). Each names its process by pid and start time (`HOLDER`), read by
+ * held by the daemon while one of those jobs runs (with `SWAP_WORD` after it for a swap or a restart). Each names its process by pid and start time (`HOLDER`), read by
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap, waits with its session file there until the job file is gone. A file whose process is gone
+ * refused or, at a swap or a restart, waits with its session file there until the job file is gone. A file whose process is gone
  * counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's). A
  * session file is removed only by whom it belongs to, the starter or its watcher, and by *Delete* with data with the
  * whole folder: one that a crash of both, or a starter ended before its watcher ran, left stays until then,
@@ -132,12 +133,13 @@ export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
  * Runs `work` with the box whose state folder is `state` held alone: `inUse` while a session holds it, and no session
  * starts while `work` runs: with `starts` `wait` one waits until it has ended, else it is refused. The job file goes
  * once `work` ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (failed,
- * `cannotStart`). Never throws when `work` does not.
+ * `cannotStart`). With `sessions` `end` the sessions that hold the box are not asked: `work` ends them with the box
+ * (B47), and none begins meanwhile all the same. Never throws when `work` does not.
  */
 export async function aloneOnBox(
   state: string,
   work: () => Promise<BoxOutcome>,
-  starts: "refused" | "wait" = "refused",
+  { starts = "refused", sessions = "keep" }: { starts?: "refused" | "wait"; sessions?: "keep" | "end" } = {},
 ): Promise<BoxOutcome> {
   const job = join(state, JOB_FILE);
   try {
@@ -147,7 +149,7 @@ export async function aloneOnBox(
     return noLock(error);
   }
   try {
-    return (await sessionHolds(state)) ?? (await work());
+    return (sessions === "keep" ? await sessionHolds(state) : null) ?? (await work());
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
   }
