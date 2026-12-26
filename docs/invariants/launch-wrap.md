@@ -229,7 +229,8 @@ Podman gets only the box runner's variables (B4; and with `--container-host`, in
 daemon's `HOME` and `TMPDIR`, `BOX_MODE_PODMAN_ENV`) and the named ones, whose values it takes from its environment; no argument
 carries a value, the daemon's own variables (`HOME` outside box mode, `PASEO_HOME`) never reach Podman, and none of
 them reaches the box.
-The starter ends with the session's exit code, once nothing the session started runs in the box (OS4).
+The starter ends with the session's exit code, once nothing the session started runs in the box (OS4). An agent's starter
+the plugin tells to end (S11 in [Sessions](sessions.md#s11)) ends the session as for a signal and then itself with 0.
 
 **Test:**
 
@@ -369,6 +370,8 @@ The badge is named only while the daemon's environment holds none, so a box neve
 start without a hook, where no handler sets one.
 The starter passes a named variable only when its own environment holds it, and a named `TZ` it lacks as the host's
 zone (Node's, from `/etc/localtime`).
+For an agent it takes the plugin's own variables from the plugin's answer at each start instead, by the same table (S13 in
+[Sessions](sessions.md#s13)).
 An account name the account name rule refuses fails the open.
 Claude's route and token: invariant OS8.
 Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSION` (invariant OS4).

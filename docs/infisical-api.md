@@ -49,4 +49,12 @@ The session request is all or nothing. Error bodies are `{reqId, statusCode, mes
   session covers gets `403` with `X-Agent-Vault-Error: host_not_allowed`.
 - A revoked session was refused about 36 seconds after the revocation in our test: the `CONNECT` itself gets
   `403` with `X-Agent-Vault-Error: session_invalid`. The proxy rechecks sessions once per poll interval,
-  60 seconds by default.
+  60 seconds by default. It remembers a refusal for 5 seconds.
+- `session_invalid` also means expired, or of another Agent Vault project than the proxy's. `host_not_allowed` comes only
+  for a session it accepts.
+- A `CONNECT` to Infisical's own host asks about a session without calling a service (`server/proxy-session.ts`), as
+  Infisical's CLI does. For that host a refused session gets `200` with `X-Agent-Vault-Decision: blocked` and
+  `X-Agent-Vault-Error: session_invalid`, and no error header when it is accepted. So the header decides, not the status
+  (read in the proxy's code).
+- Its log names a session it refuses by `sessionKey`, the first 16 hex digits of the token's SHA-256, not by its ID. The
+  plugin's log has both ([Sessions in the log](reference.md#sessions-in-the-log)).

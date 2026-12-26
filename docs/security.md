@@ -52,6 +52,14 @@ Every connected app can change the Infisical URL and the paths of credential fil
   the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
   the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
 
+## Sessions of an agent's later starts
+
+Paseo starts an agent's process again without asking the plugin, so the starter asks for the session of that moment
+(invariant S13). It does so over a Unix socket in the plugin's data folder (mode 700), which no box mounts. It shows a
+random ticket of the agent, 32 bytes that stand in the starter's own environment and nowhere in the box; without the
+ticket of an open chat there is no answer. Whoever can read that environment is the daemon's user, who can read the
+session there too. The log has a session's ID and the start of its token's hash, which call no service.
+
 ## Harden the host identity
 
 Moved to [Recommended hardening](hardening.md#simple-host-identity).
