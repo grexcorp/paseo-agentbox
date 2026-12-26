@@ -694,7 +694,7 @@ export interface PanelRow {
   title: string;
   line: RowLine;
   pill?: { tone: Tone; word: PillWord } | null;
-  button?: { label: string; act: "trust" | "reopen" };
+  button?: { label: string; act: "trust" | "reopen" | "update" };
   /** What went wrong, in sentences that always stand under the row. */
   notice?: { text: string; tone: "warning" | "danger" } | null;
   /** What it opens: what else there is to say, one sentence each, or the plugin's settings. */
@@ -782,6 +782,26 @@ export function panelRows(
         `Why: ${reason}.`,
         ...(agents > 0 && terminals > 0 ? [`${ended}.`] : []),
         ...(terminals > 0 ? ["Close the terminals that are still open and open them again."] : []),
+      ],
+    });
+  }
+  // Terminals alone get no row: nothing here can reopen them, and whether they are still open is not known.
+  if (read.behind && read.behind.agents > 0) {
+    const { agents, terminals, services } = read.behind;
+    const one = services.length === 1;
+    rows.push({
+      key: "behind",
+      title: one ? "New service" : "New services",
+      line: {
+        text: `${count(agents, "agent")} ${agents === 1 ? "gets" : "get"} ${one ? "it" : "them"} once reopened. Reopening interrupts a running step.`,
+      },
+      button: { label: "Reopen Agents", act: "update" },
+      opens: [
+        `Assigned since they started: ${listOf(services)}.`,
+        "Until then they keep the access they have.",
+        ...(terminals > 0
+          ? [`${count(terminals, "terminal")} started before too. Open a new one to use ${one ? "it" : "them"}.`]
+          : []),
       ],
     });
   }

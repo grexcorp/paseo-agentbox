@@ -27,6 +27,7 @@ const status = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   liveSessions: 1,
   lastError: null,
   restartNeeded: null,
+  behind: null,
   untrusted: false,
   ...patch,
 });
@@ -173,6 +174,41 @@ test("the panel says first what has to be done, then the session, then what is w
     "Why: you revoked it.",
     "Close the terminals that are still open and open them again.",
   ]);
+  // Services assigned since the agents started: they go on, and get them once reopened.
+  const behind = (agents: number, terminals: number, services: string[]) =>
+    panelRows(answered({ behind: { agents, terminals, services } }), false, []);
+  const added = behind(2, 1, ["mail", "wiki"]).at(-1)!;
+  assert.equal(
+    read(added),
+    "New services | 2 agents get them once reopened. Reopening interrupts a running step. | Reopen Agents",
+  );
+  assert.deepEqual(added.opens, [
+    "Assigned since they started: mail and wiki.",
+    "Until then they keep the access they have.",
+    "1 terminal started before too. Open a new one to use them.",
+  ]);
+  assert.equal(
+    read(behind(1, 0, ["mail"]).at(-1)!),
+    "New service | 1 agent gets it once reopened. Reopening interrupts a running step. | Reopen Agents",
+  );
+  assert.deepEqual(
+    behind(0, 2, ["mail"]).map((row) => row.key),
+    ["session"],
+    "terminals alone can't be reopened here",
+  );
+  const ended = panelRows(
+    answered({
+      restartNeeded: { agents: 1, terminals: 0, reason: "you revoked it" },
+      behind: { agents: 1, terminals: 0, services: ["mail"] },
+    }),
+    false,
+    [],
+  );
+  assert.deepEqual(
+    ended.flatMap((row) => row.button?.act ?? []),
+    ["reopen", "update"],
+    "each reopens its own agents",
+  );
   // Each row's key stands once: what a press left to say is shown under the row of its key.
   assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
 });
@@ -329,7 +365,8 @@ test("a press in the panel says what became of it under the row it was made in, 
     ),
     [
       '"untrusted", "Allowing…", allow',
-      '"restart", "Reopening…", reopen',
+      '"restart", "Reopening…", () => reopen("ended")',
+      '"behind", "Reopening…", () => reopen("behind")',
       '"revoke", "Revoking…", revokeAll',
       '"services", "Reading…", refresh',
     ],

@@ -161,8 +161,8 @@ function ProjectPanel({
     await trust({ workspaceId });
     return { tone: "success", text: "This workspace can get sessions again." };
   };
-  const reopen = async (): Promise<Said> => {
-    const { reloaded, failed } = await restart({ projectId });
+  const reopen = async (which: "ended" | "behind"): Promise<Said> => {
+    const { reloaded, failed } = await restart({ projectId, which });
     if (failed > 0) return { tone: "warning", text: `Reopened ${count(reloaded, "agent")}, ${failed} failed.` };
     return reloaded === 0 ? null : { tone: "success", text: `Reopened ${count(reloaded, "agent")}.` };
   };
@@ -177,7 +177,8 @@ function ProjectPanel({
   };
   const acts = {
     trust: () => press("untrusted", "Allowing…", allow),
-    reopen: () => press("restart", "Reopening…", reopen),
+    reopen: () => press("restart", "Reopening…", () => reopen("ended")),
+    update: () => press("behind", "Reopening…", () => reopen("behind")),
   };
 
   // An answer stays shown while it can't be read again; without one the row says why (L25).
