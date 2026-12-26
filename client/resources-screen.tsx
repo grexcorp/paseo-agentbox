@@ -8,10 +8,10 @@ import { readAgainHead, useReadAgain } from "./read-again";
 import { ResourcesPicture } from "./resources-picture";
 import { useResources } from "./resources-read";
 import { RESOURCES_TEXTS } from "./resources-texts";
-import { boxTitles, resourcesPlace, resourcesView } from "./resources-view";
+import { BAR_MS, BARS, boxTitles, resourcesPlace, resourcesView } from "./resources-view";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
-import { AttentionCard, Facts, Notice, Page } from "./visuals";
+import { AttentionCard, Facts, Notice, Page, Prose } from "./visuals";
 import { grow } from "./words";
 
 /*
@@ -59,12 +59,14 @@ function ResourcesPage({ theme, host, layout }: PluginScreenProps) {
               onToggle: () => setExplained(!explained),
               children: (
                 <AttentionCard theme={theme} lines="strong">
+                  <Prose key="what" lines={[T.about.what]} theme={theme} />
                   <Facts
+                    key="facts"
                     facts={[
                       { label: T.memory, value: T.about.memory },
                       { label: T.processor, value: T.about.processor },
                       ...(place === null || place.sides === 0 ? [] : [{ label: T.about.line, value: T.about.lines }]),
-                      { label: T.about.bars, value: T.about.time },
+                      { label: T.about.bars, value: T.about.time(BAR_MS, BARS) },
                     ]}
                     theme={theme}
                   />

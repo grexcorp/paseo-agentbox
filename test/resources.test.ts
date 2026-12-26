@@ -15,8 +15,8 @@ import { tempDir } from "./temp-dir";
 
 /*
  * What the host and each running box use (invariant B45), measured when an app asks: `server/box-resources.ts` against a
- * Podman and a folder of control groups the test holds. The kernel's files themselves: test/box-memory.test.ts for the
- * memory. Through the plugin with the stand-in for Podman: test/boxes-interface.test.ts.
+ * Podman and a folder of control groups the test holds. Through the plugin with the stand-in for Podman:
+ * test/boxes-interface.test.ts.
  */
 
 const GB = 1024 ** 3;
@@ -95,7 +95,9 @@ test("B45: the answer has the host's numbers and each running box's memory, limi
     c: { own: GB, limit: 128 * GB },
     d: null,
   });
-  assert.deepEqual(resourcesSchema.parse(await resources.answer()), {
+  const read = resourcesSchema.parse(await resources.answer());
+  assert.deepEqual(read, {
+    start: read.start,
     at: 1_000,
     host: HOST,
     boxes: [
@@ -182,17 +184,75 @@ test("B45: a running box whose numbers can't be read has none, and Podman is not
   assert.equal(m.calls.length, 2);
 });
 
-test("B45: without a box list, or when Podman does not say where the groups stand, the host's numbers still come; the log says it once", async () => {
+test("B45: without a box list, or when Podman does not say where the groups stand, the host's numbers still come; why the groups are missing the log says once", async () => {
   const m = measuring({ a: { own: GB, limit: 6 * GB } });
   m.now.listed = false;
-  assert.deepEqual(await m.read(), { at: 2_000, host: HOST, boxes: null });
+  const none = await m.read();
+  assert.deepEqual([none.host, none.boxes], [HOST, null]);
   assert.deepEqual(m.logs, [], "the box list says its reason itself");
   m.now.listed = true;
   m.now.answer = { ok: false, kind: "cannotStart", reason: logLine`it did not start` };
-  for (let i = 0; i < 3; i++) assert.equal((await m.read()).boxes, null);
+  for (let i = 0; i < 3; i++) {
+    m.advance(RESOURCES_BOXES_MS);
+    assert.deepEqual((await m.read()).boxes, [{ name: "a", use: null }], "it runs, as the list says");
+  }
   assert.deepEqual(m.logs, ["what the boxes use could not be read: it did not start"]);
   m.now.answer = null;
-  assert.equal((await m.read()).boxes?.length, 1);
+  m.advance(RESOURCES_BOXES_MS);
+  assert.equal((await m.read()).boxes?.[0]?.use?.uses, GB);
+});
+
+test("B45: a Podman that fails, or gives no list, is asked no more often than one that answers", async () => {
+  for (const fails of ["list", "groups"] as const) {
+    const m = measuring({ a: { own: GB, limit: 6 * GB } });
+    if (fails === "list") m.now.listed = false;
+    else m.now.answer = { ok: false, kind: "timeout", reason: logLine`timeout` };
+    for (let spent = 0; spent < RESOURCES_BOXES_MS; spent += 2_000) {
+      await m.resources.answer();
+      m.advance(2_000);
+    }
+    assert.equal(m.calls.filter((call) => call === "list").length, 1, fails);
+    m.resources.changed();
+    await m.resources.answer();
+    assert.equal(m.calls.filter((call) => call === "list").length, 2, "an action asks anew all the same");
+  }
+});
+
+test("B45: what Podman said last stands while it fails, so no box goes from the screen that still runs; one that stopped meanwhile does", async () => {
+  for (const fails of ["list", "groups"] as const) {
+    const boxes: Record<string, GroupFixture | null> = {
+      a: { own: GB, limit: 6 * GB },
+      b: { own: GB, limit: 6 * GB },
+    };
+    const m = measuring(boxes);
+    await m.read();
+    if (fails === "list") m.now.listed = false;
+    else m.now.answer = { ok: false, kind: "timeout", reason: logLine`timeout` };
+    m.advance(RESOURCES_BOXES_MS);
+    const used = async () => (await m.read()).boxes?.map(({ name, use }) => [name, use?.uses]);
+    assert.deepEqual(
+      await used(),
+      [
+        ["a", GB],
+        ["b", GB],
+      ],
+      fails,
+    );
+    boxes.b = null;
+    m.put();
+    assert.deepEqual(await used(), [["a", GB]], fails);
+    const asked = m.calls.length;
+    await m.read();
+    await m.read();
+    assert.ok(m.calls.length <= asked + 2, "the box gone asks Podman once more, not at each answer");
+  }
+});
+
+test("B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", async () => {
+  const [one, other] = [measuring({}), measuring({})];
+  const first = await one.read();
+  assert.equal((await one.read()).start, first.start);
+  assert.notEqual((await other.read()).start, first.start);
 });
 
 test("B45: a box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", async () => {

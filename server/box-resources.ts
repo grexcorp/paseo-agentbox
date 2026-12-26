@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { cpus, freemem, totalmem } from "node:os";
 import type { ResourceBox, Resources } from "../shared/resources";
 import { MAX_BOXES } from "../shared/boxes";
@@ -11,13 +12,14 @@ import { REAL_CLOCK } from "./time";
 /*
  * What the *Resources* screen shows (invariant B45): the host's use and each running box's, measured when an app asks and
  * never by itself. All windows share one measurement, and Podman runs only to say which boxes run and where their control
- * groups stand, every `RESOURCES_BOXES_MS` at most; the numbers themselves are read from the kernel's files. Nothing of a
- * measurement is kept but the last one, for the windows that ask right after.
+ * groups stand, every `RESOURCES_BOXES_MS` at most, whether it answers or fails; while it fails, what it said last stands.
+ * The numbers themselves are read from the kernel's files. Nothing of a measurement is kept but the last one, for the
+ * windows that ask right after.
  */
 
 /** How long a measurement is given to whoever asks next. */
 export const RESOURCES_FRESH_MS = 1_000;
-/** How long Podman's word on which boxes run counts; a box action, or a box that is gone, ends it early. */
+/** How long Podman is not asked again which boxes run; a box action, or a box that is gone, ends it early. */
 export const RESOURCES_BOXES_MS = 15_000;
 
 export interface BoxResourcesOptions {
@@ -37,11 +39,14 @@ type Running = Map<string, string | null>;
 
 export class BoxResources {
   private readonly reads = new SharedRead(() => this.measure());
+  /** Tells the answers of this start of the plugin from those of another one. */
+  private readonly start = randomInt(2 ** 47);
   private last: Resources | null = null;
-  private running: { at: number; boxes: Running } | null = null;
+  /** The boxes Podman named last, null while it never did, and when it was asked; `asked` null: it is asked next. */
+  private readonly podman: { asked: number | null; boxes: Running | null } = { asked: null, boxes: null };
   /** How many box actions ended, so Podman's word from before one does not count after it. */
   private changes = 0;
-  /** The log's last line, said again only after boxes could be read in between. */
+  /** The log's last line, said again only after the control groups could be read in between. */
   private failed: LogText | null = null;
   private readonly now: () => number;
 
@@ -58,7 +63,7 @@ export class BoxResources {
   /** A box action ended: which boxes run is asked anew with the next measurement. */
   changed(): void {
     this.changes += 1;
-    this.running = null;
+    this.podman.asked = null;
   }
 
   /** Resolves once no measurement is under way. */
@@ -68,52 +73,66 @@ export class BoxResources {
 
   private async measure(): Promise<Resources> {
     const { host = hostUse, cgroups } = this.options;
-    const known = this.running;
-    const running = await this.runningNow();
+    const { podman } = this;
+    const listed = await this.askPodman();
     const at = Math.floor(this.now());
     const now = host();
     const read = await Promise.all(
-      [...(running ?? [])].map(async ([name, group]) => {
+      [...(podman.boxes ?? [])].map(async ([name, group]) => {
         const use = group === null ? null : await readBoxUse(group, cgroups);
         return { name, group, use: use === null ? null : shown(use, now.memory.all) };
       }),
     );
     const boxes: ResourceBox[] = [];
     for (const { name, group, use } of read) {
-      if (use === null && group !== null && running === known?.boxes) {
-        // It stopped since Podman was asked: Podman is asked again next.
-        this.running = null;
+      if (use === null && group !== null && !listed) {
+        // It stopped since Podman named it: Podman is asked again next.
+        podman.boxes?.delete(name);
+        podman.asked = null;
         continue;
       }
       // Podman just said it runs, and still it can't be read: it is not tried again until Podman is asked anew.
-      if (use === null) running?.set(name, null);
+      if (use === null) podman.boxes?.set(name, null);
       boxes.push({ name, use });
     }
-    this.last = { at, host: now, boxes: running === null ? null : boxes };
+    this.last = { start: this.start, at, host: now, boxes: podman.boxes === null ? null : boxes };
     return this.last;
   }
 
-  /** The running boxes, as Podman said within `RESOURCES_BOXES_MS`; null when it does not say. */
-  private async runningNow(): Promise<Running | null> {
-    const known = this.running;
-    if (known !== null && this.now() - known.at < RESOURCES_BOXES_MS) return known.boxes;
-    const { changes } = this;
-    const at = this.now();
+  /**
+   * Has Podman say which boxes run, unless it was asked within `RESOURCES_BOXES_MS`. True when it just did; while it does
+   * not, the boxes it named last stand.
+   */
+  private async askPodman(): Promise<boolean> {
+    const { podman, changes } = this;
+    if (podman.asked !== null && this.now() - podman.asked < RESOURCES_BOXES_MS) return false;
+    const began = this.now();
     const list = await this.options.source.read();
-    // Why there is no list stands in the log already.
-    if (!list.available) return null;
-    const names = list.boxes.filter(({ state }) => state === "running").map(({ name }) => name);
-    const groups = await boxCgroups(this.options.command, names);
-    if (!(groups instanceof Map)) {
-      const line = logLine`what the boxes use could not be read: ${groups.failed}`;
-      if (line !== this.failed) this.options.log(line);
-      this.failed = line;
-      return null;
+    if (list.available) {
+      const names = list.boxes.filter(({ state }) => state === "running").map(({ name }) => name);
+      const groups = await this.groupsOf(names);
+      const known = podman.boxes;
+      podman.boxes = new Map(
+        names.slice(0, MAX_BOXES).map((name) => [name, groups?.get(name) ?? known?.get(name) ?? null] as const),
+      );
     }
-    this.failed = null;
-    const boxes: Running = new Map(names.slice(0, MAX_BOXES).map((name) => [name, groups.get(name) ?? null]));
-    if (changes === this.changes) this.running = { at, boxes };
-    return boxes;
+    // A Podman that fails may take its whole time limit: its span begins when it is through. An action that ended
+    // meanwhile has it asked anew.
+    podman.asked = changes !== this.changes ? null : list.available ? began : this.now();
+    return list.available;
+  }
+
+  /** The control groups of the running boxes `names`; null, with why in the log, when Podman does not say. */
+  private async groupsOf(names: readonly string[]): Promise<ReadonlyMap<string, string> | null> {
+    const groups = await boxCgroups(this.options.command, names);
+    if (groups instanceof Map) {
+      this.failed = null;
+      return groups;
+    }
+    const line = logLine`what the boxes use could not be read: ${groups.failed}`;
+    if (line !== this.failed) this.options.log(line);
+    this.failed = line;
+    return null;
   }
 }
 

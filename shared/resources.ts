@@ -11,6 +11,8 @@ import { cappedArray } from "./capped";
 const amount = z.number().int().nonnegative();
 
 export const resourcesSchema = z.object({
+  /** Another number for each start of the plugin: only answers with the same one can be compared. */
+  start: amount,
   /** When this was measured, in ms on a clock of the daemon's that never goes back; of use only beside another answer's. */
   at: amount,
   host: z.object({
@@ -20,7 +22,7 @@ export const resourcesSchema = z.object({
     /** How long the host's cores were busy since it started, all together, in ms. */
     ran: amount,
   }),
-  /** The running boxes; null while Podman does not say which run. */
+  /** The running boxes, as Podman said last; null while it never did. */
   boxes: cappedArray(
     z.object({
       name: z.string().regex(BOX_NAME_PATTERN),

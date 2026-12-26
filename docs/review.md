@@ -56,6 +56,11 @@ shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Po
 rebuild, stop, start and delete boxes with it. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
+The Resources screen (server/box-resources.ts, server/box-cgroup.ts, shared/resources.ts; client/resources-*.ts*,
+client/use-figure.tsx) shows, live, what the host and each running box use of memory and processor. The daemon measures only
+when an app asks, takes the numbers from the kernel's files of a box's control group, whose path Podman names, and
+answers with box names and numbers only (invariant B45); it changes nothing. Its lines are drawn in the frame of the
+Connections page (client/connections-frame.tsx).
 The Connections page, a screen of Paseo's main window (client/connections-page.tsx, its list
 client/connections-picks.tsx, its picture client/connections-picture.tsx with the curves in
 client/connections-frame.tsx, its two dialogs client/connections-dialogs.tsx; without React

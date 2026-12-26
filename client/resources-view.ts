@@ -2,6 +2,8 @@ import { boxNameOf } from "../shared/boxes";
 import type { ResourceBox, Resources } from "../shared/resources";
 import { called, type TabProject } from "./boxes-view";
 import type { Stream } from "./connections-place";
+import { leading } from "./connections-texts";
+import type { RowLine } from "./list";
 import { RESOURCES_TEXTS } from "./resources-texts";
 
 /*
@@ -24,11 +26,11 @@ const FULL = 0.9;
 /** How often the screen asks: soon for the second answer, which the processor needs, then every two seconds. */
 export const resourcesPace = (answers: number): number => (answers < 2 ? 1_000 : 2_000);
 
-/** The answers held with `next` after them: those the bars need; only `next` once the daemon's clock began anew. */
+/** The answers held with `next` after them: those the bars need; only `next` once the plugin began anew, and its clock with it. */
 export function withAnswer(held: readonly Resources[], next: Resources): readonly Resources[] {
   const last = held.at(-1);
-  if (last?.at === next.at) return held;
-  if (last === undefined || next.at < last.at) return [next];
+  if (last === undefined || last.start !== next.start || next.at < last.at) return [next];
+  if (last.at === next.at) return held;
   return [...held.filter(({ at }) => next.at - at < (BARS + 1) * BAR_MS), next];
 }
 
@@ -46,7 +48,9 @@ export interface Figure {
   label: string;
   now: string;
   bars: readonly Bar[];
-  /** What each part of the bars is now, the boxes' first; none where there is one part or it is not known. */
+  /** What the highest bar is, in words, for who does not see them; null while there is none. */
+  most: string | null;
+  /** What each part of the bars is now, the boxes' first; none where there is one part, or a box can't be read. */
   parts: readonly Part[];
 }
 
@@ -57,6 +61,8 @@ export interface BoxView {
   project: string | null;
   /** Its memory is nearly full. */
   full: boolean;
+  /** What asks for a look, and the tab a press opens. */
+  line: RowLine;
   /** Its figures; null while they can't be read. */
   figures: readonly Figure[] | null;
   /** Its line in the picture. */
@@ -75,27 +81,49 @@ interface Step {
   to: Resources;
 }
 
-/** Processor time in ms that something used up to an answer; null when the answer does not say. */
-type Ran = (answer: Resources) => number | null;
+/** Processor time in ms that was worked in a step; null when its answers do not say. */
+type Worked = (step: Step) => number | null;
 
-/** How many cores `ran` kept busy over `steps`, never more than there are; null when none of them says. */
-function busy(steps: readonly Step[], ran: Ran): number | null {
-  let [worked, passed] = [0, 0];
-  for (const { from, to } of steps) {
+/** What the count `ran` of an answer grew by in a step. One that went back began anew, as after a restart of the box. */
+const grown =
+  (ran: (answer: Resources) => number | null): Worked =>
+  ({ from, to }) => {
     const [before, after] = [ran(from), ran(to)];
-    // A count that went back began anew, as after a restart of the box.
-    if (before === null || after === null || after < before) continue;
-    worked += after - before;
-    passed += to.at - from.at;
+    return before === null || after === null || after < before ? null : after - before;
+  };
+
+/** How many cores were busy over those of `steps` that say it, never more than there are; null when none does. */
+function busy(steps: readonly Step[], worked: Worked): number | null {
+  let [all, passed] = [0, 0];
+  for (const step of steps) {
+    const ms = worked(step);
+    if (ms === null) continue;
+    all += ms;
+    passed += step.to.at - step.from.at;
   }
-  return passed === 0 ? null : Math.min(worked / passed, steps.at(-1)!.to.host.cores);
+  return passed === 0 ? null : Math.min(all / passed, steps.at(-1)!.to.host.cores);
 }
 
 const share = (part: number, all: number) => (all <= 0 ? 0 : Math.min(1, Math.max(0, part / all)));
-const sum = (numbers: readonly number[]) => numbers.reduce((all, n) => all + n, 0);
+/** All of them together; null when one is not known, as the rest would pass for all, or when there is no list. */
+function sum(numbers: readonly (number | null)[] | undefined): number | null {
+  let all = 0;
+  for (const n of numbers ?? [null]) {
+    if (n === null) return null;
+    all += n;
+  }
+  return all;
+}
 /** The memory of all boxes, never more than the host has in use. */
-const boxesMemory = ({ host, boxes }: Resources) =>
-  boxes === null ? null : Math.min(host.memory.uses, sum(boxes.map(({ use }) => use?.uses ?? 0)));
+function boxesMemory({ host, boxes }: Resources): number | null {
+  const all = sum(boxes?.map(({ use }) => use?.uses ?? null));
+  return all === null ? null : Math.min(host.memory.uses, all);
+}
+/** What the highest of the bars of `amounts` is, in words. */
+function mostOf(amounts: readonly (number | null)[], said: (amount: number) => string): string | null {
+  const known = amounts.filter((amount) => amount !== null);
+  return known.length === 0 ? null : T.most(said(Math.max(...known)));
+}
 
 /** What the bars and the figures are made of: the answers by their bar, and the steps between them. */
 interface Times {
@@ -153,31 +181,30 @@ export function resourcesView(
   };
 }
 
-/** The boxes' part of `all` and everything else, in words; none while one of the two is not known. */
+/** The boxes' part of `all` and everything else, in words; being measured while one of the two takes another answer. */
 function partsOf(all: number | null, boxes: number | null, said: (amount: number) => string): Part[] {
-  if (all === null || boxes === null) return [];
+  const [part, rest] = all === null || boxes === null ? [T.measuring, T.measuring] : [said(boxes), said(all - boxes)];
   return [
-    { word: T.boxes, now: said(boxes) },
-    { word: T.rest, now: said(all - boxes) },
+    { word: T.boxes, now: part },
+    { word: T.rest, now: rest },
   ];
 }
 
 function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
-  const ran: Ran = ({ host }) => host.ran;
-  /** The cores the boxes of the last answer kept busy, each by its own steps; null while Podman names none. */
-  const boxesBusy = (steps: readonly Step[], all: number): number | null => {
-    const names = steps.at(-1)?.to.boxes?.map(({ name }) => name);
-    if (names === undefined) return null;
-    return Math.min(all, sum(names.map((name) => busy(steps, (answer) => useIn(answer, name)?.ran ?? null) ?? 0)));
+  const all = grown(({ host }) => host.ran);
+  /** The boxes' part of it; null for a step in which one of them can't be read, or came. */
+  const boxes: Worked = (step) =>
+    sum(step.to.boxes?.map(({ name }) => grown((answer) => useIn(answer, name)?.ran ?? null)(step)));
+  /** The cores of a time, and the boxes' part of them. */
+  const cores = bars.map(({ steps }) => ({ all: busy(steps, all), boxes: busy(steps, boxes) }));
+  /** A part and what is left of `all` beside it, as shares of `top`; a part not known is drawn in one with the rest. */
+  const bar = (all: number, part: number | null, top: number): Bar => {
+    const own = Math.min(all, part ?? 0);
+    return { boxes: share(own, top), rest: share(all - own, top) };
   };
-  /** A part and what is left of `all` beside it, as shares of `top`. */
-  const bar = (all: number, part: number | null, top: number): Bar => ({
-    boxes: share(part ?? 0, top),
-    rest: share(all - (part ?? 0), top),
-  });
-  const { memory, cores } = last.host;
-  const [memoryOfBoxes, busyNow] = [boxesMemory(last), busy(now, ran)];
-  const busyBoxes = busyNow === null ? null : boxesBusy(now, busyNow);
+  const { memory, cores: there } = last.host;
+  const [busyNow, busyBoxes] = [busy(now, all), busy(now, boxes)];
+  const told = last.boxes !== null && last.boxes.every(({ use }) => use !== null);
   return [
     {
       label: T.memory,
@@ -185,16 +212,23 @@ function hostFigures({ last, bars, now, useIn }: Times): Figure[] {
       bars: bars.map(({ last: at }) =>
         at === undefined ? null : bar(at.host.memory.uses, boxesMemory(at), at.host.memory.all),
       ),
-      parts: partsOf(memory.uses, memoryOfBoxes, T.memoryOnly),
+      most: mostOf(
+        bars.map(({ last: at }) => at?.host.memory.uses ?? null),
+        T.memoryOnly,
+      ),
+      parts: told ? partsOf(memory.uses, boxesMemory(last), T.memoryOnly) : [],
     },
     {
       label: T.processor,
-      now: busyNow === null ? T.measuring : T.ofCores(busyNow, cores),
-      bars: bars.map(({ steps }) => {
-        const all = busy(steps, ran);
-        return all === null ? null : bar(all, boxesBusy(steps, all), cores);
-      }),
-      parts: partsOf(busyNow, busyBoxes, T.cores),
+      now: busyNow === null ? T.measuring : T.ofCores(busyNow, there),
+      bars: cores.map((then) => (then.all === null ? null : bar(then.all, then.boxes, there))),
+      most: mostOf(
+        cores.map((then) => then.all),
+        T.cores,
+      ),
+      parts: told
+        ? partsOf(busyNow, busyNow === null || busyBoxes === null ? null : Math.min(busyNow, busyBoxes), T.cores)
+        : [],
     },
   ];
 }
@@ -205,26 +239,29 @@ function boxViews(
   titles: ReadonlyMap<string, TabProject>,
 ): BoxView[] {
   const read = boxes.map(({ name, use }) => {
-    const ran: Ran = (answer) => useIn(answer, name)?.ran ?? null;
+    const worked = grown((answer) => useIn(answer, name)?.ran ?? null);
     const project = titles.get(name) ?? null;
     return {
       name,
       use,
       title: project?.title ?? called(name),
       project: project?.id ?? null,
-      cores: busy(now, ran),
-      past: bars.map(({ steps }) => busy(steps, ran)),
+      full: use !== null && share(use.uses, use.limit) >= FULL,
+      cores: busy(now, worked),
+      held: bars.map(({ last }) => (last === undefined ? null : useIn(last, name))),
+      past: bars.map(({ steps }) => busy(steps, worked)),
     };
   });
   // One scale for the processors of all boxes, so two can be told apart; one core at least, so an idle box looks idle.
   const top = Math.max(1, ...read.flatMap(({ past }) => past.map((cores) => cores ?? 0)));
   const most = Math.max(0, ...read.map(({ use }) => use?.uses ?? 0));
   return read
-    .map(({ name, use, title, project, cores, past }) => ({
+    .map(({ name, use, title, project, full, cores, held, past }) => ({
       name,
       title,
       project,
-      full: use !== null && share(use.uses, use.limit) >= FULL,
+      full,
+      line: { look: full ? T.full : null, text: leading(use === null ? T.unread : null, "boxes") },
       figures:
         use === null
           ? null
@@ -232,16 +269,20 @@ function boxViews(
               {
                 label: T.memory,
                 now: T.ofMemory(use.uses, use.limit),
-                bars: bars.map(({ last }): Bar => {
-                  const then = last === undefined ? null : useIn(last, name);
-                  return then === null ? null : { boxes: share(then.uses, then.limit), rest: 0 };
-                }),
+                bars: held.map((then): Bar =>
+                  then === null ? null : { boxes: share(then.uses, then.limit), rest: 0 },
+                ),
+                most: mostOf(
+                  held.map((then) => then?.uses ?? null),
+                  T.memoryOnly,
+                ),
                 parts: [],
               },
               {
                 label: T.processor,
                 now: cores === null ? T.measuring : T.cores(cores),
                 bars: past.map((then): Bar => (then === null ? null : { boxes: share(then, top), rest: 0 })),
+                most: mostOf(past, T.cores),
                 parts: [],
               },
             ],

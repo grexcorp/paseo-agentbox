@@ -75,8 +75,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   SDK update or a changed call is compared there; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections page's jumps),
-  `addScreen`, `openScreen`, `addSidebarFooterItem` and `addCommandCenterItem` (the threads screen and the Connections
-  page), and `layout.compact` of a settings screen's props. Two limits
+  `addScreen`, `openScreen`, `addSidebarFooterItem` and `addCommandCenterItem` (the threads screen, the Connections
+  page and the Resources screen, which has no row in the sidebar's footer), and `layout.compact` of a settings screen's props. Two limits
   of Paseo's own components are written in `docs/reference.md` ("Two things there are laid out by Paseo"):
   `SettingsRow` lays out a pill given to it itself, also on a phone, and `SettingsSelect` takes options as plain
   text only, so the Claude accounts tab's project picker shows no account mark. A row that lets a child pill be
@@ -110,7 +110,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
   as of 0.21.6): the action RPC answers at once and runs Podman as a job, since `new` and `renew` take
   minutes; a limit below about 5 s would cut off the boxes list (its Podman run may take 5 s); `useProjects` with `groupBy`
-  (`client/tab-projects.ts`, for the Boxes tab and the Connections page) and
+  (`client/tab-projects.ts`, for the Boxes tab, the Connections page and the Resources screen) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles); `openExternalUrl` (opens a box's preview, after the plugin's own `https:` check, and the docs pages the
   setup's steps lead to); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
@@ -281,7 +281,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   started otherwise, from elsewhere, under a title or with its record reshaped, or a terminal without a command that
   no longer goes through the hook is a finding.
 - **Paseo, Connections page** (`client/connections-*.ts*`, `index.client.tsx`): a screen of Paseo's main window with a
-  row in the sidebar's footer and an entry in the command center. Its curves are drawn in `HtmlFrame` from
+  row in the sidebar's footer and an entry in the command center. Its curves, and the lines of the Resources screen
+  (`client/resources-picture.tsx`), are drawn in `HtmlFrame` from
   `@getpaseo/plugin/client/ui` (`client/connections-frame.tsx`, the only user). The plugin relies on these: the page given
   as `html` is loaded once and gets what `postMessage` of the frame's ref sends, `onLoad` says when it can; without
   `csp` the frame may reach no address; it is drawn transparent; an app without `HtmlFrame` gives `undefined`, and the
@@ -295,7 +296,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`), since anything else would be bundled.
 - **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
-  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
+  runs tabs, the threads screen and the Resources screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
   (on an older Paseo it is `undefined` and the tabs would fail to draw; `paseo-plugin.json` asks for a later one). Its
   props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
   the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It

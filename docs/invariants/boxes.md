@@ -1588,22 +1588,25 @@ The *Resources* screen shows what the host and each running box use, live, and o
 - **When.** The daemon measures only when an app asks (`agentbox.resources`), and never by itself.
   An app asks every 2 seconds, the second time after one, and only while the screen is seen: not from a window in the background, nor while another screen lies over it.
   All windows share one measurement (`RESOURCES_FRESH_MS`).
-  Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, and again after a box action or when a box is gone.
+  Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, whether it answers or fails, and again after a box action or when a box is gone.
 - **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
   A box's memory is what its programs hold, their own and what they share, such as a database's buffers.
   Files the kernel keeps in memory to read them faster don't count, at a box or at the host, as it gives those back by itself.
   The answer holds numbers and box names, nothing of a program, and the daemon keeps none but the last one.
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
   A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
+  Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
 - **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
-  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least.
+  A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, once a busier box comes.
+  A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
 - **States.** A box, or the host, is *Memory nearly full* from nine tenths on.
-  A running box whose numbers can't be read says so.
-  Without a box list the host's numbers still come, and the log says once why.
-- **Names.** A box has its project's title and mark, or the name the *Boxes* tab gives it (`called`).
+  A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
+  While Podman fails, the boxes it named last stand as long as they run.
+  When it never gave a list the host's numbers still come, and a row leads to the *Boxes* tab, which says why there is none.
+- **Names.** A box has its project's title and mark, or the name the *Boxes* tab gives it (`called`), and its quiet line names the tab (L25).
 
 **Test:**
 
@@ -1612,24 +1615,31 @@ The *Resources* screen shows what the host and each running box use, live, and o
   most once per span which boxes run", "B45: nothing is measured while nobody asks", "B45: a box that stopped is gone from
   the next answer, and one that started comes right after an action, also when it ends while Podman answers", "B45: a
   running box whose numbers can't be read has none, and Podman is not asked at each answer for it", "B45: without a box
-  list, or when Podman does not say where the groups stand, the host's numbers still come; the log says it once", "B45: a
+  list, or when Podman does not say where the groups stand, the host's numbers still come; why the groups are missing the
+  log says once", "B45: a Podman that fails, or gives no list, is asked no more often than one that answers", "B45: what
+  Podman said last stands while it fails, so no box goes from the screen that still runs; one that stopped meanwhile
+  does", "B45: each start of the plugin marks its answers, so an app can tell two apart whatever their clocks say", "B45: a
   box that went away while Podman was asked, which ends with an error then, takes the others' numbers from nobody", "B45:
   more running boxes than the answer holds are cut, so it still reads", "B45: a processor time of the kernel is read in
   whole ms, and a file without its number gives nothing", "B45: only a path of a container's own control group counts"
 - in `test/boxes-interface.test.ts`: "B45: through the plugin, what the host and the running boxes use comes from the
   kernel's files; Podman only says which run"
 - in `test/resources.view.test.ts`: "B45: the figures are the last answer's memory and the cores busy between the last
-  two; until a second answer the processor is being measured", "B45: a processor time that went back, as after a restart,
-  and a time nobody looked at say nothing, never a wrong number", "B45: the answers held are those of the bars, each once;
-  a clock of the daemon that began anew begins them anew", "B45: a bar stands for its time whatever comes after it: as
-  time goes on the bars only move to the left", "B45: whatever is measured, a bar is never higher than its place, the
-  boxes' part never more than the whole, and every text is a number", "B45: the processors of all boxes share one scale,
-  so a higher bar is a busier box; an idle box looks idle", "B45: the boxes stand by title, each with its project's mark;
-  a folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as
-  in the Boxes tab", "B45: from nine tenths of its memory on a box, and the host, is nearly full", "B45: more memory is a
-  thicker line, more work faster dots, and those of an idle box stand", "B45: beside the host stands a column of boxes from
-  640 px on, one at each side from 1040; one box stands at the right, and larger text needs more room", "B45: every line
-  runs from the host's card to its box, and its dots away from the host at either side", "B45: the view is worked out in
-  time that grows as the running boxes do: 100 and 1000 of them, in answers of three minutes"
+  two; until a second answer the processor is being measured", "B45: what a box used that can't be read, or was not there
+  before, is never counted as nothing or as everything else's", "B45: beside the figure stands, for a screen reader, what
+  the highest bar is", "B45: a processor time that went back, as after a restart, and a time nobody looked at say nothing,
+  never a wrong number", "B45: the answers held are those of the bars, each once; those of another start of the plugin
+  begin them anew", "B45: a bar stands for its time whatever comes after it: as time goes on the bars only move to the
+  left", "B45: whatever is measured, a bar is never higher than its place, the boxes' part never more than the whole, and
+  every text is a number", "B45: the processors of all boxes share one scale, so a higher bar is a busier box, also one of
+  before once a busier one comes; an idle box looks idle", "B45: the boxes stand by title, each with its project's mark; a
+  folder name of two projects is neither's, a box without a project keeps its own name, and the shared one is called as in
+  the Boxes tab", "B45, L25: a box's quiet line says what asks for a look and names the tab a press opens", "B45: from nine
+  tenths of its memory on a box, and the host, is nearly full", "B45: more memory is a thicker line, more work faster dots,
+  and those of an idle box stand", "B45: beside the host stands a column of boxes from 640 px on, one at each side from
+  1040; one box stands at the right, and larger text needs more room", "B45: every line runs from the host's card to its
+  box, and its dots away from the host at either side", "B45: the view is worked out in time that grows as the running
+  boxes do: 100 and 1000 of them, in answers of three minutes", "B45: the explanation's numbers are those of the bars, and
+  it promises no log line that may not be there"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"

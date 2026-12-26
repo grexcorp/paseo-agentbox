@@ -28,14 +28,18 @@ export const RESOURCES_TEXTS = {
   full: "Memory nearly full",
   unread: "Can't be read right now",
   noBoxes: "No box is running",
-  noList: { title: "Boxes not shown", why: "Podman doesn't say which boxes run; the plugin log says why" },
-  failed: "The numbers can't be read right now. The plugin log says why.",
+  noList: { title: "Boxes not shown", why: "Podman gives no box list; the Boxes tab says why" },
+  failed: "The numbers can't be read right now. This page goes on asking for them.",
+  /** For a screen reader, after a figure: what its bars show. */
+  most: (amount: string) => `Highest bar: ${amount}`,
   about: {
     label: "How to Read This",
+    what: "What this host and each running box use, live. A press on a box opens the Boxes tab.",
     memory: "What the programs hold. A box's bars reach the top at its limit, the host's when nothing is left.",
     processor: "How many cores are busy. The bars of all boxes share one scale, so a higher one is a busier box.",
     lines: "A thicker line is more memory, faster dots are more work for the processor.",
-    time: "Each bar is 6 seconds, all of them the last 3 minutes. Nothing is measured while this page is closed.",
+    time: (barMs: number, bars: number) =>
+      `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page is closed.`,
     line: "A line",
     bars: "The bars",
   },

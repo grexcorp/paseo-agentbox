@@ -169,9 +169,10 @@ never named by a setting:
 When Podman fails, the daemon log gives its exit code and its own reason, such as `box list: exit 125: no space left on
 device`; a list that keeps failing for the same reason says it once.
 
-While someone looks at the [*Resources* screen](reference.md#the-resources-screen), the list is read at most every 15
-seconds too, and with it, by `podman container inspect` in the same way, where the kernel counts what each running box
-uses.
+While someone looks at the [*Resources* screen](reference.md#the-resources-screen), the list is read every 15 seconds
+too, and once more after a box action or when a box is gone. With it `podman container inspect`, run in the same way, says
+where the kernel counts what each running box uses. When a box stops in that moment Podman ends with an error, and what it
+says of the others counts all the same.
 
 **What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
 gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One

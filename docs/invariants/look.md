@@ -228,8 +228,8 @@ the title after a dot (*Clients · 4*), in the title's own quiet text.
 
 ### L9
 
-A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs
-and the threads screen that names a project: Connections' list and the lists of its picture, Boxes' rows, the Claude
+A project's mark stands before its name in every list of the Boxes, Claude accounts, Connections and Scheduled runs tabs,
+the threads screen and Resources that names a project: Connections' list and the lists of its picture, the rows of Boxes and Resources, the Claude
 accounts tab's projects (also those its one row for all the others opens) and Agent Vault's projects (rows of the one
 list, L26), and what a row of Scheduled runs opens (`ProjectName`, `client/visuals.tsx`).
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the

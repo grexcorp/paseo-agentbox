@@ -32,7 +32,13 @@ const params = propertyOptions({ seed: 20261227, numRuns: 200 });
 type Use = Partial<NonNullable<ResourceBox["use"]>> | null;
 
 /** An answer at `at` ms: a host of 64 GB and 16 cores, and the boxes given, each of 6 GB unless it says so. */
-const answer = (at: number, host: { uses?: number; ran?: number }, boxes: Record<string, Use> | null): Resources => ({
+const answer = (
+  at: number,
+  host: { uses?: number; ran?: number },
+  boxes: Record<string, Use> | null,
+  start = 1,
+): Resources => ({
+  start,
   at,
   host: { memory: { uses: host.uses ?? 20 * GB, all: 64 * GB }, cores: 16, ran: host.ran ?? 0 },
   boxes:
@@ -49,6 +55,8 @@ const view = (answers: readonly Resources[], titles: Record<string, string> = {}
   resourcesView(answers, boxTitles(projects(titles)))!;
 const boxOf = (shown: ReturnType<typeof view>, name: string) => shown.boxes!.find((box) => box.name === name)!;
 const now = (figures: readonly { now: string }[] | null) => figures?.map((figure) => figure.now);
+const parts = (shown: ReturnType<typeof view>) =>
+  shown.host.figures.map((figure) => figure.parts.map((part) => [part.word, part.now]));
 
 test("B45: the figures are the last answer's memory and the cores busy between the last two; until a second answer the processor is being measured", () => {
   assert.equal(resourcesView([], new Map()), null);
@@ -60,19 +68,50 @@ test("B45: the figures are the last answer's memory and the cores busy between t
   const two = view([first, answer(12_000, { ran: 106_400, uses: 21.44 * GB }, { a: { uses: 2.2 * GB, ran: 6_000 } })]);
   assert.deepEqual(now(two.host.figures), ["21.4 of 64 GB", "3.2 of 16 cores"]);
   assert.deepEqual(now(boxOf(two, "a").figures), ["2.2 of 6 GB", "0.5 cores"]);
-  assert.deepEqual(
-    two.host.figures.map((figure) => figure.parts.map((part) => [part.word, part.now])),
-    [
-      [
-        [T.boxes, "2.2 GB"],
-        [T.rest, "19.2 GB"],
-      ],
-      [
-        [T.boxes, "0.5 cores"],
-        [T.rest, "2.7 cores"],
-      ],
-    ],
-  );
+  const memory = (boxes: string, rest: string) => [
+    [T.boxes, boxes],
+    [T.rest, rest],
+  ];
+  assert.deepEqual(parts(two), [memory("2.2 GB", "19.2 GB"), memory("0.5 cores", "2.7 cores")]);
+  // Two answers are needed for the parts too; their lines stand from the first on, so nothing jumps.
+  assert.deepEqual(parts(one), [memory("2.1 GB", "17.9 GB"), memory(T.measuring, T.measuring)]);
+});
+
+test("B45: what a box used that can't be read, or was not there before, is never counted as nothing or as everything else's", () => {
+  const read = { a: { uses: GB, ran: 0 } };
+  const unread = view([answer(0, {}, { ...read, b: null }), answer(2_000, { ran: 8_000 }, { ...read, b: null })]);
+  assert.deepEqual(parts(unread), [[], []]);
+  assert.deepEqual(now(unread.host.figures), ["20.0 of 64 GB", "4.0 of 16 cores"], "the whole is known");
+  assert.deepEqual(parts(view([answer(0, {}, { b: null })])), [[], []], "the only box");
+  // A box that came: how long it runs already is not known, so neither is its part of the time before.
+  const came = view([
+    answer(0, { ran: 0 }, read),
+    answer(2_000, { ran: 8_000 }, { ...read, c: { uses: GB, ran: 9_000 } }),
+  ]);
+  assert.deepEqual(parts(came)[1], [
+    [T.boxes, T.measuring],
+    [T.rest, T.measuring],
+  ]);
+  // A box that stopped counts up to the answer it was in last.
+  const steps = [
+    answer(BAR_MS, {}, { a: { ran: 0 }, b: { ran: 0 } }),
+    answer(BAR_MS + 2_000, { ran: 2_000 }, { a: { ran: 0 }, b: { ran: 2_000 } }),
+    answer(BAR_MS + 4_000, { ran: 2_000 }, { a: { ran: 0 } }),
+  ];
+  assert.deepEqual(view(steps).host.figures[1]!.bars.at(-1), { boxes: 1 / 32, rest: 0 });
+});
+
+test("B45: beside the figure stands, for a screen reader, what the highest bar is", () => {
+  const steps = [
+    answer(0, { ran: 0, uses: 30 * GB }, { a: { ran: 0, uses: 3 * GB } }),
+    answer(BAR_MS - 1, { ran: 8 * (BAR_MS - 1), uses: 30 * GB }, { a: { ran: 2 * (BAR_MS - 1), uses: 3 * GB } }),
+    answer(2 * BAR_MS - 1, { ran: 9 * BAR_MS, uses: 20 * GB }, { a: { ran: 2 * BAR_MS, uses: GB } }),
+  ];
+  const shown = view(steps);
+  const most = (figures: readonly { most: string | null }[] | null) => figures?.map((figure) => figure.most);
+  assert.deepEqual(most(shown.host.figures), ["Highest bar: 30.0 GB", "Highest bar: 8.0 cores"]);
+  assert.deepEqual(most(boxOf(shown, "a").figures), ["Highest bar: 3.0 GB", "Highest bar: 2.0 cores"]);
+  assert.deepEqual(most(view(steps.slice(0, 1)).host.figures), ["Highest bar: 30.0 GB", null]);
 });
 
 test("B45: a processor time that went back, as after a restart, and a time nobody looked at say nothing, never a wrong number", () => {
@@ -91,12 +130,13 @@ test("B45: a processor time that went back, as after a restart, and a time nobod
   for (const name of ["b", "c"]) assert.equal(boxOf(came, name).figures![1]!.now, T.measuring);
 });
 
-test("B45: the answers held are those of the bars, each once; a clock of the daemon that began anew begins them anew", () => {
+test("B45: the answers held are those of the bars, each once; those of another start of the plugin begin them anew", () => {
   let held: readonly Resources[] = [];
   for (let at = 5_000; at < 600_000; at += 2_000) held = withAnswer(held, answer(at, {}, {}));
   assert.ok(held.length <= ((BARS + 1) * BAR_MS) / 2_000 + 1, `${held.length}`);
   assert.equal(withAnswer(held, held.at(-1)!), held, "windows that ask at once get the same answer");
-  assert.deepEqual(withAnswer(held, answer(10, {}, {})), [answer(10, {}, {})]);
+  // The plugin began anew; its clock may stand anywhere, so its number says it.
+  for (const at of [10, 600_500]) assert.deepEqual(withAnswer(held, answer(at, {}, {}, 2)), [answer(at, {}, {}, 2)]);
   assert.deepEqual([resourcesPace(0), resourcesPace(1), resourcesPace(2)], [1_000, 2_000 / 2, 2_000]);
 });
 
@@ -146,7 +186,8 @@ test("B45: whatever is measured, a bar is never higher than its place, the boxes
       for (const { now: said, bars, parts } of figures) {
         const amount = /^\d+\.\d( of \d+(\.\d)?)? (GB|cores)$/;
         assert.ok(said === T.measuring || amount.test(said), said);
-        for (const part of parts) assert.match(part.now, /^\d+\.\d (GB|cores)$/);
+        for (const part of parts)
+          assert.ok(part.now === T.measuring || /^\d+\.\d (GB|cores)$/.test(part.now), part.now);
         for (const bar of bars)
           if (bar !== null) {
             assert.ok(bar.boxes >= 0 && bar.rest >= 0 && bar.boxes + bar.rest <= 1 + 1e-9, JSON.stringify(bar));
@@ -159,7 +200,13 @@ test("B45: whatever is measured, a bar is never higher than its place, the boxes
   );
 });
 
-test("B45: the processors of all boxes share one scale, so a higher bar is a busier box; an idle box looks idle", () => {
+test("B45: the processors of all boxes share one scale, so a higher bar is a busier box, also one of before once a busier one comes; an idle box looks idle", () => {
+  const steady = [0, 1, 2].map((i) => answer(i * BAR_MS, {}, { a: { ran: i * BAR_MS }, b: { ran: 0 } }));
+  const heights = (answers: readonly Resources[]) =>
+    boxOf(view(answers), "a").figures![1]!.bars.map((bar) => bar?.boxes);
+  assert.deepEqual(heights(steady).slice(-2), [1, 1]);
+  const busier = answer(3 * BAR_MS, {}, { a: { ran: 3 * BAR_MS }, b: { ran: 4 * BAR_MS } });
+  assert.deepEqual(heights([...steady, busier]).slice(-3), [1 / 4, 1 / 4, 1 / 4]);
   const last = view([
     answer(0, {}, { busy: { ran: 0 }, half: { ran: 0 }, idle: { ran: 0 } }),
     answer(2_000, { ran: 32_000 }, { busy: { ran: 8_000 }, half: { ran: 4_000 }, idle: { ran: 20 } }),
@@ -191,6 +238,18 @@ test("B45: the boxes stand by title, each with its project's mark; a folder name
     view([answer(0, {}, null)]).host.figures[0]!.parts,
     [],
     "without the boxes nothing is said of their part",
+  );
+});
+
+test("B45, L25: a box's quiet line says what asks for a look and names the tab a press opens", () => {
+  const shown = view([answer(0, {}, { a: {}, b: { uses: 5.9 * GB }, c: null })]);
+  assert.deepEqual(
+    ["a", "b", "c"].map((name) => boxOf(shown, name).line),
+    [
+      { look: null, text: "Open in Boxes" },
+      { look: T.full, text: "Open in Boxes" },
+      { look: null, text: `${T.unread} · Open in Boxes` },
+    ],
   );
 });
 
@@ -260,6 +319,16 @@ test("B45: the view is worked out in time that grows as the running boxes do: 10
   linearOnLongList("the view of the running boxes", "boxes", { at: [100, 1_000], ceilingMs: 700 }, many, (answers) =>
     resourcesView(answers, new Map()),
   );
+});
+
+test("B45: the explanation's numbers are those of the bars, and it promises no log line that may not be there", () => {
+  assert.equal(
+    T.about.time(BAR_MS, BARS),
+    "Each bar is 6 seconds, all of them the last 3 minutes. Nothing is measured while this page is closed.",
+  );
+  // Without Podman on the PATH the log says nothing on purpose; the Boxes tab does.
+  assert.doesNotMatch(JSON.stringify([T.noList, T.failed]), /\blog\b/);
+  assert.match(T.noList.why, /\bBoxes tab\b/);
 });
 
 test("L27: what the Resources screen says in a row is short: a title of at most 40 characters, a quiet line of at most 80 without a full stop", () => {

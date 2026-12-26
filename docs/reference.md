@@ -285,7 +285,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
-[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. In
+[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. Below them a row
+leads to the [Resources screen](#the-resources-screen), and the settings of the boxes stand at the end. In
 box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
 (`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
@@ -442,7 +443,8 @@ the *Boxes* tab.
 - **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured or kept
   otherwise, so the bars begin anew each time it is opened.
 
-A box or a host from nine tenths of its memory on says *Memory nearly full*. What the numbers come from and who can read them:
+A box or a host from nine tenths of its memory on says *Memory nearly full*. While Podman fails, the boxes it named last
+stay as long as they run. What the numbers come from and who can read them:
 [Security](security.md#box-overview-and-actions).
 
 ## The Connections page
@@ -555,8 +557,8 @@ state as "no accounts" or "no services".
 
 ### Project icons
 
-In every list of the Boxes tab, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
-page's list, its card in the middle and the lists beside it, and the Boxes tab's rows), its icon stands before
+In every list of the Boxes tab, the Resources screen, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
+page's list, its card in the middle and the lists beside it, and the rows of the Boxes tab and the Resources screen), its icon stands before
 its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
 while it has none. A row of the Scheduled runs tab starts with the icon of its schedule's project, a row of the threads
 screen with that of the project its agent works in. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own

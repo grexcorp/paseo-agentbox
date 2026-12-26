@@ -8,16 +8,20 @@ import { Words } from "./words";
 
 /**
  * How much of something is used, now and over the last minutes: its name, the figure in words, and thin bars from old to
- * new. The words say how it stands, so the bars are not read out. Where a bar has two parts, what each is now stands under
- * them beside its colour.
+ * new. A screen reader hears the figure and what the highest bar is. Where a bar has two parts, what each is now stands
+ * under them beside its colour.
  */
 export function UseFigure({ figure, full, theme }: { figure: Figure; full: boolean; theme: PluginTheme }) {
-  const { label, now, bars, parts } = figure;
+  const { label, now, bars, most, parts } = figure;
   const { px } = typeScale(theme.fontSize);
   const { colors } = theme;
   const quiet = quietTextColor(colors);
   const [boxes, rest] = [meterColor(full ? "warning" : "ok", colors), meterColor("default", colors)];
-  const said = [`${label}: ${now}`, ...parts.map((part) => `${part.word}: ${part.now}`)].join(". ");
+  const said = [
+    `${label}: ${now}`,
+    ...(most === null ? [] : [most]),
+    ...parts.map((part) => `${part.word}: ${part.now}`),
+  ].join(". ");
   return (
     <View accessible accessibilityLabel={said} style={{ flex: 1, gap: SPACE.xs }}>
       <Words theme={theme} size="small" line="small" style={{ color: quiet }}>

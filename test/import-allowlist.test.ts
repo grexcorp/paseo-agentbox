@@ -1132,6 +1132,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/resources-read.ts": ["useResources"],
     "client/resources-texts.ts": ["RESOURCES_TEXTS"],
     "client/resources-view.ts": [
+      "BARS",
+      "BAR_MS",
       "BoxView",
       "Figure",
       "ResourcesPlace",

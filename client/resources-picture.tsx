@@ -26,7 +26,7 @@ interface PictureProps {
   place: ResourcesPlace;
   refs: ProjectRefs;
   theme: PluginTheme;
-  /** A press on a box. */
+  /** A press on a box, or on why there is none. */
   onBox(): void;
 }
 
@@ -38,9 +38,9 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
     key: box.name,
     lead: box.project === null ? { icon: "Box" } : { project: box.project, refs },
     title: box.title,
-    line: box.figures === null ? { text: T.unread } : box.full ? { look: T.full } : null,
+    line: box.line,
     below: box.figures === null ? null : <Figures figures={box.figures} full={box.full} beside theme={theme} />,
-    spot: lines ? <Spot mark={mark(box.name)} /> : undefined,
+    spot: lines ? <Spot mark={mark(spotOf(box.name))} /> : undefined,
     go: onBox,
   });
   const list = (boxes: readonly BoxView[]) => <List rows={boxes.map(boxRow)} lines="strong" theme={theme} />;
@@ -64,7 +64,7 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
   );
   const none =
     view.boxes === null
-      ? { key: "none", title: T.noList.title, line: { look: T.noList.why } }
+      ? { key: "none", title: T.noList.title, line: { look: T.noList.why }, go: onBox }
       : view.boxes.length === 0
         ? { key: "none", title: T.noBoxes }
         : null;
@@ -79,7 +79,7 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
   const { left, right } = inSides(view.boxes!, place.sides);
   const ends = (side: End["side"], boxes: readonly BoxView[]): End[] =>
     boxes.flatMap(({ name, full, stream }) => {
-      const at = spots[name];
+      const at = spots[spotOf(name)];
       if (at === undefined) return [];
       return [
         {
@@ -121,8 +121,9 @@ const lineColor = (full: boolean, colors: PluginTheme["colors"]): string =>
 /** The most boxes of a column the host stands halfway up of. */
 const LONG = 4;
 
-/** The host's card among the marked views; no box has a name with a space. */
-const HOST = "the host";
+/** The host's card among the marked views, and a box: named apart, also from what every object has (`constructor`). */
+const HOST = "host";
+const spotOf = (box: string) => `box:${box}`;
 
 function Figures({
   figures,
