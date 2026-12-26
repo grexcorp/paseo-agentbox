@@ -129,12 +129,14 @@ type Dialog =
 /** What the tab shows, read again together (the head's Check Again, and the setup's Try Again). */
 const BOXES_TAB_KEYS = [BOXES_KEY, SETUP_KEY, STATUS_KEY, CLAUDE_STATUS_KEY];
 
-/** Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes. */
+/**
+ * Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes.
+ * Not the rare and longest ones that force a box (B47): a list makes room for its rows' own words anyway, and always
+ * counted they would leave every row's quiet line less of a phone's width.
+ */
 const ROW_BUTTONS = [
   { label: BOX_TEXTS.start },
   { label: BOX_TEXTS.restart },
-  { label: BOX_TEXTS.force.stop },
-  { label: BOX_TEXTS.force.restart },
   { label: BOX_TEXTS.update },
   { label: BOX_TEXTS.create },
   { label: BOX_TEXTS.createAsk },
