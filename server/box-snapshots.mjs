@@ -59,7 +59,8 @@ const MADE_AGAIN = new Set([
   ".turbo",
 ]);
 const CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55";
-const WORKTREE = /^[A-Za-z0-9._-]{1,128}$/;
+/** The worktrees taken in, by name; `snapshotGroup` in shared/box-snapshots.ts takes the same. */
+const WORKTREE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 
 /** Why nothing was done; the store and the box's folders are as before. */
 class Refused extends Error {
@@ -400,8 +401,8 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const groups = new Map([...groupsNow()].map(([name, group]) => [name, { ...group, entries: walk(group) }]));
     const listed = () => new Map([...groups].map(([name, { entries }]) => [name, entries]));
     let [added, looked] = [0, 0];
-    /** The pieces that did not fit, by their size, once one did not: then the rest is only counted. */
-    let over = null;
+    /** The pieces that did not fit, by their size, once one did not, or the limit was set lower: the rest is only counted. */
+    let over = used > request.limit ? new Map() : null;
     const put = (hash, bytes) => {
       if (have.has(hash) || over?.has(hash)) return;
       const packed = gzipSync(bytes, { level: 1 });
@@ -581,7 +582,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
       const again = write.filter((path) => !now.has(path)).length;
       groups.push({ name, back: write.length - again + modes.length, gone: remove.length, again, stays: stays.length });
     }
-    return { compared: id, groups };
+    return { groups };
   }
 
   /** Brings the groups `names` back to the snapshot `id`, once there is one of how they are right before: none, no change. */
@@ -599,7 +600,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
       restoreGroup(place, entries, kept, done);
     }
     sync();
-    return { restored: id, saved, ...done };
+    return { saved, done };
   }
 
   function restoreGroup(place, then, kept, done) {

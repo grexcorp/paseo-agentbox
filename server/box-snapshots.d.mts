@@ -6,8 +6,8 @@ export interface SnapshotPlace {
   /** Only these folders of it, and of them only what is missing comes back. */
   only?: readonly string[];
 }
-export type SnapshotRequest = {
-  places: readonly SnapshotPlace[];
+/** What a run may take, and how many snapshots there may be. */
+export interface SnapshotBounds {
   /** The most ms it may take; bringing one back goes through once there is one of how it is right before. */
   limitMs: number;
   /** The most entries a snapshot may hold, and the most bytes of one file in it. */
@@ -26,13 +26,14 @@ export type SnapshotRequest = {
   days: number;
   /** How many automatic ones never go to make room. */
   floor: number;
-} & (
+}
+export type SnapshotAsk =
   | { does: "read" }
   | { does: "take"; why: "own" | "auto" | "restore" }
   | { does: "compare"; id: string }
   | { does: "remove"; ids: readonly string[] }
-  | { does: "restore"; id: string; groups: readonly string[] }
-);
+  | { does: "restore"; id: string; groups: readonly string[] };
+export type SnapshotRequest = { places: readonly SnapshotPlace[] } & SnapshotBounds & SnapshotAsk;
 export function boxSnapshots(
   request: SnapshotRequest,
   world: { store: string; now: () => number; free: () => number; sync: () => void },

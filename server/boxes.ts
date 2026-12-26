@@ -6,8 +6,16 @@ import { join } from "node:path";
 import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
+import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxImage } from "./box-image";
-import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
+import {
+  CREATE_IMAGE_FAILED,
+  CREATE_NOT_ALLOWED,
+  creationMark,
+  markMissing,
+  networkLost,
+  sessionHolds,
+} from "./box-lock";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
@@ -47,6 +55,7 @@ export {
 } from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
 export type { BoxImage } from "./box-image";
+export type { SnapshotSettings } from "./snapshots";
 export {
   BOX_HOME,
   BOX_USER,
@@ -72,6 +81,8 @@ export interface BoxesOptions {
   previews?: (() => Promise<number>) | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
+  /** Whether snapshots are taken by themselves and what they may take, as saved now; null while that can't be read. */
+  snapshots?: (() => Promise<SnapshotSettings | null>) | undefined;
   /** Ends the app's background fetch in a box, right before *Set Up Again* swaps it (`AppGit.endBackground`). */
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Asks npm for the newest tools (B42); without, npm is never asked. */
@@ -134,6 +145,8 @@ export class Boxes {
   readonly command: BoxCommand;
   /** The box image's line and build; the setup checklist reads it. */
   readonly image: BoxImage;
+  /** The boxes' snapshots (B46). */
+  readonly snapshots: BoxSnapshots;
   private readonly tools: NewestTools | undefined;
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
@@ -165,8 +178,18 @@ export class Boxes {
       caFile,
       previews,
       endBackground: options.endBackground,
+      dropSnapshots: (name, drop) => this.snapshots.drop(name, drop),
       log,
       own,
+    });
+    this.snapshots = new BoxSnapshots({
+      command,
+      folders: (name) => this.builtIn.snapshotFolders(name),
+      inUse: () => this.inUse(),
+      settings: options.snapshots ?? (async () => null),
+      lifetime,
+      log,
+      ...timing,
     });
     this.actions = new BoxActions({
       command,
@@ -266,6 +289,7 @@ export class Boxes {
     await this.weekly.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
+    await this.snapshots.settled();
     // What the ended actions left to the queue; boxes it updates next are not waited for.
     await this.updates.settled();
     // Last: an ended action has the old images go.
@@ -283,6 +307,14 @@ export class Boxes {
       !(await this.builtIn.hasRecord(name)) ||
       (await creationMark(boxStateFolder(this.options.data, name))) === "missing"
     );
+  }
+
+  /** The boxes that run and that a session holds now; none without a list. Never throws. */
+  private async inUse(): Promise<string[]> {
+    const { boxes } = await this.source.read();
+    const running = boxes.filter((box) => box.state === "running").map((box) => box.name);
+    const held = await Promise.all(running.map((name) => sessionHolds(boxStateFolder(this.options.data, name))));
+    return running.filter((_, i) => held[i]?.kind === "inUse");
   }
 
   /** Whether box `name` runs now, by the box list; false also when there is no list. */
@@ -425,6 +457,8 @@ export class Boxes {
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
+    // An agent goes to work: a snapshot of how it finds the box, when they are taken by themselves. The start never waits.
+    if (folder !== null && !start.forFile) this.snapshots.begun(box);
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
   }
 }

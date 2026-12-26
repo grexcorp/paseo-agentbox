@@ -213,6 +213,7 @@ export const PODMAN_STEP_REFUSED = {
   setAside: "Podman refused to set the old box aside",
   bringBack: "Podman refused to bring the old box back",
   removeHome: "Podman refused to remove the box home",
+  removeSnapshots: "Podman refused to remove the snapshots",
   run: "Podman refused to run the box",
   caCopy: "Podman refused to copy the proxy's CA",
   rulesCopy: "Podman refused to copy the agent rules",

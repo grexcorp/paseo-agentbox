@@ -99,7 +99,10 @@ function box() {
     options,
     store,
     text: (path: string) => readFileSync(at(path), "utf8"),
-    restore: (id: string, groups: string[] = ["project"]) => ask({ does: "restore", id, groups }),
+    restore: (id: string, groups: string[] = ["project"]): Answer => {
+      const answer = ask({ does: "restore", id, groups });
+      return { ...answer, ...answer.done };
+    },
     parts: () => readdirSync(join(store, "parts"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()),
   };
 }
@@ -357,6 +360,13 @@ test("B46: at the limit the oldest automatic ones make room, but the newest 3 an
   const refused = b.ask({ does: "take", why: "auto" });
   assert.deepEqual([refused.ok, refused.why, refused.used, refused.shots.length], [false, "full", used, 5]);
   assert.ok(used <= b.options.limit);
+  // A limit set lower counts from the next one on, also for one that takes nothing by itself.
+  for (let i = 0; i < 4; i++) rmSync(b.at(`project/more-${i}.bin`));
+  for (const name of ["a", "b"]) rmSync(b.at(`project/${name}.bin`));
+  b.options.limit = 8.5 * MB;
+  const less = b.ask({ does: "take", why: "auto" });
+  assert.deepEqual([less.ok, less.shots.length], [true, 5]);
+  assert.ok(less.used <= b.options.limit, `${less.used}`);
 });
 
 test("B46: bringing one back begins with one of how it is now, for which the one asked for never makes room, and then goes through whatever its limits", () => {
