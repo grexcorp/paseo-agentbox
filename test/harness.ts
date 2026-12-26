@@ -412,13 +412,18 @@ export function openRequest(over: Record<string, unknown> = {}) {
  * open answered (`agent.open.before`), and is over once the plugin ends it or `end` does. Never keeps a test alive.
  */
 export async function agentProcess(opened: Record<string, unknown>) {
+  const process = startsProcess(opened);
+  return Object.assign(process, await process.answered);
+}
+
+/** As `agentProcess`, before the plugin has answered. */
+export function startsProcess(opened: Record<string, unknown>) {
   const wrap = opened.wrap as string[];
   const socket = connect(nth(wrap, wrap.indexOf("--ask") + 1)).setEncoding("utf8");
   socket.unref();
   socket.on("error", () => undefined);
-  const process = { over: false, end: () => void socket.destroy() };
-  socket.on("close", () => (process.over = true));
-  const answer = await new Promise<{ env?: Record<string, string>; refused?: string }>((resolve, reject) => {
+  const over = new Promise<void>((resolve) => socket.on("close", () => setImmediate(resolve)));
+  const answered = new Promise<{ env?: Record<string, string>; refused?: string }>((resolve, reject) => {
     socket.once("close", () => reject(new Error("no answer")));
     socket.on("data", (lines: string) => {
       for (const line of lines.trim().split("\n")) {
@@ -429,7 +434,18 @@ export async function agentProcess(opened: Record<string, unknown>) {
     });
     socket.write(`${JSON.stringify({ ticket: (opened.env as Record<string, string>)[TICKET_ENV] })}\n`);
   });
-  return Object.assign(process, answer);
+  answered.catch(() => undefined);
+  const process = {
+    over: false,
+    answered,
+    /** Ends it, and resolves once the plugin has seen that too: its side closes first. */
+    end: () => {
+      socket.end();
+      return over;
+    },
+  };
+  void over.then(() => (process.over = true));
+  return process;
 }
 
 /** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */

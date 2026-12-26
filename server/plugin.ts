@@ -399,8 +399,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The starts of an open agent's process that Paseo makes without a hook (server/agent-starts.ts).
   const agentStarts = new AgentStarts({
     lifetime: stop,
-    folder: data.dir,
-    ended: (agentId) => manager.untrackAgent(agentId),
+    data,
+    ended: (agentId, by) => manager.untrackAgent(agentId, by),
     log,
   });
   // Every start of the three launch hooks, prepared in one order (server/launches.ts); the own starter of the built-in

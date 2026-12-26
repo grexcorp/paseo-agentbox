@@ -2,10 +2,10 @@
 // wrap, with a stand-in for Claude Code and one for Podman, whose box is this machine. See B255.
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
-import { STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
@@ -195,6 +195,33 @@ test("S13: a later start has exactly today's variables: more services, or none a
   for (const start of shop.starts()) assert.equal(start.env[TICKET_ENV], undefined);
 });
 
+test("S13: after the plugin was loaded again a chat's next process starts as before, also when its last one had ended", async () => {
+  const paseo = plugin({ defaultServices: [] });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  await endProcess(shop);
+  await paseo.stop();
+  paseo.run();
+  // What Paseo does before a chat's next message then; it opens the chat anew only where the variables differ, and
+  // never once its process has ended.
+  const again = await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project, reason: "refresh" }),
+  });
+  const { XDG_RUNTIME_DIR: _, ...opened } = shop.env;
+  assert.deepEqual(again.env, opened, "nothing makes Paseo read the whole conversation anew");
+  paseo.h.setSettings({ defaultServices: ["mail"] });
+  await shop.say("are you there?");
+  assert.deepEqual(shop.failures, []);
+  assert.deepEqual(shop.sessionOf(1)?.services, ["mail"]);
+  // Another agent's ticket differs, and none can be told from the agent's ID.
+  const other = await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a2", provider: "claude", cwd: paseo.project }),
+  });
+  assert.notEqual(other.env[TICKET_ENV], shop.env[TICKET_ENV]);
+  const key = join(paseo.h.dir, "data", STARTS_KEY);
+  assert.equal(statSync(key).mode & 0o777, 0o600);
+});
+
 test("S13: a start the plugin refuses, does not know or does not answer starts nothing, with a sentence that says so", async () => {
   const paseo = plugin({ onFailure: "block" });
   const shop = await chat(paseo);
@@ -211,7 +238,7 @@ test("S13: a start the plugin refuses, does not know or does not answer starts n
   await endProcess(shop);
   assert.match(await said(), /Agentbox: Infisical refused .*mock outage/);
   mock.failAll = null;
-  // The plugin is loaded again: its tickets are new, and Paseo opens the chat anew before its next message.
+  // The plugin is loaded again and has not seen the chat yet.
   await paseo.stop();
   const next = paseo.run();
   await paseo.h.runHook("agent.open.before", {

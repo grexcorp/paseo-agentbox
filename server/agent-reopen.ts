@@ -25,11 +25,13 @@ type AgentSnapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agent
 /**
  * Whether anything of the agent itself runs, waits for an answer or comes next, as Paseo's snapshot of it says. Its
  * heartbeats belong to Paseo's daemon and outlive a reload. What it does not name are subagents that run on after the
- * chat's turn (`rests`).
+ * chat's turn (`rests`). A background agent always counts as working: Paseo leaves it out of its workspace's state, so
+ * nothing would tell of them. Paseo's own look after idle agents, which knows them, ends its process after an hour.
  */
 export function busy(agent: AgentSnapshot): boolean {
   const { backgroundWork: work } = agent;
   return (
+    agent.background === true ||
     (agent.status !== "idle" && agent.status !== "error") ||
     Boolean(agent.activeTurn) ||
     agent.nextTurnPending === true ||

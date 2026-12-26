@@ -1,6 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
+import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import type { Registrar, Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
@@ -17,27 +19,40 @@ import { serveAt } from "./unix-socket";
  * environment, which the starter passes to nothing. It keeps the connection while the process runs, which tells who
  * has one, and lets the plugin end a process at rest (`end`): Paseo's next message to the chat starts another.
  *
+ * A ticket is made of the agent's ID with a key kept in the data folder, so it stays the same when the plugin is loaded
+ * again. Paseo then runs the open once more before the chat's next message, and that alone makes the ticket known. With
+ * another ticket each chat's variables would differ, and Paseo would reload every one; a chat whose Claude process has
+ * ended it never reloads, so that one's starts would be refused for good.
+ *
  * Each side sends lines of JSON: the starter `{ ticket }`, the plugin `{ env }` or `{ refused }`, and later `{ end }`.
  */
 
 /** The socket's name in the plugin's data folder, which no box mounts. */
 export const STARTS_SOCKET = "starts.sock";
+/** The key of the tickets, beside it. */
+export const STARTS_KEY = "starts.key";
 /** The longest an answer takes. The starter waits a little longer (`ASK_MS` in server/own-starter.ts). */
 export const ANSWER_MS = 30_000;
 /** How long a connection may stay without its ticket, and the most it may send. */
 const TICKET_MS = 10_000;
 const LINE_MAX = 1024;
+const KEY = /^[0-9a-f]{64}$/;
 
-/** What the starter hears for a ticket no open chat has: Paseo opens the chat anew before its next message. */
-export const UNKNOWN_START: LogText = logLine`Agentbox: the plugin was started again, so this chat has to be opened anew. Send the message again.`;
+/** What the starter hears for a ticket no open chat has: Paseo names the chat before its next message (`refresh`). */
+export const UNKNOWN_START: LogText = logLine`Agentbox: the plugin was started again and does not know this chat yet. Send the message again; if that does not help, reload the chat.`;
+
+/** A process of an agent, for as long as its starter's connection lasts: `gone` aborts with it. */
+export interface AgentProcess {
+  readonly gone: AbortSignal;
+}
 
 /** An open agent, as the starts of its process need it. */
 export interface AgentStart {
   agentId: string;
   /** Paseo starts its process again by itself also after one that ended at rest: Claude Code, no other provider. */
   startsAgain: boolean;
-  /** The variables of a start now; an `RpcError` it throws refuses the start with its sentence. */
-  variables: (limit: Deadline) => Promise<Readonly<Record<string, string>>>;
+  /** The variables for this process now; an `RpcError` it throws refuses the start with its sentence. */
+  variables: (limit: Deadline, by: AgentProcess) => Promise<Readonly<Record<string, string>>>;
 }
 
 /** What the own starter needs to ask (`--ask` and `TICKET_ENV`, server/own-starter.ts). */
@@ -49,16 +64,16 @@ export interface AskAt {
 interface Held {
   start: AgentStart;
   ticket: string;
-  /** The connections of the agent's processes that run: one, and for a moment a second. */
+  /** The connections of the agent's processes that run: one, or more where its provider starts others beside it. */
   running: Set<Socket>;
 }
 
 export interface AgentStartsOptions {
   lifetime: Registrar;
   /** The plugin's data folder. */
-  folder: string;
-  /** The last process of an agent ended: nothing uses its session any more. */
-  ended: (agentId: string) => void;
+  data: Pick<DataFolder, "dir" | "write">;
+  /** A process of an agent ended: it uses its session no more. */
+  ended: (agentId: string, by: AgentProcess) => void;
   log: (line: LogText) => void;
 }
 
@@ -68,7 +83,7 @@ export class AgentStarts {
   private readonly tickets = new Map<string, Held>();
   private readonly clients = new Set<Socket>();
   private server: Server | null = null;
-  private listening: Promise<string | null> | null = null;
+  private listening: Promise<{ socket: string; key: string } | null> | null = null;
 
   constructor(private readonly options: AgentStartsOptions) {
     this.lifetime = options.lifetime.own("begin", () => {
@@ -82,16 +97,17 @@ export class AgentStarts {
    * socket cannot be served: its processes then keep the variables of the open, and only a reload changes them.
    */
   async hold(start: AgentStart): Promise<AskAt | null> {
-    const socket = await (this.listening ??= this.listen());
-    if (socket === null) return null;
+    const at = await (this.listening ??= this.listen());
+    if (at === null) return null;
     let held = this.agents.get(start.agentId);
     if (held) held.start = start;
     else {
-      held = { start, ticket: randomBytes(32).toString("hex"), running: new Set() };
+      const ticket = createHmac("sha256", at.key).update(start.agentId).digest("hex");
+      held = { start, ticket, running: new Set() };
       this.agents.set(start.agentId, held);
-      this.tickets.set(held.ticket, held);
+      this.tickets.set(ticket, held);
     }
-    return { socket, ticket: held.ticket };
+    return { socket: at.socket, ticket: held.ticket };
   }
 
   /** The agent was closed or archived: Paseo asks the plugin before it starts a process of it again. */
@@ -127,15 +143,16 @@ export class AgentStarts {
     );
   }
 
-  private async listen(): Promise<string | null> {
-    const { folder, log } = this.options;
-    const socket = join(folder, STARTS_SOCKET);
+  private async listen(): Promise<{ socket: string; key: string } | null> {
+    const { data, log } = this.options;
+    const socket = join(data.dir, STARTS_SOCKET);
     const server = createServer((client) => this.accept(client));
     this.server = server;
     try {
+      const key = await this.key();
       await serveAt(server, socket);
       server.on("error", (error) => log(logLine`the socket of the agents' starts failed: ${failure(error)}`));
-      return socket;
+      return { socket, key };
     } catch (error) {
       log(logLine`agents keep the session they are opened with, as their starts cannot ask: ${failure(error)}`);
       // The next open tries again.
@@ -144,11 +161,27 @@ export class AgentStarts {
     }
   }
 
+  /** The kept key, or a new one the first time; one that cannot be kept lasts until the plugin is loaded again. */
+  private async key(): Promise<string> {
+    const { data, log } = this.options;
+    const file = join(data.dir, STARTS_KEY);
+    const kept = await readFile(file, "utf8").catch(() => "");
+    if (KEY.test(kept)) return kept;
+    const key = randomBytes(32).toString("hex");
+    await data.write(file, key, 0o600).catch((error: unknown) => {
+      log(
+        logLine`the key of the agents' starts could not be kept, so chats are opened anew after a restart of the plugin: ${failure(error)}`,
+      );
+    });
+    return key;
+  }
+
   private accept(client: Socket): void {
     this.clients.add(client);
     client.unref();
     client.setEncoding("utf8");
     const gone = new AbortController();
+    const by: AgentProcess = { gone: gone.signal };
     const late = this.lifetime.later(TICKET_MS, () => client.destroy());
     let line = "";
     let asked = false;
@@ -158,7 +191,7 @@ export class AgentStarts {
       late();
       gone.abort();
       this.clients.delete(client);
-      if (held?.running.delete(client)) this.rested(held);
+      if (held?.running.delete(client)) this.options.ended(held.start.agentId, by);
     });
     client.on("data", (chunk: string) => {
       // What comes after the ticket says nothing.
@@ -174,9 +207,9 @@ export class AgentStarts {
       held = this.tickets.get(ticketIn(line.slice(0, end)));
       const of = held;
       this.lifetime.background(async () => {
-        const answer = of ? await this.answer(of.start, gone.signal) : { refused: UNKNOWN_START };
+        const answer = of ? await this.answer(of.start, by) : { refused: UNKNOWN_START };
         if (!of || !("env" in answer)) client.end(`${JSON.stringify(answer)}\n`);
-        else if (client.destroyed) this.rested(of);
+        else if (client.destroyed) this.options.ended(of.start.agentId, by);
         else {
           of.running.add(client);
           client.write(`${JSON.stringify(answer)}\n`);
@@ -185,15 +218,13 @@ export class AgentStarts {
     });
   }
 
-  private rested({ running, start }: Held): void {
-    if (running.size === 0) this.options.ended(start.agentId);
-  }
-
-  private async answer(start: AgentStart, gone: AbortSignal): Promise<{ env: object } | { refused: string }> {
-    const limit = this.lifetime.deadline(ANSWER_MS, gone);
+  private async answer(start: AgentStart, by: AgentProcess): Promise<{ env: object } | { refused: string }> {
+    const limit = this.lifetime.deadline(ANSWER_MS, by.gone);
     try {
-      return { env: await start.variables(limit) };
+      return { env: await start.variables(limit, by) };
     } catch (error) {
+      // Its process is gone: there is nobody to answer, and nothing went wrong.
+      if (by.gone.aborted) return { refused: BUILT_IN_REFUSED.failed };
       if (error instanceof RpcError) return { refused: errorText(error) };
       this.options.log(logLine`a start of agent ${outside(start.agentId)} could not be prepared: ${failure(error)}`);
       return { refused: BUILT_IN_REFUSED.failed };

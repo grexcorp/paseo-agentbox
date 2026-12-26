@@ -1,7 +1,7 @@
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
-import type { AgentStarts } from "./agent-starts";
+import type { AgentProcess, AgentStarts } from "./agent-starts";
 import type { Boxes, ProjectFolder } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
 import type { Connection } from "./connection";
@@ -283,12 +283,13 @@ export class Launches {
     const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request, () => kind);
     const given = this.startEnv(request.env, wrap);
     if (request.purpose === "history") return { ...request, env: given, wrap: wrap(given) };
-    /** The project's session for a start of the agent's process, now at its open (`what`) or later. */
-    const session = async (what: string, within: Deadline): Promise<Granted | null> => {
-      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox);
+    /** The project's session for a start of the agent's process: now at its open (`what`), or later for `by`. */
+    const session = async (what: string, within: Deadline, by: AgentProcess | null): Promise<Granted | null> => {
+      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone);
+      if (by?.gone.aborted) throw new Error("its process is gone");
       this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
-      if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-      else vault.manager.untrackAgent(request.agentId);
+      const of = granted && { projectId: granted.projectId, sessionId: granted.session.id };
+      vault.manager.trackAgent(request.agentId, by, of);
       return granted;
     };
     // The Claude account and the session are decided side by side; neither waits for the other.
@@ -297,7 +298,7 @@ export class Launches {
         log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
         return null;
       }),
-      session(request.reason, limit),
+      session(request.reason, limit, null),
     ]);
     // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
     const variables = (of: Granted | null): Record<string, string> => {
@@ -323,7 +324,7 @@ export class Launches {
       agentStarts.hold({
         agentId: request.agentId,
         startsAgain: (await kind) === "claude",
-        variables: async (within) => variables(await session("its process", within)),
+        variables: async (within, by) => variables(await session("its process", within, by)),
       }),
       deadline,
       { resolve: null },
@@ -337,8 +338,8 @@ export class Launches {
         ...instructions,
       };
     } catch (error) {
-      // Nothing opens: the agent holds no session.
-      vault.manager.untrackAgent(request.agentId);
+      // Nothing opens: this open holds no session.
+      vault.manager.untrackAgent(request.agentId, null);
       throw error;
     }
   }
@@ -497,6 +498,8 @@ export class Launches {
     incoming: Record<string, string>,
     sooner: Deadline,
     inBox: boolean,
+    /** Aborts once the process that asks is gone: then this throws, and says nothing under the project. */
+    gone?: AbortSignal,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
     const { hookBudgetMs, lifetime, log, vault } = this.options;
@@ -539,6 +542,7 @@ export class Launches {
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
+      if (gone?.aborted) throw error;
       if (projectId) vault.manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
       if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);

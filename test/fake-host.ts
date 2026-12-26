@@ -446,6 +446,11 @@ export function createHost() {
   const opened = new Map<string, Record<string, any>>();
   /** Whether a reload runs the open hooks again, as Paseo's does; off, a test runs them by hand. */
   const reloadOpens = { value: false };
+  /** Each agent's processes, for a reload: Paseo ends them after the open hook, and starts one with what that answered. */
+  const processes = new Map<
+    string,
+    { ends: Array<() => Promise<void>>; begin: (opened: Record<string, any>) => Promise<unknown> }
+  >();
   const known = (id: string): FakeAgent => {
     const a = agents.get(id);
     if (!a) throw new Error(`Agent not found: ${id}`);
@@ -478,7 +483,12 @@ export function createHost() {
         await take(call);
         known(id);
         const last = opened.get(id);
-        if (reloadOpens.value && last) await openSession({ ...last, reason: "refresh" });
+        if (reloadOpens.value && last) {
+          const answer = await openSession({ ...last, reason: "refresh" });
+          const running = processes.get(id);
+          await Promise.all((running?.ends.splice(0) ?? []).map((end) => end()));
+          await running?.begin(answer);
+        }
         const reloaded = refresh(known(id));
         completed.add(call);
         return reloaded;
@@ -1007,6 +1017,7 @@ export function createHost() {
      */
     open: openSession,
     reloadOpens,
+    processes,
     /** Runs a terminal's or a command's launch hook as Paseo does (`before`); resolves to the final request. */
     before,
     /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */

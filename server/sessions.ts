@@ -13,6 +13,7 @@ import {
   stillAssigned,
 } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
+import type { AgentProcess } from "./agent-starts";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
 import type { SessionAnswer } from "./proxy-session";
@@ -63,6 +64,10 @@ export interface LiveSession {
   used: boolean;
   /** Another was fetched in its place on request (`replace`): its agents change over, though it is still valid. */
   replaced: boolean;
+  /** Fetched while the proxy refused the project's last one (`ProjectState.refused`): it tells whether all are. */
+  afterRefusal: boolean;
+  /** The log said that it expired. */
+  saidExpired: boolean;
   /** The connection that created the session; only it can revoke the session. */
   api: VaultApi;
 }
@@ -110,8 +115,9 @@ interface ProjectState {
    */
   due: readonly string[];
   /**
-   * The proxy refused a session of the project and accepted none since: one refused now is kept, as a new one would be
-   * refused too (the proxy belongs to another Agent Vault project), and each fetch would reopen the agents again.
+   * The proxy refused a session of the project and accepted none since. When it refuses one fetched after that
+   * (`LiveSession.afterRefusal`), that one is kept for `REFUSED_AGAIN_MS`: a new one would be refused too (the proxy
+   * belongs to another Agent Vault project), and each fetch would reopen the agents again.
    */
   refused: boolean;
   /** The project's name at its last launch, for the session agents are reopened with (`agentsBehind`). */
@@ -122,7 +128,11 @@ interface ProjectState {
    * connection in use is not known; only for the connection it was found with.
    */
   found: { api: VaultApi; dropped: string[]; conflicts: string[] } | null;
-  agents: Map<string, string>;
+  /**
+   * The sessions each agent runs with: that of each of its processes, and under null that of its open, until a process
+   * asked for its own (server/agent-starts.ts). One that asks for nothing runs with that of the open.
+   */
+  agents: Map<string, Map<AgentProcess | null, string>>;
   terminals: Map<string, number>;
   /**
    * Why each session that ended early ended, for "restart needed", kept while agents or terminals
@@ -144,6 +154,8 @@ const ASK_MS = 2_000;
 export const ASK_AT_START_MS = 10_000;
 /** How often the proxy is asked about sessions in use while nothing starts. */
 export const ASK_IN_USE_MS = 5 * 60_000;
+/** How long the proxy may refuse a session fetched after a refusal before another is tried in its place. */
+export const REFUSED_AGAIN_MS = 60 * 60_000;
 const REFUSED_BY_PROXY = "the proxy refused the session";
 const EXPIRED = "the session expired";
 const REFUSES_ALL = logLine`The proxy refuses this project's sessions, new ones too. Check in Infisical that the proxy belongs to the Agent Vault project set here`;
@@ -272,7 +284,7 @@ export class SessionManager {
         if (answer === "accepted") {
           state.refused = false;
           if (state.lastError?.message === REFUSES_ALL) state.lastError = null;
-        } else if (state.refused) {
+        } else if (state.refused && session.afterRefusal && this.now() - session.createdAt < REFUSED_AGAIN_MS) {
           if (state.lastError?.message !== REFUSES_ALL)
             this.log(logLine`project ${outside(session.projectId)}: ${REFUSES_ALL}`);
           state.lastError = { message: REFUSES_ALL, at: this.now() };
@@ -287,17 +299,21 @@ export class SessionManager {
     return asked;
   }
 
-  /** Asks the proxy about every session a start would get or an agent runs with, so one that ended is noticed. */
+  /**
+   * Asks the proxy about every session a start would get or an agent runs with, so one that ended is noticed. More often
+   * while it refused the project's last one, so what is fetched then counts as accepted soon, or the panel says why not.
+   */
   async confirmUsed(): Promise<void> {
     const connection = this.connection();
     if (!connection?.vault) return;
     const { api } = connection.vault;
     const due: LiveSession[] = [];
     for (const state of this.projects.values()) {
-      const used = new Set(state.agents.values());
+      const used = usedByAgents(state);
+      const every = state.refused ? ASK_AT_START_MS : ASK_IN_USE_MS;
       for (const s of state.sessions.values()) {
         if (s.api !== api || !this.isLive(s) || !(used.has(s.id) || s === state.current)) continue;
-        if (this.now() - s.askedAt >= ASK_IN_USE_MS) due.push(s);
+        if (this.now() - s.askedAt >= every) due.push(s);
       }
     }
     await Promise.all(due.map((s) => this.confirm(s, connection)));
@@ -350,7 +366,7 @@ export class SessionManager {
   /** Revokes a session `once` gave, now; a revocation that fails stays queued as every other. */
   async endOnce(session: LiveSession): Promise<void> {
     const state = this.projects.get(session.projectId);
-    if (state) this.retire(state, { reason: "its command ended", byHand: false }, (s) => s === session, false);
+    if (state) this.retire(state, { reason: "its Git command ended", byHand: false }, (s) => s === session, false);
     await this.flushRevokeQueue([session.id]);
   }
 
@@ -526,6 +542,7 @@ export class SessionManager {
     if (name) metadata["paseo-project-name"] = name;
     const label = cleanText(`paseo ${name || projectId}`, SESSION_LABEL_MAX);
     const started = this.now();
+    const refusedBefore = state.refused;
     let created: CreatedSession;
     try {
       created = await api.createSession(
@@ -560,6 +577,8 @@ export class SessionManager {
       askedAt: this.now(),
       used: false,
       replaced: false,
+      afterRefusal: refusedBefore,
+      saidExpired: false,
       api,
     };
     // Kept as it is: revocations and assignment or catalog changes that came meanwhile queue
@@ -581,14 +600,26 @@ export class SessionManager {
     return session.expiresAt - this.now() < lifetime / 2;
   }
 
-  trackAgent(projectId: string, agentId: string, sessionId: string): void {
-    for (const [pid, state] of this.projects) if (pid !== projectId) state.agents.delete(agentId);
-    this.state(projectId).agents.set(agentId, sessionId);
+  /**
+   * Records what the agent's process `by` runs with, or its open (null, `ProjectState.agents`): the session `of`, or
+   * none. Once a process asked for its own, that of the open is used no more.
+   */
+  trackAgent(agentId: string, by: AgentProcess | null, of: { projectId: string; sessionId: string } | null): void {
+    this.untrackAgent(agentId, by);
+    if (by) this.untrackAgent(agentId, null);
+    if (!of) return;
+    const { agents } = this.state(of.projectId);
+    const sessions = agents.get(agentId) ?? new Map<AgentProcess | null, string>();
+    agents.set(agentId, sessions.set(by, of.sessionId));
   }
 
-  /** Records that an agent is gone or runs without a session, so it no longer needs a restart. */
-  untrackAgent(agentId: string): void {
-    for (const state of this.projects.values()) state.agents.delete(agentId);
+  /** Records that the agent's process `by`, or its open (null), is gone; without `by`, that all of the agent is. */
+  untrackAgent(agentId: string, by?: AgentProcess | null): void {
+    for (const { agents } of this.projects.values()) {
+      const sessions = agents.get(agentId);
+      if (by !== undefined) sessions?.delete(by);
+      if (by === undefined || sessions?.size === 0) agents.delete(agentId);
+    }
   }
 
   trackTerminal(projectId: string, sessionId: string): void {
@@ -606,7 +637,13 @@ export class SessionManager {
     // No record: nothing was ever fetched for the project, nor is being fetched.
     if (!state) return { revoked: 0, failed: 0 };
     const byHand = { reason: "revoked from the panel", byHand: true };
-    const ids = await state.queue.run(() => this.retire(state, byHand, () => true));
+    const ids = await state.queue.run(() => {
+      // Also agents whose session ended before stay without one: they were about to get another.
+      for (const id of usedByAgents(state))
+        if (this.isDead(state, id))
+          state.ended.set(id, { reason: state.ended.get(id)?.reason ?? EXPIRED, byHand: true });
+      return this.retire(state, byHand, () => true);
+    });
     return this.flushRevokeQueue(ids, { projectId });
   }
 
@@ -719,10 +756,10 @@ export class SessionManager {
   }
 
   /**
-   * Takes the selected live sessions out of use and queues them for revocation. `say`: with a log line each, and to
+   * Takes the selected live sessions out of use and queues them for revocation, with a log line each. `tell`: also to
    * `onEnded`, as agents may run with them.
    */
-  private retire(state: ProjectState, ended: Ended, which: (s: LiveSession) => boolean, say = true): string[] {
+  private retire(state: ProjectState, ended: Ended, which: (s: LiveSession) => boolean, tell = true): string[] {
     const ids: string[] = [];
     for (const s of [...state.sessions.values()]) {
       if (s.revoked || !which(s)) continue;
@@ -730,13 +767,17 @@ export class SessionManager {
       state.sessions.delete(s.id);
       this.revokeQueue.set(s.id, s);
       ids.push(s.id);
-      if (say)
-        this.log(logLine`session ${outside(s.id)} of project ${outside(s.projectId)} ended: ${outside(ended.reason)}`);
+      this.sayEnded(s, ended.reason);
     }
     if (state.current && !state.sessions.has(state.current.id)) state.current = null;
     for (const id of ids) state.ended.set(id, ended);
-    if (say && ids.length > 0) this.onEnded();
+    if (tell && ids.length > 0) this.onEnded();
     return ids;
+  }
+
+  private sayEnded({ id, projectId, saidExpired }: LiveSession, reason: string): void {
+    if (saidExpired) return;
+    this.log(logLine`session ${outside(id)} of project ${outside(projectId)} ended: ${outside(reason)}`);
   }
 
   /**
@@ -827,7 +868,13 @@ export class SessionManager {
     await Promise.all([...this.projects.values()].map((s) => s.queue.idle()));
     const own = this.ownSessionIds();
     const stale = found.filter((s) => !own.has(s.id));
-    const results = await Promise.allSettled(stale.map((s) => api.revokeSession(s.id, signal)));
+    const results = await Promise.allSettled(
+      stale.map(async ({ id, metadata }) => {
+        await api.revokeSession(id, signal);
+        const projectId = metadata["paseo-project"] ?? "unknown";
+        this.log(logLine`session ${outside(id)} of project ${outside(projectId)} ended: left over from an earlier run`);
+      }),
+    );
     const failed = results.filter((r) => r.status === "rejected").length;
     if (failed > 0) this.log(logLine`could not revoke ${outside(failed)} leftover session(s)`);
     // The list stops at its limit; more may be left, so the check counts as not done.
@@ -882,14 +929,13 @@ export class SessionManager {
   }
 
   private restartNeeded(state: ProjectState): ProjectStatus["restartNeeded"] {
-    let agents = 0;
-    for (const sessionId of state.agents.values()) if (this.isDead(state, sessionId)) agents++;
+    const agents = this.agentsWith(state, (id) => this.isDead(state, id)).length;
     let terminals = 0;
     for (const [sessionId, count] of state.terminals) if (this.isDead(state, sessionId)) terminals += count;
     if (agents === 0 && terminals === 0) return null;
     // Each from the sessions they use, so an older session's end never explains a newer one's.
     const reasons = new Set<string>();
-    for (const sessionId of [...state.agents.values(), ...state.terminals.keys()]) {
+    for (const sessionId of [...usedByAgents(state), ...state.terminals.keys()]) {
       if (this.isDead(state, sessionId)) reasons.add(state.ended.get(sessionId)?.reason ?? EXPIRED);
     }
     const waiting = this.toReopen(state).filter(({ dead }) => dead).length;
@@ -901,17 +947,13 @@ export class SessionManager {
    * get them once reopened; with the terminals that lack one of the same services. Null without such an agent.
    */
   private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
-    const added = new Set<string>();
-    let agents = 0;
-    for (const id of state.agents.values()) {
-      const lacks = this.lacks(state.sessions.get(id), api, reach);
-      if (lacks.length > 0) agents++;
-      for (const name of lacks) added.add(name);
-    }
+    const lacks = (id: string) => this.lacks(state.sessions.get(id), api, reach);
+    const agents = this.agentsWith(state, (id) => lacks(id).length > 0).length;
     if (agents === 0) return null;
+    const added = new Set([...usedByAgents(state)].flatMap(lacks));
     let terminals = 0;
     for (const [id, opened] of state.terminals) {
-      if (this.lacks(state.sessions.get(id), api, reach).some((name) => added.has(name))) terminals += opened;
+      if (lacks(id).some((name) => added.has(name))) terminals += opened;
     }
     return { agents, terminals, services: [...added].sort() };
   }
@@ -940,9 +982,12 @@ export class SessionManager {
     const reach = this.reach(connection as Connection & { vault: Vault }, projectId);
     if (reach === null) return [];
     const { api } = connection.vault;
-    return [...state.agents]
-      .filter(([, sessionId]) => this.lacks(state.sessions.get(sessionId), api, reach).length > 0)
-      .map(([agentId]) => agentId);
+    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), api, reach).length > 0);
+  }
+
+  /** The agents of a project of which a process runs with a session (its ID) that `which` picks. */
+  private agentsWith(state: ProjectState, which: (sessionId: string) => boolean): string[] {
+    return [...state.agents].filter(([, sessions]) => [...sessions.values()].some(which)).map(([agentId]) => agentId);
   }
 
   /**
@@ -958,11 +1003,11 @@ export class SessionManager {
 
   private toReopen(state: ProjectState): Array<{ agentId: string; why: string; dead: boolean }> {
     const found: Array<{ agentId: string; why: string; dead: boolean }> = [];
-    for (const [agentId, id] of state.agents) {
-      const ended = state.ended.get(id);
-      if (this.isDead(state, id)) {
-        if (!ended?.byHand) found.push({ agentId, why: ended?.reason ?? EXPIRED, dead: true });
-      } else if (state.sessions.get(id)?.replaced)
+    for (const [agentId, sessions] of state.agents) {
+      const ids = [...sessions.values()];
+      const dead = ids.find((id) => this.isDead(state, id) && !state.ended.get(id)?.byHand);
+      if (dead !== undefined) found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, dead: true });
+      else if (ids.some((id) => !this.isDead(state, id) && state.sessions.get(id)?.replaced))
         found.push({ agentId, why: "a new session took its place", dead: false });
     }
     return found;
@@ -980,7 +1025,7 @@ export class SessionManager {
   staleAgents(projectId: string): string[] {
     const state = this.projects.get(projectId);
     if (!state) return [];
-    return [...state.agents].filter(([, sessionId]) => this.isDead(state, sessionId)).map(([agentId]) => agentId);
+    return this.agentsWith(state, (id) => this.isDead(state, id));
   }
 
   /** Forgets terminals started with ended sessions; the user reopens them. */
@@ -998,15 +1043,16 @@ export class SessionManager {
    */
   prune(): void {
     for (const state of this.projects.values()) {
-      for (const id of state.ended.keys()) {
-        if (![...state.agents.values()].includes(id) && !state.terminals.has(id)) state.ended.delete(id);
-      }
+      const used = usedByAgents(state);
+      for (const id of state.ended.keys()) if (!used.has(id) && !state.terminals.has(id)) state.ended.delete(id);
       if (state.current && !this.isLive(state.current)) state.current = null;
       for (const [id, s] of state.sessions) {
         if (s.revoked || s.expiresAt === null || s.expiresAt > this.now()) continue;
+        this.sayEnded(s, EXPIRED);
+        s.saidExpired = true;
         // Keep the record while agents or terminals refer to it, for "restart needed", and while
         // Infisical may still accept it, so a revocation still reaches it.
-        const referenced = [...state.agents.values()].includes(id) || state.terminals.has(id);
+        const referenced = used.has(id) || state.terminals.has(id);
         if (!referenced && s.activeUntil !== null && s.activeUntil <= this.now()) state.sessions.delete(id);
       }
     }
@@ -1068,6 +1114,11 @@ function holdsMore(session: LiveSession, reach: readonly string[]): boolean {
 function missing(session: LiveSession, reach: readonly string[]): string[] {
   const minted = new Set(session.minted);
   return reach.filter((name) => !minted.has(name));
+}
+
+/** The sessions the processes of a project's agents run with. */
+function usedByAgents(state: ProjectState): Set<string> {
+  return new Set([...state.agents.values()].flatMap((sessions) => [...sessions.values()]));
 }
 
 export function sameList(a: readonly string[], b: readonly string[]): boolean {

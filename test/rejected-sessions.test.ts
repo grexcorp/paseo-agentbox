@@ -10,7 +10,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { timeoutSignal } from "../server/lifetime";
 import { createPlugin, type PluginDeps } from "../server/plugin";
 import { askProxy } from "../server/proxy-session";
-import { ASK_AT_START_MS, ASK_IN_USE_MS } from "../server/sessions";
+import { ASK_AT_START_MS, ASK_IN_USE_MS, REFUSED_AGAIN_MS } from "../server/sessions";
 import { REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
 import { workspace, type FakeAgent } from "./fake-host";
 import {
@@ -21,6 +21,7 @@ import {
   createHarness,
   nth,
   openRequest,
+  startsProcess,
   until,
   waitAsLongAgain,
 } from "./harness";
@@ -67,7 +68,13 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   /** Opens the agent and starts its process; the harness's provider is one whose process only a reload starts anew. */
   const run = async (agentId = "a1", over: Record<string, unknown> = {}) => {
     const answer = await opened(agentId, over);
-    return { ...(await agentProcess(answer)), env: answer.env as Record<string, string> };
+    const begin = async (of: Record<string, unknown>) => {
+      const process = await agentProcess(of);
+      const ends = [...(h.processes.get(agentId)?.ends ?? []), process.end];
+      h.processes.set(agentId, { ends, begin });
+      return process;
+    };
+    return { process: await begin(answer), answer, env: answer.env as Record<string, string> };
   };
   const agent = (id = "a1"): FakeAgent => h.agent(id);
   /** How often a round looked at agents to open again: its first look comes within the clock's step that starts it. */
@@ -145,6 +152,45 @@ test("S10: while the proxy refuses new sessions too, starts don't fetch one afte
   agentVaultProxy.refused.add(second);
   advance(ASK_AT_START_MS);
   assert.notEqual(token(await open("a3")), second);
+  await stop();
+});
+
+test("S10: a session the proxy refuses beside another from before does not stay in use: only one fetched after a refusal can say that new ones are refused too", async () => {
+  const { advance, h, open, round, run, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
+  const first = token((await run("a1")).env);
+  // A service is added: the agents that start from now on get a second session, the first goes on.
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  let second = first;
+  await until(async () => (second = token((await run("a2")).env)) !== first, "a second session");
+  for (const id of ["a1", "a2"]) h.agent(id).running = true;
+  // Someone ends both in Infisical, which would give new ones.
+  agentVaultProxy.refused.add(first).add(second);
+  for (let ms = 0; ms < ASK_IN_USE_MS; ms += UPKEEP_MS) await round();
+  await until(() => agentVaultProxy.asked.length === 2, "both are asked about");
+  await until(() => session(first).revokedAt !== null && session(second).revokedAt !== null, "both are dropped");
+  assert.ok(!agentVaultProxy.refused.has(token(await open("a3"))), "the next start gets one that works");
+  advance(0);
+  await stop();
+});
+
+test("S10: while the proxy refuses new sessions too, it is asked at every round, and another is fetched an hour later", async () => {
+  const { advance, open, round, run, stop } = start({}, { pruneIntervalMs: UPKEEP_MS });
+  const first = token((await run("a1")).env);
+  agentVaultProxy.refused.add(first);
+  advance(ASK_AT_START_MS);
+  const second = token(await open("a2"));
+  agentVaultProxy.refused.add(second);
+  for (let i = 1; i <= 3; i++) {
+    await round();
+    await until(() => agentVaultProxy.asked.length === 1 + i, "asked again");
+  }
+  assert.equal(session(second).revokedAt, null, "kept meanwhile");
+  advance(REFUSED_AGAIN_MS);
+  // The first one lets the question from meanwhile end, whose time ran out on this clock before its answer came.
+  await round();
+  await round();
+  await until(() => session(second).revokedAt !== null, "it may have been that one alone");
+  assert.ok(![first, second].includes(token(await open("a3"))));
   await stop();
 });
 
@@ -253,6 +299,8 @@ test("S11: an agent is never opened again while it or anything it started still 
     ],
     ["a subagent", () => (ws.status = "running"), () => (ws.status = "done")],
     ["something behind a question", () => (ws.status = "needs_input"), () => (ws.status = "attention")],
+    // Paseo leaves it out of its workspace's state, so nothing says whether a subagent of it runs on.
+    ["the work of a background agent", () => (agent().background = true), () => (agent().background = false)],
   ];
   for (const [what, begin, end] of working) {
     const before = h.reloaded.length;
@@ -282,6 +330,44 @@ test("S11: after Revoke in the panel nothing gives agents their access back but 
   const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual(restartNeeded, { agents: 1, waiting: 0, terminals: 0, reason: "revoked from the panel" });
   assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
+  await stop();
+});
+
+test("S11: Revoke in the panel also holds for an agent whose session had ended before, by itself or by a change", async () => {
+  const { agent, h, looks, open, run, soon, stop } = start();
+  await run("a1");
+  agent("a1").running = true;
+  await takeAway(h);
+  await open("a2");
+  assert.deepEqual(await h.rpc("agentbox.revoke", { projectId: "prj-a" }), { revoked: 1, failed: 0 });
+  const looked = looks();
+  agent("a1").running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  assert.equal(looks(), looked, "no round looks at it");
+  const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.deepEqual([restartNeeded?.agents, restartNeeded?.waiting], [2, 0]);
+  await stop();
+});
+
+test("S11: an agent changes over while any of its processes has an ended session, whatever session another one got", async () => {
+  const { agent, h, run, soon, stop } = start();
+  const main = await run("a1");
+  agent("a1").running = true;
+  await takeAway(h);
+  const needed = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded?.agents ?? 0;
+  assert.equal(await needed(), 1);
+  // What some providers do for a command in a terminal of the agent's: the wrap and the variables of its open once more.
+  const command = await agentProcess(main.answer);
+  assert.match(command.env?.AGENT_VAULT_PROXY ?? "", /x-agent-vault/);
+  assert.equal(await needed(), 1, "its main process still has the session that ended");
+  await command.end();
+  assert.equal(await needed(), 1);
+  agent("a1").running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  await until(() => h.reloaded.length === 1, "it is opened again");
+  assert.equal(await needed(), 0, "the process with the old session is gone");
   await stop();
 });
 
@@ -328,7 +414,7 @@ test("S11: a reload that fails, or changes nothing, is not repeated at every rou
 });
 
 test("S11: an agent whose session expired is opened again by itself", async () => {
-  const { h, advance, looks, run, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: UPKEEP_MS });
+  const { h, advance, logs, looks, run, stop } = start({ sessionTtlHours: 1 }, { pruneIntervalMs: UPKEEP_MS });
   const first = token((await run()).env);
   advance(3_600_000 - 1);
   assert.equal(looks(), 0, "not before");
@@ -336,6 +422,9 @@ test("S11: an agent whose session expired is opened again by itself", async () =
   advance(1);
   await until(() => h.reloaded.length === 1, "opened again at the next round");
   await until(() => mock.sessions.some((s) => s.token !== first), "with a new session");
+  advance(UPKEEP_MS);
+  const ended = `session ${session(first).id} of project prj-a ended: the session expired`;
+  assert.equal(logs.filter((l) => l === ended).length, 1, "the log says it once");
   await stop();
 });
 
@@ -364,6 +453,29 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   soon();
   assert.deepEqual([looks(), mock.sessions.length], [looked, count]);
   advance(0);
+  await stop();
+});
+
+test("S13: a start whose process is gone before its answer says nothing under the project, and holds no session", async () => {
+  const { advance, h, logs, run, stop } = start();
+  const { answer, process } = await run("a1");
+  await process.end();
+  advance(ASK_AT_START_MS);
+  agentVaultProxy.silent = true;
+  const cancelled = startsProcess(answer);
+  await until(() => agentVaultProxy.asked.length === 1, "its session is asked about");
+  const before = logs.length;
+  await cancelled.end();
+  // The next start of the agent is answered after it.
+  advance(2_000);
+  agentVaultProxy.silent = false;
+  const next = await agentProcess(answer);
+  assert.ok(next.env?.AGENT_VAULT_PROXY, next.refused);
+  assert.deepEqual(
+    logs.slice(before).map((l) => l.replace(/session \S+/, "session …")),
+    ["agent a1 (its process) starts with session … of project prj-a (reused)"],
+  );
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).lastError, null);
   await stop();
 });
 
