@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CREATE_MISSING, CREATING_FILE } from "../shared/box-record";
 import type { BoxOutcome } from "./built-in-boxes";
@@ -10,14 +10,14 @@ import { errorCode, logLine, outside } from "./log-text";
  * The lock of a built-in box (spec S5, "What replaces `box-enter`": "Every session holds the box shared; *Set Up
  * Again*, *Stop*, *Delete* take it alone and are refused while a session uses it; a start during such a job is refused").
  * *Set Up Again* takes it only while it swaps the container, not while it builds the image, and a start then waits (B215),
- * as it does for *Restart*. *Stop* and *Restart* may be forced: then they ask no session and end them all (B47).
+ * as it does for *Restart* and for the stop of an idle box (B48). *Stop* and *Restart* may be forced: then they ask no session and end them all (B47).
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
- * held by the daemon while one of those jobs runs (with `SWAP_WORD` after it for a swap or a restart). Each names its process by pid and start time (`HOLDER`), read by
+ * held by the daemon while one of those jobs runs (with `SWAP_WORD` after it for a swap, a restart or an idle box). Each names its process by pid and start time (`HOLDER`), read by
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
  * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
  * reads, so of a start and a job at the same time at least one sees the other and gives way: the job ends in use, the start is
- * refused or, at a swap or a restart, waits with its session file there until the job file is gone. A forced job does not
+ * refused or, where the job file says `SWAP_WORD`, waits with its session file there until the job file is gone. A forced job does not
  * give way: a start that saw no job goes on beside it (B47). A file whose process is gone
  * counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's). A
  * session file is removed only by whom it belongs to, the starter or its watcher, and by *Delete* with data with the
@@ -91,11 +91,17 @@ function ownHolder(): string {
  * open and the write of its own, and the watcher of one that was killed ends the session only while its file is there.
  */
 async function inUse(state: string): Promise<boolean> {
+  return (await sessionsIn(state)).held;
+}
+
+/** The same, and whether the file of a session is there that holds the box no more, as after one that was killed. */
+async function sessionsIn(state: string): Promise<{ held: boolean; left: boolean }> {
+  let left = false;
   let names: string[];
   try {
     names = await readdir(join(state, SESSIONS_FOLDER));
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return false;
+    if ((error as { code?: unknown }).code === "ENOENT") return { held: false, left };
     throw error;
   }
   for (const name of names) {
@@ -106,9 +112,11 @@ async function inUse(state: string): Promise<boolean> {
       if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
       throw error;
     });
-    if (content.startsWith(`${name} `) && holds(content)) return true;
+    if (!content.startsWith(`${name} `)) continue;
+    if (holds(content)) return { held: true, left };
+    left = true;
   }
-  return false;
+  return { held: false, left };
 }
 
 /** How a job ends whose box's lock could not be taken. */
@@ -127,6 +135,27 @@ export async function sessionHolds(state: string): Promise<BoxOutcome | null> {
     return (await inUse(state)) ? { kind: "inUse" } : null;
   } catch (error) {
     return noLock(error);
+  }
+}
+
+/**
+ * The sessions of the box whose state folder is `state` at a look: whether one holds it now, and when one last began or
+ * ended, by the time of their folder (0 without one), which also tells of those between two looks. `left`: the file of one
+ * that was killed is still there, and changes that time once more when it goes. Null when that can't be read. Never throws.
+ */
+export async function sessionsOf(state: string): Promise<{ held: boolean; last: number; left: boolean } | null> {
+  try {
+    // Read first: a session that comes after it is held, or gone and seen by the next look.
+    const last = await stat(join(state, SESSIONS_FOLDER)).then(
+      ({ mtimeMs }) => mtimeMs,
+      (error: unknown) => {
+        if (errorCode(error) === "ENOENT") return 0;
+        throw error;
+      },
+    );
+    return { ...(await sessionsIn(state)), last };
+  } catch {
+    return null;
   }
 }
 

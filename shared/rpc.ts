@@ -2,6 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
+import { idleStoppedSchema } from "./box-idle";
 import { boxMemoryViewSchema } from "./box-memory";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
@@ -318,6 +319,7 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
  * that is not known; `weekly` is the weekly update's last and next time, null likewise.
  * `memory` is the host's memory and what each running box uses and may use of it (`shared/box-memory.ts`).
+ * `idleStopped` names the boxes the daemon stopped as nothing ran in them (`shared/box-idle.ts`), while they stand still.
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -339,6 +341,7 @@ export const boxesRpc = defineRpc({
       updates: boxUpdatesSchema.nullable(),
       weekly: boxWeeklySchema.nullable(),
       memory: boxMemoryViewSchema,
+      idleStopped: idleStoppedSchema,
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),

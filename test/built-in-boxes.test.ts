@@ -1233,6 +1233,39 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
 
 const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
 
+test("B48: the stop of an idle box asks its programs to end first; a session that holds it keeps it, and no list names that; a start meanwhile waits and then runs in it", async (t) => {
+  const w = world();
+  t.after(() => writeFileSync(join(w.run, "podman-stop-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const web = () => w.actions.list().find((job) => job.name === "web");
+  const ends = sessionIn(w, "web");
+  w.podmanRuns();
+  assert.deepEqual(w.actions.stopIdle("web"), { ok: true });
+  assert.equal(web()?.action, "stop", "under way it shows as any other");
+  await w.actions.settled();
+  assert.equal(web(), undefined);
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.ok(w.logs.includes("box action: stop web --idle: in use"), w.logs.join(" | "));
+  ends();
+
+  writeFileSync(join(w.run, "podman-session-ms"), "1");
+  writeFileSync(join(w.run, "podman-stop-gate"), "");
+  assert.deepEqual(w.actions.stopIdle("web"), { ok: true });
+  assert.deepEqual(w.actions.stopIdle("web"), { ok: false, reason: "busy" });
+  const runs: string[][] = [];
+  await until(() => runs.push(...w.podmanRuns()) > 1, "the box is being stopped");
+  assert.deepEqual(runs, [[...podmanEndProgramsArgv("web")], ["stop", containerName("web")]]);
+  const starter = starterIn(w, "web");
+  await until(() => starter.stderr() !== "", "the start says that it waits");
+  assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`);
+  writeFileSync(join(w.run, "podman-stop-go"), "");
+  assert.equal(await starter.code, 0, starter.stderr());
+  await w.actions.settled();
+  assert.equal(web()?.state, "done");
+  assertOneBox(w, "web", "running", "the start started it again");
+});
+
 test("B47: a force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to end, and waits for them, five seconds at most", () => {
   const argv = podmanEndProgramsArgv("web");
   assert.deepEqual(argv.slice(0, 6), [

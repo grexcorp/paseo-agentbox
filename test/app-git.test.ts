@@ -8,6 +8,7 @@ import { createPlugin } from "../server/plugin";
 import { APP_GIT_MS, APP_GIT_REFUSED, APP_LOOK_MS, FETCH_EVERY_MS, FETCH_PAUSE_MAX_MS } from "../server/app-git";
 import { BoxCommand, type WrappedCommand, type WrappedRunner } from "../server/box-command";
 import { JOB_FILE } from "../server/box-lock";
+import { BoxActions } from "../server/box-actions";
 import { Boxes } from "../server/boxes";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, GIT_SOCKET_VAR } from "../server/host-profile";
 import { forgetRefusedLogins } from "../server/infisical";
@@ -553,6 +554,31 @@ test("the background fetch runs for real at most every 15 minutes, in between em
   m.manual.advance(5);
   await m.click(BACKGROUND);
   assert.equal(mock.sessions.length, 4);
+});
+
+test("B48: only the background fetch runs in the box as one of Paseo's own, which keeps no idle box from its stop; a pull or push is a use, and in a box that is being stopped nothing is fetched", async (t) => {
+  const m = await boxMode(t);
+  const { fetch } = Boxes.prototype;
+  const own: string[] = [];
+  t.mock.method(Boxes.prototype, "fetch", function (this: Boxes, name: string, work: () => Promise<unknown>) {
+    const runs = m.runs.length;
+    return fetch.call(this, name, work).finally(() => own.push(`${name} ${m.runs.length - runs}`));
+  });
+  const used = t.mock.method(Boxes.prototype, "used");
+  await m.click(BACKGROUND);
+  assert.deepEqual([own, used.mock.callCount()], [["a 1"], 0]);
+  await m.click();
+  await m.click(PUSH);
+  assert.equal(m.runs.length, 3);
+  assert.deepEqual([own, used.mock.calls.map((call) => call.arguments)], [["a 1"], [["a"], ["a"]]]);
+  // Its start would wait for the stop, and then start the box again.
+  const stops = t.mock.method(BoxActions.prototype, "stops", () => true);
+  m.manual.advance(FETCH_EVERY_MS);
+  assert.equal((await m.click(BACKGROUND)).code, 0);
+  assert.equal(m.runs.length, 3);
+  stops.mock.restore();
+  await m.click(BACKGROUND);
+  assert.equal(m.runs.length, 4, "at once after it");
 });
 
 test("the background fetch pauses twice as long after each failure, up to an hour, says it once, and answers empty", async (t) => {
