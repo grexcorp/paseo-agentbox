@@ -2115,7 +2115,7 @@ export class BuiltInBoxes {
     }
   }
 
-  /** Waits `ms` on the plugin's clock, or until its stop begins. */
+  /** Waits `ms` on the plugin's clock. */
   private async pause(ms: number): Promise<void> {
     const next = this.options.command.deadline(ms);
     await next.wait(() => new Promise<void>(() => undefined), { resolve: undefined });

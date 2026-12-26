@@ -564,6 +564,11 @@ test("B19: while a job runs its row's line says so with a spinner, its button ke
   });
   const halfway = row(boxesView(PROJECTS, between), "Web shop");
   assert.deepEqual([halfway.line.state?.word, halfway.button], ["Restarting…", { label: "Restart", act: null }]);
+  // So does Stop, in the opened row, while a forced one still looks whether the box stays stopped.
+  const ending = answer([box("web-shop", { state: "exited" })], {
+    jobs: [job("web-shop", { action: "stop", state: "running", endedAt: null })],
+  });
+  assert.deepEqual(offers(row(boxesView(PROJECTS, ending), "Web shop"))[0], ["Stop", false]);
   // Creating a project's missing box.
   const creating = row(
     boxesView(PROJECTS, answer([], { jobs: [job("web-shop", { action: "new", state: "running", endedAt: null })] })),

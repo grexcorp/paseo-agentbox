@@ -1596,8 +1596,9 @@ stay, as with every *Stop*.
 - **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
   refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
   process but the container's first and the command that one was given, with all that command started, then a wait until
-  none is left, `PROGRAMS_END_MS` at most. The end of those spared would end the container and so cut off all others in
-  the middle of what they do. How the script ends changes nothing: whatever is left ends with the container, also when the
+  none is left, `PROGRAMS_END_MS` at most. The end of that command would end the container and so cut off all others in
+  the middle of what they do; what it started itself, such as a service of an own image, ends with it as at every *Stop*.
+  How the script ends changes nothing: whatever is left ends with the container, also when the
   box does not answer (`ASK_SPARE_MS` more, then the `stop`).
 - **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
   job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
