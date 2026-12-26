@@ -19,7 +19,7 @@ const MODULES = [
   { module: "net-guard-reader", constant: "NET_GUARD_READER_SOURCE", use: IN_STARTER },
   { module: "start-env", constant: "START_ENV_SOURCE", use: IN_STARTER },
   { module: "service-forward", constant: "SERVICE_FORWARD_SOURCE", use: IN_STARTER },
-  { module: "box-files", constant: "BOX_FILES_SOURCE", use: "as a box runs it (`podmanFilesArgv`)" },
+  { module: "box-files", constant: "BOX_FILES_SOURCE", use: "as a box runs it (`filesProgram`)" },
 ];
 
 for (const { module, constant, use } of MODULES) {

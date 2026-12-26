@@ -148,7 +148,7 @@ The *Boxes* tab shows each project of the host with its box: the box named like 
 the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
 and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
 called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start and
-delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
+delete boxes, and open the [files of a box](reference.md#the-files-of-a-box). The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
 `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
@@ -300,7 +300,8 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
   runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
-  container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`,
+  container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
+  or a part of a file that is just going up or down on the *Files* screen,
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
@@ -319,7 +320,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
     box): the project's files become the box's, with the rights they had. You no longer write them, and you read only what
     everyone may read: a file or folder only its owner may read, such as an `.env` with mode 600, is closed to you from
-    then on (`podman unshare cat <file>` shows it all the same). Before that, each file that shares
+    then on (`podman unshare cat <file>` shows it all the same, and the box's [*Files* screen](reference.md#the-files-of-a-box) downloads it). Before that, each file that shares
     its content with one elsewhere through a hard link (pnpm's packages, a local `git clone`) becomes a copy of its own, which
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless

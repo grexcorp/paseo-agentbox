@@ -33,7 +33,14 @@ import { BOX_FILES_SOURCE } from "../server/box-files-source";
 import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { outside } from "../server/log-text";
-import { BOX_HOME, containerName, fileAnswer, podmanFilesArgv, type PodmanArgv } from "../server/podman-boxes";
+import {
+  BOX_HOME,
+  containerName,
+  fileAnswer,
+  filesProgram,
+  podmanFilesArgv,
+  type PodmanArgv,
+} from "../server/podman-boxes";
 import { nodeFolder } from "./box-fixtures";
 import { tempDir } from "./temp-dir";
 
@@ -42,7 +49,7 @@ const UPLOAD = `.agentbox-upload-${ID}`;
 
 /** Runs the program as a box does, with `raw` on its input, and gives its output. */
 function program(raw: Buffer, limitMs = 15_000, holdOpen = false): Promise<string> {
-  const child = spawn(process.execPath, ["--input-type=module", "-e", BOX_FILES_SOURCE, String(limitMs)], {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", filesProgram(limitMs)], {
     cwd: "/",
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -347,8 +354,9 @@ test("B43: every request runs the same command in the box, as its user and from 
   assert.deepEqual(readdirSync(project), []);
   const fixed = [
     ...["exec", "--interactive", "--user=1000:1000", "--workdir=/", "paseo-agentbox-web-shop"],
-    ...["node", "--input-type=module", "-e", BOX_FILES_SOURCE, "15000"],
+    ...["node", "--input-type=module", "-e", filesProgram(15_000)],
   ];
+  assert.ok(filesProgram(15_000).startsWith(`${BOX_FILES_SOURCE}\nfilesInBox({`));
   assert.deepEqual([...podmanFilesArgv("web-shop", 15_000)], fixed);
   assert.deepEqual(argvs(), Array(7).fill(fixed));
   assert.deepEqual(logs, [

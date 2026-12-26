@@ -59,6 +59,24 @@ test("B9: box fields are shown as plain text only, and links open only through o
   assert.match(readFileSync(join(dir, "setup-section.tsx"), "utf8"), /openDocs\([^,]+, openExternalUrl\)/);
 });
 
+test("B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const home = "box-files-transfer.ts";
+  for (const file of readdirSync(dir).filter((name) => name !== home))
+    assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /createObjectURL|createElement\(|\.download\b *=/, file);
+  const code = readFileSync(join(dir, home), "utf8");
+  assert.deepEqual(
+    [...code.matchAll(/new Blob\((.*)\)\);/g)].map((m) => m[1]),
+    ['parts, { type: "application/octet-stream" }'],
+  );
+  // What a page is told to open is only that download's own address.
+  assert.deepEqual(
+    [...code.matchAll(/\.href = (.*);/g)].map((m) => m[1]),
+    ["url"],
+  );
+  assert.doesNotMatch(code, /window\.|\.open\(|srcdoc|\bsrc\b/);
+});
+
 test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
   const root = join(import.meta.dirname, "..");
   const read = (file: string) => readFileSync(join(root, file), "utf8");

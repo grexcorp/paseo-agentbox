@@ -1,0 +1,281 @@
+import type { z } from "zod";
+import { NO_BOX } from "../shared/box-actions";
+import {
+  FILE_MAX_BYTES,
+  type FileEntry,
+  type fileListRpc,
+  type filePlacesRpc,
+  type FileKind,
+  type FilePlace,
+  type FileRefusal,
+  FILES_LISTED_MAX,
+  isNewName,
+} from "../shared/box-files";
+import { oneLine } from "../shared/one-line";
+import { BOX_TEXTS } from "./boxes-texts";
+import { yearClock } from "./clock";
+import { count } from "./count";
+import type { Known } from "./known";
+import { asWritten, quoted } from "./ui-texts";
+
+/*
+ * What the Files screen (`client/box-files-screen.tsx`) says and shows of the files in one box, without React: the
+ * places, a folder's rows, its dialogs, and what became of a press. Names come from the box: they are shown on one line
+ * (`shown`), so none reads as something else, and go back to the box as they came.
+ */
+
+/** The screen's ID; the Boxes tab opens it with the box's name as its one parameter. */
+export const FILES_SCREEN = "files";
+
+type Places = z.output<typeof filePlacesRpc.output>;
+type Listing = z.output<typeof fileListRpc.output>;
+
+/** Where the screen stands: a place of the box and the names from it to a folder; null before a place is chosen. */
+export interface At {
+  place: FilePlace;
+  path: readonly string[];
+}
+
+/** An entry something is done to: where it is, and what it was when it was shown. */
+export interface Target {
+  at: At;
+  kind: FileKind;
+}
+
+/** What the dialog that asks for a name says. */
+export interface NameTexts {
+  title: string;
+  label: string;
+  confirm: string;
+  working: string;
+}
+
+export const FILES_TEXTS = {
+  title: (box: string) =>
+    box === "" ? BOX_TEXTS.files : `${BOX_TEXTS.files} of ${box === NO_BOX ? "the shared box" : box}`,
+  folders: "Folders",
+  places: { project: "Project folder", worktrees: "Worktrees", home: "Home" } satisfies Record<FilePlace, string>,
+  up: (name: string) => `Up to ${name}`,
+  upToPlaces: "All folders",
+  here: "This folder",
+  upload: "Upload…",
+  newFolder: "New Folder…",
+  download: "Download",
+  rename: "Rename…",
+  remove: "Delete…",
+  cancel: "Cancel",
+  link: "Link, not followed",
+  other: "Neither a file nor a folder",
+  empty: "Nothing in here yet",
+  moreTitle: (n: number) => `${n} more`,
+  moreText: `Only the first ${FILES_LISTED_MAX} entries are listed`,
+  unnamable: (n: number) => `${count(n, "entry", "entries")} can't be shown`,
+  unnamableText: "The name isn't readable text; use a terminal in the box",
+  kept: "Claude's and Codex's own files",
+  keptText: "Not shown, as their logins and chats are among them",
+  noTransfer: "No upload or download in this app",
+  noTransferText: "Open Paseo in a browser for them",
+  unread: "The box didn't answer.",
+  uploading: (name: string) => `Uploading ${name}`,
+  downloading: (name: string) => `Downloading ${name}`,
+  progress: (percent: number) => `${percent}%`,
+  /** One of several files, after its name. */
+  nth: (nth: number, of: number) => `${nth} of ${of}`,
+  uploaded: (names: readonly string[]) =>
+    names.length === 1 ? `Uploaded ${quoted(names[0]!)}.` : `Uploaded ${count(names.length, "file")}.`,
+  notUploaded: (name: string, why: string) => `${quoted(name)} wasn't uploaded. ${why}`,
+  notDownloaded: (name: string, why: string) => `${quoted(name)} wasn't downloaded. ${why}`,
+  newFolderDialog: {
+    title: "New Folder",
+    label: "Name",
+    confirm: "Create",
+    working: "Creating…",
+  } satisfies NameTexts,
+  renameDialog: (name: string): NameTexts => ({
+    title: `Rename ${quoted(name)}`,
+    label: "New name",
+    confirm: "Rename",
+    working: "Renaming…",
+  }),
+  removeDialog: {
+    title: (name: string) => `Delete ${quoted(name)}?`,
+    file: "The file is gone for good.",
+    folder: "The folder and everything in it are gone for good.",
+    link: "The link is gone for good. What it points to stays.",
+    confirm: "Delete",
+    working: "Deleting…",
+  },
+  replaceDialog: {
+    title: (names: readonly string[]) =>
+      names.length === 1 ? `Replace ${quoted(names[0]!)}?` : "Replace These Files?",
+    text: (names: readonly string[]) =>
+      names.length === 1
+        ? "A file with this name is there already. What it holds now is gone for good."
+        : "Files with these names are there already. What they hold now is gone for good.",
+    names: "Replaced",
+    confirm: "Replace",
+  },
+} as const;
+
+const UNITS = ["KB", "MB", "GB", "TB"] as const;
+
+/** A size as people read it, in steps of 1024 and rounded down, with one decimal below 10. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return count(bytes, "byte");
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value < 10 ? Math.floor(value * 10) / 10 : Math.floor(value)} ${UNITS[unit]!}`;
+}
+
+/** Why nothing was done, or not all of it, each one or two sentences. */
+export const REFUSAL_TEXTS: Readonly<Record<FileRefusal, string>> = {
+  noBox: "This box or folder isn't there any more.",
+  notRunning: "The box isn't running. Start it in Boxes.",
+  gone: "It isn't there any more.",
+  otherKind: "It isn't a plain file or folder, or a link leads to it.",
+  denied: "The box's own user isn't allowed to do that there.",
+  exists: "Something with this name is there already.",
+  changed: "It changed meanwhile. Look at it again first.",
+  tooBig: `Files over ${sizeText(FILE_MAX_BYTES)} don't go through this screen.`,
+  full: "There is no room left on the disk.",
+  kept: "Claude's and Codex's own files stay as they are.",
+  badName: "This name can't be used.",
+  late: "It took too long and may be half done. Look at it again.",
+  failed: "It didn't work. The daemon log says why.",
+};
+
+/** A name of the box as a row or a sentence shows it: on one line, or as its code would look when nothing is left. */
+export function shown(name: string): string {
+  const line = oneLine(name);
+  return line === "" ? "(blank name)" : line;
+}
+
+/** The name a downloaded file is offered under: one the reader sees as it is and no system reads as a path. */
+export function downloadName(name: string): string {
+  const plain = oneLine(name).replace(/[\\/:*?"<>|]/g, "_");
+  return plain === "" || /^\.+$/.test(plain) ? "download" : plain;
+}
+
+/** The name of the folder the screen stands in. */
+export const folderName = ({ place, path }: At): string => {
+  const last = path.at(-1);
+  return last === undefined ? FILES_TEXTS.places[place] : asWritten(shown(last));
+};
+
+/** Where *Up* leads: the folder above, or the places. */
+export const above = ({ place, path }: At): At | null =>
+  path.length === 0 ? null : { place, path: path.slice(0, -1) };
+
+export const into = ({ place, path }: At, name: string): At => ({ place, path: [...path, name] });
+
+/** A row of the list; `opens` leads into a folder, else the row opens with what can be done with the entry. */
+export interface EntryRow {
+  key: string;
+  icon: string;
+  title: string;
+  text: string;
+  target: Target;
+  opens: boolean;
+  /** Whether it can be downloaded: a file, where the app can save one. */
+  downloads: boolean;
+}
+
+/** A row that says something of the list itself. */
+export interface SaidRow {
+  key: string;
+  title: string;
+  text: string | null;
+}
+
+/** Why nothing of a box is shown; `boxes`: whether the Boxes tab is where to go on. */
+type Unshown = { state: "refused"; why: string; boxes: boolean };
+
+/** What the screen shows of a place or a folder: being read, why not, or its rows. */
+export type FilesView<Row> = { state: "reading" } | Unshown | { state: "read"; rows: Row[]; said: SaidRow[] };
+
+export interface PlaceRow {
+  key: FilePlace;
+  title: string;
+  text: string;
+}
+
+/** The answer behind a read: its refusal's words, or the answer itself. */
+function answered<T extends { ok: boolean }>(
+  read: Known<T | { ok: false; why: FileRefusal }>,
+): { state: "reading" } | Unshown | { state: "read"; value: Extract<T, { ok: true }> } {
+  if (read.state === "reading") return read;
+  if (read.state === "failed") return { state: "refused", why: FILES_TEXTS.unread, boxes: false };
+  const { value } = read;
+  if (!value.ok) {
+    const { why } = value as { why: FileRefusal };
+    return { state: "refused", why: REFUSAL_TEXTS[why], boxes: why === "noBox" || why === "notRunning" };
+  }
+  return { state: "read", value: value as Extract<T, { ok: true }> };
+}
+
+export function placesView(read: Known<Places>): FilesView<PlaceRow> {
+  const answer = answered(read);
+  if (answer.state !== "read") return answer;
+  const rows = answer.value.places.map(({ place, folder }) => ({
+    key: place,
+    title: FILES_TEXTS.places[place],
+    text: folder,
+  }));
+  return { state: "read", rows, said: [] };
+}
+
+const ICONS: Readonly<Record<FileKind, string>> = { folder: "Folder", file: "File", link: "Link", other: "File" };
+
+function entryText({ kind, size, at }: FileEntry): string {
+  if (kind === "link") return FILES_TEXTS.link;
+  if (kind === "other") return FILES_TEXTS.other;
+  return kind === "folder" ? yearClock(at) : `${sizeText(size)} · ${yearClock(at)}`;
+}
+
+/** A folder's rows; `transfers`: whether this app can save and pick files (the browser and the desktop app). */
+export function folderView(read: Known<Listing>, at: At, transfers: boolean): FilesView<EntryRow> {
+  const answer = answered(read);
+  if (answer.state !== "read") return answer;
+  const { entries, more, unnamable, kept } = answer.value;
+  const said: (SaidRow | false)[] = [
+    entries.length + more + unnamable + kept === 0 && { key: "empty", title: FILES_TEXTS.empty, text: null },
+    more > 0 && { key: "more", title: FILES_TEXTS.moreTitle(more), text: FILES_TEXTS.moreText },
+    unnamable > 0 && {
+      key: "unnamable",
+      title: FILES_TEXTS.unnamable(unnamable),
+      text: FILES_TEXTS.unnamableText,
+    },
+    kept > 0 && { key: "kept", title: FILES_TEXTS.kept, text: FILES_TEXTS.keptText },
+    !transfers && { key: "noTransfer", title: FILES_TEXTS.noTransfer, text: FILES_TEXTS.noTransferText },
+  ];
+  return {
+    state: "read",
+    rows: entries.map((entry) => ({
+      key: `entry:${entry.name}`,
+      icon: ICONS[entry.kind],
+      title: asWritten(shown(entry.name)),
+      text: entryText(entry),
+      target: { at: into(at, entry.name), kind: entry.kind },
+      opens: entry.kind === "folder",
+      downloads: transfers && entry.kind === "file",
+    })),
+    said: said.filter((row) => row !== false),
+  };
+}
+
+/** Why `name` can't be the new name of something here, null when it can be tried. */
+export const nameRefusal = (name: string): string | null => (isNewName(name) ? null : REFUSAL_TEXTS.badName);
+
+/** Which of the files picked for upload would take the place of one that is listed. */
+export function replaced(picked: readonly { name: string }[], entries: readonly EntryRow[]): string[] {
+  const files = new Set(entries.flatMap(({ target }) => (target.kind === "file" ? [target.at.path.at(-1)!] : [])));
+  return picked.map(({ name }) => name).filter((name) => files.has(name));
+}
+
+/** What the Delete dialog says of what goes. */
+export const removeText = ({ kind }: Target): string =>
+  FILES_TEXTS.removeDialog[kind === "folder" ? "folder" : kind === "link" ? "link" : "file"];

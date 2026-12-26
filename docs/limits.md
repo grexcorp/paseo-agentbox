@@ -241,6 +241,22 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
 
+## Files of a box
+
+What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
+
+- **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
+- **Whole folders** can't be downloaded or uploaded. Pack them in a terminal of the box first (`tar czf shop.tar.gz shop`).
+- **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames and deletes, and says that
+  uploads and downloads need Paseo in a browser.
+- **A box that is stopped** shows no files: the box itself reads them, so it has to run.
+- **An upload cut off half way** (the app closed, the connection lost) leaves a hidden file `.agentbox-upload-…` beside its place. The
+  next upload into that folder a day later or more removes it; you can delete it sooner.
+- **A name that is no readable text** (not UTF-8) is only counted. Rename such a file in a terminal of the box.
+- **More than 1000 entries in one folder:** the first 1000 are listed, folders first, then by name.
+- **At a rename or upload in the same moment** as a program of the box makes a file of that name, what is there stays; only on a file
+  system without hard links a very short moment is left in which the other file is replaced.
+
 ## Box mode: what the network guard costs
 
 What the rule drops stands in [Setup](setup.md#box-mode-the-network-guard). It matches the host

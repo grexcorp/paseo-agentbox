@@ -458,10 +458,20 @@ export function podmanGitIdentityArgv(
   ]);
 }
 
+/** The program of `podmanFilesArgv`, which ends by itself `limitMs` after its start: nothing on the host ends it. Pure. */
+export const filesProgram = (limitMs: number): string => `${BOX_FILES_SOURCE}
+filesInBox({
+  limitMs: ${limitMs},
+  input: process.stdin,
+  end: (line) => process.stdout.write(line, () => process.exit(0)),
+  after: setTimeout,
+  now: Date.now,
+});`;
+
 /**
  * The Files screen's one command (B43): runs the program `server/box-files.mjs` in the box as its user, never as root,
  * and from `/`, so nothing in the box's folders joins it. Always the same words: what is asked for, with every name in
- * it, goes in on the program's input. After `limitMs` it ends by itself, as nothing on the host ends it in the box. Pure.
+ * it, goes in on the program's input. Pure.
  */
 export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
   return podman([
@@ -473,8 +483,7 @@ export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
     "node",
     "--input-type=module",
     "-e",
-    BOX_FILES_SOURCE,
-    String(limitMs),
+    filesProgram(limitMs),
   ]);
 }
 

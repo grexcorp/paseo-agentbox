@@ -35,8 +35,8 @@
   middle, with everything it is connected to around it, and changes a project's services, account and routes
   ([The Connections page](#the-connections-page)).
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
-  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
-  [Setup](setup.md#boxes).
+  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
+  the files of each running box ([The files of a box](#the-files-of-a-box)). See [Setup](setup.md#boxes).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -318,7 +318,8 @@ A press on the row opens the rest in place, one fact per line: the project folde
 project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Files* for a box that runs
+([The files of a box](#the-files-of-a-box)), *Stop*, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
@@ -413,6 +414,34 @@ instead, never a clear.
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
+
+## The files of a box
+
+*Files* in the opened row of a running box opens a screen of its own. It lists the box's folders first: *Project folder*,
+*Worktrees* where the box has that folder mounted, and *Home*, the box's own home (`/home/node`); the shared box and one
+without a record have only the home. A press on a folder opens it, *Up to …* leads back. Folders stand first, then by name, each file with
+its size and date.
+
+- **Above the list:** *Upload…* (one file or several) and *New Folder…*; *Rename…* and *Delete…* for the folder you are
+  in. A press on a file opens its row with *Download*, *Rename…* and *Delete…*. *Delete…* asks first, a folder goes with
+  everything in it, and nothing brings it back.
+- **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
+  under its name only once all of it is there. One upload or download runs at a time, with a row that says how far it is
+  and *Cancel*; leaving the screen ends it too.
+- **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
+  file belongs to the box's user, and a replaced one keeps its rights.
+- **Links** are listed, and can be renamed and deleted themselves. They are never followed.
+- **Not shown:** Claude's and Codex's own files in the home (every name that begins with `.claude` or `.codex`), as their
+  logins and chats are among them; a line says so where there are some. Entries whose name is no readable text are only
+  counted.
+
+What the screen can't do (large files, whole folders, Paseo's phone app): [Limits](limits.md#files-of-a-box). Why it is built this
+way: [Security](security.md#box-files).
+
+The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and
+answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
+`agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each) and `agentbox.files.change`
+(a new folder, a rename, a deletion, or the end of an upload given up). Every field: `shared/box-files.ts`.
 
 ## The Connections page
 

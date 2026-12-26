@@ -3,7 +3,7 @@
 // comes on its input, `<bytes of the JSON> <bytes of the data>`, a line break, the JSON and the data, so no name and no
 // path is ever an argument; it answers one line of JSON, `{ok: true, …}` or `{ok: false, why}`, and ends by itself.
 // Plain JavaScript that imports only Node's own modules, which nothing in the box's folders can replace; its text goes
-// to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs.
+// to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
 import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 
@@ -39,17 +39,12 @@ const WHY = {
 };
 const whyOf = (error) => (error instanceof Refusal ? error.why : (WHY[error?.code] ?? "failed"));
 
-/** Writes the one answer and ends; what still runs or waits ends with it. */
-function answer(value) {
-  process.stdout.write(`${JSON.stringify(value)}\n`, () => process.exit(0));
-}
-
 /** The request and its data, once they are there in full: Podman may not pass on its input's end. */
-async function request() {
+async function request(input) {
   const parts = [];
   let size = 0;
   let head = null;
-  for await (const part of process.stdin) {
+  for await (const part of input) {
     parts.push(part);
     size += part.length;
     if (head === null) {
@@ -84,12 +79,12 @@ function byName(a, b) {
 }
 
 /** Ends an upload that was cut off a day ago or more, in the folder a new one goes into. */
-async function endCutOff(folder) {
+async function endCutOff(folder, now) {
   for (const name of await readdir(folder)) {
     if (!UPLOAD.test(name)) continue;
     const at = `${folder}/${name}`;
     const stat = await lstat(at).catch(() => null);
-    if (stat?.isFile() && Date.now() - stat.mtimeMs > CUT_OFF_MS) await unlink(at).catch(() => undefined);
+    if (stat?.isFile() && now() - stat.mtimeMs > CUT_OFF_MS) await unlink(at).catch(() => undefined);
   }
 }
 
@@ -156,12 +151,12 @@ async function read({ file, offset, stamp, max, part }) {
  * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
  * there only with `replace`, whose rights it takes over; never over anything else.
  */
-async function write({ folder, file, id, offset, size, replace, data }) {
+async function write({ folder, file, id, offset, size, replace, data, now }) {
   const beside = `${folder}/.agentbox-upload-${id}`;
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
-  if (offset === 0) await endCutOff(folder);
+  if (offset === 0) await endCutOff(folder, now);
   const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
   const handle = await open(beside, constants.O_WRONLY | constants.O_NOFOLLOW | begin, 0o666);
   try {
@@ -221,19 +216,26 @@ async function remove({ file, kind }) {
 
 const DOES = { list, read, write, drop, makeFolder, rename: renameTo, remove };
 
-async function run() {
-  const asked = await request();
+async function run(input, now) {
+  const asked = await request(input);
   const { does, root, path, home, to } = asked;
   // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
   if (home && (KEPT.test(path[0] ?? "") || (path.length === 1 && KEPT.test(to ?? "")))) throw new Refusal("kept");
   if (does === "list") return list(asked);
   const folder = await folderAt(root, path.slice(0, -1));
-  return DOES[does]({ ...asked, folder, file: `${folder}/${path.at(-1)}` });
+  return DOES[does]({ ...asked, now, folder, file: `${folder}/${path.at(-1)}` });
 }
 
-const limit = Number(process.argv[1]);
-setTimeout(() => answer({ ok: false, why: "late" }), limit);
-run().then(
-  (result) => answer({ ok: true, ...result }),
-  (error) => answer({ ok: false, why: whyOf(error) }),
-);
+/**
+ * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
+ * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
+ * program's `setTimeout`, `now` its `Date.now`.
+ */
+export function filesInBox({ limitMs, input, end, after, now }) {
+  const answer = (value) => end(`${JSON.stringify(value)}\n`);
+  after(() => answer({ ok: false, why: "late" }), limitMs);
+  run(input, now).then(
+    (result) => answer({ ok: true, ...result }),
+    (error) => answer({ ok: false, why: whyOf(error) }),
+  );
+}

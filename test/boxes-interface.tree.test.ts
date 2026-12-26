@@ -17,6 +17,7 @@ const INTERNAL: readonly string[] = [
   "server/podman-boxes.ts",
   "server/box-source.ts",
   "server/box-actions.ts",
+  "server/box-files.ts",
   "server/built-in-boxes.ts",
   "server/box-lock.ts",
   "server/box-image.ts",
