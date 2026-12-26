@@ -37,6 +37,7 @@ import {
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
+import { fileChangeRpc, fileListRpc, filePlacesRpc, fileReadRpc, fileWriteRpc } from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -1008,6 +1009,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (input.ask === "update") await appGit?.endBackground(input.name);
     return boxes.update(input);
   });
+
+  // The files in a box (B43): each input goes to `BoxFiles` as it came, which checks it whether Paseo did or not.
+  host.handle(filePlacesRpc, (input) => boxes.files.places(input));
+  host.handle(fileListRpc, (input) => boxes.files.list(input));
+  host.handle(fileReadRpc, (input) => boxes.files.read(input));
+  host.handle(fileWriteRpc, (input) => boxes.files.write(input));
+  host.handle(fileChangeRpc, (input) => boxes.files.change(input));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxes.buildImage());

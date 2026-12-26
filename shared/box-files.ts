@@ -1,0 +1,194 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+import { BOX_NAME_PATTERN } from "./box-record";
+import { oneLine } from "./one-line";
+
+/*
+ * The Files screen: what the app may ask about the files in one box, and what it hears back (invariant B43). One home
+ * of the request's form: `server/box-files.ts` reads a request only with these schemas, so what reaches the program in
+ * the box (`server/box-files.mjs`) is a box, one of three places and names, never a path of the app's.
+ */
+
+/** The places of a box's files: its project's folder, the project's worktrees and its home. */
+export const FILE_PLACES = ["project", "worktrees", "home"] as const;
+export type FilePlace = (typeof FILE_PLACES)[number];
+
+/** The largest file that is uploaded or downloaded. */
+export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+/**
+ * How much of a file one call carries: each part is a message of its own, so a slow connection stays alive between two
+ * (Paseo drops one that is silent for 45 s), and a run of its own, so none holds the box for longer.
+ */
+export const FILE_PART_BYTES = 1024 * 1024;
+/** The most entries of a folder that are listed. */
+export const FILES_LISTED_MAX = 1000;
+/** The longest name Linux takes, in bytes. */
+const NAME_MAX_BYTES = 255;
+/** How deep below its place a folder may lie, and how long the names on the way may be together. */
+const PATH_MAX = 64;
+const PATH_MAX_CHARS = 3000;
+
+/** How many bytes `text` takes as UTF-8; the app's engine need not have `TextEncoder`. */
+function utf8Bytes(text: string): number {
+  let bytes = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Half a character, which no file name can hold. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
+/** Whether `name` can be the name of one entry of a folder: never a path, `.` or `..`. */
+export function isEntryName(name: string): boolean {
+  return (
+    name !== "" &&
+    name !== "." &&
+    name !== ".." &&
+    !name.includes("/") &&
+    !name.includes("\0") &&
+    !LONE_SURROGATE.test(name) &&
+    utf8Bytes(name) <= NAME_MAX_BYTES
+  );
+}
+
+/** Whether the app may give an entry `name`: one that shows as it is, on one line. */
+export const isNewName = (name: string): boolean => isEntryName(name) && oneLine(name) === name;
+
+const entryName = z.string().max(NAME_MAX_BYTES).refine(isEntryName);
+const newName = z.string().max(NAME_MAX_BYTES).refine(isNewName);
+const namesFit = (path: readonly string[]) => path.reduce((sum, name) => sum + name.length, 0) <= PATH_MAX_CHARS;
+/** The names from the place to a folder in it; none for the place itself. */
+const folderPath = z.array(entryName).max(PATH_MAX).refine(namesFit);
+/** The names from the place to an entry; the place itself is no entry, so nothing is done to it. */
+const entryPath = folderPath.refine((path) => path.length > 0);
+
+const box = z.string().regex(BOX_NAME_PATTERN);
+const place = z.enum(FILE_PLACES);
+/** What an upload's parts have in common, so they come together again; made by the app, by chance. */
+const uploadId = z.string().regex(/^[0-9a-f]{16}$/);
+const bytes = z.number().int().min(0).max(FILE_MAX_BYTES);
+
+/** Why nothing was done, or not all of it; `FILES_TEXTS` in client/box-files-view.ts has the words. */
+export const FILE_REFUSALS = [
+  /** There is no such box, or the place is none of its. */
+  "noBox",
+  "notRunning",
+  /** The file or folder is not there any more. */
+  "gone",
+  /** A link, or another kind of thing than the call is for. */
+  "otherKind",
+  /** The box's user may not do that there. */
+  "denied",
+  "exists",
+  /** The file changed while it was read, or something else has its place now. */
+  "changed",
+  "tooBig",
+  /** No room left where the box's files lie. */
+  "full",
+  /** Claude's or Codex's own files in the home (`KEPT` in server/box-files.mjs). */
+  "kept",
+  "badName",
+  /** It took longer than a call may; some of it may be done. */
+  "late",
+  "failed",
+] as const;
+export type FileRefusal = (typeof FILE_REFUSALS)[number];
+const refused = z.object({ ok: z.literal(false), why: z.enum(FILE_REFUSALS) });
+
+/** What an entry is; a link is shown and never followed. */
+export const FILE_KINDS = ["folder", "file", "link", "other"] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
+
+const fileEntrySchema = z.object({
+  name: entryName,
+  kind: z.enum(FILE_KINDS),
+  size: z.number().min(0),
+  /** When it was last changed, in ms. */
+  at: z.number(),
+});
+export type FileEntry = z.output<typeof fileEntrySchema>;
+
+/** What a folder holds, as the program in the box answers it. */
+export const fileListSchema = z.object({
+  ok: z.literal(true),
+  entries: z.array(fileEntrySchema).max(FILES_LISTED_MAX),
+  /** How many more there are than are listed. */
+  more: z.number().int().min(0),
+  /** How many have a name that is no text, so nothing can be done with them here. */
+  unnamable: z.number().int().min(0),
+  /** How many of Claude's and Codex's own files are left out, at the home's top. */
+  kept: z.number().int().min(0),
+});
+export const filePartSchema = z.object({
+  ok: z.literal(true),
+  size: bytes,
+  /** Which file, as it is now: the next part is read only from the same. */
+  stamp: z.string().max(200),
+  /** The part, as base64. */
+  data: z.base64().max(2 * FILE_PART_BYTES),
+});
+export const fileDoneSchema = z.object({ ok: z.literal(true) });
+export const fileRefusedSchema = refused;
+
+/** The places of a box, each with its folder as the box names it. */
+export const filePlacesRpc = defineRpc({
+  name: "agentbox.files.places",
+  input: z.object({ box }).strict(),
+  output: z.union([
+    z.object({ ok: z.literal(true), places: z.array(z.object({ place, folder: z.string() })) }),
+    refused,
+  ]),
+});
+
+export const fileListRpc = defineRpc({
+  name: "agentbox.files.list",
+  input: z.object({ box, place, path: folderPath }).strict(),
+  output: z.union([fileListSchema, refused]),
+});
+
+export const fileReadRpc = defineRpc({
+  name: "agentbox.files.read",
+  /** `stamp`: the first part's, for every further one. */
+  input: z
+    .object({ box, place, path: entryPath, offset: bytes, stamp: z.string().max(200).nullable() })
+    .strict()
+    .refine(({ offset, stamp }) => (offset === 0) === (stamp === null)),
+  output: z.union([filePartSchema, refused]),
+});
+
+export const fileWriteRpc = defineRpc({
+  name: "agentbox.files.write",
+  input: z
+    .object({
+      box,
+      place,
+      path: entryPath.refine((path) => isNewName(path.at(-1)!)),
+      id: uploadId,
+      offset: bytes,
+      /** The whole file's; it is put in its place once all of it is there. */
+      size: bytes,
+      /** Whether it takes the place of a file of its name; without it that file stays and the upload is refused. */
+      replace: z.boolean(),
+      data: z.base64().max(2 * FILE_PART_BYTES),
+    })
+    .strict(),
+  output: z.union([fileDoneSchema, refused]),
+});
+
+/** What else is done to an entry: `path` names it, for `makeFolder` the one to be, for `drop` the upload given up. */
+export const fileChangeRpc = defineRpc({
+  name: "agentbox.files.change",
+  input: z.discriminatedUnion("does", [
+    z
+      .object({ does: z.literal("makeFolder"), box, place, path: entryPath.refine((p) => isNewName(p.at(-1)!)) })
+      .strict(),
+    z.object({ does: z.literal("rename"), box, place, path: entryPath, to: newName }).strict(),
+    /** `kind`: what the app asked about; if something else has its place, it stays. */
+    z.object({ does: z.literal("remove"), box, place, path: entryPath, kind: z.enum(FILE_KINDS) }).strict(),
+    z.object({ does: z.literal("drop"), box, place, path: entryPath, id: uploadId }).strict(),
+  ]),
+  output: z.union([fileDoneSchema, refused]),
+});
