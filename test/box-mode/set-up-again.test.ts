@@ -238,7 +238,7 @@ test("B47 with a real Podman: a forced Restart lets a program in the box write i
   for (const programs of [[], ["stubborn"]]) {
     await begin("tidy", TIDY);
     for (const file of programs) await begin(file, STUBBORN);
-    const forced = await boxes.setState("restart", FORCED, LIMIT_MS, true);
+    const forced = await boxes.setState("restart", FORCED, LIMIT_MS, "force");
     assert.equal(forced.kind, "done", `${JSON.stringify(forced)}\n${said()}`);
     assert.equal(read("tidy"), "ended");
     assert.equal(inspect(containerName(FORCED)), id, "the same container, running");

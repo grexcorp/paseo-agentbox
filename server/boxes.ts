@@ -1,4 +1,5 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { Resources } from "../shared/resources";
@@ -11,12 +12,13 @@ import { BoxCommand } from "./box-command";
 import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
+import { BoxIdle } from "./box-idle";
 import { BoxMemoryLimits } from "./box-memory";
 import { BoxResources } from "./box-resources";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
-import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
+import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
@@ -78,6 +80,8 @@ export interface BoxesOptions {
   previews?: (() => Promise<number>) | undefined;
   /** How much memory the boxes may use, as saved now; null, or left out, while that can't be read. Never rejects. */
   memory?: (() => Promise<MemoryChoice | null>) | undefined;
+  /** When an idle box is stopped, as saved now; null, or left out, while that can't be read. Never rejects. */
+  idle?: (() => Promise<IdleChoice | null>) | undefined;
   /** The host's memory in bytes, for tests; read by default. */
   hostMemory?: (() => number) | undefined;
   /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
@@ -180,6 +184,7 @@ export class Boxes {
   private readonly weekly: BoxWeekly;
   private readonly resources: BoxResources;
   private readonly memory: BoxMemoryLimits;
+  private readonly idle: BoxIdle;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -225,17 +230,23 @@ export class Boxes {
       log,
       own,
     });
-    this.files = new BoxFiles({ command, record: (name) => this.builtIn.record(name), log });
+    this.files = new BoxFiles({
+      command,
+      record: (name) => this.builtIn.record(name),
+      used: (name) => this.idle.used(name),
+      log,
+    });
     this.actions = new BoxActions({
       command,
       source: this.source,
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
-      ended: (job, outcome) => {
+      ended: (job, outcome, idle) => {
         this.updates.ended(job, outcome);
         this.resources.changed();
         this.memory.ended(job.name);
+        this.idle.ended(job.name, outcome.kind, idle);
       },
       ...timing,
     });
@@ -255,6 +266,16 @@ export class Boxes {
       consent: this.image.consent,
       setting: options.weekly ?? (async () => null),
       lifetime,
+      ...timing,
+    });
+    this.idle = new BoxIdle({
+      source: this.source,
+      actions: this.actions,
+      boxes: boxesFolder(data),
+      stateFolder: (name) => boxStateFolder(data, name),
+      choice: options.idle ?? (async () => null),
+      lifetime,
+      log,
       ...timing,
     });
   }
@@ -288,7 +309,20 @@ export class Boxes {
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer();
     const jobs = this.actions.list();
-    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly, memory };
+    const idleStopped = this.idle.answer(list.boxes, list.checkedAt);
+    return {
+      ...list,
+      boxes,
+      jobs,
+      starter,
+      image,
+      attachmentsOld,
+      homesWithoutRecord,
+      updates,
+      weekly,
+      memory,
+      idleStopped,
+    };
   }
 
   /** What the host and each running box use now, for the *Resources* screen. Never throws. */
@@ -335,6 +369,7 @@ export class Boxes {
     await this.weekly.settled();
     await this.resources.settled();
     await this.memory.settled();
+    await this.idle.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     // What the ended actions left to the queue; boxes it updates next are not waited for.
@@ -356,9 +391,23 @@ export class Boxes {
     );
   }
 
-  /** Whether box `name` runs now, by the box list; false also when there is no list. */
+  /** Runs `work`, a fetch Paseo makes by itself in the box `name`: it does not keep an idle box from its stop. */
+  fetch<T>(name: string, work: () => Promise<T>): Promise<T> {
+    return this.idle.fetch(name, work);
+  }
+
+  /** A command the user has the app run in the box `name` begins: its time as an idle one begins anew. */
+  used(name: string): void {
+    this.idle.used(name);
+  }
+
+  /**
+   * Whether box `name` runs now, by the box list, and no job stops it: a start would only wait for that and then start it
+   * again. False also when there is no list.
+   */
   async running(name: string): Promise<boolean> {
     const list = await this.source.read();
+    if (this.actions.stops(name)) return false;
     return list.available && list.boxes.some((box) => box.name === name && box.state === "running");
   }
 

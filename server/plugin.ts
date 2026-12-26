@@ -296,8 +296,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings).updates === "weekly" : null;
   };
-  /** How much memory the boxes may use, as saved; null where that cannot be read. */
-  const memoryNow = async (): Promise<BoxSettings | null> => {
+  /** How much memory the boxes may use and when an idle one is stopped, as saved; null where that cannot be read. */
+  const choiceNow = async (): Promise<BoxSettings | null> => {
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings) : null;
   };
@@ -319,7 +319,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     caFile: boxCaFile,
     previews: previewsNow,
     weekly: weeklyNow,
-    memory: memoryNow,
+    memory: choiceNow,
+    idle: choiceNow,
     cgroups: deps.boxCgroups,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),

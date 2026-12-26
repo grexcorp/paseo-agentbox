@@ -65,6 +65,8 @@ export interface BoxFilesOptions {
   command: BoxCommand;
   /** The box's record, null without one: its home can be looked at all the same. */
   record: (name: string) => Promise<BoxRecord | null>;
+  /** Someone works with the box's files, which is no session (`server/box-idle.ts`). */
+  used: (name: string) => void;
   log: (line: LogText) => void;
 }
 
@@ -153,6 +155,7 @@ export class BoxFiles {
   ): Promise<FileAnswer<K>> {
     const root = (await this.folders(box))[place];
     if (root === null) return refused("noBox");
+    this.options.used(box);
     const json = Buffer.from(JSON.stringify({ ...request, root, home: place === "home" }), "utf8");
     const input = Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`, "latin1"), json, data]);
     const limits: RunLimits = { timeoutMs: RUN_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };
