@@ -425,6 +425,11 @@ A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or f
 host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
 the *Boxes* tab.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-resources-dark.png">
+  <img alt="The Resources screen: the host in the middle with bars of its memory and processor, five boxes at its sides, and lines of different width with dots to each; one box is yellow, its memory nearly full" src="images/screenshot-resources.png">
+</picture>
+
 - **The picture.** The host stands in the middle, the running boxes at its sides, each with its project's name and
   [icon](#project-icons). A line runs from the host to each box: the thicker, the more memory the box uses, and the faster its
   dots move, the more its processor works. A narrower window has the boxes at one side, a phone has them under the host,
