@@ -10,7 +10,7 @@ import { SharedRead } from "./shared-read";
 import { wallMs } from "./time";
 
 /*
- * Stops the boxes nothing runs in (invariant B48), when the user chose that. A box is in use while a session holds it
+ * Stops the boxes nothing runs in (invariant B48), when the user chose that. What uses a box is a session that holds it
  * (server/box-lock.ts): an agent's process, a terminal, a service or a command Paseo started. Programs one of them left
  * over do not count: they are what a stop frees the host from, as a box without them costs next to nothing. Nor does the
  * fetch Paseo runs by itself in the box of each open workspace (server/app-git.ts), or none would ever stop. Every minute a
