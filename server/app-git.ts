@@ -136,7 +136,7 @@ export class AppGit {
     if (paseo === null || this.lifetime.begun) throw new Error(NOT_MADE);
     const read = async () => boxes.mounted(await projects(paseo));
     return this.lifetime.within(APP_LOOK_MS, read(), {
-      reject: () => new RpcError(logLine`Agentbox: ${APP_GIT_REFUSED.noLook}`),
+      reject: () => new RpcError(logLine`Agentbox: ${outside(APP_GIT_REFUSED.noLook)}`),
     });
   });
 
